@@ -668,6 +668,9 @@ The line times only the capture's own reads on the main thread, not the server s
 To avoid false reports, nothing is recorded while a debugger or the test runner is attached, after an app update or after a device restart.
 Network errors only count when they point at the app; connectivity, timeouts, TLS, server 5xx, and 401, 403, 404, 408 and 429 responses do not.
 Cancelled playback, and network failures while the device is offline or the server is unreachable, are not playback failures.
+When Silo refuses a playback plan, the playback failure records Silo's own reason code, such as `routing_policy_unsatisfied` or `route_capacity_unavailable`, as its code.
+Vivid only accepts a code of at most 32 lowercase letters, digits and underscores, so a server can't put free text into a report.
+Other playback failures record a reason read from the error message, such as `timeout` or `decode`, or `playback_error` when none fits.
 Likewise, cancelled or paused downloads, revoked downloads, an account or profile switch, a season with nothing left to download, connectivity, timeout and TLS failures (a background transfer can't tell whether the server was down), and other network failures while offline are not download failures, and at most 10 are recorded per launch.
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.

@@ -11,6 +11,29 @@ actor PlaybackTestActorBox<Value: Sendable> {
 
 @MainActor
 final class PlaybackProtocolV3Tests: XCTestCase {
+    func testPlaybackFailureTokenPrefersSiloReasonCode() {
+        let message = "No playback route satisfies the configured policy and current node availability."
+        XCTAssertEqual(
+            PlayerViewModel.playbackFailureToken(message: message, serverReason: "routing_policy_unsatisfied"),
+            "routing_policy_unsatisfied"
+        )
+        XCTAssertEqual(
+            PlayerViewModel.playbackFailureToken(message: message, serverReason: "route_capacity_unavailable"),
+            "route_capacity_unavailable"
+        )
+        XCTAssertEqual(PlayerViewModel.playbackFailureToken(message: message), "playback_error")
+    }
+
+    func testPlaybackFailureTokenIgnoresServerReasonThatIsNotACode() {
+        for reason in ["", "Route Unavailable", "routing policy", "1st_route", "route-unavailable", String(repeating: "a", count: 33)] {
+            XCTAssertEqual(
+                PlayerViewModel.playbackFailureToken(message: "The request timed out.", serverReason: reason),
+                "timeout",
+                "reason \(reason)"
+            )
+        }
+    }
+
     func testNativeEmbeddedDecisionUsesExactStreamWithoutMountingFallbackURL() throws {
         let plan = makePlan(
             container: "mkv", selectedSubtitleIndex: 7, subtitleMode: "render",

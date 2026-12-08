@@ -482,7 +482,7 @@ extension PlayerViewModel {
 
         switch origin {
         case .userInitiated:
-            finalizeTerminalPlaybackError(message)
+            finalizeTerminalPlaybackError(message, serverReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(
                 "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
@@ -531,8 +531,9 @@ extension PlayerViewModel {
     /// Ends the current item at the Retry screen and writes the "playback
     /// ended in failure" breadcrumb. A failed autoplay load goes back to
     /// Next Up and a failed recovery load shows a notice instead; neither
-    /// comes through here.
-    func finalizeTerminalPlaybackError(_ message: String) {
+    /// comes through here. `serverReason` is the reason code Silo gave when
+    /// it refused a plan, recorded in place of one guessed from the message.
+    func finalizeTerminalPlaybackError(_ message: String, serverReason: String? = nil) {
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif
@@ -540,7 +541,7 @@ extension PlayerViewModel {
         #if os(iOS) || os(tvOS)
         // Recorded before teardown, while the position and plan still
         // describe the failed session.
-        let failureToken = stablePlaybackFailureToken(for: message)
+        let failureToken = Self.playbackFailureToken(message: message, serverReason: serverReason)
         let failurePositionMs = PlaybackSessionBridge.diagnosticsPositionMilliseconds(currentTime)
         DiagTrace.breadcrumb(
             .essential,
@@ -994,8 +995,13 @@ extension PlayerViewModel {
         )
     }
 
-    /// A stable reason for the diagnostics breadcrumb, read from the message.
-    private func stablePlaybackFailureToken(for message: String) -> String {
+    /// A stable reason for the diagnostics breadcrumb. Silo's own reason for
+    /// a refused plan, such as `routing_policy_unsatisfied`, wins when it is
+    /// a short snake_case code; otherwise the reason is read from the message.
+    static func playbackFailureToken(message: String, serverReason: String? = nil) -> String {
+        if let serverReason, isDiagnosticsReasonCode(serverReason) {
+            return serverReason
+        }
         let lowered = message.lowercased()
         if lowered.contains("timed out") || lowered.contains("timeout") { return "timeout" }
         if lowered.contains("404") || lowered.contains("not found") { return "not_found" }
@@ -1007,5 +1013,15 @@ extension PlayerViewModel {
         if lowered.contains("remux") || lowered.contains("mux") { return "remux" }
         if lowered.contains("network") || lowered.contains("connection") { return "network" }
         return "playback_error"
+    }
+
+    /// Lowercase letters, digits and underscores, starting with a letter and
+    /// short enough for the diagnostics report's 32-character reason field,
+    /// so a server can't put free text or identifiers into a report.
+    private static func isDiagnosticsReasonCode(_ value: String) -> Bool {
+        guard let first = value.unicodeScalars.first, ("a"..."z").contains(first), value.count <= 32 else {
+            return false
+        }
+        return value.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }
     }
 }

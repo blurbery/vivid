@@ -747,7 +747,10 @@ extension PlayerViewModel {
                    self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session", observedPosition: position) {
                     return
                 }
-                self.finalizeTerminalPlaybackError(error.localizedDescription)
+                self.finalizeTerminalPlaybackError(
+                    error.localizedDescription,
+                    serverReason: (error as? PlaybackV3TerminalFailure)?.reason
+                )
             }
         }
         return true
