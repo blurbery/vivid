@@ -161,7 +161,7 @@ The status never holds an address, a token or a server message:
 | `failed: <reason>` | The request failed: `signed-out`, `refresh-refused`, `http-<code>`, `timeout`, `offline` (the Apple TV has no connection), `unreachable` (the server can't be found or reached), `network`, `bad-address`, `bad-response` or `cancelled`. |
 
 Vivid uses server-provided account pictures with initials as a fallback.
-Silo's preset pictures come from DiceBear, which Silo links as SVG; Vivid can't decode SVG, so `DiceBearAvatar` asks DiceBear for the same picture as a 256-pixel PNG.
+Silo's DiceBear preset pictures are linked as SVG; Vivid can't decode SVG, so `DiceBearAvatar` asks DiceBear for the same picture as a 256-pixel PNG.
 Silo's older bundled presets (`avatar-1` to `avatar-8`) are SVG files on the server with no PNG, so they show initials.
 The legacy DiceBear avatar picker and household-profile creation screen have been removed.
 Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or a card for an existing Silo household member.

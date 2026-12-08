@@ -160,7 +160,9 @@ enum DiceBearAvatar {
 
     /// A DiceBear SVG URL from the server, such as
     /// `https://api.dicebear.com/9.x/fun-emoji/svg?seed=Felix`, as PNG with
-    /// its other options kept. Nil for anything else.
+    /// its other options kept. Nil for anything else. Options are sorted by
+    /// name, as in ``pngURL(forPreset:)``, so a preset gives the same URL
+    /// and cache entry by either route when Silo sends its usual options.
     static func pngURL(fromServerURL value: String) -> String? {
         guard var components = URLComponents(string: value),
               components.scheme?.lowercased() == "https",
@@ -175,7 +177,7 @@ enum DiceBearAvatar {
         } else {
             items.append(URLQueryItem(name: "size", value: size))
         }
-        components.queryItems = items
+        components.queryItems = sorted(items)
         return components.string
     }
 
@@ -194,13 +196,18 @@ enum DiceBearAvatar {
         components.scheme = "https"
         components.host = host
         components.path = "/9.x/\(style)/png"
-        components.queryItems = [
+        components.queryItems = sorted([
             URLQueryItem(name: "backgroundType", value: "gradientLinear"),
             URLQueryItem(name: "radius", value: "24"),
             URLQueryItem(name: "seed", value: seed),
             URLQueryItem(name: "size", value: size),
-        ]
+        ])
         return components.string
+    }
+
+    /// Options in one order, so equal options make equal URLs.
+    private static func sorted(_ items: [URLQueryItem]) -> [URLQueryItem] {
+        items.sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
     }
 }
 
