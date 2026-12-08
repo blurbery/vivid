@@ -202,17 +202,45 @@ enum ApplePlaybackV3PlanAdapter {
         )
     }
 
-    /// The engine's audio tracks when it lists any. A packaged V3 route only
-    /// exposes its one rendition, so the picker then lists the catalogue's
-    /// tracks instead: changing audio there is a server replan, so each row
-    /// carries its catalogue ordinal in `srcId` and the plan's ordinal is
-    /// ticked.
+    /// Whether the audio picker lists the file's catalogue tracks rather than
+    /// the engine's.
+    ///
+    /// Only `original_http` hands the engine the whole file. Silo packages
+    /// every other delivery (a progressive remux, an HLS remux or an HLS
+    /// transcode) with the plan's one selected audio stream and no stream
+    /// metadata, so the engine then lists a single unnamed track however many
+    /// the file has. The delivery decides, not a track count: a file with one
+    /// audio track still needs its catalogue name and language.
+    ///
+    /// The catalogue stands in only when it lists some audio and describes
+    /// the file the plan plays. While the engine lists no tracks at all it
+    /// stands in on any plan, as it did before the delivery was read.
+    static func audioPickerListsCatalogue(
+        vividTracks: [PlayerTrack],
+        plan: PlaybackV3Plan?,
+        version: FileVersion?
+    ) -> Bool {
+        guard let plan, let version, !(version.audioTracks ?? []).isEmpty else { return false }
+        if vividTracks.isEmpty { return true }
+        return plan.delivery != PlaybackProtocolV3.PlanDelivery.originalHTTP
+            && version.fileId == plan.effectiveMediaFileId
+    }
+
+    /// The audio picker's rows: the engine's tracks, or the catalogue's when
+    /// `audioPickerListsCatalogue` says the stream doesn't carry the file's
+    /// audio.
+    ///
+    /// Changing audio on a plan is a server replan, so a catalogue row is
+    /// never an engine track. Each carries its catalogue ordinal in `srcId`,
+    /// which is what the replan sends, and the plan's ordinal is ticked.
+    /// `trackId` only tells the rows apart and names an untitled one, so it
+    /// counts from 1 as the detail pages do ("Track 1" is the first track).
     static func audioPickerTracks(
         vividTracks: [PlayerTrack],
         plan: PlaybackV3Plan?,
         version: FileVersion?
     ) -> [PlayerTrack] {
-        guard vividTracks.isEmpty,
+        guard audioPickerListsCatalogue(vividTracks: vividTracks, plan: plan, version: version),
               let plan,
               let version else {
             return vividTracks
@@ -220,7 +248,7 @@ enum ApplePlaybackV3PlanAdapter {
         let selectedOrdinal = plan.selectedTracks.audio?.index
         return (version.audioTracks ?? []).enumerated().map { ordinal, track in
             PlayerTrack(
-                trackId: Int64(ordinal),
+                trackId: Int64(ordinal) + 1,
                 kind: .audio,
                 title: track.title,
                 lang: track.language,

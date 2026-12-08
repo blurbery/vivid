@@ -166,6 +166,11 @@ class PlayerViewModel {
     // MARK: Tracks, chapters and markers
 
     var audioTracks: [PlayerTrack] = []
+    /// True while `audioTracks` holds the file's catalogue tracks instead of
+    /// the engine's: a Silo plan whose stream carries only the selected
+    /// audio. Those rows are picked through a server replan and their
+    /// `trackId` is not an engine track id.
+    var audioTracksAreCatalogueRows = false
     var subtitleTracks: [PlayerTrack] = []
     /// The preferred subtitle language for the current item, read when it
     /// loads. Used only to float that language's group to the top of the

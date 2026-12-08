@@ -119,6 +119,7 @@ Lucid Engine presents video through `VividMPVHostView`, wrapped by `VividMPVSurf
 The same persistent surface survives episode handoff while Vivid retains its own controls.
 The Info tab's Stream badges show the selected file's resolution, its dynamic range (DV with the Dolby Vision profile, such as DV P5, DV P7 or DV P8.1, then HDR10+, HDR10, HLG, or HDR when the type isn't known, and nothing for SDR), its video codec and the codec of the audio track that's playing, which matches the Audio row and changes when you switch tracks.
 Until the engine reports the playing track, the file's main audio codec is shown.
+On a packaged Silo plan the Audio row is the file's catalogue track (see the [Silo server core](../cores/silo.md#shared-player-boundary)), so the badge shows the source track's codec, not the one Silo converted it to.
 Profile 7 shows as DV P7 even though Vivid plays it as 8.1 on a Dolby Vision display and as its HDR10 base layer on other displays; the stats show the actual output.
 The detail pages (one badge on Apple TV, the hero chip and Video range fact on iPhone and iPad) and the version pickers use the same dynamic-range label.
 Catalogue summaries carry no video-track details, and a downloaded HDR file still shows HDR. iPhone and iPad have no Info panel badges.
@@ -648,6 +649,7 @@ Lucid applies general subtitle appearance and delay preferences to its native pl
 Authored ASS and bitmap subtitle styles stay intact.
 Automatic audio selection uses English when the requested language is unavailable, then the file default if English is also absent.
 A reload of the same item (quality change, session renewal, Silo replan or Retry) asks for the audio that's playing: the engine's track when its list lines up with the file's, otherwise the track the load asked for, since a transcode's single track is its ordinal 0 and not the file's first.
+On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).
 The track a skip-back replay shows isn't the viewer's selection, so while one is showing the report sends what it would send for the selection the replay goes back to (-1 for Off), under the same rules, including the transcode rule below.
@@ -655,6 +657,7 @@ On a transcode the audio, and an embedded subtitle, stay as the session asked fo
 The automatic subtitle choice waits until the load is established, so the engine has picked its audio track and Emby and Jellyfin subtitle files are mounted; it then holds for the item.
 Auto compares the subtitle language with the playing audio's stream tag, or, when the stream has no usable tag, with the catalogue language for that audio track.
 When the engine's track can't be matched to the catalogue (nothing selected, or a transcode whose audio tracks don't line up with the file's), it uses the audio ordinal from the Silo plan or the load request instead, unless the viewer has switched audio since the load.
+On a packaged Silo plan the ticked row is a catalogue track, so Auto reads that track's catalogue language.
 Only when no ordinal is left, or the ordinal doesn't name a catalogue track, does it use the file's only audio language.
 Audio whose language still can't be told gets the full track, as foreign audio does.
 An audio switch runs the automatic choice again with the new audio, in every mode, unless a subtitle was picked for the item.

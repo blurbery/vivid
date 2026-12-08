@@ -492,6 +492,13 @@ extension PlayerViewModel {
                 srcId: ordinal
             )
         }
+        // A Silo plan that isn't the original file carries one unnamed audio
+        // stream, so the picker lists the file's tracks from the catalogue.
+        audioTracksAreCatalogueRows = ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
+            vividTracks: vividAudioTracks,
+            plan: activePreparedProtocolV3?.plan,
+            version: currentSelectedVersion
+        )
         audioTracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
             vividTracks: vividAudioTracks,
             plan: activePreparedProtocolV3?.plan,
@@ -544,8 +551,7 @@ extension PlayerViewModel {
             PlayerChapterInfo(index: chapter.id, title: chapter.name, time: chapter.startSeconds)
         }
 
-        selectedAudioId = audioTracks.first(where: \.isSelected)?.trackId
-            ?? engine.activeAudioTrackIndex.map(Int64.init)
+        selectedAudioId = playingAudioRowID
         selectedSubtitleId = engine.activeSubtitleTrackIndex.map {
             vividPlaybackController.appSubtitleID(forVividID: $0)
         }
@@ -580,11 +586,23 @@ extension PlayerViewModel {
         applyAutoSubtitlePreferencesIfNeeded()
     }
 
+    /// The picker row of the audio that's playing: the engine's selected
+    /// track, or the plan's row when the picker lists the catalogue. An engine
+    /// id is never read against catalogue rows, where it would tick whichever
+    /// row happened to share its number.
+    var playingAudioRowID: Int64? {
+        audioTracksAreCatalogueRows
+            ? audioTracks.first(where: \.isSelected)?.trackId
+            : vividPlaybackController.engine.activeAudioTrackIndex.map(Int64.init)
+    }
+
     /// Applies the held audio pick once the engine lists a matching track.
-    /// Catalogue fallback rows are picker state for server replans; only a
-    /// track the engine actually published may drive its selection.
+    /// Catalogue rows are picker state for server replans: the server already
+    /// sent the plan's audio as the stream's only track, so there's nothing
+    /// to apply and no engine id to publish as the selection.
     private func applyPendingAudioPick(from vividAudioTracks: [PlayerTrack], loadIsEstablished: Bool) {
-        guard let wantedIndex = pendingAudioFfIndex,
+        guard !audioTracksAreCatalogueRows,
+              let wantedIndex = pendingAudioFfIndex,
               let match = vividAudioTracks.first(where: { audioSelectionIndex(for: $0) == wantedIndex }) else {
             return
         }

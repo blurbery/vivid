@@ -204,9 +204,10 @@ extension PlayerViewModel {
             // The engine tore its pipeline down for the switch and the rebuild
             // failed, so nothing is playing whatever the phase. It also put
             // `activeAudioTrackIndex` back, so publish that before any
-            // recovery reads the selection.
+            // recovery reads the selection. Catalogue rows keep the plan's
+            // row, since the engine's id isn't one of theirs.
             lastVividAudioTrackSwitchFailure = failure
-            selectedAudioId = vividPlaybackController.engine.activeAudioTrackIndex.map(Int64.init)
+            selectedAudioId = playingAudioRowID
             isBuffering = false
             isLoadingSubtitles = false
             bufferingProgress = nil

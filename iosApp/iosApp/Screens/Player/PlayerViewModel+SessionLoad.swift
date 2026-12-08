@@ -724,6 +724,7 @@ extension PlayerViewModel {
         nextUpAutoplayCancelled = false
         nextUpPromptDismissed = false
         audioTracks = []
+        audioTracksAreCatalogueRows = false
         subtitleTracks = []
         chapters = []
         loadedIntroDBSegments = nil

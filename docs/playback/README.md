@@ -195,6 +195,7 @@ Silo original-file and offline audio ordinals resolve to actual stream IDs insid
 Emby and Jellyfin map the selected ordinal to their native stream index during PlaybackInfo negotiation.
 Selecting an alternate track adds no separate media probe and does not wait for the read-ahead target to fill.
 Direct-file switching uses discovered tracks; packaged server routes depend on their negotiated track inventory.
+A packaged Silo plan (a remux or transcode) carries only the selected audio, so the Audio menu lists the file's tracks from the catalogue and a pick is a server replan; see the [Silo server core](../cores/silo.md#shared-player-boundary).
 Lucid applies available embedded-track changes locally; quality changes negotiate a new server plan while retaining the playback position.
 
 Audio selection uses Lucid’s discovered track inventory and this device's Audio Language setting for the server and profile.
