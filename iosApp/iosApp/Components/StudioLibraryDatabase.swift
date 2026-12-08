@@ -139,9 +139,9 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     func close() {
         lock.lock()
         defer { lock.unlock() }
-        if connection != nil, batchStartedAt != nil {
-            if isBroken { try? execute("ROLLBACK") } else { try? commitBatch() }
-        }
+        // A failed write has already ended its batch, so this commits only
+        // pages that were saved.
+        if connection != nil { try? commitBatch() }
         for statement in statements.values { sqlite3_finalize(statement) }
         statements = [:]
         sqlite3_close(connection)
