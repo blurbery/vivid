@@ -66,7 +66,9 @@ final class SignInForm {
             return
         }
         #endif
-        let serverURL = AuthService.shared.serverUrl
+        // The address in use, which the session is checked against before
+        // it's installed.
+        let serverURL = ServerRegistry.shared.activeServerRoute
         switch service {
         case .jellyfinQuickConnect:
             flow.startQuickConnect(serverURL: serverURL) { login in

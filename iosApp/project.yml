@@ -153,10 +153,12 @@ targets:
       # Plain HTTP servers: the address form's candidates and the HTTPS to
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
+      - path: Tests/ServerAlternateAddressTests.swift
       - path: Tests/PlainHTTPRedirectGuardTests.swift
       # Theme music: same-song, start, retry and lookup decisions.
       - path: Tests/ThemeMusicCenterTests.swift
       - path: Tests/OtherProfileSearchTests.swift
+      - path: Tests/RecentSearchesTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte

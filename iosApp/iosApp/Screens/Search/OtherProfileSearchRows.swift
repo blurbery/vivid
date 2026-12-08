@@ -6,6 +6,9 @@ import SwiftUI
 struct OtherProfileSearchRows: View {
     let rows: [OtherProfileResults]
     let query: String
+    /// Called as a title or heading is chosen, before the switch to its
+    /// profile rebuilds the app, so Search can keep the query first.
+    var onLeave: () -> Void = {}
 
     @Environment(AppRouter.self) private var router
 
@@ -29,11 +32,13 @@ struct OtherProfileSearchRows: View {
     }
 
     private func search(in account: TVSavedAccount) {
+        onLeave()
         let query = query
         Task { await TVSavedAccountStore.shared.search(query, in: account, router: router) }
     }
 
     private func open(_ item: BrowseItem, in account: TVSavedAccount) {
+        onLeave()
         Task { await TVSavedAccountStore.shared.openSearchResult(item, in: account, router: router) }
     }
 }
@@ -64,10 +69,11 @@ private struct OtherProfileSearchRow: View {
         row.items.map { Card(id: account.id + "|" + $0.contentId, item: $0) }
     }
 
-    /// The account's own server, for poster paths given relative to it. The
-    /// cards would otherwise resolve them against the signed-in server.
+    /// The account's own server at the address in use, for poster paths
+    /// given relative to it. The cards would otherwise resolve them against
+    /// the signed-in server.
     private var serverURL: URL? {
-        ServerRegistry.shared.entry(with: account.serverID).flatMap { URL(string: $0.url) }
+        ServerRegistry.shared.route(forServerID: account.serverID).flatMap { URL(string: $0) }
     }
 
     private func posterURL(_ item: BrowseItem) -> String {

@@ -287,9 +287,12 @@ actor HTTPClient {
         return result.valid ? result.profileToken : nil
     }
 
-    /// Ends a session other than the active one, best effort. False when an
-    /// account switch had the gate closed, so the request was never sent or
-    /// was cancelled on its way: asking again once the gate opens can work.
+    /// Ends a session other than the active one, best effort. False when it
+    /// may not have arrived: an account switch had the gate closed, so the
+    /// request was never sent or was cancelled on its way (asking again once
+    /// the gate opens can work), or the server wasn't reached at `serverURL`:
+    /// no reply, or a proxy reporting it down (502, 503, 504, 520 to 524 or
+    /// 530). Any other reply counts as delivered.
     @discardableResult
     func logoutSession(serverURL: String, accessToken: String) async -> Bool {
         guard let revision = try? captureRequestDispatchRevision() else { return false }
@@ -298,11 +301,14 @@ actor HTTPClient {
         else { return true }
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {
-            _ = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
+            let (_, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
+            let status = HTTPError.http(statusCode: response.statusCode, body: nil)
+            return LoginPreparationFailure.classify(status, enteredPIN: false) != .unreachable
         } catch HTTPError.requestIdentityChanged {
             return false
-        } catch {}
-        return true
+        } catch {
+            return LoginPreparationFailure.classify(error, enteredPIN: false) != .unreachable
+        }
     }
 
     /// Reads a Silo route for a saved profile other than the active one,

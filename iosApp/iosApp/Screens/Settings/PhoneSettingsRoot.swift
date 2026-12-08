@@ -222,7 +222,11 @@ extension SettingsView {
                     .foregroundStyle(.white)
                     .disabled(account == nil)
                     .accessibilityHint("Rename this server for this profile")
-                    LabeledContent("Address", value: model.serverAddress)
+                    NavigationLink { ServerAddressesPage() } label: {
+                        LabeledContent("Addresses", value: model.serverAddress)
+                    }
+                    .foregroundStyle(.white)
+                    .disabled(account == nil)
                     NavigationLink("Manage Servers") { ServerListView() }
                         .foregroundStyle(.white)
                 } header: {

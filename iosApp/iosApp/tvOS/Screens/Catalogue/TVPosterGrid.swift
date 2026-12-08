@@ -218,6 +218,8 @@ struct TVCatalogGrid: View {
         let width: CGFloat
         let displayScale: CGFloat
         let posterURLs: [String?]
+        /// The address in use, so moving to another refreshes the window.
+        let route: String
     }
 
     private func artworkRange(columns: Int) -> Range<Int> {
@@ -239,7 +241,8 @@ struct TVCatalogGrid: View {
             fixedColumnCount: fixedColumnCount,
             width: availableWidth,
             displayScale: displayScale,
-            posterURLs: fixedColumnCount == nil ? [] : items[band].map(\.posterUrl)
+            posterURLs: fixedColumnCount == nil ? [] : items[band].map(\.posterUrl),
+            route: ServerRegistry.shared.activeServerRoute
         )
     }
 
@@ -255,7 +258,7 @@ struct TVCatalogGrid: View {
         guard !band.isEmpty else { return [] }
         let pivot = min(max(visibleRows.min() ?? band.lowerBound, band.lowerBound), band.upperBound)
         let order = Array(pivot..<band.upperBound) + Array((band.lowerBound..<pivot).reversed())
-        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         let pixelWidth = cellWidth(columns: columns) * displayScale
         let pixelSize = CGSize(width: pixelWidth, height: pixelWidth * 1.5)
         return order.compactMap { index in

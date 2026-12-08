@@ -65,6 +65,13 @@ extension PhoneSavedProfilesScreen {
             .settingsListChrome()
             .navigationTitle("")
             .onAppear(perform: prepare)
+            .task {
+                // A saved server with extra addresses is signed in to at the
+                // one that answers here.
+                if let account, store.needsLogin(account) {
+                    await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
+                }
+            }
             .onDisappear {
                 codeSignIn.cancel()
                 approvalBrowser.close()
@@ -111,12 +118,22 @@ extension PhoneSavedProfilesScreen {
                     ForEach(Self.providers, id: \.self) { Text(verbatim: $0.name).tag($0) }
                 }
                 if !savedServers.isEmpty {
-                    Picker("Saved Server", selection: $address) {
+                    Picker("Saved Server", selection: savedServerSelection) {
                         Text("Enter an address").tag("")
                         ForEach(savedServers) { Text(verbatim: $0.displayName).tag($0.url) }
                     }
                 }
             } header: { PhoneSettingsSectionHeader("Server") }
+        }
+
+        /// The saved server the typed address belongs to, including one of
+        /// its extra addresses, so typing a home address still shows that
+        /// server. The address typed stays as it is.
+        private var savedServerSelection: Binding<String> {
+            Binding(get: {
+                ServerRegistry.shared.savedServer(atAddress: ServerRegistry.shared.normalizedUserAddress(address),
+                                                  provider: provider)?.url ?? address
+            }, set: { address = $0 })
         }
 
         private var providerSelection: Binding<MediaServerProvider> {
@@ -314,13 +331,17 @@ extension PhoneSavedProfilesScreen {
         private func startCodeSignIn(_ service: CodeSignIn.Service) {
             message = nil
             let url = registeredAddress ?? ServerRegistry.shared.normalizedUserAddress(address)
+            // The code is asked for at the address this device uses for a
+            // saved profile's server; the sign-in is still saved under its
+            // main address.
+            let requestURL = account.flatMap { ServerRegistry.shared.route(forServerID: $0.serverID) } ?? url
             switch service {
             case .jellyfinQuickConnect:
-                codeSignIn.startQuickConnect(serverURL: url) { login in
+                codeSignIn.startQuickConnect(serverURL: requestURL) { login in
                     await finishCodeSignIn(service, url: url, username: login.username, quickConnect: login)
                 }
             case .embyConnect:
-                codeSignIn.startEmbyConnect(serverURL: url) { login in
+                codeSignIn.startEmbyConnect(serverURL: requestURL) { login in
                     await finishCodeSignIn(service, url: url, username: login.username, embyConnect: login)
                 }
             case .siloDeviceSignIn:

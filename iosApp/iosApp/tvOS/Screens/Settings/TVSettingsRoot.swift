@@ -289,7 +289,7 @@ extension TVSettingsView {
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
         case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position
-        case manageServers
+        case addresses, manageServers
 
         var isRail: Bool {
             if case .rail = self { return true }
@@ -308,6 +308,7 @@ extension TVSettingsView {
         let focus: FocusState<Focus?>.Binding
         @State private var store = TVSavedAccountStore.shared
         @State private var renaming: TVSavedAccount?
+        @State private var addressesServerID: String?
         @Environment(AppRouter.self) private var router
 
         private var renamableAccount: TVSavedAccount? {
@@ -339,7 +340,22 @@ extension TVSettingsView {
                         TVSettingsInfoRow(title: "Server",
                                           value: model.serverDisplayName.isEmpty ? String(localized: "Not configured") : model.serverDisplayName)
                     }
-                    if !model.serverAddress.isEmpty && model.serverAddress != model.serverDisplayName {
+                    if let account {
+                        Button { addressesServerID = account.serverID } label: {
+                            HStack(spacing: TVSettingsLayout.scaled(16)) {
+                                TVSettingsRowLabel(title: "Addresses")
+                                Text(verbatim: model.serverAddress)
+                                    .font(.tvSettings(24))
+                                    .opacity(0.68)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.tvSettings(18, weight: .semibold))
+                                    .opacity(0.55)
+                            }
+                        }
+                        .buttonStyle(TVSettingsPaneRowStyle())
+                        .focused(focus, equals: .addresses)
+                    } else if !model.serverAddress.isEmpty && model.serverAddress != model.serverDisplayName {
                         TVSettingsInfoRow(title: "Address", value: model.serverAddress)
                     }
                     Button { router.navigate(to: .serverList) } label: {
@@ -359,6 +375,7 @@ extension TVSettingsView {
                 }
             }
             .navigationDestination(item: $renaming) { RenameServerPage(account: $0) }
+            .navigationDestination(item: $addressesServerID) { ServerAddressesPage(serverID: $0) }
         }
     }
 

@@ -345,7 +345,16 @@ struct JellyfinConnection: Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await (sessionOverride ?? Self.session).data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await (sessionOverride ?? Self.session).data(for: request)
+        } catch {
+            // The address in use may have stopped answering while another
+            // of the server's addresses still does.
+            if identity != nil { ServerRouteCoordinator.nativeRequestFailed(error, serverURL: serverURL) }
+            throw error
+        }
         try await validate()
         guard let response = response as? HTTPURLResponse else { throw JellyfinError.invalidResponse }
         return (data, response)
