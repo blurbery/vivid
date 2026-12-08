@@ -294,6 +294,38 @@ final class ServerAlternateAddressTests: XCTestCase {
         XCTAssertEqual(asked.all, [local])
     }
 
+    func testACheckAskedForWhileAnotherRunsFollowsInItsOwnMode() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local], remoteServerID: "abc"))
+        let switched = await registry.switchTo(serverId: id)
+        XCTAssertTrue(switched)
+        let asked = AskedAddresses()
+        let gate = Gate()
+        let main = self.main
+        let coordinator = ServerRouteCoordinator(registry: registry, probe: { address, _ in
+            asked.add(address)
+            await gate.wait()
+            return address == main ? .answered(remoteServerID: "abc") : .unreachable
+        }, addressesChanged: { _ in })
+
+        // A keep-current check is running, held at the main address.
+        let running = Task { await coordinator.checkActiveServer(mode: .keepCurrent) }
+        while asked.all.isEmpty { await Task.yield() }
+        // Launch's check arrives meanwhile.
+        let launch = Task { await coordinator.checkActiveServer(mode: .fastest) }
+        for _ in 0..<20 { await Task.yield() }
+        gate.open()
+        await running.value
+        await launch.value
+
+        // The launch check ran after the first one, asking every address.
+        XCTAssertEqual(asked.all.filter { $0 == main }.count, 2)
+        XCTAssertTrue(asked.all.contains(local))
+        XCTAssertEqual(registry.activeServerRoute, main)
+    }
+
     func testRemovingTheAddressInUseGoesBackToTheMainAddress() async throws {
         let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
@@ -363,6 +395,18 @@ final class ServerAlternateAddressTests: XCTestCase {
         private var addresses: [String] = []
         func add(_ address: String) { lock.withLock { addresses.append(address) } }
         var all: [String] { lock.withLock { addresses } }
+    }
+
+    /// Holds probes until opened.
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isOpen = false
+        func open() { lock.withLock { isOpen = true } }
+        func wait() async {
+            while !lock.withLock({ isOpen }) {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
     }
 
     private func makeCoordinator(_ registry: ServerRegistry,

@@ -285,17 +285,18 @@ final class ServerRouteCoordinator {
     /// another runs happens straight after it.
     func checkActiveServer(mode: Mode) async {
         // A check asked for while another runs waits for it (suspending, so
-        // the running one can finish) and leaves a recheck for the loop in
-        // `scheduleActiveServerCheck`.
-        if let running = runningCheck {
-            needsRecheck = true
+        // the running one can finish), then runs in its own mode. The
+        // running check clears `runningCheck` itself before it ends, so a
+        // waiter never finds a finished check still marked as running.
+        while let running = runningCheck {
             await running.value
-            return
         }
-        let check = Task { await self.performActiveServerCheck(mode: mode) }
+        let check = Task {
+            await self.performActiveServerCheck(mode: mode)
+            self.runningCheck = nil
+        }
         runningCheck = check
         await check.value
-        runningCheck = nil
     }
 
     private func performActiveServerCheck(mode: Mode) async {
