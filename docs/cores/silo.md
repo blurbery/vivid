@@ -49,12 +49,12 @@ The player's Audio menu lists the tracks Lucid finds in the opened media when th
 Silo packages every other delivery (`server_remux_progressive`, `server_remux_hls` and `server_transcode_hls`) with only the plan's selected audio stream and without stream titles or languages, so the opened media holds a single unnamed track however many the file has.
 On those plans the menu lists the selected file's audio tracks from the catalogue instead, with the title, language, codec and channels the catalogue gives them, and ticks the track the plan names in `selected_tracks.audio`.
 The delivery decides this, not a track count, so a file with one audio track also shows its catalogue name.
-The catalogue stands in only when it lists audio for the file the plan plays (`effective_media_file_id`); otherwise the menu keeps the engine's list.
+Once the engine lists tracks, the catalogue stands in only when it lists audio for the file the plan plays (`effective_media_file_id`); otherwise the menu keeps the engine's list.
 While the engine lists no audio tracks at all, the catalogue's tracks are listed on any plan, `original_http` included, until the engine's own list arrives.
 Choosing an audio track on a Silo plan sends the track's catalogue ordinal to the server as a `track_change` replan rather than switching the engine's track, and the menu follows the plan that comes back.
 During an AirPlay hand-off there is no replan: the receiver's stream is restarted with that track instead (see [AirPlay video](../playback/architecture.md#airplay-video)).
 While the catalogue is listed, the Info panel's audio badge and Apple TV's Audio details describe the ticked catalogue track, which is the source track rather than the stream Silo converted it to; Stats shows what the engine plays.
-This is covered by unit tests and was read against Silo's server source; it has not been checked on a device against a live Silo server.
+This is covered by unit tests, was read against Silo's server source and was checked in the iPad simulator against a live Silo server; it has not been checked on a physical device or Apple TV hardware.
 
 Vivid reads chapters and embedded subtitle tracks from the opened media.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.
