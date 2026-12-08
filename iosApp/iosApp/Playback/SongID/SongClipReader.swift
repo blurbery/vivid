@@ -70,6 +70,13 @@ final class SongClipReader: @unchecked Sendable {
     /// Bytes read so far, in total.
     var bytesRead: Int { link.bytes.withLock { $0 } }
 
+    /// What went wrong in the last clip that failed, for the log: the step
+    /// (`open` or `read`), the reader's error number and, when the server
+    /// was at fault, why its reply wasn't the bytes. For example
+    /// `open:-13` or `read:-7 status=401`. Nil until a clip fails.
+    var failureDetail: String? { lastFailure.withLock { $0 } }
+    private let lastFailure = OSAllocatedUnfairLock<String?>(initialState: nil)
+
     /// Stops the read in flight at once, and every read after it.
     func cancel() {
         link.isAborted.withLock { $0 = true }
@@ -94,7 +101,7 @@ final class SongClipReader: @unchecked Sendable {
         var samples = VividAudioClipSamples()
         let code = vivid_audio_clip_read(opened, max(start, 0), duration, Self.clipByteLimit, &samples)
         defer { vivid_audio_clip_samples_free(&samples) }
-        guard code == VIVID_AUDIO_CLIP_OK else { throw failure(for: code) }
+        guard code == VIVID_AUDIO_CLIP_OK else { throw failure(for: code, step: "read") }
         let count = Int(samples.count)
         guard count > 0, let mix = samples.mix else { throw SongClipError.noSound }
         return SongClip(mix: Array(UnsafeBufferPointer(start: mix, count: count)),
@@ -112,7 +119,7 @@ final class SongClipReader: @unchecked Sendable {
         var opened: OpaquePointer?
         let code = vivid_audio_clip_open(&callbacks, Self.openByteLimit, Int32(streamIndex ?? -1), &opened)
         guard code == VIVID_AUDIO_CLIP_OK, let opened else {
-            let error = failure(for: code)
+            let error = failure(for: code, step: "open")
             if error == .unreadable { openFailure = error }
             throw error
         }
@@ -120,8 +127,13 @@ final class SongClipReader: @unchecked Sendable {
         return opened
     }
 
-    private func failure(for code: Int32) -> SongClipError {
+    private func failure(for code: Int32, step: String) -> SongClipError {
         if link.isAborted.withLock({ $0 }) { return .cancelled }
+        // Only a failed read is the server's doing; an earlier problem it
+        // recovered from says nothing about any other failure.
+        let server = Int(code) == VIVID_AUDIO_CLIP_ERROR_READ ? source.lastProblem : nil
+        let detail = ["\(step):\(code)", server].compactMap { $0 }.joined(separator: " ")
+        lastFailure.withLock { $0 = detail }
         switch Int(code) {
         case VIVID_AUDIO_CLIP_ERROR_ABORTED: return .cancelled
         case VIVID_AUDIO_CLIP_ERROR_READ, VIVID_AUDIO_CLIP_ERROR_MEMORY:

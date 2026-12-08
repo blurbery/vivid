@@ -392,7 +392,10 @@ A download is always read.
 An attempt that hasn't finished after 45 seconds gives up and says so, and a later step that only finds a sliver at the end of the file isn't asked about again once an earlier one was asked about.
 Later steps are also skipped after a seek or an audio track change; the playhead's expected movement allows for the playback speed and hold-to-fast-forward.
 A gap in the track's timestamps or a new channel layout ends a clip there, rather than joining sound from different points or mixed with the wrong weights; the next read carries on after it, starting a fresh run after a gap, with at most four reads in all.
-Only a ShazamKit signature leaves the device, never the sound, and the unified log (category `SongID`) records only the outcome, steps, bytes read, time taken and ShazamKit's error code, with no titles, addresses or tokens.
+Only a ShazamKit signature leaves the device, never the sound, and the unified log (category `SongID`) records only the outcome, steps, bytes read, time taken and why an attempt failed, with no titles, addresses, tokens or error messages.
+Each attempt logs one line at info level: `code=` is ShazamKit's own error code, `error=` every error domain and code in the chain with any HTTP status they carry (for example `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`), and `clip=` the reader's step and error number with the server's reply when a read failed (for example `open:-13` or `read:-7 status=401`).
+The reader's numbers are the `VIVID_AUDIO_CLIP_ERROR_` values in `iosApp/CShims/VividAudioClipC/VividAudioClipC.h`.
+To read the line from a device, run `log stream --level info --predicate 'subsystem == "com.blurbery.vivid" AND category == "SongID"'`, or include info messages in Console.
 
 Save to Shazam adds the song to the viewer's synced Shazam library with `SHLibrary`, available on iOS 17 and tvOS 17 and later.
 Apple's library only takes songs with a Shazam ID, so the button only appears for those.

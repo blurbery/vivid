@@ -855,9 +855,28 @@ final class KeyframeStillReaderTests: XCTestCase {
             XCTAssertEqual($0 as? StillByteSourceError, .disabled)
         }
         XCTAssertTrue(source.isPermanentlyUnusable)
+        XCTAssertEqual(source.lastProblem, "status=200")
         XCTAssertThrowsError(try Self.read(source, count: 100, offset: 0))
         XCTAssertEqual(RangeStub.requests().count, 1, "once off, it stops asking")
         XCTAssertEqual(source.counters.bytes, 0)
+    }
+
+    func testARefusedReadSaysWhyForTheLog() throws {
+        let file = Self.pattern(count: 500_000)
+        RangeStub.configure { request in
+            request.value(forHTTPHeaderField: "X-Emby-Token") == "fresh"
+                ? RangeStub.rangeReply(for: request, from: file, total: file.count)
+                : .reply(status: 401, headers: [:], body: Data())
+        }
+        let token = Box("stale")
+        let source = HTTPStillByteSource(url: Self.address, session: Self.stubSession()) { ["X-Emby-Token": token.get()] }
+        XCTAssertNil(source.lastProblem)
+        XCTAssertThrowsError(try Self.read(source, count: 100, offset: 0))
+        XCTAssertEqual(source.lastProblem, "status=401")
+        XCTAssertFalse(source.isPermanentlyUnusable)
+        token.set("fresh")
+        XCTAssertEqual(try Self.read(source, count: 100, offset: 0), file.prefix(100))
+        XCTAssertEqual(source.lastProblem, "status=401", "it describes the last read that failed")
     }
 
     func testARangeReplyThatIsNotTheRangeAskedForTurnsTheSourceOff() throws {
