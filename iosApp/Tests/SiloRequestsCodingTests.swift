@@ -47,6 +47,22 @@ final class SiloRequestsCodingTests: XCTestCase {
         XCTAssertEqual(RequestsFeatureStore.availability(for: nil), .unavailable)
     }
 
+    /// Silo when usable; nothing for a refusal or a Silo check still
+    /// running; otherwise Seerr when there's a connection.
+    func testBackendChoiceForEachAnswer() {
+        typealias Source = MediaRequestsSource
+        for hasSeerr in [true, false] {
+            let seerr: Source.Backend? = hasSeerr ? .seerr : nil
+            XCTAssertEqual(Source.backend(for: .usable, isSilo: true, hasSeerr: hasSeerr), .silo)
+            XCTAssertNil(Source.backend(for: .denied, isSilo: true, hasSeerr: hasSeerr))
+            XCTAssertNil(Source.backend(for: .unknown, isSilo: true, hasSeerr: hasSeerr))
+            XCTAssertEqual(Source.backend(for: .failed, isSilo: true, hasSeerr: hasSeerr), seerr)
+            XCTAssertEqual(Source.backend(for: .unavailable, isSilo: true, hasSeerr: hasSeerr), seerr)
+            XCTAssertEqual(Source.backend(for: .unknown, isSilo: false, hasSeerr: hasSeerr), seerr)
+            XCTAssertEqual(Source.backend(for: .unavailable, isSilo: false, hasSeerr: hasSeerr), seerr)
+        }
+    }
+
     /// A new or reset store hasn't asked yet, so Silo requests start off.
     @MainActor
     func testStoreStartsUnknownAndOff() {

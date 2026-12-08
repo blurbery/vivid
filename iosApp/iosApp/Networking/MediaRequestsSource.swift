@@ -17,14 +17,24 @@ enum MediaRequestsSource {
     }
 
     static var backend: Backend? {
-        let isSilo = MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId) == .silo
-        switch RequestsFeatureStore.shared.availability {
+        backend(
+            for: RequestsFeatureStore.shared.availability,
+            isSilo: MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId) == .silo,
+            hasSeerr: TVSeerrConnectionStore.shared.isConfigured
+        )
+    }
+
+    /// The choice itself, from Silo's answer, the account's provider and
+    /// whether it has a Seerr connection.
+    nonisolated static func backend(
+        for availability: RequestsFeatureStore.Availability, isSilo: Bool, hasSeerr: Bool
+    ) -> Backend? {
+        switch availability {
         case .usable: return .silo
         case .denied: return nil
         case .unknown where isSilo: return nil
-        case .unknown, .unavailable, .failed: break
+        case .unknown, .unavailable, .failed: return hasSeerr ? .seerr : nil
         }
-        return TVSeerrConnectionStore.shared.isConfigured ? .seerr : nil
     }
 
     static var isAvailable: Bool { backend != nil }

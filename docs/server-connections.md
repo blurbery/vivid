@@ -678,7 +678,9 @@ There is nothing to set up in Vivid.
 [MediaRequestsSource](../iosApp/iosApp/Networking/MediaRequestsSource.swift) picks where requests go for the active account: Silo when its requests are usable, otherwise the account's [Seerr connection](#optional-seerr-requests-on-apple-tv-iphone-and-ipad), otherwise nowhere and the section stays hidden.
 So a Silo account with requests on ignores a Seerr connection saved for it, and one with requests off still uses Seerr.
 A Silo account doesn't fall back to Seerr while the status check is still running, or when Silo refuses the profile, so a request doesn't go to Seerr when Silo should have it.
-If the check fails instead (offline, a timeout, a server error or a reply that doesn't decode), the account uses Seerr as it would with Silo requests off.
+If the check fails instead (offline, a timeout, a server error or a reply that doesn't decode), the account uses Seerr as it would with Silo requests off, and the check is tried once more ten seconds later.
+So Seerr can still be used while Silo has requests on whenever Vivid can't confirm that: after a failed check, during a foreground check that follows an earlier "off" answer, or when Silo says requests are on but not set up.
+The privacy text says so.
 
 [RequestsFeatureStore](../iosApp/iosApp/Networking/RequestsFeatureStore.swift) asks `GET /api/v2/requests/status` at session start, on each foreground, and after a sign-in, server switch, profile switch or switch to another saved account.
 Requests are usable only when the answer has `requests_enabled` and `allowed` true and `state` is `available`.
@@ -720,7 +722,7 @@ Movie requests use the default non-4K destination; series requests ask for all s
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
 On a Silo account, the connection is used only once the server's status check has said [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) are off, not set up or unsupported, or the check has failed.
-While the check is still running, or when Silo refuses the profile, the account gets no request results, and when Silo's requests are on, Silo is used instead.
+While the check is still running, or when Silo refuses the profile, the account gets no request results, and once the check has said Silo's requests are usable, Silo is used instead.
 The mobile app uses this same account-scoped Seerr connection.
 
 Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal and request-body checks.
