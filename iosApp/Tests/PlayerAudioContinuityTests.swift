@@ -315,10 +315,10 @@ final class PlayerAudioContinuityTests: XCTestCase {
         await finish(model)
     }
 
-    /// A pick queued behind another replan is restored by its server
-    /// ordinal. The interim plan can swap engine rows for catalogue rows or
-    /// back, and the same `trackId` then names another track.
-    func testAQueuedPickIsRestoredByOrdinalAcrossRowKinds() async throws {
+    /// The restore a deferred pick goes through matches by server ordinal.
+    /// The interim plan can swap engine rows for catalogue rows or back, and
+    /// the same `trackId` then names another track.
+    func testRestoringAPickMatchesByOrdinalAcrossRowKinds() async throws {
         // Picked from the engine's rows on direct play: stream 3, ordinal 1
         // (the file's audio streams are 2, 3 and 4).
         let (model, recorder) = try siloModel(delivery: transcode, playing: 0)
@@ -359,6 +359,82 @@ final class PlayerAudioContinuityTests: XCTestCase {
         await settleReplan(direct)
         XCTAssertEqual(audioReplans(directRecorder), [1])
         await finish(direct)
+    }
+
+    /// A pick made while another replan is in flight is queued with its
+    /// server ordinal, and an interim plan that swaps the row kind leaves the
+    /// queued ordinal alone. Draining the queue needs the replan in flight to
+    /// succeed, which takes a live session, so the drained request itself is
+    /// covered by `testPickingACatalogueRowSendsItsOrdinalToTheServer` and
+    /// the restore by `testRestoringAPickMatchesByOrdinalAcrossRowKinds`.
+    func testAPickQueuedBehindAReplanSurvivesAnInterimPlanOfTheOtherRowKind() async throws {
+        // Catalogue rows on a transcode, swapped for engine rows by the
+        // interim plan.
+        let (model, recorder) = try siloModel(delivery: transcode, playing: 0)
+        publishEngineAudio(model, streamIndexes: [1], selected: 1)
+        model.adoptVividInventory()
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 0, classification: "quality_changed", message: "Replan in flight."
+        ))
+        XCTAssertNotNil(model.protocolV3ReplanTask)
+        let french = try XCTUnwrap(model.audioTracks.last)
+        model.selectAudio(french)
+        XCTAssertEqual(audioReplans(recorder), [], "the pick waits for the replan in flight")
+        XCTAssertEqual(model.pendingProtocolV3TrackChange?.target?.selectionIndex, 2)
+
+        replacePlan(model, delivery: PlaybackProtocolV3.PlanDelivery.originalHTTP, playing: 0)
+        publishEngineAudio(model, streamIndexes: [2, 3, 4], selected: 2)
+        model.adoptVividInventory()
+        XCTAssertFalse(model.audioTracksAreCatalogueRows)
+        XCTAssertEqual(model.pendingProtocolV3TrackChange?.target?.selectionIndex, 2)
+        await finish(model)
+
+        // Engine rows on direct play, swapped for catalogue rows.
+        let (direct, directRecorder) = try siloModel(
+            delivery: PlaybackProtocolV3.PlanDelivery.originalHTTP, playing: 0
+        )
+        publishEngineAudio(direct, streamIndexes: [2, 3, 4], selected: 2)
+        direct.adoptVividInventory()
+        XCTAssertTrue(direct.attemptProtocolV3Replan(
+            position: 0, classification: "quality_changed", message: "Replan in flight."
+        ))
+        let japanese = try XCTUnwrap(direct.audioTracks.first { $0.srcId == 1 })
+        direct.selectAudio(japanese)
+        XCTAssertEqual(audioReplans(directRecorder), [])
+        XCTAssertEqual(direct.pendingProtocolV3TrackChange?.target?.selectionIndex, 1)
+
+        replacePlan(direct, delivery: transcode, playing: 0)
+        publishEngineAudio(direct, streamIndexes: [1], selected: 1)
+        direct.adoptVividInventory()
+        XCTAssertTrue(direct.audioTracksAreCatalogueRows)
+        XCTAssertEqual(direct.pendingProtocolV3TrackChange?.target?.selectionIndex, 1)
+        await finish(direct)
+    }
+
+    private func replacePlan(_ model: PlayerViewModel, delivery: String, playing ordinal: Int) {
+        let plan = PlaybackEndFixtures.plan(sessionId: "fixture-session", durationSeconds: 7_200,
+                                            delivery: delivery, selectedAudioIndex: ordinal)
+        model.activePreparedProtocolV3 = PreparedPlaybackV3(
+            playbackAttemptId: "apple:fixture-attempt",
+            planAttemptId: "apple-plan:fixture-attempt",
+            planAttemptKey: plan.planAttemptKey,
+            outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId,
+            serverFeatures: [PlaybackProtocolV3.planFeature],
+            plan: plan
+        )
+    }
+
+    // MARK: - AirPlay
+
+    /// During a hand-off the receiver plays the viewer's pick, so an
+    /// inventory change keeps it; otherwise the playing row is published.
+    func testAnInventoryChangeKeepsTheAirPlayPick() {
+        let rows = [audio(1, lang: "eng", ordinal: 0), audio(2, lang: "jpn", ordinal: 1)]
+        XCTAssertEqual(PlayerViewModel.publishedAudioRowID(playing: 1, current: 2, rows: rows, handOffEngaged: true), 2)
+        XCTAssertEqual(PlayerViewModel.publishedAudioRowID(playing: 1, current: 2, rows: rows, handOffEngaged: false), 1)
+        // A pick that names no row any more gives way to the playing row.
+        XCTAssertEqual(PlayerViewModel.publishedAudioRowID(playing: 1, current: 9, rows: rows, handOffEngaged: true), 1)
+        XCTAssertEqual(PlayerViewModel.publishedAudioRowID(playing: 1, current: nil, rows: rows, handOffEngaged: true), 1)
     }
 
     // MARK: - Next episodes

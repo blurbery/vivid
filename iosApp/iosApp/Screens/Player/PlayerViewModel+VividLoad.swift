@@ -551,7 +551,12 @@ extension PlayerViewModel {
             PlayerChapterInfo(index: chapter.id, title: chapter.name, time: chapter.startSeconds)
         }
 
-        selectedAudioId = playingAudioRowID
+        selectedAudioId = Self.publishedAudioRowID(
+            playing: playingAudioRowID,
+            current: selectedAudioId,
+            rows: audioTracks,
+            handOffEngaged: vividPlaybackController.isAirPlayHandOffEngaged
+        )
         selectedSubtitleId = engine.activeSubtitleTrackIndex.map {
             vividPlaybackController.appSubtitleID(forVividID: $0)
         }
@@ -594,6 +599,23 @@ extension PlayerViewModel {
         audioTracksAreCatalogueRows
             ? audioTracks.first(where: \.isSelected)?.trackId
             : vividPlaybackController.engine.activeAudioTrackIndex.map(Int64.init)
+    }
+
+    /// The audio row an inventory change publishes as selected. During an
+    /// AirPlay hand-off the receiver plays the viewer's pick while Lucid keeps
+    /// the track it had, so a pick that still names a row is kept: replacing
+    /// it with the playing row would tick the wrong track and send the wrong
+    /// one back to Lucid when it takes the title back.
+    static func publishedAudioRowID(
+        playing: Int64?,
+        current: Int64?,
+        rows: [PlayerTrack],
+        handOffEngaged: Bool
+    ) -> Int64? {
+        if handOffEngaged, let current, rows.contains(where: { $0.trackId == current }) {
+            return current
+        }
+        return playing
     }
 
     /// Applies the held audio pick once the engine lists a matching track.
