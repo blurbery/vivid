@@ -19,6 +19,7 @@ struct SearchView: View {
     @FocusState private var fieldFocused: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
+    @Environment(\.duoControlCorner) private var duoControlCorner
     #endif
 
     /// `usesTVTopMenuInset` is accepted for callers' sake; the Apple TV top
@@ -195,6 +196,14 @@ struct SearchView: View {
 
     private var showsTypeTabs: Bool { !model.isQueryBlank }
 
+    /// On the Duo's inner screen in portrait the X stands in the top corner,
+    /// on the search field's line, so the field ends before the X's column.
+    /// Beside the side strip the safe area already keeps them apart.
+    private var searchFieldTrailingInset: CGFloat {
+        guard let duoControlCorner, duoControlCorner.edge == .trailing, !usesDuoSideTabBar else { return 0 }
+        return 2 * PhoneDuo.ControlCorner.centreFromEdge
+    }
+
     private var page: some View {
         ScrollView(.vertical) {
             VStack(spacing: 16) {
@@ -231,7 +240,12 @@ struct SearchView: View {
         .vividNavigationTitleDisplayMode(.inline)
         .vividToolbarColorSchemeDark()
         .toolbarBackground(Color.black, for: .navigationBar)
-        .modifier(PhoneSearchField(isActive: !isPad, text: $model.query, isFocused: $fieldFocused))
+        .modifier(PhoneSearchField(
+            isActive: !isPad,
+            text: $model.query,
+            isFocused: $fieldFocused,
+            trailingInset: searchFieldTrailingInset
+        ))
         .onDuoTabletopChange { posture in
             if posture != nil, router.presentedItemDetail == nil, router.presentedPlayer == nil, router.path.isEmpty {
                 fieldFocused = true
@@ -360,11 +374,16 @@ struct SearchView: View {
         let isActive: Bool
         let text: Binding<String>
         let isFocused: FocusState<Bool>.Binding
+        let trailingInset: CGFloat
 
         func body(content: Content) -> some View {
             if isActive {
                 content
-                    .vividSearchable(text: text, prompt: String(localized: "Search movies and series..."))
+                    .vividSearchable(
+                        text: text,
+                        prompt: String(localized: "Search movies and series..."),
+                        trailingInset: trailingInset
+                    )
                     .searchFocused(isFocused)
             } else {
                 content

@@ -74,12 +74,14 @@ extension View {
     /// A search field that stays visible under the title. On iPhone and iPad
     /// it has no Cancel button and doesn't dim the page while searching. On
     /// Apple TV it's the standard search field with the same prompt.
-    func vividSearchable(text: Binding<String>, prompt: String) -> some View {
+    /// `trailingInset` ends the iPhone and iPad field that far from the
+    /// trailing edge instead of at the usual margin.
+    func vividSearchable(text: Binding<String>, prompt: String, trailingInset: CGFloat = 0) -> some View {
         #if os(iOS)
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .background {
-                SearchControllerTuner()
+                SearchControllerTuner(trailingInset: trailingInset)
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
             }
@@ -119,14 +121,24 @@ struct MobileTopScrollEdgeModifier: ViewModifier {
 /// Finds the search controller `searchable` installed for this screen and
 /// keeps its Cancel button and background dimming off.
 private struct SearchControllerTuner: UIViewRepresentable {
+    let trailingInset: CGFloat
+
     func makeUIView(context: Context) -> SearchControllerTunerView {
-        SearchControllerTunerView()
+        let view = SearchControllerTunerView()
+        view.trailingInset = trailingInset
+        return view
     }
 
-    func updateUIView(_ view: SearchControllerTunerView, context: Context) {}
+    func updateUIView(_ view: SearchControllerTunerView, context: Context) {
+        guard view.trailingInset != trailingInset else { return }
+        view.trailingInset = trailingInset
+        view.applyTrailingInset()
+    }
 }
 
 private final class SearchControllerTunerView: UIView {
+    var trailingInset: CGFloat = 0
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -155,6 +167,30 @@ private final class SearchControllerTunerView: UIView {
         search.obscuresBackgroundDuringPresentation = false
         search.automaticallyShowsCancelButton = false
         search.searchBar.setShowsCancelButton(false, animated: false)
+        applyTrailingInset()
+    }
+
+    /// The bar's own trailing margin, kept while an inset replaces it.
+    private var usualTrailingMargin: CGFloat?
+
+    /// Ends the field `trailingInset` from the trailing edge, and puts the
+    /// usual margin back when the inset returns to 0. Without an inset the
+    /// bar is never touched. The field follows the navigation bar's margins,
+    /// not the search bar's own.
+    func applyTrailingInset() {
+        guard let bar = searchOwner?.navigationController?.navigationBar else { return }
+        var margins = bar.directionalLayoutMargins
+        if trailingInset > 0 {
+            if usualTrailingMargin == nil { usualTrailingMargin = margins.trailing }
+            margins.trailing = trailingInset
+        } else if let usual = usualTrailingMargin {
+            margins.trailing = usual
+            usualTrailingMargin = nil
+        } else {
+            return
+        }
+        bar.directionalLayoutMargins = margins
+        bar.setNeedsLayout()
     }
 
     /// The nearest view controller above this view that has a search controller.
