@@ -860,14 +860,16 @@ enum PlaybackEndFixtures {
     /// A validated original-file plan. Whether a load of it can reopen on
     /// the same route is set by the prepared plan's server features.
     static func plan(sessionId: String, durationSeconds: Double,
-                     canSeekAnywhere: Bool = true) -> PlaybackV3Plan {
+                     canSeekAnywhere: Bool = true,
+                     delivery: String = PlaybackProtocolV3.PlanDelivery.originalHTTP,
+                     selectedAudioIndex: Int = 0) -> PlaybackV3Plan {
         PlaybackV3Plan(
             nativeApiMajor: nil,
             protocolVersion: 3,
             planId: "plan:fixture",
             sessionId: sessionId,
             expiresAt: "2030-01-01T00:00:00Z",
-            delivery: PlaybackProtocolV3.PlanDelivery.originalHTTP,
+            delivery: delivery,
             planAttemptKey: "v3:fixture",
             stream: PlaybackV3Stream(
                 url: "/stream/\(sessionId)", protocol: "http_progressive", container: "mp4",
@@ -879,7 +881,8 @@ enum PlaybackEndFixtures {
                 canSeekAnywhere: canSeekAnywhere, seekRestoration: "player_position"
             ),
             selectedTracks: PlaybackV3SelectedTracks(
-                audio: PlaybackV3TrackIdentity(id: "file:42:audio:0", index: 0), subtitle: nil
+                audio: PlaybackV3TrackIdentity(id: "file:42:audio:\(selectedAudioIndex)", index: selectedAudioIndex),
+                subtitle: nil
             ),
             effectiveRecipe: PlaybackV3EffectiveRecipe(
                 videoCodec: "h264", audioCodec: "aac", width: 1_920, height: 1_080, frameRate: 23.976,

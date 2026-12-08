@@ -1744,35 +1744,26 @@ final class PlaybackProtocolV3Tests: XCTestCase {
             ]
         )
 
+        // Any delivery: with no engine tracks there's nothing else to list.
         let tracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
             vividTracks: [],
             plan: makePlan(selectedAudioIndex: 1),
             version: version
         )
 
-        XCTAssertEqual(tracks.map(\.trackId), [0, 1])
+        XCTAssertTrue(
+            ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
+                vividTracks: [], plan: makePlan(selectedAudioIndex: 1), version: version
+            )
+        )
+        XCTAssertEqual(tracks.map(\.trackId), [1, 2])
         XCTAssertEqual(tracks.map(\.ffIndex), [2, 5])
         XCTAssertEqual(tracks.map(\.srcId), [0, 1])
-        XCTAssertEqual(tracks.filter(\.isSelected).map(\.trackId), [1])
+        XCTAssertEqual(tracks.filter(\.isSelected).map(\.srcId), [1])
     }
 
     func testV3AudioPickerKeepsVividInventoryWhenAvailable() {
-        let vividTrack = PlayerTrack(
-            trackId: 7,
-            kind: .audio,
-            title: "Engine track",
-            lang: "en",
-            codec: "flac",
-            audioChannelCount: 2,
-            bitrate: nil,
-            isDefault: true,
-            isForced: false,
-            isHearingImpaired: false,
-            isExternal: false,
-            isSelected: true,
-            ffIndex: 7,
-            srcId: 0
-        )
+        let vividTrack = makeEngineAudio(id: 7, ordinal: 0, title: "Engine track", selected: true)
         let version = makeVersion(
             container: "mkv",
             videoCodec: "h264",
@@ -1788,6 +1779,231 @@ final class PlaybackProtocolV3Tests: XCTestCase {
             ),
             [vividTrack]
         )
+    }
+
+    /// Silo packages a transcode or remux with the plan's one audio stream
+    /// and no stream metadata, so the engine lists a single unnamed track.
+    /// The picker must still offer every track of the file, named as the
+    /// catalogue names them, with the plan's track ticked.
+    func testV3AudioPickerListsTheFilesTracksOnAPackagedPlan() {
+        let version = makeVersion(
+            container: "mkv",
+            videoCodec: "hevc",
+            audioCodec: "truehd",
+            audioTracks: [
+                makeAudio(index: 1, codec: "truehd", isDefault: true, language: "en", title: "Main", channels: 8),
+                makeAudio(index: 2, codec: "eac3", isDefault: false, language: "ja", untitled: true),
+                makeAudio(index: 3, codec: "aac", isDefault: false, language: "en", title: "Commentary", channels: 2),
+            ]
+        )
+        // What the engine reports for the packaged stream: one track whose
+        // id (1) is also the number of a catalogue row.
+        let rendition = makeEngineAudio(id: 1, ordinal: 0, title: nil, language: nil, codec: "aac", selected: true)
+
+        for delivery in ["server_transcode_hls", "server_remux_hls", "server_remux_progressive"] {
+            let plan = makePlan(delivery: delivery, selectedAudioIndex: 1)
+            XCTAssertTrue(
+                ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
+                    vividTracks: [rendition], plan: plan, version: version
+                ),
+                delivery
+            )
+            let tracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
+                vividTracks: [rendition],
+                plan: plan,
+                version: version
+            )
+            XCTAssertEqual(tracks.count, 3, delivery)
+            XCTAssertEqual(tracks.map(\.title), ["Main", nil, "Commentary"], delivery)
+            XCTAssertEqual(tracks.map(\.lang), ["en", "ja", "en"], delivery)
+            XCTAssertEqual(tracks.map(\.codec), ["truehd", "eac3", "aac"], delivery)
+            XCTAssertEqual(tracks.map(\.audioChannelCount), [8, 6, 2], delivery)
+            XCTAssertEqual(tracks.map(\.isDefault), [true, false, false], delivery)
+            // The ordinal a replan sends, and the source stream index.
+            XCTAssertEqual(tracks.map(\.srcId), [0, 1, 2], delivery)
+            XCTAssertEqual(tracks.map(\.ffIndex), [1, 2, 3], delivery)
+            // Distinct rows, with only the plan's track ticked: not the row
+            // that happens to share the engine track's id.
+            XCTAssertEqual(Set(tracks.map(\.id)).count, 3, delivery)
+            XCTAssertEqual(tracks.filter(\.isSelected).map(\.srcId), [1], delivery)
+            XCTAssertEqual(tracks.filter(\.isSelected).map(\.lang), ["ja"], delivery)
+        }
+    }
+
+    /// A file with one audio track still gets its catalogue name on a
+    /// packaged plan, where the engine's lone track has none ("Track 1").
+    func testV3AudioPickerNamesASingleTrackOnAPackagedPlan() {
+        let version = makeVersion(
+            container: "mkv",
+            videoCodec: "hevc",
+            audioCodec: "dts",
+            audioTracks: [makeAudio(index: 1, codec: "dts", isDefault: true, language: "fr", title: "VF")]
+        )
+        let rendition = makeEngineAudio(id: 1, ordinal: 0, title: nil, language: nil, codec: "aac", selected: true)
+
+        let tracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
+            vividTracks: [rendition],
+            plan: makePlan(delivery: "server_transcode_hls", selectedAudioIndex: 0),
+            version: version
+        )
+
+        XCTAssertEqual(tracks.map(\.primaryLabel), ["VF"])
+        XCTAssertEqual(tracks.map(\.isSelected), [true])
+    }
+
+    /// An untitled, untagged catalogue row is numbered from 1, as the detail
+    /// pages number it.
+    func testV3AudioPickerNumbersUnnamedCatalogueRowsFromOne() {
+        let version = makeVersion(
+            container: "mkv",
+            videoCodec: "h264",
+            audioCodec: "aac",
+            audioTracks: [
+                makeAudio(index: 1, codec: "aac", isDefault: true, language: nil, untitled: true),
+                makeAudio(index: 2, codec: "aac", isDefault: false, language: "und", title: " "),
+            ]
+        )
+
+        let tracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
+            vividTracks: [],
+            plan: makePlan(delivery: "server_transcode_hls", selectedAudioIndex: 0),
+            version: version
+        )
+
+        XCTAssertEqual(tracks.map(\.trackId), [1, 2])
+        XCTAssertEqual(tracks.map(\.srcId), [0, 1])
+        // `primaryLabel` names an untitled, untagged row after its `trackId`,
+        // so the file's first track reads "Track 1", not "Track 0". The
+        // number is checked rather than the whole label, which is translated.
+        XCTAssertNil(tracks[0].normalizedTitle)
+        XCTAssertNil(tracks[1].normalizedLanguageCode)
+        XCTAssertTrue(tracks[0].primaryLabel.contains("1"), tracks[0].primaryLabel)
+        XCTAssertFalse(tracks[0].primaryLabel.contains("0"), tracks[0].primaryLabel)
+        XCTAssertTrue(tracks[1].primaryLabel.contains("2"), tracks[1].primaryLabel)
+    }
+
+    /// `original_http` hands the engine the whole file, so its own list is
+    /// the truth even when the catalogue disagrees about the count.
+    func testV3AudioPickerKeepsTheEnginesTracksOnDirectPlay() {
+        let engineTracks = [
+            makeEngineAudio(id: 1, ordinal: 0, title: "English", selected: false),
+            makeEngineAudio(id: 2, ordinal: 1, title: "Japanese", language: "jpn", selected: true),
+            makeEngineAudio(id: 3, ordinal: 2, title: "Commentary", selected: false),
+        ]
+        for catalogueCount in [1, 3, 4] {
+            let version = makeVersion(
+                container: "mkv",
+                videoCodec: "h264",
+                audioCodec: "eac3",
+                audioTracks: (0..<catalogueCount).map { makeAudio(index: $0 + 1, codec: "eac3", isDefault: $0 == 0) }
+            )
+            let plan = makePlan(delivery: "original_http", selectedAudioIndex: 1)
+            XCTAssertFalse(
+                ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
+                    vividTracks: engineTracks, plan: plan, version: version
+                )
+            )
+            XCTAssertEqual(
+                ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: engineTracks, plan: plan, version: version),
+                engineTracks
+            )
+        }
+    }
+
+    /// Emby, Jellyfin and downloads have no Silo plan: the engine's tracks
+    /// are listed untouched, a transcode's single track included.
+    func testAudioPickerWithoutAPlanIsTheEnginesTracks() {
+        let version = makeVersion(
+            container: "mkv",
+            videoCodec: "h264",
+            audioCodec: "eac3",
+            audioTracks: [
+                makeAudio(index: 1, codec: "eac3", isDefault: true),
+                makeAudio(index: 2, codec: "aac", isDefault: false),
+            ]
+        )
+        let rendition = makeEngineAudio(id: 1, ordinal: 0, title: nil, language: nil, codec: "aac", selected: true)
+
+        XCTAssertFalse(
+            ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(vividTracks: [rendition], plan: nil, version: version)
+        )
+        XCTAssertEqual(
+            ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: [rendition], plan: nil, version: version),
+            [rendition]
+        )
+        XCTAssertFalse(
+            ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(vividTracks: [], plan: nil, version: version)
+        )
+        XCTAssertEqual(
+            ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: [], plan: nil, version: version),
+            []
+        )
+        // A plan with no version to read has nothing to stand in.
+        let plan = makePlan(delivery: "server_transcode_hls", selectedAudioIndex: 0)
+        XCTAssertEqual(
+            ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: [rendition], plan: plan, version: nil),
+            [rendition]
+        )
+    }
+
+    /// The catalogue stands in for the engine's list only when it can: it
+    /// must list some audio, and describe the file the plan plays.
+    func testV3AudioPickerKeepsTheEnginesTrackWhenTheCatalogueCannotStandIn() {
+        let rendition = makeEngineAudio(id: 1, ordinal: 0, title: nil, language: nil, codec: "aac", selected: true)
+        let plan = makePlan(delivery: "server_transcode_hls", selectedAudioIndex: 0)
+
+        for audioTracks in [nil, []] as [[AudioTrack]?] {
+            let silent = makeVersion(container: "mkv", videoCodec: "h264", audioCodec: "aac", audioTracks: audioTracks)
+            XCTAssertEqual(
+                ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: [rendition], plan: plan, version: silent),
+                [rendition]
+            )
+            // Nothing from either side is an empty engine list, not
+            // catalogue rows.
+            XCTAssertFalse(
+                ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(vividTracks: [], plan: plan, version: silent)
+            )
+        }
+
+        // `makePlan` plays file 42.
+        let otherFile = FileVersion(
+            fileId: 43, fileName: "other.mkv", resolution: "1920x1080", codecVideo: "h264",
+            codecAudio: "eac3", hdr: false, container: "mkv", fileSize: 1_000, duration: 120,
+            bitrate: 8_000_000, videoTracks: nil,
+            audioTracks: [
+                makeAudio(index: 1, codec: "eac3", isDefault: true),
+                makeAudio(index: 2, codec: "aac", isDefault: false),
+            ],
+            subtitleTracks: nil, chapters: nil
+        )
+        XCTAssertEqual(
+            ApplePlaybackV3PlanAdapter.audioPickerTracks(vividTracks: [rendition], plan: plan, version: otherFile),
+            [rendition]
+        )
+    }
+
+    /// A plan naming a track the file doesn't have ticks nothing, rather
+    /// than a row that isn't playing.
+    func testV3AudioPickerTicksNothingForAnOrdinalTheFileLacks() {
+        let version = makeVersion(
+            container: "mkv",
+            videoCodec: "h264",
+            audioCodec: "eac3",
+            audioTracks: [
+                makeAudio(index: 1, codec: "eac3", isDefault: true),
+                makeAudio(index: 2, codec: "aac", isDefault: false),
+            ]
+        )
+        let rendition = makeEngineAudio(id: 1, ordinal: 0, title: nil, language: nil, codec: "aac", selected: true)
+
+        let tracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
+            vividTracks: [rendition],
+            plan: makePlan(delivery: "server_transcode_hls", selectedAudioIndex: 5),
+            version: version
+        )
+
+        XCTAssertEqual(tracks.count, 2)
+        XCTAssertTrue(tracks.filter(\.isSelected).isEmpty)
     }
 
     /// `convert` mounts an artifact exactly like `render` does, so every gate
@@ -2285,19 +2501,50 @@ final class PlaybackProtocolV3Tests: XCTestCase {
     private func makeAudio(
         index: Int,
         codec: String,
-        isDefault: Bool
+        isDefault: Bool,
+        language: String? = "en",
+        title: String? = nil,
+        untitled: Bool = false,
+        channels: Int = 6
     ) -> AudioTrack {
         AudioTrack(
             index: index,
             codec: codec,
-            channels: 6,
-            channelLayout: "5.1",
+            channels: channels,
+            channelLayout: channels == 6 ? "5.1" : nil,
             bitrate: 640_000,
             sampleRate: 48_000,
-            language: "en",
-            title: codec.uppercased(),
+            language: language,
+            title: untitled ? nil : (title ?? codec.uppercased()),
             embeddedTitle: nil,
             isDefault: isDefault
+        )
+    }
+
+    /// An audio track as the engine publishes it.
+    private func makeEngineAudio(
+        id: Int64,
+        ordinal: Int,
+        title: String?,
+        language: String? = "en",
+        codec: String = "flac",
+        selected: Bool
+    ) -> PlayerTrack {
+        PlayerTrack(
+            trackId: id,
+            kind: .audio,
+            title: title,
+            lang: language,
+            codec: codec,
+            audioChannelCount: 2,
+            bitrate: nil,
+            isDefault: ordinal == 0,
+            isForced: false,
+            isHearingImpaired: false,
+            isExternal: false,
+            isSelected: selected,
+            ffIndex: Int(id),
+            srcId: ordinal
         )
     }
 

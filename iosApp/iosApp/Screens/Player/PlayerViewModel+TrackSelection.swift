@@ -110,7 +110,9 @@ extension PlayerViewModel {
 
     /// The catalogue ordinal of the engine's selected audio track. It counts
     /// only when the engine's list lines up with the catalogue's, since a
-    /// transcode can carry fewer audio tracks than the file.
+    /// transcode can carry fewer audio tracks than the file. On a packaged
+    /// Silo plan the picker lists the catalogue's own rows, which always line
+    /// up, so this is the ticked row's ordinal.
     var engineCatalogAudioOrdinal: Int? {
         guard let selected = audioTracks.first(where: { $0.trackId == selectedAudioId }),
               audioTracks.count == (currentSelectedVersion?.audioTracks?.count ?? 0) else {
