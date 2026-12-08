@@ -729,7 +729,7 @@ Emby continues through its separate adapter.
 Native v2 playback uses the server's installation identity and sequenced progress contract.
 Its session-scoped stream references are retained, while account credentials remain request headers.
 An AirPlay video receiver can't send headers, so on iPhone and iPad Vivid starts a separate native v2 playback attempt for it without header-authenticated media and hands it a URL carrying the `st` reference, never the account token; Jellyfin and Emby receiver URLs carry the account's access token instead (see [AirPlay video](playback/architecture.md#airplay-video)).
-Vivid asks for proxy media origins (`authorized_media_origins_v1`) whenever the server advertises them, on native v2 as on v1.
+Vivid asks for proxy media origins (`authorized_media_origins_v1`) on its own playback starts when the server advertises them, on native v2 as on v1, except for an AirPlay receiver attempt and on a server whose proxy already failed on this device (see below).
 Without that feature a header-authenticated attempt can't use a proxy node, so a server whose routing sends remux or transcode egress only through a proxy would have no route for Vivid.
 A plan's stream URL is then either a relative `/api/v2/` path on the API origin, as before, or an absolute `/stream/v3/{session}` URL on a proxy origin, with `/master.m3u8` for HLS and `/segment/{name}` inside its playlists.
 Vivid accepts a proxy URL only for the attempt's own session, with no query other than `seek`, and only over https unless the API server itself is plain http.

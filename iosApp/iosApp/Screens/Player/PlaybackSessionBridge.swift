@@ -2312,10 +2312,10 @@ extension PlaybackSessionBridge {
         return isAbsoluteHTTPStreamURL(streamURL)
     }
 
-    /// Silo hands out an absolute stream URL only for a proxy origin.
     /// Silo's terminal reason when its routing policy leaves no route.
     static let routingPolicyUnsatisfiedReason = "routing_policy_unsatisfied"
 
+    /// Silo hands out an absolute stream URL only for a proxy origin.
     static func isAbsoluteHTTPStreamURL(_ streamURL: String) -> Bool {
         let url = streamURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return url.hasPrefix("https://") || url.hasPrefix("http://")
