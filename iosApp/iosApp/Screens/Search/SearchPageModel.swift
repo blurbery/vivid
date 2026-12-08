@@ -141,6 +141,9 @@ final class SearchViewModel {
             return
         }
         if !isReset && !hasMore { return }
+        // A next page continues the results on screen. While a new query
+        // waits out the debounce, those results' offset doesn't apply to it.
+        if !isReset && text != searchedQuery { return }
         if isReset { generation += 1 }
         let token = generation
         let offset = isReset ? 0 : nextOffset
