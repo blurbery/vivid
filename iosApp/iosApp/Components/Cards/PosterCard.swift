@@ -20,8 +20,8 @@ extension View {
 }
 
 /// A poster with its title and year below. On iPhone and iPad a card with a
-/// content id opens item detail itself; on Apple TV selecting it calls
-/// `action`.
+/// content id opens item detail itself, so it can zoom from the poster, and
+/// calls `onOpen` first; on Apple TV selecting it calls `action`.
 struct MediaCard: View {
     let title: String
     let posterUrl: String
@@ -43,6 +43,9 @@ struct MediaCard: View {
     let cardWidthOverride: CGFloat?
     let episodeAccessibilityLabel: String?
     let onUserStateChanged: ((MediaItemUserState) -> Void)?
+    /// iPhone and iPad: runs as a card with a content id opens item detail
+    /// itself, where `action` isn't called.
+    let onOpen: (() -> Void)?
 
     @State private var watchedOverride: Bool?
     @State private var favoriteOverride: Bool?
@@ -81,7 +84,8 @@ struct MediaCard: View {
         onSetWatched: ((Bool) async -> Bool)? = nil,
         cardWidthOverride: CGFloat? = nil,
         episodeAccessibilityLabel: String? = nil,
-        onUserStateChanged: ((MediaItemUserState) -> Void)? = nil
+        onUserStateChanged: ((MediaItemUserState) -> Void)? = nil,
+        onOpen: (() -> Void)? = nil
     ) {
         self.title = title
         self.posterUrl = posterUrl
@@ -101,6 +105,7 @@ struct MediaCard: View {
         self.cardWidthOverride = cardWidthOverride
         self.episodeAccessibilityLabel = episodeAccessibilityLabel
         self.onUserStateChanged = onUserStateChanged
+        self.onOpen = onOpen
     }
 
     // MARK: State
@@ -278,6 +283,7 @@ struct MediaCard: View {
             action()
             return
         }
+        onOpen?()
         router.pendingZoomSourceID = zoomSourceID
         router.presentItemDetail(contentId: contentId, browseSource: browseSource)
     }

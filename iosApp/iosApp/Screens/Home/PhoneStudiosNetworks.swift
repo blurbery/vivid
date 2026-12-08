@@ -93,7 +93,6 @@ struct PhoneStudioNetworkPage: View {
                             isLoading: false,
                             hasMore: false,
                             forcesThreeColumnsOnPhone: true,
-                            onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                             onLoadMore: {}
                         )
                         .padding(.horizontal, VividTheme.padding)

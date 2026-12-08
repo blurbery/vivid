@@ -172,7 +172,7 @@ struct SearchView: View {
                 isLoading: model.isSearching,
                 hasMore: model.hasMore,
                 forcesThreeColumnsOnPhone: true,
-                onItemTap: open,
+                onItemOpen: { _ in rememberSearch(model.searchedQuery) },
                 onLoadMore: loadMore
             )
             #else
