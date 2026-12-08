@@ -250,7 +250,7 @@ They can't be a secondary subtitle, and an authored ASS track's font bundle isn'
 Silo reads an embedded track out of the media file when its file is first asked for, so the fetch can be slow, refused while the server is busy, or cut off partway.
 A `503` is asked once more after its `Retry-After` (ten seconds at most, two when it names none), for every server's subtitle files.
 When one of Silo's fetched-on-demand files still can't be loaded, the player forgets it: subtitles go off, the "Couldn't show subtitles" notice shows if it was the subtitle on screen, the row is offered again and picking it fetches it again.
-Nothing fetches it again by itself until the viewer picks it or Auto runs again after an audio switch or a Subtitles settings change.
+Nothing fetches it again by itself until the viewer picks it or Auto runs again after an audio switch, a Subtitles settings change or a replacement load such as a quality change, renewal or replan.
 Emby and Jellyfin files, a download's files and OpenSubtitles files are added with the load and stay listed when one fails, as before.
 The file's PGS, VobSub and DVB tracks stay unlisted on these plans: Silo serves PGS only as a `.sup` file, which Vivid can't draw from a file, and the others only by burning them into a transcode, which Vivid doesn't request on Silo.
 So a bitmap track picked while the stored file plays is dropped when playback moves to a server stream (a lower quality, a replan to another route), and subtitles stay off there.
