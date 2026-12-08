@@ -611,7 +611,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
-  In portrait the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
+  In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
+  The field keeps that inset when widgets push the X further down.
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
