@@ -57,7 +57,9 @@ final class AuthService: @unchecked Sendable {
             let typedKey = ServerRegistry.comparisonKey(for: url)
             for other in saved?.addresses ?? [] where ServerRegistry.comparisonKey(for: other) != typedKey {
                 try Task.checkCancellation()
-                if let found = try? await probeServer(at: other, provider: provider, savedID: saved?.id) { return found }
+                // Only an address that answers as this same server.
+                guard let saved, await ServerRouteCoordinator.shared.answersAsSameServer(other, entry: saved) else { continue }
+                if let found = try? await probeServer(at: other, provider: provider, savedID: saved.id) { return found }
             }
             throw error
         }

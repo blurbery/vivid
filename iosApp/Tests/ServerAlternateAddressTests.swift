@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A saved server's extra addresses: how they're saved and merged, which one
 /// requests use, and how saved URLs follow the address in use.
@@ -329,6 +333,27 @@ final class ServerAlternateAddressTests: XCTestCase {
         XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(older, than: listed))
         XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(stripped, than: listed))
         XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(listed, than: listed))
+    }
+
+    func testAPasswordOnlyGoesToAnAddressAnsweringAsTheSameServer() async {
+        let local = self.local, vpn = self.vpn
+        let coordinator = makeCoordinator(makeRegistry().0) { address in
+            switch address {
+            case local: return .answered(remoteServerID: "abc")
+            case vpn: return .answered(remoteServerID: "other")
+            default: return .answered(remoteServerID: nil)
+            }
+        }
+        let known = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast, remoteServerID: "abc")
+        let unknown = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast)
+        let sameServer = await coordinator.answersAsSameServer(local, entry: known)
+        let otherServer = await coordinator.answersAsSameServer(vpn, entry: known)
+        let noIdentity = await coordinator.answersAsSameServer("http://10.0.0.9", entry: known)
+        let neverReported = await coordinator.answersAsSameServer("http://10.0.0.9", entry: unknown)
+        XCTAssertTrue(sameServer)
+        XCTAssertFalse(otherServer)
+        XCTAssertFalse(noIdentity)
+        XCTAssertTrue(neverReported)
     }
 
     // MARK: - Helpers

@@ -37,7 +37,22 @@ enum ServerAddressProbe {
         case transportFailure
     }
 
+    /// The whole check, however many requests it makes, ends after
+    /// `timeout` seconds.
     static func check(_ address: String, provider: MediaServerProvider) async -> ServerAddressAnswer {
+        await withTaskGroup(of: ServerAddressAnswer?.self) { group in
+            group.addTask { await checkWithoutDeadline(address, provider: provider) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? .unreachable
+        }
+    }
+
+    private static func checkWithoutDeadline(_ address: String, provider: MediaServerProvider) async -> ServerAddressAnswer {
         switch provider {
         case .silo:
             // Silo reports a stable `server_id` at every address. A server
@@ -190,7 +205,7 @@ final class ServerRouteCoordinator {
     private let registry: ServerRegistry
     private let probe: @Sendable (String, MediaServerProvider) async -> ServerAddressAnswer
     private let addressesChanged: @MainActor (String) -> Void
-    private var isChecking = false
+    private var runningCheck: Task<Void, Never>?
     private var needsRecheck = false
     private var scheduledCheck: Task<Void, Never>?
     private var inactiveRefresh: Task<Void, Never>?
@@ -205,6 +220,16 @@ final class ServerRouteCoordinator {
     }
 
     // MARK: - Choosing an address
+
+    /// Whether `address` answers as `entry`'s server: with the saved
+    /// identity when one is known, or at all for a server that has never
+    /// reported one. Used before credentials go to another of its addresses.
+    func answersAsSameServer(_ address: String, entry: ServerEntry) async -> Bool {
+        let answer = await probe(address, MediaServerProvider.forServerID(entry.id))
+        guard case .answered(let reported) = answer else { return false }
+        guard let expected = entry.remoteServerID else { return true }
+        return reported == expected
+    }
 
     /// Checks `entry`'s addresses together and returns the one to use, or nil
     /// when none answered as this server. It also saves the identity the
@@ -259,12 +284,21 @@ final class ServerRouteCoordinator {
     /// the device is offline. Checks run one at a time; one asked for while
     /// another runs happens straight after it.
     func checkActiveServer(mode: Mode) async {
-        guard !isChecking else {
+        // A check asked for while another runs waits for it (suspending, so
+        // the running one can finish) and leaves a recheck for the loop in
+        // `scheduleActiveServerCheck`.
+        if let running = runningCheck {
             needsRecheck = true
+            await running.value
             return
         }
-        isChecking = true
-        defer { isChecking = false }
+        let check = Task { await self.performActiveServerCheck(mode: mode) }
+        runningCheck = check
+        await check.value
+        runningCheck = nil
+    }
+
+    private func performActiveServerCheck(mode: Mode) async {
         guard let entry = registry.activeServer, entry.addresses.count > 1,
               ConnectionMonitor.shared.isDeviceOnline else { return }
         let current = registry.activeServerRoute
@@ -360,14 +394,13 @@ final class ServerRouteCoordinator {
         }
     }
 
+    /// Returns when `task` finishes or `limit` passes, whichever is first;
+    /// the task carries on either way.
     private static func waitAtMost(_ limit: Duration, for task: Task<Void, Never>) async {
-        let timer = Task { try? await Task.sleep(for: limit) }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await task.value }
-            group.addTask { await timer.value }
-            await group.next()
-            timer.cancel()
-            group.cancelAll()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resume = ResumeOnce(continuation)
+            Task { await task.value; resume.resume() }
+            Task { try? await Task.sleep(for: limit); resume.resume() }
         }
     }
 
@@ -455,5 +488,23 @@ final class ServerRouteCoordinator {
             await registry.useAddress(chosen, forServerID: id)
         }
         return true
+    }
+}
+
+/// Resumes a continuation once, from whichever caller comes first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume() {
+        let pending = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume()
     }
 }

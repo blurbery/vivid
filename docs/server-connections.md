@@ -229,17 +229,19 @@ Only addresses that answer can be added, so add a home network address while at 
 Signing in works from any of a server's addresses.
 Typing an extra address in Add Server, Add Profile or a profile's sign-in page signs in to the saved server it belongs to, which keeps its main address and profiles, rather than adding a second server.
 A password sign-in to a server with more than one address starts at the address that answers on this device (or the extra address typed), and when an address can't be reached it tries the server's others before showing an error.
-Only an unreachable address moves it on: a wrong password or any other answer from the server ends the sign-in there, so a password is never sent again to a server that already answered.
+The password goes to another address only once that address answers as the same server.
+A failed connection, a timeout or a proxy reporting the server down (HTTP 502, 503, 504, 520 to 524 or 530) moves it on; a wrong password or any other answer from the server ends the sign-in there.
 Checking a typed main address that can't be reached also tries the server's other addresses, so an Apple TV that can't reach the main address still finds the server at home.
 Requests then carry on at the address the sign-in used.
 
 Each device keeps its own choice of address, which isn't synced.
-At launch, when a saved profile is opened or signed in to, and when a signed-out profile's sign-in page opens, Vivid checks every address at once and uses the first that answers as the same server.
+At launch, when a saved profile on another server is opened or signed in to, and when a signed-out profile's sign-in page opens, Vivid checks every address at once and uses the first that answers as the same server.
 Launch and opening a profile wait at most three seconds for that; without an answer they go ahead with the address used last, and the check finishes in the background.
+Opening or signing in to a profile on the server already in use keeps the address in use while it answers, as below.
 After that Vivid keeps the address in use for as long as it answers.
 When a request can't reach the server, when the device moves to another kind of network (for example from Wi-Fi to cellular) or when Vivid returns from the background, it asks the address in use again, and only checks the others when it doesn't answer.
 At launch and on returning from the background it also checks the other saved servers with more than one address, so their profile pictures and searches across profiles use an address that answers.
-Each address gets five seconds, and a Silo address that can't be reached at all isn't asked twice.
+Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks run one at a time, and one asked for while another runs follows straight after it.
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.

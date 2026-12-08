@@ -667,9 +667,10 @@ final class TVSavedAccountStore {
     /// Signs in with a username and password. For a saved server with more
     /// than one address it starts at the address that answers here (or the
     /// one typed, when that's an extra address), and when an address can't
-    /// be reached it tries the server's others before giving up. A wrong
-    /// password or any answer from the server ends it at once, so no
-    /// password is sent twice to a server that answered.
+    /// be reached it tries the server's others, each only once it answers
+    /// as this same server. A wrong password or any other answer from the
+    /// server ends it there; only failures that count as unreachable (no
+    /// connection, a timeout, or a proxy reporting the server down) move on.
     private func signInTryingEachAddress(
         typed: String, saved: ServerEntry?, provider: MediaServerProvider, username: String, password: String
     ) async throws -> (VerifiedServerLogin, String) {
@@ -683,8 +684,15 @@ final class TVSavedAccountStore {
         let order = [first] + (ServerRegistry.shared.entry(with: saved.id) ?? saved).addresses
             .filter { ServerRegistry.comparisonKey(for: $0) != firstKey }
         var lastError: Error = HTTPError.serverUrlNotConfigured
-        for address in order {
+        for (index, address) in order.enumerated() {
             try Task.checkCancellation()
+            // Before the password goes to another address, that address
+            // must answer as this same server: something else could be
+            // answering at a local name on another network.
+            if index > 0 {
+                let latest = ServerRegistry.shared.entry(with: saved.id) ?? saved
+                guard await ServerRouteCoordinator.shared.answersAsSameServer(address, entry: latest) else { continue }
+            }
             do {
                 return (try await .signIn(serverURL: address, provider: provider, username: username, password: password), address)
             } catch {
