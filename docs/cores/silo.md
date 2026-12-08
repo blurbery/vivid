@@ -38,8 +38,10 @@ On iPhone and iPad, Vivid opens that approval page in the system browser sheet (
 Closing the sheet doesn't end the sign-in: the code and the address stay on screen for approving from another device, with a button to open the page again.
 Vivid closes the sheet itself once the code is approved, cancelled or replaced.
 
-Vivid polls as often as the server asks (`interval`, then each reply's `poll_after`) until the request's `expires_at`, and follows a later `expires_at` when a pending reply gives one, measured against the server's clock rather than the device's.
-A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting, and rate limiting doubles the wait between polls, up to 30 seconds.
+Vivid polls as often as the server asks (`interval`, then each reply's `poll_after`), but never more than once a second, until the request's `expires_at`, and follows a later `expires_at` when a pending reply gives one, measured against the server's clock rather than the device's.
+A wait longer than the time left ends at the expiry, so one last poll still happens.
+A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting.
+Rate limiting doubles the wait between polls, up to 30 seconds, and never shortens a slower pace the server asked for.
 Silo hands the tokens over once, on the poll that reports `approved`, so Vivid saves the session from that reply, exactly as it saves a password sign-in.
 The first sign-in then enters the account's viewing profile, or asks which one when there are several.
 Sign In and Update Login keep the card's profile and refuse an approval from a different Silo account, and a signed-out household member's card can sign in again this way.
