@@ -462,6 +462,40 @@ final class SiloDeviceSignInTests: XCTestCase {
         }
     }
 
+    func testAnAbandonedSessionIsSignedOutOnceAnAccountSwitchLetsItThrough() async {
+        // The first two tries meet the closed gate; the third is sent.
+        let tries = Script()
+        let sent = expectation(description: "The sign-out is sent")
+        let waits = expectation(description: "It waits for the gate before each new try")
+        waits.expectedFulfillmentCount = 2
+        await SiloDeviceSignIn.signOutAbandoned(untilOpen: { waits.fulfill() }) {
+            tries.signOut("access")
+            guard tries.signOuts.count == 3 else { return false }
+            sent.fulfill()
+            return true
+        }
+        await fulfillment(of: [waits, sent], timeout: 10)
+        XCTAssertEqual(tries.signOuts.count, 3)
+
+        // A gate that never opens is given up on.
+        let refused = Script()
+        let gaveUp = expectation(description: "The last try")
+        await SiloDeviceSignIn.signOutAbandoned(attempts: 3, untilOpen: {}) {
+            refused.signOut("access")
+            if refused.signOuts.count == 3 { gaveUp.fulfill() }
+            return false
+        }
+        await fulfillment(of: [gaveUp], timeout: 10)
+        XCTAssertEqual(refused.signOuts.count, 3)
+    }
+
+    func testSignInRepliesAreNeverLoggedWhenTheyDoNotDecode() {
+        for path in ["/api/v1/auth/device/start", "/api/v1/auth/device/poll", "/api/v1/auth/login", "/api/v1/auth/refresh"] {
+            XCTAssertFalse(HTTPClient.logsResponseBody(for: path), path)
+        }
+        XCTAssertTrue(HTTPClient.logsResponseBody(for: "/api/v1/items/42"))
+    }
+
     @MainActor
     func testASavedSessionIsLeftSignedIn() async throws {
         let script = Script([.success(try approved())])

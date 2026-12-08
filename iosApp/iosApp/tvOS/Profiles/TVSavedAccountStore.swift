@@ -561,6 +561,8 @@ final class TVSavedAccountStore {
         guard !busy else { return false }
         busy = true; error = nil
         defer { busy = false; Task { await captureCurrent() } }
+        // A device sign-in's session written to a card before it is active.
+        var unfinished: (id: String, previous: TVSavedAccountSession?, accessToken: String)?
         do {
             let normalized = ServerRegistry.shared.normalizedUserAddress(serverURL)
             guard let url = URL(string: normalized), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -637,10 +639,13 @@ final class TVSavedAccountStore {
             let pairing = existing?.profile.flatMap { $0.hasPin ? nil : $0 }
             let saved = TVSavedAccountSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
                                               profile: pairing, profileToken: nil, nativeUserID: nativeUserID)
+            let previous = session(accountID)
             try saveSession(saved, id: accountID)
-            keptAccessToken = login.accessToken
+            if siloDeviceSignIn != nil { unfinished = (accountID, previous, login.accessToken) }
             try saveServer()
             try await AuthService.shared.restoreTVAccount(saved, serverID: serverID, accountID: userID)
+            unfinished = nil
+            keptAccessToken = login.accessToken
             if let index = accountIndex(accountID) { accounts[index] = account } else { accounts.append(account) }
             activeID = accountID
             markAccountChanged(accountID)
@@ -649,6 +654,16 @@ final class TVSavedAccountStore {
             await finishLogin(router: router, prepareHome: true)
             return true
         } catch {
+            // The approved session never became the active one. The card
+            // gets its earlier session back, so nothing holds the new one
+            // and the caller signs it out; otherwise the active session,
+            // saved again after this, would replace it and leave it live
+            // with no owner. If the card can't be put back, it keeps it.
+            if let unfinished {
+                let restored = unfinished.previous.map { (try? saveSession($0, id: unfinished.id)) != nil }
+                    ?? keychain.delete(sessionKey(unfinished.id))
+                if !restored { keptAccessToken = unfinished.accessToken }
+            }
             if quickConnect != nil {
                 self.error = String(localized: "Couldn’t finish signing in with Quick Connect. Please try again.")
             } else if embyConnect != nil {

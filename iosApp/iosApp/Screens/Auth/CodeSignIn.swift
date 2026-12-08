@@ -238,7 +238,11 @@ final class CodeSignIn {
                                sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                                complete: @escaping @MainActor (LoginResponse) async -> SiloDeviceSignIn.Completion) {
         let transport = transport ?? .server(serverURL)
-        let signOut = signOut ?? { await HTTPClient.shared.logoutSession(serverURL: serverURL, accessToken: $0) }
+        let signOut = signOut ?? { accessToken in
+            await SiloDeviceSignIn.signOutAbandoned {
+                await HTTPClient.shared.logoutSession(serverURL: serverURL, accessToken: accessToken)
+            }
+        }
         let save: @MainActor (LoginResponse) async -> String? = { login in
             switch await complete(login) {
             case .signedIn:

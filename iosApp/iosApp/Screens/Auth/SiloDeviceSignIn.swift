@@ -208,6 +208,27 @@ enum SiloDeviceSignIn {
     }
 
     /// The server's pace, but never more than once a second.
+    /// Signs out a session nobody will use, best effort. `send` answers
+    /// false when an account switch kept the request from going out; it is
+    /// then asked again in the background, each time once `untilOpen`
+    /// returns, so the session isn't left live because of bad timing.
+    static func signOutAbandoned(
+        attempts: Int = 5,
+        untilOpen: @escaping @Sendable () async -> Void = {
+            _ = await HTTPClient.shared.waitForRequestDispatchOpen()
+            try? await Task.sleep(for: .seconds(1))
+        },
+        send: @escaping @Sendable () async -> Bool
+    ) async {
+        if await send() { return }
+        Task {
+            for _ in 1..<max(attempts, 1) {
+                await untilOpen()
+                if await send() { return }
+            }
+        }
+    }
+
     private static func pollInterval(_ seconds: Int) -> Int { max(seconds, 1) }
 
     /// A failure that says nothing about the request: no connection, a

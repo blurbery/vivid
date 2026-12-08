@@ -287,14 +287,22 @@ actor HTTPClient {
         return result.valid ? result.profileToken : nil
     }
 
-    /// Ends a session other than the active one, best effort.
-    func logoutSession(serverURL: String, accessToken: String) async {
-        guard let revision = try? captureRequestDispatchRevision(),
-              var request = try? buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
+    /// Ends a session other than the active one, best effort. False when an
+    /// account switch had the gate closed, so the request was never sent or
+    /// was cancelled on its way: asking again once the gate opens can work.
+    @discardableResult
+    func logoutSession(serverURL: String, accessToken: String) async -> Bool {
+        guard let revision = try? captureRequestDispatchRevision() else { return false }
+        guard var request = try? buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
                                               path: "/api/v1/auth/logout", query: [:], body: nil)
-        else { return }
+        else { return true }
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        _ = try? await perform(request: request, dispatchRevision: revision, reportReachability: false)
+        do {
+            _ = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
+        } catch HTTPError.requestIdentityChanged {
+            return false
+        } catch {}
+        return true
     }
 
     /// Reads a Silo route for a saved profile other than the active one,
@@ -1942,11 +1950,20 @@ extension HTTPClient {
         #endif
     }
 
+    /// Whether a reply that failed to decode may have its first bytes logged.
+    /// Sign-in replies hold tokens and a device sign-in's secret code, which
+    /// never reach a log, so those keep only the shape of the failure.
+    static func logsResponseBody(for path: String) -> Bool {
+        !path.contains("/auth/")
+    }
+
     /// Logs a decoding failure: the endpoint, the `DecodingError` case with
     /// the path where it failed, and the start of the body at private level,
     /// for a developer's own Console.
     private static func logDecodingFailure(type: String, path: String, error: Error, data: Data) {
-        let bodyPreview = String(data: data.prefix(1024), encoding: .utf8) ?? "<non-utf8 body>"
+        let bodyPreview = logsResponseBody(for: path)
+            ? String(data: data.prefix(1024), encoding: .utf8) ?? "<non-utf8 body>"
+            : "<withheld>"
         var detail = "decode(\(type)) failed at \(path): "
         if let decodingError = error as? DecodingError {
             // The same path as the diagnostics line, so the two always agree.
