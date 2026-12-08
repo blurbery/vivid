@@ -703,16 +703,26 @@ final class StudiosNetworksStore {
             let titles = self.titlesRead.values.reduce(0, +).formatted()
             self.progressText = String(localized: "Reading your library… \(titles) titles", comment: "Studios & Networks first-load progress. The count is already formatted, e.g. 1,234")
         }
-        async let movies: Void = Self.readLibrary(.movie, into: building, report: report)
-        async let series: Void = Self.readLibrary(.series, into: building, report: report)
-        _ = try await (movies, series)
-        // A read that stopped at the page limit isn't the whole library, so
-        // it stays where it is rather than being saved as complete.
-        guard building.progress(.movie)?.isDone == true, building.progress(.series)?.isDone == true else {
-            throw CocoaError(.fileReadTooLarge)
+        do {
+            async let movies: Void = Self.readLibrary(.movie, into: building, report: report)
+            async let series: Void = Self.readLibrary(.series, into: building, report: report)
+            _ = try await (movies, series)
+            // A read that stopped at the page limit isn't the whole library, so
+            // it stays where it is rather than being saved as complete.
+            guard building.progress(.movie)?.isDone == true, building.progress(.series)?.isDone == true else {
+                throw CocoaError(.fileReadTooLarge)
+            }
+        } catch {
+            // Closing commits the pages read so far for the next read to carry
+            // on from, so it runs off the main actor.
+            await Task.detached(priority: .utility) { building.close() }.value
+            throw error
         }
         try await Task.detached(priority: .utility) {
             try building.setMeta("savedAt", value: String(Date().timeIntervalSince1970))
+            // Commits the last batch of pages, so a write that fails here
+            // never puts a short file in place of the saved one.
+            try building.commit()
             building.close()
             try Self.replaceDatabase(at: libraryURL, with: buildingURL)
         }.value
