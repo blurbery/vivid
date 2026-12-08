@@ -75,10 +75,7 @@ final class LucidSubtitleInventory {
             try Task.checkCancellation()
             guard prepared.selectedVersion.fileId == context.fileID,
                   self.key(context.contentID, context.fileID) == key else { throw OpenSubtitlesError.context }
-            guard let request = await streamRequest(bridge: bridge, prepared: prepared) else {
-                throw OpenSubtitlesError.context
-            }
-            let tracks = try await LucidSubtitleProbe.read(request)
+            let tracks = try await readTracks(bridge: bridge, prepared: prepared)
             await retire(bridge)
             try Task.checkCancellation()
             // The profile or server may have changed while the file was read.
@@ -88,6 +85,29 @@ final class LucidSubtitleInventory {
         } catch {
             await retire(bridge)
             throw error
+        }
+    }
+
+    /// Reads the prepared file's tracks. A file Silo served from a proxy
+    /// origin that won't open is asked for once more, as the player would,
+    /// and Silo answers with the same plan through its own origin.
+    private func readTracks(bridge: PlaybackSessionBridge, prepared: PreparedPlayback) async throws -> [PlayerTrack] {
+        guard let request = await streamRequest(bridge: bridge, prepared: prepared) else {
+            throw OpenSubtitlesError.context
+        }
+        do {
+            return try await LucidSubtitleProbe.read(request)
+        } catch let error where !(error is CancellationError) && request.apiOriginHeaders != nil {
+            try Task.checkCancellation()
+            guard let retried = try await bridge.replanProtocolV3(
+                      watchDetail: prepared.watchDetail,
+                      position: 0,
+                      classification: "subtitle_probe_failed",
+                      message: "The embedded subtitle probe couldn't open the proxy stream."
+                  ),
+                  retried.selectedVersion.fileId == prepared.selectedVersion.fileId,
+                  let retriedRequest = await streamRequest(bridge: bridge, prepared: retried) else { throw error }
+            return try await LucidSubtitleProbe.read(retriedRequest)
         }
     }
 

@@ -5,16 +5,21 @@ struct StreamRequest {
     let url: URL
     let headers: [String: String]
     let serverUrl: String
+    /// The headers a request to the API origin carries, when they differ
+    /// from `headers` because `url` is on a proxy origin. Subtitle files
+    /// stay on the API origin, so they use these.
+    var apiOriginHeaders: [String: String]? = nil
 
     /// Resolves a server's media URL without letting the account credential
     /// cross to another origin. Nil rejects the URL.
     ///
     /// - A `file://` URL is a local file with no headers, refused when the
     ///   media must be header-authenticated.
-    /// - Native v2 (`nativeApiMajor == 2`) takes only a relative `/api/v2/`
-    ///   media path, whose query may carry the session-scoped signed
-    ///   reference (`st`). The bearer stays a header and never leaves the API
-    ///   origin.
+    /// - Native v2 (`nativeApiMajor == 2`) takes a relative `/api/v2/` media
+    ///   path, whose query may carry the session-scoped signed reference
+    ///   (`st`), or, for an attempt that opted into
+    ///   `authorized_media_origins_v1`, the same absolute proxy URL as below.
+    ///   The profile headers never leave the API origin.
     /// - Header-authenticated V3 takes only the two API-relative route
     ///   families the contract promises (`/stream/` and
     ///   `/playback/transcode/`). An absolute URL is a contract breach even
@@ -28,7 +33,8 @@ struct StreamRequest {
     ///   `/api/`.
     ///
     /// Any `Authorization` header in `additionalHeaders` is replaced by the
-    /// bearer for `accessToken`, when there is one.
+    /// bearer for `accessToken`, when there is one. A proxy URL gets the
+    /// bearer but not `X-Profile-Id` or `X-Profile-Token`.
     static func resolve(
         rawURL: String,
         serverURL: String,
@@ -66,7 +72,15 @@ struct StreamRequest {
         var isAuthorizedMediaOrigin = false
 
         if nativeApiMajor == 2 {
-            resolved = nativeV2URL(raw, server: server)
+            // Native v2 media is always header-authenticated, so a proxy URL
+            // only needs the attempt to have negotiated proxy origins.
+            if let sessionId = pinnedSessionId, !sessionId.isEmpty, isAbsoluteHTTP {
+                resolved = authorizedMediaOriginURL(raw, sessionId: sessionId,
+                                                    serverScheme: baseURL.scheme?.lowercased() ?? "")
+                isAuthorizedMediaOrigin = true
+            } else {
+                resolved = nativeV2URL(raw, server: server)
+            }
         } else if requiresHeaderAuthenticatedMedia, let sessionId = pinnedSessionId, !sessionId.isEmpty, isAbsoluteHTTP {
             resolved = authorizedMediaOriginURL(raw, sessionId: sessionId,
                                                 serverScheme: baseURL.scheme?.lowercased() ?? "")
@@ -80,12 +94,21 @@ struct StreamRequest {
         }
 
         guard let url = resolved, isAuthorizedMediaOrigin || hasSameOrigin(url, baseURL) else { return nil }
-        var headers = additionalHeaders.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+        var apiHeaders = additionalHeaders.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
         if let accessToken, !accessToken.isEmpty {
-            headers["Authorization"] = "Bearer \(accessToken)"
+            apiHeaders["Authorization"] = "Bearer \(accessToken)"
         }
-        return StreamRequest(url: url, headers: headers, serverUrl: server)
+        guard isAuthorizedMediaOrigin else {
+            return StreamRequest(url: url, headers: apiHeaders, serverUrl: server)
+        }
+        // A proxy authorises media with the bearer alone, so the profile
+        // selector and its token stay on the API origin.
+        let proxyHeaders = apiHeaders.filter { !apiOriginOnlyHeaders.contains($0.key.lowercased()) }
+        return StreamRequest(url: url, headers: proxyHeaders, serverUrl: server, apiOriginHeaders: apiHeaders)
     }
+
+    /// Native v2 profile headers, sent only to the API origin.
+    private static let apiOriginOnlyHeaders: Set<String> = ["x-profile-id", "x-profile-token"]
 
     // MARK: - Route families
 

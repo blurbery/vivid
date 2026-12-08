@@ -426,8 +426,10 @@ extension PlayerViewModel {
             isForced: item.forced,
             isHearingImpaired: item.hearingImpaired,
             isDefault: item.default,
+            // A proxied stream's own headers leave out the profile; the file
+            // is on the API origin, so it gets the API origin's headers.
             httpHeaders: VividLoadSpec.subtitleRequestHeaders(
-                request.headers, resourceURL: url, trustedOriginURLs: [apiOrigin].compactMap { $0 }
+                request.apiOriginHeaders ?? request.headers, resourceURL: url, trustedOriginURLs: [apiOrigin].compactMap { $0 }
             ),
             formatHint: url.pathExtension.lowercased()
         )

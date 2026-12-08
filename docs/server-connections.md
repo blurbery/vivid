@@ -733,8 +733,18 @@ Emby continues through its separate adapter.
 Native v2 playback uses the server's installation identity and sequenced progress contract.
 Its session-scoped stream references are retained, while account credentials remain request headers.
 An AirPlay video receiver can't send headers, so on iPhone and iPad Vivid starts a separate native v2 playback attempt for it without header-authenticated media and hands it a URL carrying the `st` reference, never the account token; Jellyfin and Emby receiver URLs carry the account's access token instead (see [AirPlay video](playback/architecture.md#airplay-video)).
-On native v2, Vivid accepts only relative `/api/v2/` media paths and refuses absolute URLs, so it doesn't ask a v2 server for proxy media origins (`authorized_media_origins_v1`).
-A server that isn't asked for that feature is expected to keep streams on the API origin even when it has a proxy node; one that returns a proxy URL anyway fails every route.
+Vivid asks for proxy media origins (`authorized_media_origins_v1`) on its own playback starts when the server advertises them, on native v2 as on v1, except for an AirPlay receiver attempt and on a server whose proxy already failed on this device (see below).
+Without that feature a header-authenticated attempt can't use a proxy node, so a server whose routing sends remux or transcode egress only through a proxy would have no route for Vivid.
+A plan's stream URL is then either a relative `/api/v2/` path on the API origin, as before, or an absolute `/stream/v3/{session}` URL on a proxy origin, with `/master.m3u8` for HLS and `/segment/{name}` inside its playlists.
+Vivid accepts a proxy URL only for the attempt's own session, with no query other than `seek`, and only over https unless the API server itself is plain http.
+The proxy gets the account bearer, which is all it reads, and any headers the plan itself names; the `X-Profile-Id` and `X-Profile-Token` headers stay on the API origin.
+Subtitles, fonts and every control request stay on the API origin, with the same headers as an API-origin stream.
+The first time a proxy plan fails to open or play, or has a URL Vivid refuses, the failure replan reports `sourceRefused` and leaves that plan's key off the attempted list, so Silo answers with the same plan through its own origin, which it does even under proxy-only routing.
+That retry doesn't count towards the attempt limit.
+Failures about the media or the device, such as a decoder error, skip it, and a second failure of the same plan steps down the route ladder as usual.
+A seek re-anchor or a new track, quality or output choice can put the plan back on the proxy, and it then gets its retry again.
+The OpenSubtitles embedded-track probe does the same retry when its proxy stream won't open.
+Once a retried plan's first frame plays, Vivid stops asking that server for proxy origins until the app restarts, so later plays start on the API origin, as before, rather than waiting for the proxy to fail again; if the server then refuses a start because its routing allows only proxy egress, Vivid asks for proxy origins again straight away.
 Download registries and monitors consume every cursor page before reconciliation; file status reports retain the downloaded revision.
 Native v2 progress bootstrap stages a complete account/profile replacement before publishing it, preserving pending offline events and downloaded files.
 The older progress flow remains available for v1 servers.
@@ -742,7 +752,7 @@ The older progress flow remains available for v1 servers.
 Silo theme music is v2 only.
 Detail pages read `themes` from `GET /api/v2/catalog/items/{id}` and play the first song when `GET /api/v2/catalog/themes/capabilities` reports `available` without refusing the profile.
 The short-lived audio URL comes from `POST /api/v2/catalog/items/{owner}/themes/{theme}/playback` just before the song plays; a `converted` stream is downloaded to a temporary file first, because it has no length for `AVPlayer` to stream.
-Unlike video, a theme grant may be an absolute URL on a proxy node's origin, and Vivid plays it when it's http or https; a root-relative one is resolved against the server like artwork.
+A theme grant may be an absolute URL on a proxy node's origin, and Vivid plays it when it's http or https; a root-relative one is resolved against the server like artwork.
 These requests carry the normal account and profile headers but never start a token refresh, so a refused theme can't sign anyone out.
 
 Silo scrub previews are v2 only as well.

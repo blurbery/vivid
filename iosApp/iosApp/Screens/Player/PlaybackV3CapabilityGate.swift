@@ -22,6 +22,28 @@ actor PlaybackV3CapabilityGate {
 
     private var availabilityByServerId: [String: NeutralProtocolV3Capability] = [:]
     private var probeByServerId: [String: Task<NeutralProtocolV3Capability, Error>] = [:]
+    /// Servers whose proxy origin failed on this device while the API origin
+    /// played the same plan, for this run of the app.
+    private var proxyOriginFailedServerIds: Set<String> = []
+
+    /// Records that the active server's proxy origin doesn't work from this
+    /// device, so later starts there stay on the API origin, as they did
+    /// before Vivid asked for proxy origins, instead of waiting for the proxy
+    /// to fail again.
+    func noteProxyOriginFailed() async {
+        proxyOriginFailedServerIds.insert(await TokenStore.shared.getActiveServerId())
+    }
+
+    /// Whether starts on the active server should skip proxy origins.
+    func skipsProxyOrigins() async -> Bool {
+        proxyOriginFailedServerIds.contains(await TokenStore.shared.getActiveServerId())
+    }
+
+    /// Asks for proxy origins again on the active server: one that routes
+    /// only through a proxy refuses a start without them.
+    func clearProxyOriginFailure() async {
+        proxyOriginFailedServerIds.remove(await TokenStore.shared.getActiveServerId())
+    }
 
     /// The active server's capability, or a terminal failure asking the user
     /// to update a server without Protocol V3.
@@ -78,14 +100,16 @@ actor PlaybackV3CapabilityGate {
         return probe
     }
 
-    /// Whether a start may ask for proxy media origins. Native API 2 keeps
-    /// media and the account bearer on the API origin, so `StreamRequest`
-    /// refuses any absolute URL there. Asking anyway made a Silo server with a
-    /// proxy node answer every route with a proxy URL that was then refused,
-    /// so nothing played. Without the feature the server keeps every delivery
-    /// on its own origin.
+    /// Whether a start may ask for proxy media origins: whenever the server
+    /// advertises them, on native v1 and v2 alike. Without the feature a
+    /// header-authenticated attempt can't use proxy egress at all, so a
+    /// server whose routing allows only proxy egress has no route for it.
+    ///
+    /// `StreamRequest` accepts the server's absolute
+    /// `/stream/v3/{session}` proxy URLs for the attempt's own session only.
+    /// The first failure of a proxy plan asks Silo for the same plan through
+    /// its own origin (see `PlaybackSessionBridge.retriesProxyPlanOnAPIOrigin`).
     static func asksForAuthorizedMediaOrigins(_ capability: PlaybackV3CapabilityResponse) -> Bool {
-        capability.nativeApiMajor != 2
-            && capability.features.contains(PlaybackProtocolV3.authorizedMediaOriginsFeature)
+        capability.features.contains(PlaybackProtocolV3.authorizedMediaOriginsFeature)
     }
 }
