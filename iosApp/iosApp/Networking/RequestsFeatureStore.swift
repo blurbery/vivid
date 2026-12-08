@@ -62,40 +62,40 @@ final class RequestsFeatureStore {
     /// A server that answers 404 has no requests. Any other failure keeps
     /// an answer the server already gave, and otherwise records `.failed`.
     func refresh() async {
-        await refresh(retrying: true)
+        await refresh(retryingRefusal: true, retryingFailure: true)
     }
 
-    /// One failed check is tried once more on its own, so callers that
-    /// await `refresh()` aren't held up. The check never refreshes the
-    /// session, so a 401 at launch can just mean the access token expired
-    /// and another request is renewing it; it's tried again a few seconds
-    /// later, with nothing offered meanwhile. Any other failure falls back
-    /// to Seerr until the retry, ten seconds later, so that stays short.
-    private func refresh(retrying: Bool) async {
+    /// Failed checks are tried again on their own, so callers that await
+    /// `refresh()` aren't held up. The check never refreshes the session,
+    /// so a first 401 can just mean the access token expired and another
+    /// request is renewing it; it's tried again three seconds later, with
+    /// nothing offered meanwhile. Any other failure, including a second
+    /// 401, falls back to Seerr and is tried once more ten seconds later.
+    private func refresh(retryingRefusal: Bool, retryingFailure: Bool) async {
         let started = generation
         let answer: Availability
         do {
             answer = Self.availability(for: try await api.siloRequestsStatus())
         } catch HTTPError.http(404, _) {
             answer = .unavailable
-        } catch HTTPError.http(401, _) where retrying {
-            retry(after: Self.refusalRetryDelay, started: started)
+        } catch HTTPError.http(401, _) where retryingRefusal {
+            retry(after: Self.refusalRetryDelay, started: started, retryingFailure: retryingFailure)
             return
         } catch {
             guard started == generation else { return }
             if availability == .unknown { availability = .failed }
-            if retrying { retry(after: Self.failureRetryDelay, started: started) }
+            if retryingFailure { retry(after: Self.failureRetryDelay, started: started, retryingFailure: false) }
             return
         }
         guard started == generation else { return }
         availability = answer
     }
 
-    private func retry(after delay: Duration, started: Int) {
+    private func retry(after delay: Duration, started: Int, retryingFailure: Bool) {
         Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, started == self.generation else { return }
-            await self.refresh(retrying: false)
+            await self.refresh(retryingRefusal: false, retryingFailure: retryingFailure)
         }
     }
 
