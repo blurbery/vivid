@@ -557,25 +557,33 @@ extension PlayerViewModel {
         reapplyAutomaticSubtitlePolicy()
     }
 
+    /// Takes the queued track change, if there is one, and sends it with its
+    /// own target, so the server gets the track that was picked rather than
+    /// whatever the interim plan republished. With `canIssue` false it is
+    /// dropped. Returns whether there was one.
+    @discardableResult
+    func drainQueuedProtocolV3TrackChange(canIssue: Bool) -> Bool {
+        guard let change = pendingProtocolV3TrackChange else { return false }
+        pendingProtocolV3TrackChange = nil
+        if canIssue {
+            attemptProtocolV3Replan(
+                position: currentTime,
+                classification: change.classification,
+                message: change.message,
+                requeueWhenBusy: true,
+                trackTarget: change.target
+            )
+        }
+        return true
+    }
+
     /// Once the replan or reload that held them back has finished, sends the
     /// queued track change, or failing that the queued seek. The track
     /// change goes first because its own replan then drains any seek still
     /// waiting, so neither is lost and the seek lands last. With `canIssue`
     /// false the queue is still emptied but nothing is sent.
     private func drainQueuedProtocolV3Work(seekSource: String, canIssue: Bool = true) {
-        if let change = pendingProtocolV3TrackChange {
-            pendingProtocolV3TrackChange = nil
-            if canIssue {
-                attemptProtocolV3Replan(
-                    position: currentTime,
-                    classification: change.classification,
-                    message: change.message,
-                    requeueWhenBusy: true,
-                    trackTarget: change.target
-                )
-            }
-            return
-        }
+        if drainQueuedProtocolV3TrackChange(canIssue: canIssue) { return }
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
         if canIssue {

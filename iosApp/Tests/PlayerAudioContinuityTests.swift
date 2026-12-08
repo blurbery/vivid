@@ -362,21 +362,16 @@ final class PlayerAudioContinuityTests: XCTestCase {
     }
 
     /// A pick made while another replan is in flight is queued with its
-    /// server ordinal, and an interim plan that swaps the row kind leaves the
-    /// queued ordinal alone. Draining the queue needs the replan in flight to
-    /// succeed, which takes a live session, so the drained request itself is
-    /// covered by `testPickingACatalogueRowSendsItsOrdinalToTheServer` and
-    /// the restore by `testRestoringAPickMatchesByOrdinalAcrossRowKinds`.
+    /// server ordinal, survives an interim plan that swaps the row kind, and
+    /// is what the drained replan asks Silo for. A stand-in task holds the
+    /// queue, since finishing a real replan takes a live session.
     func testAPickQueuedBehindAReplanSurvivesAnInterimPlanOfTheOtherRowKind() async throws {
         // Catalogue rows on a transcode, swapped for engine rows by the
         // interim plan.
         let (model, recorder) = try siloModel(delivery: transcode, playing: 0)
         publishEngineAudio(model, streamIndexes: [1], selected: 1)
         model.adoptVividInventory()
-        XCTAssertTrue(model.attemptProtocolV3Replan(
-            position: 0, classification: "quality_changed", message: "Replan in flight."
-        ))
-        XCTAssertNotNil(model.protocolV3ReplanTask)
+        model.protocolV3ReplanTask = Task {}
         let french = try XCTUnwrap(model.audioTracks.last)
         model.selectAudio(french)
         XCTAssertEqual(audioReplans(recorder), [], "the pick waits for the replan in flight")
@@ -386,7 +381,15 @@ final class PlayerAudioContinuityTests: XCTestCase {
         publishEngineAudio(model, streamIndexes: [2, 3, 4], selected: 2)
         model.adoptVividInventory()
         XCTAssertFalse(model.audioTracksAreCatalogueRows)
-        XCTAssertEqual(model.pendingProtocolV3TrackChange?.target?.selectionIndex, 2)
+        XCTAssertEqual(model.selectedAudioId, 2, "the interim plan republished its own track")
+
+        model.protocolV3ReplanTask = nil
+        XCTAssertTrue(model.drainQueuedProtocolV3TrackChange(canIssue: true))
+        // Engine row 4 is ordinal 2; row 3 shares the catalogue row's id.
+        XCTAssertEqual(model.selectedAudioId, 4)
+        XCTAssertNil(model.pendingProtocolV3TrackChange)
+        await settleReplan(model)
+        XCTAssertEqual(audioReplans(recorder), [2])
         await finish(model)
 
         // Engine rows on direct play, swapped for catalogue rows.
@@ -395,9 +398,7 @@ final class PlayerAudioContinuityTests: XCTestCase {
         )
         publishEngineAudio(direct, streamIndexes: [2, 3, 4], selected: 2)
         direct.adoptVividInventory()
-        XCTAssertTrue(direct.attemptProtocolV3Replan(
-            position: 0, classification: "quality_changed", message: "Replan in flight."
-        ))
+        direct.protocolV3ReplanTask = Task {}
         let japanese = try XCTUnwrap(direct.audioTracks.first { $0.srcId == 1 })
         direct.selectAudio(japanese)
         XCTAssertEqual(audioReplans(directRecorder), [])
@@ -407,7 +408,14 @@ final class PlayerAudioContinuityTests: XCTestCase {
         publishEngineAudio(direct, streamIndexes: [1], selected: 1)
         direct.adoptVividInventory()
         XCTAssertTrue(direct.audioTracksAreCatalogueRows)
-        XCTAssertEqual(direct.pendingProtocolV3TrackChange?.target?.selectionIndex, 1)
+        XCTAssertEqual(direct.selectedAudioId, 1, "the interim plan republished its own track")
+
+        direct.protocolV3ReplanTask = nil
+        XCTAssertTrue(direct.drainQueuedProtocolV3TrackChange(canIssue: true))
+        // Catalogue row 2 is ordinal 1; engine row 3 had that ordinal.
+        XCTAssertEqual(direct.selectedAudioId, 2)
+        await settleReplan(direct)
+        XCTAssertEqual(audioReplans(directRecorder), [1])
         await finish(direct)
     }
 
