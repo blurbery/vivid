@@ -215,14 +215,16 @@ final class StudioLibraryDatabase: @unchecked Sendable {
                 try setMeta("progress.\(media.rawValue)", "\(progress.offset)|\(progress.isDone ? 1 : 0)")
                 try execute("RELEASE page")
             } catch {
-                if sqlite3_get_autocommit(connection) != 0 {
+                let undone = sqlite3_get_autocommit(connection) == 0
+                    && (try? execute("ROLLBACK TO page")) != nil
+                    && (try? execute("RELEASE page")) != nil
+                if !undone {
                     // SQLite rolled back the whole batch itself, as it can
-                    // when the disk is full.
+                    // when the disk is full, or the page couldn't be undone
+                    // on its own, so the batch is dropped.
+                    if sqlite3_get_autocommit(connection) == 0 { try? execute("ROLLBACK") }
                     batchStartedAt = nil
                     isBroken = true
-                } else {
-                    try? execute("ROLLBACK TO page")
-                    try? execute("RELEASE page")
                 }
                 throw error
             }
