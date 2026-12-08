@@ -530,17 +530,17 @@ final class ServerRouteCoordinator {
         case .failure: return .failure(.invalid)
         }
         guard !candidates.isEmpty else { return .failure(.invalid) }
-        // A form already saved, here or for another server, is skipped; the
-        // others are still tried.
+        // The address as typed (the first form) already saved ends it. Any
+        // other form already saved, here or for another server, is skipped
+        // and the rest are still tried.
         let ownKeys = Set(entry.addresses.map(ServerRegistry.comparisonKey(for:)))
         let otherKeys = Set(registry.entries.filter { $0.id != id }.flatMap(\.addresses).map(ServerRegistry.comparisonKey(for:)))
+        let typedKey = ServerRegistry.comparisonKey(for: candidates[0])
+        if ownKeys.contains(typedKey) { return .failure(.alreadyAdded) }
+        if otherKeys.contains(typedKey) { return .failure(.otherServer) }
         let eligible = candidates.filter {
             let key = ServerRegistry.comparisonKey(for: $0)
             return !ownKeys.contains(key) && !otherKeys.contains(key)
-        }
-        guard !eligible.isEmpty else {
-            let keys = candidates.map(ServerRegistry.comparisonKey(for:))
-            return .failure(keys.contains(where: ownKeys.contains) ? .alreadyAdded : .otherServer)
         }
 
         // The identity to match: the saved one, or what the main address
