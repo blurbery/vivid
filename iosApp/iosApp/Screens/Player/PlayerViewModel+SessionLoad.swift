@@ -482,7 +482,7 @@ extension PlayerViewModel {
 
         switch origin {
         case .userInitiated:
-            finalizeTerminalPlaybackError(message, serverReason: (error as? PlaybackV3TerminalFailure)?.reason)
+            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(
                 "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
@@ -531,9 +531,10 @@ extension PlayerViewModel {
     /// Ends the current item at the Retry screen and writes the "playback
     /// ended in failure" breadcrumb. A failed autoplay load goes back to
     /// Next Up and a failed recovery load shows a notice instead; neither
-    /// comes through here. `serverReason` is the reason code Silo gave when
-    /// it refused a plan, recorded in place of one guessed from the message.
-    func finalizeTerminalPlaybackError(_ message: String, serverReason: String? = nil) {
+    /// comes through here. `terminalReason` is the reason code of a Silo
+    /// start or re-plan that ended for good, from the server or from Vivid,
+    /// recorded in place of one guessed from the message.
+    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif
@@ -541,7 +542,7 @@ extension PlayerViewModel {
         #if os(iOS) || os(tvOS)
         // Recorded before teardown, while the position and plan still
         // describe the failed session.
-        let failureToken = Self.playbackFailureToken(message: message, serverReason: serverReason)
+        let failureToken = Self.playbackFailureToken(message: message, terminalReason: terminalReason)
         let failurePositionMs = PlaybackSessionBridge.diagnosticsPositionMilliseconds(currentTime)
         DiagTrace.breadcrumb(
             .essential,
@@ -995,12 +996,15 @@ extension PlayerViewModel {
         )
     }
 
-    /// A stable reason for the diagnostics breadcrumb. Silo's own reason for
-    /// a refused plan, such as `routing_policy_unsatisfied`, wins when it is
-    /// a short snake_case code; otherwise the reason is read from the message.
-    static func playbackFailureToken(message: String, serverReason: String? = nil) -> String {
-        if let serverReason, isDiagnosticsReasonCode(serverReason) {
-            return serverReason
+    /// A stable reason for the diagnostics breadcrumb. A Silo start or
+    /// re-plan that ended for good carries a reason code, from the server
+    /// (such as `routing_policy_unsatisfied`) or from Vivid (such as
+    /// `invalid_replan`), and that code wins when it is a short snake_case
+    /// token. Otherwise the reason is read from the message.
+    static func playbackFailureToken(message: String, terminalReason: String? = nil) -> String {
+        if let terminalReason, isDiagnosticsReasonCode(terminalReason),
+           !messageReasonTokens.contains(terminalReason) {
+            return terminalReason
         }
         let lowered = message.lowercased()
         if lowered.contains("timed out") || lowered.contains("timeout") { return "timeout" }
@@ -1015,9 +1019,18 @@ extension PlayerViewModel {
         return "playback_error"
     }
 
+    /// The reasons read from a message. `AppHealthMonitor` treats some of
+    /// them specially (it skips `cancelled`, and `network` and `timeout`
+    /// while offline), so a terminal code with one of these names falls back
+    /// to the message instead of borrowing that meaning.
+    private static let messageReasonTokens: Set<String> = [
+        "timeout", "not_found", "auth", "cancelled", "decode", "remux", "network", "playback_error",
+    ]
+
     /// Lowercase letters, digits and underscores, starting with a letter and
-    /// short enough for the diagnostics report's 32-character reason field,
-    /// so a server can't put free text or identifiers into a report.
+    /// short enough for the diagnostics report's 32-character reason field.
+    /// This limits the code to a short snake_case token; it checks the shape
+    /// only, not what the token says.
     private static func isDiagnosticsReasonCode(_ value: String) -> Bool {
         guard let first = value.unicodeScalars.first, ("a"..."z").contains(first), value.count <= 32 else {
             return false

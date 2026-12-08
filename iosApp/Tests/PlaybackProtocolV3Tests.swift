@@ -14,20 +14,29 @@ final class PlaybackProtocolV3Tests: XCTestCase {
     func testPlaybackFailureTokenPrefersSiloReasonCode() {
         let message = "No playback route satisfies the configured policy and current node availability."
         XCTAssertEqual(
-            PlayerViewModel.playbackFailureToken(message: message, serverReason: "routing_policy_unsatisfied"),
+            PlayerViewModel.playbackFailureToken(message: message, terminalReason: "routing_policy_unsatisfied"),
             "routing_policy_unsatisfied"
         )
         XCTAssertEqual(
-            PlayerViewModel.playbackFailureToken(message: message, serverReason: "route_capacity_unavailable"),
+            PlayerViewModel.playbackFailureToken(message: message, terminalReason: "route_capacity_unavailable"),
             "route_capacity_unavailable"
+        )
+        XCTAssertEqual(
+            PlayerViewModel.playbackFailureToken(message: "The server returned an incompatible replan.", terminalReason: "invalid_replan"),
+            "invalid_replan"
         )
         XCTAssertEqual(PlayerViewModel.playbackFailureToken(message: message), "playback_error")
     }
 
-    func testPlaybackFailureTokenIgnoresServerReasonThatIsNotACode() {
-        for reason in ["", "Route Unavailable", "routing policy", "1st_route", "route-unavailable", String(repeating: "a", count: 33)] {
+    func testPlaybackFailureTokenIgnoresTerminalReasonThatIsNotACode() {
+        let rejected = [
+            "", "Route Unavailable", "routing policy", "1st_route", "route-unavailable", String(repeating: "a", count: 33),
+            // Vivid's own message reasons keep their meaning.
+            "cancelled", "network", "playback_error",
+        ]
+        for reason in rejected {
             XCTAssertEqual(
-                PlayerViewModel.playbackFailureToken(message: "The request timed out.", serverReason: reason),
+                PlayerViewModel.playbackFailureToken(message: "The request timed out.", terminalReason: reason),
                 "timeout",
                 "reason \(reason)"
             )

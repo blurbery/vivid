@@ -749,7 +749,7 @@ extension PlayerViewModel {
                 }
                 self.finalizeTerminalPlaybackError(
                     error.localizedDescription,
-                    serverReason: (error as? PlaybackV3TerminalFailure)?.reason
+                    terminalReason: (error as? PlaybackV3TerminalFailure)?.reason
                 )
             }
         }
