@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -88,6 +89,45 @@ final class StudioLibraryDatabaseTests: XCTestCase {
         XCTAssertEqual(reopened.progress(.movie), .init(offset: 200, isDone: false))
         XCTAssertEqual(reopened.meta("revision"), "5")
         XCTAssertEqual(reopened.titleCount, 1)
+    }
+
+    func testPagesAreCommittedTogether() throws {
+        let url = folder.appendingPathComponent("f.sqlite")
+        let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 3_600)
+        try library.add([entry(try item("1", "Dune", year: 2021))], media: .movie, progress: .init(offset: 1, isDone: false))
+        try library.add([entry(try item("2", "Arrival", year: 2016))], media: .movie, progress: .init(offset: 2, isDone: false))
+        let reader = try StudioLibraryDatabase(url: url, writable: false)
+        XCTAssertEqual(reader.titleCount, 0, "Pages wait for the batch to be committed")
+        XCTAssertEqual(library.titleCount, 2, "The read sees its own pages straight away")
+        try library.commit()
+        XCTAssertEqual(reader.titleCount, 2)
+        XCTAssertEqual(reader.progress(.movie), .init(offset: 2, isDone: false))
+
+        let eager = try StudioLibraryDatabase(url: folder.appendingPathComponent("g.sqlite"), writable: true, commitInterval: 0)
+        try eager.add([entry(try item("1", "Dune", year: 2021))], media: .movie, progress: .init(offset: 1, isDone: true))
+        let eagerReader = try StudioLibraryDatabase(url: eager.url, writable: false)
+        XCTAssertEqual(eagerReader.titleCount, 1, "A batch past its interval is committed with the page that ends it")
+    }
+
+    func testAFailedPageLeavesTheRestOfItsBatch() throws {
+        let url = folder.appendingPathComponent("h.sqlite")
+        let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 3_600)
+        // A stray details row where the second title's will go makes that page fail.
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "INSERT INTO blobs (id, item) VALUES (2, x'00')", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+
+        try library.add([entry(try item("1", "Dune", year: 2021))], media: .movie, progress: .init(offset: 1, isDone: false))
+        XCTAssertThrowsError(try library.add([entry(try item("2", "Arrival", year: 2016))], media: .movie,
+                                             progress: .init(offset: 2, isDone: false)))
+        try library.add([], media: .series, progress: .init(offset: 0, isDone: true))
+        library.close()
+
+        let reopened = try StudioLibraryDatabase(url: url, writable: false)
+        XCTAssertEqual(reopened.titleCount, 1, "Only the failed page is undone")
+        XCTAssertEqual(reopened.progress(.movie), .init(offset: 1, isDone: false), "Progress stays with the last saved page")
+        XCTAssertEqual(reopened.progress(.series), .init(offset: 0, isDone: true))
     }
 
     func testEarliestPosterExpiryIgnoresUnsignedLinks() throws {

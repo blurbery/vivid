@@ -215,9 +215,10 @@ The Library tab holds every library with Watchlist, Favourites and Collections, 
   Emby and Jellyfin poster URLs don't expire, so they skip this.
   Account removal deletes the profile's cached files.
   The first load reads the whole library once, which can take a minute or two on a large library (Home stops waiting for it after two minutes); the settings page shows live progress and asks to keep Vivid open.
-  The library index is a SQLite database on the device, written a page at a time as the library is read, so the read's memory doesn't grow with the size of the library: on a simulated library of about 250,000 titles the whole app stayed under 200 MB throughout.
+  The library index is a SQLite database on the device that each page goes into as it arrives, so the read's memory doesn't grow with the size of the library: on a simulated library of about 250,000 titles the whole app stayed under 200 MB throughout.
   A read only replaces the saved library once every page has arrived.
-  Each page is saved with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from there if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
+  Pages are committed together about every 30 seconds, each with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from the last commit if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
+  Committing page by page rewrote the database's index pages, and their journal copies, on every page: a read of a large library wrote many times the file's size, enough to pass iOS's limit of 1 GB of disk writes a day.
   The read and the TMDb matching wait while the player is open and carry on when it closes.
   The saved results keep each brand's All in Your Library as title IDs; a brand page reads its titles from the database when it opens.
   Results are written to disk a brand at a time.
