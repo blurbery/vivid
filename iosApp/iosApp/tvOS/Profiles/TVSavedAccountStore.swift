@@ -784,6 +784,7 @@ final class TVSavedAccountStore {
             persist()
         }
         for account in selected { CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID) }
+        for account in selected { RecentSearches.shared.clear(for: account.id) }
         do {
             for account in selected { try await TVHomeMetadataCache.shared.deleteAccountCache(account) }
             #if os(tvOS)

@@ -6,6 +6,9 @@ import SwiftUI
 struct OtherProfileSearchRows: View {
     let rows: [OtherProfileResults]
     let query: String
+    /// Called as a title or heading is chosen, before the switch to its
+    /// profile rebuilds the app, so Search can keep the query first.
+    var onLeave: () -> Void = {}
 
     @Environment(AppRouter.self) private var router
 
@@ -29,11 +32,13 @@ struct OtherProfileSearchRows: View {
     }
 
     private func search(in account: TVSavedAccount) {
+        onLeave()
         let query = query
         Task { await TVSavedAccountStore.shared.search(query, in: account, router: router) }
     }
 
     private func open(_ item: BrowseItem, in account: TVSavedAccount) {
+        onLeave()
         Task { await TVSavedAccountStore.shared.openSearchResult(item, in: account, router: router) }
     }
 }

@@ -398,6 +398,25 @@ It's on until turned off and is kept on the device only.
 The searches are in [OtherProfileSearch](../iosApp/iosApp/Screens/Search/OtherProfileSearch.swift), the rows in [OtherProfileSearchRows](../iosApp/iosApp/Screens/Search/OtherProfileSearchRows.swift), the switch in [OtherProfileSwitch](../iosApp/iosApp/Screens/Search/OtherProfileSwitch.swift) and the setting in [OtherProfileSearchSettings](../iosApp/iosApp/Screens/Search/OtherProfileSearchSettings.swift).
 `OtherProfileSearchTests` cover which profiles are searched, the requests' credentials and headers, the in-memory refresh, and that the current session is left alone.
 
+### Recent searches
+
+Before anything is typed, Search shows the six most recent searches of the saved profile in use, newest first, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
+They're one row of searches with a bin at the end: on Apple TV just under the keyboard, above the Top Results, Movies and Series tabs, and on iPhone and iPad at the top of the page, where the tabs show once something is typed.
+A row too wide for the screen scrolls sideways.
+Choosing one fills the search field and runs it again with the All, Movies or Series choice currently selected.
+A search is kept when it's submitted from the keyboard, or when a title, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
+One that leads to another profile is kept for the profile it was made in, before the switch starts.
+Searching again for a kept search moves it to the top, and one that differs only in case or accents replaces the older spelling.
+A seventh search pushes out the oldest.
+The bin clears them all, and touching and holding a search (pressing and holding on Apple TV) removes only that one.
+
+Only the text is kept, up to 100 characters, in the app's standard defaults on this device (on Apple TV, for the native tvOS user).
+The list isn't synced through iCloud or sent anywhere, though running a saved search again sends it like any other search, and each saved profile only sees its own.
+Deleting a saved profile removes its searches, and a profile deleted on another device loses them the next time Search opens.
+
+The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
+`RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
+
 ## Private iCloud account sync
 
 When iCloud is available, Vivid stores saved server accounts, login sessions and optional Vivid PIN records in an encrypted-values record (`account-vault-v1`) in the user’s private CloudKit database.

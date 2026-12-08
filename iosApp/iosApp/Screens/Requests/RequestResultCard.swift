@@ -47,6 +47,8 @@ struct RequestResultCard: View {
     #if os(tvOS)
     let width: CGFloat
     #endif
+    /// Called as the card opens its request page.
+    var onOpen: () -> Void = {}
 
     @Environment(AppRouter.self) private var router
 
@@ -116,6 +118,7 @@ struct RequestResultCard: View {
     }
 
     private func open() {
+        onOpen()
         router.navigate(to: .requestDetail(mediaType: result.mediaType, tmdbId: result.tmdbId))
     }
 
@@ -177,12 +180,13 @@ struct RequestResultCard: View {
 /// A horizontal row of result cards for iPhone and iPad.
 struct RequestResultRail: View {
     let results: [RequestMediaResult]
+    var onOpen: () -> Void = {}
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(results) { result in
-                    RequestResultCard(result: result)
+                    RequestResultCard(result: result, onOpen: onOpen)
                 }
             }
             .phoneMediaRailBounds()
