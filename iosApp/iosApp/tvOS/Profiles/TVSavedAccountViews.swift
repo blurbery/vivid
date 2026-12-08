@@ -283,6 +283,14 @@ struct TVSavedAccountEditor: View {
                     }
                     if codeSignIn.isActive {
                         TVSettingsSectionHeader(codeSignIn.service.title.uppercased())
+                        if let approval = codeSignIn.approval {
+                            // Silo's approval page, as on the Simkl sign-in.
+                            // It isn't focusable.
+                            QRCodeView(content: approval.page.absoluteString, size: TVSettingsLayout.scaled(220))
+                                .padding(TVSettingsLayout.scaled(12))
+                                .background(.white, in: RoundedRectangle(cornerRadius: TVSettingsLayout.scaled(12)))
+                                .accessibilityHidden(true)
+                        }
                         TVSettingsGroup {
                             if let code = codeSignIn.code {
                                 TVSettingsInfoRow(title: codeSignIn.service.codeTitle, value: code)
@@ -298,7 +306,7 @@ struct TVSavedAccountEditor: View {
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                         }
-                        TVSettingsFooter(codeSignIn.service.instructions)
+                        TVSettingsFooter(codeSignIn.instructions)
                     }
                 }
                 if isActive, let account, MediaServerProvider.forServerID(account.serverID) == .silo {
@@ -437,6 +445,12 @@ struct TVSavedAccountEditor: View {
                 let success = await store.authenticate(id: accountID, serverURL: address, username: login.username, password: "",
                                                        router: router, provider: .emby, embyConnect: login)
                 return success ? nil : store.error ?? fallback
+            }
+        case .siloDeviceSignIn:
+            codeSignIn.startSiloDeviceSignIn(serverURL: requestAddress) { login in
+                let success = await store.authenticate(id: accountID, serverURL: address, username: login.user.username, password: "",
+                                                       router: router, provider: .silo, siloDeviceSignIn: login)
+                return success ? .signedIn : .failed(message: store.error ?? fallback, sessionKept: store.keeps(login))
             }
         }
     }

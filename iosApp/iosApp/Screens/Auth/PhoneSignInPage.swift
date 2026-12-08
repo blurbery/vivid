@@ -10,6 +10,7 @@ struct LoginView: View {
     @State private var form = SignInForm()
     @State private var codeSignIn = CodeSignIn()
     @State private var offeredService: CodeSignIn.Service?
+    @State private var approvalBrowser = DeviceApprovalBrowser()
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable {
@@ -35,7 +36,11 @@ struct LoginView: View {
         .onAppear { form.hasLeftPage = false }
         .onDisappear {
             codeSignIn.cancel()
+            approvalBrowser.close()
             form.hasLeftPage = true
+        }
+        .onChange(of: codeSignIn.approval) { _, approval in
+            approvalBrowser.follow(approval)
         }
         .task {
             let provider = adding?.provider ?? .active
@@ -144,7 +149,7 @@ struct LoginView: View {
             Text(verbatim: service.title)
                 .font(.vividHeadline)
                 .foregroundStyle(Color.auroraInk)
-            Text(verbatim: service.instructions)
+            Text(verbatim: codeSignIn.instructions)
                 .font(.vividBody)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
@@ -167,6 +172,15 @@ struct LoginView: View {
             }
             .font(.vividCaption)
             .foregroundStyle(Color.auroraInkSecondary)
+            .frame(maxWidth: .infinity)
+        }
+        if let approval = codeSignIn.approval {
+            // Closing the page doesn't end the sign-in, so it can be opened
+            // again while the code is waiting.
+            Button("Open the approval page again") {
+                approvalBrowser.open(approval.page)
+            }
+            .buttonStyle(AuroraGhostButtonStyle())
             .frame(maxWidth: .infinity)
         }
         if let failure = codeSignIn.failure {

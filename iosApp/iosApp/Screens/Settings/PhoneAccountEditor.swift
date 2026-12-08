@@ -9,6 +9,7 @@ extension PhoneSavedProfilesScreen {
 
         @State private var store = TVSavedAccountStore.shared
         @State private var codeSignIn = CodeSignIn()
+        @State private var approvalBrowser = DeviceApprovalBrowser()
         @State private var household = SiloHouseholdSearch()
         @State private var provider: MediaServerProvider = .silo
         @State private var address = ""
@@ -71,7 +72,13 @@ extension PhoneSavedProfilesScreen {
                     await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
                 }
             }
-            .onDisappear { codeSignIn.cancel() }
+            .onDisappear {
+                codeSignIn.cancel()
+                approvalBrowser.close()
+            }
+            .onChange(of: codeSignIn.approval) { _, approval in
+                approvalBrowser.follow(approval)
+            }
             .onChange(of: address) {
                 if codeSignIn.isActive && codeSignIn.canCancel { codeSignIn.cancel() }
             }
@@ -161,7 +168,7 @@ extension PhoneSavedProfilesScreen {
                     .textContentType(.password)
                 Button(submitTitle, action: submit)
                     .disabled(submitDisabled)
-                if provider != .silo, !codeSignIn.isActive, let service = CodeSignIn.Service(provider) {
+                if !codeSignIn.isActive, let service = CodeSignIn.Service(provider) {
                     Button("Use \(service.title)") { startCodeSignIn(service) }
                         .disabled((isNew && !store.canAddAccount) || store.busy || serverURL.isEmpty)
                 }
@@ -198,6 +205,10 @@ extension PhoneSavedProfilesScreen {
                         Text(status).foregroundStyle(.secondary)
                     }
                 }
+                if let approval = codeSignIn.approval {
+                    // Closing the page doesn't end the sign-in.
+                    Button("Open Approval Page Again") { approvalBrowser.open(approval.page) }
+                }
                 if let failure = codeSignIn.failure {
                     Text(failure).foregroundStyle(.secondary)
                     Button(service.getNewTitle) { startCodeSignIn(service) }
@@ -207,7 +218,7 @@ extension PhoneSavedProfilesScreen {
             } header: {
                 PhoneSettingsSectionHeader(service.title)
             } footer: {
-                Text(service.instructions)
+                Text(codeSignIn.instructions)
             }
         }
 
@@ -333,16 +344,22 @@ extension PhoneSavedProfilesScreen {
                 codeSignIn.startEmbyConnect(serverURL: requestURL) { login in
                     await finishCodeSignIn(service, url: url, username: login.username, embyConnect: login)
                 }
+            case .siloDeviceSignIn:
+                codeSignIn.startSiloDeviceSignIn(serverURL: requestURL) { login in
+                    let message = await finishCodeSignIn(service, url: url, username: login.user.username, siloDeviceSignIn: login)
+                    return message.map { .failed(message: $0, sessionKept: store.keeps(login)) } ?? .signedIn
+                }
             }
         }
 
         /// Saves an approved code sign-in. Returns the message to show when
         /// it couldn't be saved.
         private func finishCodeSignIn(_ service: CodeSignIn.Service, url: String, username: String,
-                                      quickConnect: JellyfinLogin? = nil, embyConnect: EmbyLogin? = nil) async -> String? {
+                                      quickConnect: JellyfinLogin? = nil, embyConnect: EmbyLogin? = nil,
+                                      siloDeviceSignIn: LoginResponse? = nil) async -> String? {
             let signedIn = await store.authenticate(id: accountID, serverURL: url, username: username, password: "",
-                                                    router: router, provider: provider,
-                                                    quickConnect: quickConnect, embyConnect: embyConnect)
+                                                    router: router, provider: provider, quickConnect: quickConnect,
+                                                    embyConnect: embyConnect, siloDeviceSignIn: siloDeviceSignIn)
             if signedIn {
                 dismiss()
                 return nil

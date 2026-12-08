@@ -13,7 +13,7 @@ Silo is one of the implemented server connections, alongside Emby and Jellyfin.
 
 ## Server ownership
 
-The Silo server core handles Silo discovery/setup, username/password login, account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
+The Silo server core handles Silo discovery/setup, username/password login, [Device Sign-In](#device-sign-in), account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
 It translates playback progress and watched state into Silo requests; the server persists those records.
 A realtime payload field read as a whole number is skipped when it isn't a finite number within the integer range, so a malformed payload can't crash the player.
 A command whose `deadline_ms` isn't a whole number in range fails to decode and is ignored.
@@ -22,6 +22,56 @@ A Silo account with several viewing profiles can give each household member thei
 Once Vivid has loaded a card's viewing profile, every Silo card, the primary profile's included, is labelled with that profile's name in Silo rather than the sign-in username.
 Household → Search for Accounts adds the other profiles through Silo's device sign-in, approved by the signed-in session, so no password is needed.
 See [Silo household profiles](../server-connections.md#silo-household-profiles).
+
+### Device Sign-In
+
+Accounts without a password, such as ones that sign in to Silo through OIDC with a passkey, sign in with Silo's device sign-in.
+Vivid calls the choice Device Sign-In, and password sign-in stays beside it.
+When the server's capability document (`GET /api/v2/auth/device/capability`) reports `available`, the first-run sign-in form shows Use Device Sign-In on iPhone, iPad and Apple TV, and so does the sign-in page of a server being added on iPhone and iPad.
+Add Profile, Sign In and Update Login on a Silo profile offer it too; there the server is checked when the code is requested, and one without device sign-in shows "Device Sign-In isn’t set up on this Silo server."
+None of them needs the password field filled in.
+
+Vivid starts a request with this device's name and platform and shows the eight-digit code Silo returns.
+On Apple TV it also shows a QR code of the server's approval page (`verification_uri_complete`), and names the plain address (`verification_uri`) for typing the code in on another device.
+The user scans it, signs in to Silo's web app with their provider and approves the Apple TV.
+On iPhone and iPad, Vivid opens that approval page in the system browser sheet (`ASWebAuthenticationSession`, sharing Safari's sign-in and passkeys), so someone already signed in to Silo in Safari only has to approve.
+Closing the sheet doesn't end the sign-in: the code and the address stay on screen for approving from another device, with a button to open the page again.
+Vivid closes the sheet itself once the code is approved, cancelled or replaced.
+
+Vivid polls as often as the server asks (`interval`, then each reply's `poll_after`), but never more than once a second, until the request's `expires_at`, and follows a later `expires_at` when a pending reply gives one, measured against the server's clock rather than the device's.
+A wait longer than the time left ends at the expiry, so one last poll still happens.
+A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting.
+Rate limiting doubles the wait between polls, up to 30 seconds, and never shortens a slower pace the server asked for.
+Silo hands the tokens over once, on the poll that reports `approved`, so Vivid saves the session from that reply, exactly as it saves a password sign-in.
+The first sign-in then enters the account's viewing profile, or asks which one when there are several.
+Sign In and Update Login keep the card's profile and refuse an approval from a different Silo account, and a signed-out household member's card can sign in again this way.
+A denied, expired, already used or cancelled code offers a new one.
+Cancelling, leaving the page or asking for a new code withdraws the old one (`/auth/device/cancel`), and an approval that arrives after that is signed out again.
+Once the code is approved, the code screen can't be cancelled or replaced while the session is saved.
+
+When the server supports session binding, each request carries the SHA-256 of a 32-byte secret Vivid makes for it, and every poll sends the secret, so a copied device code can't collect the session.
+The requests go to the user's own Silo server only.
+
+> [!NOTE]
+> Silo builds the approval link from its public URL setting.
+> Without one it uses the address Vivid connected with, so a server added by a LAN address gives a link that only opens on that network.
+
+An approved session that Vivid then can't save, for example because the approval came from a different Silo account, isn't kept: Vivid asks the server to sign it out.
+If Sign In or Update Login saved it to the card but couldn't make it the active session, the card first gets its earlier session back, or loses the saved session if it had none.
+If that fails too, the new session may stay saved on the card, and choosing a signed-in card that isn't the active one may then use it if the sign-out didn't go through.
+When an account switch is holding requests back at that moment, Vivid asks again in the background once requests go out, up to five tries in all, then gives up.
+Signing out is best effort: if the server can't be reached, the session stays valid on the server until it reaches the server's session lifetime (`auth.refresh_token_expiry`, 30 days by default).
+If the connection drops on the one poll that collects the session, the next poll finds the code already used, and Vivid says the approval was lost and offers a new code.
+
+Device Sign-In was checked on 8 December 2026 on the Apple TV 4K (4th generation) simulator (tvOS 27.2) and the iPhone 18 Pro simulator (iOS 27.2), against a local Silo server built from `Silo-Server/silo-server` `main` at `b121178`, with a password account.
+On Apple TV, the first-run form showed the QR code and code, and approving in Silo's web page opened Home.
+On iPhone, the first-run form opened the browser sheet, which closed itself once the code was approved, and Home opened.
+In the iPhone profile editor's Update Login, cancelling the system's consent alert kept the sign-in waiting, declining in Silo showed "Sign-in wasn’t approved." with Get a New Code, and approving the new code updated the same card without adding another.
+Opening the browser sheet didn't cancel the sign-in, and the approval page opened again after the sheet was closed by hand.
+The server's records showed the session binding checked on those requests, the requests ending as consumed or denied, the sessions marked as device sign-ins, and those sessions refreshing through `/auth/refresh`.
+Not yet checked: the QR code in the Apple TV profile editor, Add Server on iPhone, iPad, physical hardware, and an account that really signs in with OIDC or a passkey.
+The server refuses to turn password login off without an OIDC or LDAP provider configured, so the test account kept its password.
+The request, reply, waiting and code-screen logic is covered by unit tests.
 
 Silo Protocol V3 is a Silo contract.
 Vivid’s capped quality modes translate into its existing resolution and bandwidth-cap fields; local mode identifiers are not sent as server quality names.
@@ -68,7 +118,8 @@ When Silo finishes making a subtitle during playback, its `subtitle_ready` event
 Stored bitmap files have no sidecar and aren't offered, and Vivid doesn't start translations.
 Embedded text tracks still come from the media, not from Silo's extracted sidecars.
 Server appearance settings, live subtitle translation and skip markers do not supply the player’s subtitle or chapter inventory.
-Phone-assisted Apple TV setup and its Bonjour discovery are removed, and so is the QR sign-in screen: every platform uses the username/password form.
+Phone-assisted Apple TV setup and its Bonjour discovery are removed.
+Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it.
 Manual account login and the TV remote-playback receiver remain distinct active paths.
 
 On iPhone and iPad, AirPlay to a video receiver is offered only on native v2 Silo servers, and starts a separate v2 playback attempt for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
@@ -87,6 +138,7 @@ Vivid's own sign-in, profile and error text follows Vivid's language; titles and
 See [Localisation](../localisation.md).
 
 - [AuthService](../../iosApp/iosApp/Screens/Auth/AuthService.swift): Silo authentication and viewing-profile flows.
+- [SiloDeviceSignIn](../../iosApp/iosApp/Screens/Auth/SiloDeviceSignIn.swift), [CodeSignIn](../../iosApp/iosApp/Screens/Auth/CodeSignIn.swift) and [DeviceApprovalBrowser](../../iosApp/iosApp/Screens/Auth/DeviceApprovalBrowser.swift): Device Sign-In, its code screen state and the browser sheet on iPhone and iPad.
 - [SiloProfileChoiceView](../../iosApp/iosApp/tvOS/Profiles/SiloProfileChoiceView.swift) and [SiloHouseholdSearch](../../iosApp/iosApp/tvOS/Profiles/SiloHouseholdSearch.swift): choosing a household member's viewing profile and Search for Accounts.
 - [ServerRegistry](../../iosApp/iosApp/Networking/ServerRegistry.swift): registered server identity and selection.
 - [HTTPClient](../../iosApp/iosApp/Networking/HTTPClient.swift) and [VividAPI](../../iosApp/iosApp/Networking/VividAPI.swift): current authenticated requests and typed API operations.

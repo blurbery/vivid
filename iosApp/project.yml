@@ -159,6 +159,8 @@ targets:
       - path: Tests/ThemeMusicCenterTests.swift
       - path: Tests/OtherProfileSearchTests.swift
       - path: Tests/RecentSearchesTests.swift
+      # Silo's device sign-in, which Apple TV shows as a QR code.
+      - path: Tests/SiloDeviceSignInTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte
       # sources and the tone mapper, with their generated fixtures.
       - path: Tests/KeyframeStillReaderTests.swift

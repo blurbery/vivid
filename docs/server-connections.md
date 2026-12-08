@@ -177,7 +177,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
     <tr><td>Rename Server</td><td>In Settings > Servers, select the Server row to name the server for the profile you're using. The name shows under that profile's picture, instead of “Emby”, “Jellyfin” or the Silo server's name, and in the Server row while that profile is active. Other profiles on the same server keep their own label. Leaving the name blank or choosing Use Server Name goes back to the usual labels: “Emby”, “Jellyfin” or the Silo server's name under the profile, and the server's own name in the Server row. The name is part of the saved profile, so it syncs with it through iCloud and stays through sign-ins. An older Vivid build that changes the profile drops it. Nothing changes on the actual server.</td></tr>
     <tr><td>Addresses</td><td>In Settings > Servers, select Addresses to see every address of the server for the profile you're using, with the one in use ticked. Add Address adds another address the same server answers at; remove an extra address by swiping it on iPhone and iPad or selecting it on Apple TV. On Apple TV, Menu while an address is being checked stops the check and goes back. The main address can't be removed. The list is part of the saved server, so it syncs through iCloud to every device with a profile on that server. See <a href="#extra-server-addresses">Extra server addresses</a>.</td></tr>
-    <tr><td>Update Login</td><td>Validate the current server username/password, a [Quick Connect](cores/jellyfin.md#quick-connect) approval on Jellyfin, or an [Emby Connect](cores/emby.md#emby-connect) PIN on Emby, and update the saved session for the same server user identity. It does not change the username or password on the server.</td></tr>
+    <tr><td>Update Login</td><td>Validate the current server username/password, a [Quick Connect](cores/jellyfin.md#quick-connect) approval on Jellyfin, an [Emby Connect](cores/emby.md#emby-connect) PIN on Emby, or a [Device Sign-In](cores/silo.md#device-sign-in) approval on Silo, and update the saved session for the same server user identity. It does not change the username or password on the server.</td></tr>
     <tr><td>First sign-in</td><td>Enter the Silo account's only viewing profile directly. When the account has several, choose which one this card is for. An existing server PIN is still enforced.</td></tr>
   </tbody>
 </table>
@@ -208,9 +208,11 @@ Silo, Emby and Jellyfin can be added on mobile and Apple TV.
 Jellyfin uses its own [native core](cores/jellyfin.md).
 Setup and sign-in use the selected app theme and the shared Vivid footer.
 See [appearance and startup](app-design.md#settings-and-startup) for the shared presentation.
-Apple TV opens the same username/password form for all three providers, without starting QR pairing.
+Apple TV opens the same username/password form for all three providers.
+Phone-assisted setup and its Bonjour discovery stay removed; a code approved somewhere else is a second way to sign in from that form.
 A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores/jellyfin.md#quick-connect) there and in Add Profile, Sign In and Update Login, on mobile and Apple TV.
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
+A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
 
 ### Extra server addresses
 
@@ -283,12 +285,13 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   Emby and Jellyfin cards keep their usernames.
   Whenever a Silo card shows its profile name, its account settings show that name as Profile above the Username used to sign in.
 - Sign In and Update Login on a card keep its profile and never ask which one to use.
+  A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
 - In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
   Choosing one adds its card, and it leaves the list.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
-  This needs the Silo server's device sign-in (the server feature behind QR sign-in); Vivid itself no longer offers QR sign-in.
+  This needs the Silo server's device sign-in, the same server feature as [Device Sign-In](cores/silo.md#device-sign-in), though here nobody scans or types a code.
 - Parental limits are enforced by Silo for the profile each card sends.
   On a shared device, a Vivid PIN on the parent's card stops a child switching to it.
 - Household members' cards count towards the eight saved accounts.
@@ -304,6 +307,7 @@ PIN-protected cards remain locked if their PIN record cannot be read.
 This local account lock is separate from the server's viewing-profile PIN and must not bypass its verification proof.
 
 Account metadata is stored locally and session tokens are kept in Keychain; the entered password is not retained.
+A session from Quick Connect, Emby Connect or Device Sign-In is saved the same way.
 Startup retries temporary Keychain availability failures twice.
 A persistent read failure offers Retry without treating the account as signed out, and failed token reads are not cached.
 Restoring an account uses the HTTP identity-transition gate, cancels outgoing requests and shared artwork work, and clears active response/profile and decoded artwork caches.

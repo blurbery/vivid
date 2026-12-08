@@ -140,11 +140,25 @@ final class AuthService: @unchecked Sendable {
             let reply: LoginResponse = try await HTTPClient.shared.post(
                 "/api/v1/auth/login", body: LoginRequest(username: username, password: password)
             )
-            let userID = String(reply.user.id)
-            try await installSession(accessToken: reply.accessToken, refreshToken: reply.refreshToken,
-                                     for: account, nativeUserID: nil, cacheAccountID: userID)
-            if !defersSiloSignInRecord { await noteSignIn(serverID: account.serverId, userID: userID) }
+            try await installSiloSession(reply, for: account, defersSignInRecord: defersSiloSignInRecord)
         }
+    }
+
+    /// Installs a session approved through Silo's device sign-in for
+    /// `serverURL`, which must still be the active Silo server. It is saved
+    /// exactly as a password sign-in's is.
+    func installSiloDeviceSession(_ login: LoginResponse, approvedAt serverURL: String,
+                                  defersSiloSignInRecord: Bool = false) async throws {
+        let account = try await accountApproving(.silo, at: serverURL)
+        try await installSiloSession(login, for: account, defersSignInRecord: defersSiloSignInRecord)
+    }
+
+    private func installSiloSession(_ login: LoginResponse, for account: RefreshAccountIdentity,
+                                    defersSignInRecord: Bool) async throws {
+        let userID = String(login.user.id)
+        try await installSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
+                                 for: account, nativeUserID: nil, cacheAccountID: userID)
+        if !defersSignInRecord { await noteSignIn(serverID: account.serverId, userID: userID) }
     }
 
     /// Installs a Quick Connect session approved for `serverURL`, which must
@@ -417,6 +431,7 @@ final class AuthService: @unchecked Sendable {
     // MARK: Device sign-in
 
     /// A second Silo session for this device, approved by the active one.
+    /// Signing in without a session goes through ``SiloDeviceSignIn``.
     func approvedSiloSession() async throws -> (accessToken: String, refreshToken: String) {
         let client = HTTPClient.shared
         let device = AppleDeviceIdentity.current

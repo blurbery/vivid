@@ -253,6 +253,23 @@ actor HTTPClient {
         return try decode(T.self, from: data, path: diagnosticPath ?? path)
     }
 
+    /// Posts to a server nobody is signed in to yet, without the active
+    /// server's routing or credentials. It carries the device headers, which
+    /// Silo records on the session a device sign-in opens. A reply that has
+    /// arrived is kept even when an account switch closed the gate
+    /// meanwhile: it belongs to no account, and a device sign-in's approving
+    /// poll hands its tokens over only once.
+    func postUnauthenticated<T: Decodable>(serverURL: String, path: String, body: (any Encodable)?) async throws -> T {
+        let revision = try captureRequestDispatchRevision()
+        var request = try buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
+                                       path: path, query: [:], body: body)
+        AppleDeviceIdentity.current.applyHeaders(to: &request)
+        let (data, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false,
+                                                 keepsFinishedReply: true)
+        try ensureSuccess(data, response, method: "POST")
+        return try decode(T.self, from: data, path: path)
+    }
+
     #if os(tvOS) || os(iOS)
     func loginSavedAccount(serverURL: String, username: String, password: String) async throws -> LoginResponse {
         let data = try await sendDetached(serverURL: serverURL, method: "POST", path: "/api/v1/auth/login",
@@ -270,14 +287,16 @@ actor HTTPClient {
         return result.valid ? result.profileToken : nil
     }
 
-    /// Ends a session other than the active one, best effort. False when
-    /// the server wasn't reached at `serverURL`: no reply, or a proxy
-    /// reporting it down (502, 503, 504, 520 to 524 or 530). Any other reply
-    /// counts as delivered.
+    /// Ends a session other than the active one, best effort. False when it
+    /// may not have arrived: an account switch had the gate closed, so the
+    /// request was never sent or was cancelled on its way (asking again once
+    /// the gate opens can work), or the server wasn't reached at `serverURL`:
+    /// no reply, or a proxy reporting it down (502, 503, 504, 520 to 524 or
+    /// 530). Any other reply counts as delivered.
     @discardableResult
     func logoutSession(serverURL: String, accessToken: String) async -> Bool {
-        guard let revision = try? captureRequestDispatchRevision(),
-              var request = try? buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
+        guard let revision = try? captureRequestDispatchRevision() else { return false }
+        guard var request = try? buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
                                               path: "/api/v1/auth/logout", query: [:], body: nil)
         else { return true }
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -285,6 +304,8 @@ actor HTTPClient {
             let (_, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
             let status = HTTPError.http(statusCode: response.statusCode, body: nil)
             return LoginPreparationFailure.classify(status, enteredPIN: false) != .unreachable
+        } catch HTTPError.requestIdentityChanged {
+            return false
         } catch {
             return LoginPreparationFailure.classify(error, enteredPIN: false) != .unreachable
         }
@@ -1042,12 +1063,13 @@ extension HTTPClient {
         request: URLRequest,
         timeout: HTTPTimeout = .standard,
         dispatchRevision: UInt64,
-        reportReachability: Bool = true
+        reportReachability: Bool = true,
+        keepsFinishedReply: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
         let transport = { (request: URLRequest) in
             try await self.performTransport(request: request, timeout: timeout, dispatchRevision: dispatchRevision,
-                                            reportReachability: reportReachability)
+                                            reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply)
         }
         guard let url = request.url, let legacyPath = SiloAPICompatibility.legacyPath(url) else {
             return try await transport(request)
@@ -1076,7 +1098,8 @@ extension HTTPClient {
         request: URLRequest,
         timeout: HTTPTimeout = .standard,
         dispatchRevision: UInt64,
-        reportReachability: Bool = true
+        reportReachability: Bool = true,
+        keepsFinishedReply: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         #if os(iOS) || os(tvOS)
         // The URL holds the host and query, so only its template is kept
@@ -1118,8 +1141,10 @@ extension HTTPClient {
         if let responseReceivedBarrier { await responseReceivedBarrier() }
         // Cancelling a task is best effort, so a finished response can race a
         // switch. Drop it before it reaches reachability or any cache.
+        // `keepsFinishedReply` is only for a request that carries no account
+        // and reports no reachability, so there is nothing it could mix up.
         do {
-            try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
+            if !keepsFinishedReply { try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision) }
         } catch {
             #if os(iOS) || os(tvOS)
             trace.identityChanged("response rejected", includesDuration: true)
@@ -1931,11 +1956,20 @@ extension HTTPClient {
         #endif
     }
 
+    /// Whether a reply that failed to decode may have its first bytes logged.
+    /// Sign-in replies hold tokens and a device sign-in's secret code, which
+    /// never reach a log, so those keep only the shape of the failure.
+    static func logsResponseBody(for path: String) -> Bool {
+        !path.contains("/auth/")
+    }
+
     /// Logs a decoding failure: the endpoint, the `DecodingError` case with
     /// the path where it failed, and the start of the body at private level,
     /// for a developer's own Console.
     private static func logDecodingFailure(type: String, path: String, error: Error, data: Data) {
-        let bodyPreview = String(data: data.prefix(1024), encoding: .utf8) ?? "<non-utf8 body>"
+        let bodyPreview = logsResponseBody(for: path)
+            ? String(data: data.prefix(1024), encoding: .utf8) ?? "<non-utf8 body>"
+            : "<withheld>"
         var detail = "decode(\(type)) failed at \(path): "
         if let decodingError = error as? DecodingError {
             // The same path as the diagnostics line, so the two always agree.
