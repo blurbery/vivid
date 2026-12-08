@@ -54,8 +54,8 @@ enum SongCatalogAnswer: Sendable {
     case match(SongMatch)
     case noMatch
     /// The catalogue couldn't be asked. Carries ShazamKit's error code, or
-    /// -1 for an error from elsewhere, and for the log every error domain
-    /// and code in the chain, with any HTTP status they carry.
+    /// -1 for an error from elsewhere, and for the log the error chain's
+    /// domains and codes as `detail(of:)` writes them.
     case failed(code: Int, detail: String? = nil)
 }
 
@@ -121,10 +121,11 @@ extension SongCatalogAnswer {
         }
     }
 
-    /// Every domain and code in the error's chain of underlying errors,
-    /// outermost first, such as `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`.
-    /// Never the messages: they can name the account's storefront or the
-    /// app's identifier.
+    /// The domain and code of the error and of up to three errors under
+    /// it, outermost first, each with the lowest HTTP status it carries,
+    /// such as `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`.
+    /// A deeper chain ends in `<...`. Never the messages: they can name the
+    /// account's storefront or the app's identifier.
     static func detail(of error: Error) -> String {
         var parts: [String] = []
         var next: NSError? = error as NSError
@@ -138,6 +139,7 @@ extension SongCatalogAnswer {
             parts.append(part)
             next = current.userInfo[NSUnderlyingErrorKey] as? NSError
         }
+        if next != nil { parts.append("...") }
         return parts.joined(separator: "<")
     }
 }

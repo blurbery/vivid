@@ -393,9 +393,14 @@ An attempt that hasn't finished after 45 seconds gives up and says so, and a lat
 Later steps are also skipped after a seek or an audio track change; the playhead's expected movement allows for the playback speed and hold-to-fast-forward.
 A gap in the track's timestamps or a new channel layout ends a clip there, rather than joining sound from different points or mixed with the wrong weights; the next read carries on after it, starting a fresh run after a gap, with at most four reads in all.
 Only a ShazamKit signature leaves the device, never the sound, and the unified log (category `SongID`) records only the outcome, steps, bytes read, time taken and why an attempt failed, with no titles, addresses, tokens or error messages.
-Each attempt logs one line at info level: `code=` is ShazamKit's own error code, `error=` every error domain and code in the chain with any HTTP status they carry (for example `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`), and `clip=` the reader's step and error number with the server's reply when a read failed (for example `open:-13` or `read:-7 status=401`).
+Each attempt logs one line at info level.
+`code=` is the error's code when ShazamKit gives one in `SHErrorDomain`, or -1 for an error from any other domain, such as the `com.apple.ShazamCore` error Shazam returns when it refuses a request.
+`error=` has the real detail: the domain and code of the error and of up to three errors under it, outermost first, each with the lowest HTTP status it carries (for example `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`), ending in `<...` when the chain goes deeper.
+`clip=` is the reader's step and error number, with the server's reply when a read failed (for example `open:-13` or `read:-7 status=401`).
 The reader's numbers are the `VIVID_AUDIO_CLIP_ERROR_` values in `iosApp/CShims/VividAudioClipC/VividAudioClipC.h`.
-To read the line from a device, run `log stream --level info --predicate 'subsystem == "com.blurbery.vivid" AND category == "SongID"'`, or include info messages in Console.
+Info lines aren't kept on disk by default, so they only show while the log is being watched as identification runs.
+On an iPhone, iPad or Apple TV, open Console on a Mac, select the device in the sidebar, choose Action > Include Info Messages, start streaming and search for `SongID`; an Apple TV must first be paired with Xcode on that Mac.
+For a simulator or a Mac build, `log stream --level info --predicate 'subsystem == "com.blurbery.vivid" AND category == "SongID"'` shows the same line, with `xcrun simctl spawn booted` in front for a simulator.
 
 Save to Shazam adds the song to the viewer's synced Shazam library with `SHLibrary`, available on iOS 17 and tvOS 17 and later.
 Apple's library only takes songs with a Shazam ID, so the button only appears for those.
