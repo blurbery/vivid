@@ -468,6 +468,10 @@ struct PlaybackV3SubtitleInventoryItem: Codable, Equatable {
     let delivery: String
     let url: String?
     let fontBundleUrl: String?
+    /// Embedded tracks only: the track's FFmpeg stream index in the media
+    /// file, the namespace of `subtitle.embedded.stream_index` and of the
+    /// sidecar URL's `embedded_stream_index`. Absent from older servers.
+    var streamIndex: Int? = nil
 }
 
 struct PlaybackV3EmbeddedSubtitle: Codable, Equatable {

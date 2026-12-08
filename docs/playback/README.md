@@ -285,6 +285,11 @@ Both subtitle menus use the same embedded-track inventory and ordering.
 In the player and the detail menus, Silo, Emby and Jellyfin sessions also list the server's text subtitle files beside the embedded tracks, and an OpenSubtitles file chosen for a title comes back when that title plays again.
 The detail menus list that file, ticked, as "OpenSubtitles · file name" for as long as it's remembered, and choosing it keeps it.
 On Silo that includes the subtitles the server stores for the file (downloaded, uploaded or made by Silo's AI), which Auto can pick and the detail page's Auto preview counts too, and one Silo finishes making during playback joins the player's menu straight away.
+When Silo transcodes or remuxes, its stream carries no subtitle tracks, so the player lists the file's own text tracks from the files Silo serves for them.
+They are listed like the embedded tracks, with the same name, language, format and Default, Forced and SDH labels, and Auto, a detail-page choice, a quality change and the next episode treat them the same way.
+They differ in four ways: each is fetched from the server when chosen, so it can take a moment to appear; Vivid's overlay draws it rather than Lucid, apart from ASS and SSA; one can't be the second subtitle; and an ASS track's own fonts aren't used.
+If the server can't deliver one, subtitles go off with a notice and it can be chosen again.
+The file's PGS, VobSub and DVB tracks aren't listed while Silo transcodes or remuxes, so one chosen while the file played directly is dropped when playback moves to such a stream.
 Settings → Subtitles owns subtitle language, behaviour and appearance; the menus omit settings shortcuts.
 With Auto, the full subtitles in the chosen language play when the audio is in another language, or when its language can't be told.
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.

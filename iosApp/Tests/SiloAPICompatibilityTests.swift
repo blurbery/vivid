@@ -313,12 +313,22 @@ final class SiloAPICompatibilityTests: XCTestCase {
         XCTAssertEqual(resolved.url.absoluteString, "https://server.example/silo/api/v2/stream/session?st=signed%2Breference&seek=12.5")
         XCTAssertEqual(resolved.headers["Authorization"], "Bearer account")
         XCTAssertEqual(resolved.headers["X-Profile-Id"], "p")
+        // A subtitle file for one of the media file's own streams names it.
+        let embedded = try XCTUnwrap(StreamRequest.resolve(
+            rawURL: "/api/v2/stream/session/subtitles/1.vtt?file_id=42&embedded_stream_index=3",
+            serverURL: "https://server.example", additionalHeaders: [:], accessToken: "account",
+            requiresHeaderAuthenticatedMedia: true, nativeApiMajor: 2))
+        XCTAssertEqual(embedded.url.absoluteString,
+                       "https://server.example/api/v2/stream/session/subtitles/1.vtt?file_id=42&embedded_stream_index=3")
         for rawURL in [
             "https://other.example/api/v2/stream/session?st=signed",
             "/api/v2/stream/session?token=account",
             "/api/v2/stream/session?st=a&st=b",
             "/api/v2/stream/../auth/me",
             "/api/v2/stream/session?seek=nan",
+            "/api/v2/stream/session?embedded_stream_index=3",
+            "/api/v2/stream/session/subtitles/1.vtt?file_id=42&embedded_stream_index=x",
+            "/api/v2/stream/session/subtitles/1.vtt?file_id=42&embedded_stream_index=3&downloaded_subtitle_id=8",
         ] {
             XCTAssertNil(StreamRequest.resolve(
                 rawURL: rawURL, serverURL: "https://server.example", additionalHeaders: [:], accessToken: "account",

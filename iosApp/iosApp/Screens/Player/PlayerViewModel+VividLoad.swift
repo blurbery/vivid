@@ -24,6 +24,8 @@ extension PlayerViewModel {
     ) async throws {
         try requireCurrentStreamLoad(expectedStreamLoadGeneration)
         lazySubtitleSidecars = [:]
+        siloEmbeddedSubtitleRows = [:]
+        siloEmbeddedSubtitleStreams = [:]
         lazySubtitleSidecarRequest = nil
         #if os(iOS) || os(tvOS)
         PlaybackSessionRecorder.shared.setPlayMethod(prepared.session.playMethod)
@@ -237,7 +239,7 @@ extension PlayerViewModel {
     /// rows: Emby and Jellyfin files beside the media (and text streams while
     /// transcoding), a download's files, Silo's files and stored subtitles,
     /// and this item's OpenSubtitles files.
-    private func mountSessionSubtitleFiles(prepared: PreparedPlayback, streamRequest: StreamRequest) {
+    func mountSessionSubtitleFiles(prepared: PreparedPlayback, streamRequest: StreamRequest) {
         if MediaServerProvider.active.usesNativeUser, prepared.protocolV3 == nil, !streamRequest.url.isFileURL {
             for sidecar in prepared.session.subtitleUrls ?? [] {
                 guard let url = URL(string: sidecar.url) else { continue }
@@ -261,11 +263,18 @@ extension PlayerViewModel {
             }
         }
         // Silo's files are offered as rows and fetched only when chosen;
-        // Silo is never told.
+        // Silo is never told. Its HLS streams and remuxes carry no subtitle
+        // streams, so there the file's own text subtitles are offered the
+        // same way, from the files Silo serves for them. The stored file
+        // carries them itself and the engine lists them.
         if let v3 = prepared.protocolV3, !streamRequest.url.isFileURL {
             lazySubtitleSidecarRequest = streamRequest
+            let offersEmbedded = Self.siloStreamOmitsEmbeddedSubtitles(v3.plan)
             for item in v3.plan.subtitle.inventory {
-                offerSiloSidecar(item, request: streamRequest, nativeApiMajor: v3.plan.nativeApiMajor)
+                offerSiloSidecar(
+                    item, request: streamRequest, nativeApiMajor: v3.plan.nativeApiMajor,
+                    embeddedIn: offersEmbedded ? (v3.plan.subtitle.inventory, prepared.selectedVersion) : nil
+                )
             }
         }
         for entry in openSubtitleFiles.entries.values {
@@ -327,18 +336,35 @@ extension PlayerViewModel {
                let track = subtitleTracks.first(where: { $0.trackId == id }) {
                 selectSubtitle(track)
             }
-        } else if let id = choice.trackID, let track = subtitleTracks.first(where: {
-            $0.trackId == id && (!$0.isExternal || (isServerSidecarSubtitle($0.trackId)
-                && ServerSubtitleSidecars.siloOrdinalAgrees(
-                    id, plan: prepared.protocolV3?.plan, catalog: currentSelectedVersion?.subtitleTracks
-                )))
-        }) {
+        } else if let id = choice.trackID, let track = subtitleRow(forDetailChoice: id, plan: prepared.protocolV3?.plan) {
             selectSubtitle(track)
         } else if choice.trackID == nil {
             disableSubtitles()
         }
     }
     #endif
+
+    /// The row a detail-page choice names, if this load lists it: one of the
+    /// engine's embedded tracks, or a server subtitle file by its ID.
+    func subtitleRow(forDetailChoice id: Int64, plan: PlaybackV3Plan?) -> PlayerTrack? {
+        if let track = subtitleTracks.first(where: {
+            // A row in the sidecar ID space is a server file whatever it
+            // reads as: the choice names a file beside the media by its
+            // position, which must not land on one of the file's own streams
+            // that the plan lists at that index.
+            $0.trackId == id && ((!$0.isExternal && !SubtitleTrackIdSpace.isSidecar($0.trackId))
+                || (isServerSidecarSubtitle($0.trackId)
+                    && ServerSubtitleSidecars.siloOrdinalAgrees(
+                        id, plan: plan, catalog: currentSelectedVersion?.subtitleTracks
+                    )))
+        }) {
+            return track
+        }
+        // The detail page names an embedded track by its stream index. On a
+        // Silo stream without subtitle streams that's the file Silo serves
+        // for the same stream.
+        return siloEmbeddedSubtitleRow(streamIndex: Int(exactly: id))
+    }
 
     /// Re-applies a Silo subtitle file picked on this device when the reload
     /// is of the same file, or forgets it otherwise. A stored subtitle can sit
@@ -370,10 +396,21 @@ extension PlayerViewModel {
     /// Offers a Silo inventory item the player fetches itself (a text file
     /// beside the media, or a text subtitle Silo stores) as a subtitle row.
     /// Any other item, or one at an index already offered, is left alone.
+    ///
+    /// With `embeddedIn` (the plan's inventory and the file, given only when
+    /// the stream being opened carries no subtitle streams) the file's own
+    /// text subtitle streams are offered too, from the files Silo serves for
+    /// them.
     @discardableResult
-    func offerSiloSidecar(_ item: PlaybackV3SubtitleInventoryItem, request: StreamRequest, nativeApiMajor: Int?) -> Bool {
+    func offerSiloSidecar(
+        _ item: PlaybackV3SubtitleInventoryItem,
+        request: StreamRequest,
+        nativeApiMajor: Int?,
+        embeddedIn embeddedContext: (inventory: [PlaybackV3SubtitleInventoryItem], version: FileVersion)? = nil
+    ) -> Bool {
         let trackID = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: item.combinedIndex)
-        guard ServerSubtitleSidecars.isSiloLocalSidecar(item), item.combinedIndex >= 0,
+        let isEmbedded = embeddedContext != nil && ServerSubtitleSidecars.isSiloEmbeddedSidecar(item)
+        guard isEmbedded || ServerSubtitleSidecars.isSiloLocalSidecar(item), item.combinedIndex >= 0,
               lazySubtitleSidecars[trackID] == nil,
               let raw = item.url?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
               let url = StreamRequest.resolve(
@@ -394,14 +431,49 @@ extension PlayerViewModel {
             ),
             formatHint: url.pathExtension.lowercased()
         )
+        if isEmbedded, let embeddedContext {
+            let streamIndex = ServerSubtitleSidecars.siloEmbeddedStreamIndex(
+                item, inventory: embeddedContext.inventory, version: embeddedContext.version)
+            siloEmbeddedSubtitleRows[trackID] = ServerSubtitleSidecars.siloEmbeddedSidecarRow(item, streamIndex: streamIndex)
+            siloEmbeddedSubtitleStreams[trackID] = streamIndex
+        }
         return true
+    }
+
+    /// Whether a Silo plan's stream leaves out the file's subtitle streams.
+    /// Only `original_http` plays the stored file; Silo's HLS streams and
+    /// progressive remuxes are made without subtitle streams.
+    static func siloStreamOmitsEmbeddedSubtitles(_ plan: PlaybackV3Plan) -> Bool {
+        plan.delivery != PlaybackProtocolV3.PlanDelivery.originalHTTP
+    }
+
+    /// The row for the file's subtitle stream at `streamIndex`, when Silo
+    /// serves it as a file for this load.
+    func siloEmbeddedSubtitleRow(streamIndex: Int?) -> PlayerTrack? {
+        guard let streamIndex,
+              let trackID = Self.siloEmbeddedSubtitleTrackID(streamIndex: streamIndex, in: siloEmbeddedSubtitleStreams)
+        else { return nil }
+        return subtitleTracks.first { $0.trackId == trackID }
+    }
+
+    /// The sidecar track ID of the embedded stream at `streamIndex` (the
+    /// lowest when a file's metadata names the stream twice).
+    static func siloEmbeddedSubtitleTrackID(streamIndex: Int, in streams: [Int64: Int]) -> Int64? {
+        streams.filter { $0.value == streamIndex }.keys.min()
     }
 
     /// Picker rows for Silo subtitle files not fetched yet, in combined index
     /// order: files beside the media, then stored subtitles. They follow the
-    /// engine's own tracks in the list Auto reads.
-    static func siloSidecarRows(_ sidecars: [Int64: ExternalSubtitleTrack]) -> [PlayerTrack] {
-        sidecars.sorted { $0.key < $1.key }.map { id, sidecar in
+    /// engine's own tracks in the list Auto reads. The file's own streams
+    /// that Silo serves as files (`embedded`) take their own rows and come
+    /// first, where the engine's embedded tracks would be.
+    static func siloSidecarRows(
+        _ sidecars: [Int64: ExternalSubtitleTrack],
+        embedded: [Int64: PlayerTrack] = [:]
+    ) -> [PlayerTrack] {
+        let ordered = sidecars.sorted { $0.key < $1.key }
+        let embeddedRows = ordered.compactMap { embedded[$0.key] }
+        return embeddedRows + ordered.filter { embedded[$0.key] == nil }.map { id, sidecar in
             PlayerTrack(
                 trackId: id, kind: .sub, title: sidecar.name, lang: sidecar.language, codec: nil,
                 audioChannelCount: nil, bitrate: nil, isDefault: sidecar.isDefault, isForced: sidecar.isForced,
@@ -409,6 +481,38 @@ extension PlayerViewModel {
                 ffIndex: nil, srcId: SubtitleTrackIdSpace.sidecarIndex(from: id)
             )
         }
+    }
+
+    /// Whether the engine's subtitle list may be kept as the file's own, for
+    /// the detail page's subtitle menu. Only a load of the stored file lists
+    /// what the file has. A server stream (a Silo HLS stream or remux, an
+    /// Emby or Jellyfin transcode) carries none of the file's subtitle
+    /// streams, and keeping its empty list would hide the file's subtitles
+    /// from the detail page until the entry expired.
+    static func recordsFileSubtitleInventory(sessionReady: Bool, playsStoredFile: Bool?) -> Bool {
+        sessionReady && playsStoredFile == true
+    }
+
+    /// `row` with its selection set.
+    static func subtitleRow(_ row: PlayerTrack, isSelected: Bool) -> PlayerTrack {
+        PlayerTrack(
+            trackId: row.trackId, kind: row.kind, title: row.title, lang: row.lang, codec: row.codec,
+            audioChannelCount: row.audioChannelCount, bitrate: row.bitrate, isDefault: row.isDefault,
+            isForced: row.isForced, isHearingImpaired: row.isHearingImpaired, isExternal: row.isExternal,
+            isSelected: isSelected, ffIndex: row.ffIndex, srcId: row.srcId
+        )
+    }
+
+    /// Puts the rows for the file's own streams that Silo serves as files
+    /// together, in combined index order, where the engine's embedded tracks
+    /// would be: ahead of every subtitle file. A fetched one would otherwise
+    /// move among the files, and Auto's tie-break follows this order.
+    static func orderedSiloEmbeddedRows(_ rows: [PlayerTrack], embedded: [Int64: PlayerTrack]) -> [PlayerTrack] {
+        guard !embedded.isEmpty else { return rows }
+        let embeddedRows = rows.filter { embedded[$0.trackId] != nil }.sorted { $0.trackId < $1.trackId }
+        let others = rows.filter { embedded[$0.trackId] == nil }
+        let firstFile = others.firstIndex { $0.isExternal } ?? others.count
+        return Array(others[..<firstFile]) + embeddedRows + Array(others[firstFile...])
     }
 
     // MARK: Load state
@@ -509,6 +613,11 @@ extension PlayerViewModel {
                 return LucidSubtitleInventory.playerTrack(track, selectedID: engine.activeSubtitleTrackIndex)
             }
             let appTrackID = vividPlaybackController.appSubtitleID(forVividID: track.id)
+            // One of the file's own streams, fetched from Silo: it keeps the
+            // row it had before it was chosen.
+            if let row = siloEmbeddedSubtitleRows[appTrackID] {
+                return Self.subtitleRow(row, isSelected: engine.activeSubtitleTrackIndex == track.id)
+            }
             return PlayerTrack(
                 trackId: appTrackID,
                 kind: .sub,
@@ -528,12 +637,16 @@ extension PlayerViewModel {
         }
         let lazySidecarRows = Self.siloSidecarRows(lazySubtitleSidecars.filter {
             !vividPlaybackController.containsSubtitle(appTrackID: $0.key)
-        })
-        let publishedSubtitleTracks = vividSubtitleTracks + lazySidecarRows
+        }, embedded: siloEmbeddedSubtitleRows)
+        let publishedSubtitleTracks = Self.orderedSiloEmbeddedRows(
+            vividSubtitleTracks + lazySidecarRows, embedded: siloEmbeddedSubtitleRows)
         // Bitmap tracks an Emby or Jellyfin transcode can draw in come last,
         // so a text track in the same language wins an automatic pick.
         subtitleTracks = publishedSubtitleTracks + refreshServerBurnInRows()
-        if engine.isSessionReady, let context = openSubtitleContext {
+        if Self.recordsFileSubtitleInventory(
+            sessionReady: engine.isSessionReady,
+            playsStoredFile: vividPlaybackController.activeSpec?.playsStoredFile
+        ), let context = openSubtitleContext {
             LucidSubtitleInventory.shared.record(
                 contentID: context.contentID,
                 fileID: currentSelectedVersion?.fileId,
@@ -649,6 +762,25 @@ extension PlayerViewModel {
                 pendingSubtitleFfIndex = nil
                 selectedSubtitleId = publishedTrackID
                 applySubtitleTrackSelection(match.trackId, reason: "pending_subtitle_index")
+            }
+        } else if let trackID = Self.siloEmbeddedSubtitleTrackID(streamIndex: wantedIndex, in: siloEmbeddedSubtitleStreams),
+                  publishedSubtitleTracks.contains(where: { $0.trackId == trackID }) {
+            // The stream isn't in what the engine opened (a Silo HLS stream
+            // or remux), but Silo serves it as a file. Choosing that file is
+            // the same pick, and it's fetched now.
+            switch DeferredTrackSelectionGate.outcome(
+                isLoadEstablished: loadIsEstablished,
+                engineAlreadyMatches: selectedSubtitleId == trackID
+                    && vividPlaybackController.containsSubtitle(appTrackID: trackID)
+            ) {
+            case .deferUntilEstablished:
+                break
+            case .adoptWithoutEngineCall:
+                pendingSubtitleFfIndex = nil
+            case .applyToEngine:
+                pendingSubtitleFfIndex = nil
+                selectedSubtitleId = trackID
+                applySubtitleTrackSelection(trackID, reason: "pending_subtitle_embedded_file")
             }
         } else if activePreparedProtocolV3 == nil, let sidecar = vividSubtitleTracks.first(where: {
             $0.isExternal && SubtitleTrackIdSpace.isSidecar($0.trackId) && $0.srcId == wantedIndex

@@ -844,6 +844,10 @@ extension PlayerViewModel {
         // an embedded pick can be saved. Restoring it as an embedded index
         // would arm both identities for the same subtitle.
         if let selectedSubtitleId, SubtitleTrackIdSpace.isSidecar(selectedSubtitleId) {
+            // A file Silo serves for one of the media file's own streams is
+            // that stream: the reload finds it by stream index, in the stored
+            // file or as Silo's file for it again. Silo still isn't asked.
+            if let streamIndex = siloEmbeddedSubtitleStreams[selectedSubtitleId] { return streamIndex }
             // A Silo subtitle file picked on this device stays local; it's
             // re-applied after the reload rather than sent to Silo.
             if lazySubtitleSidecars[selectedSubtitleId] != nil { return -1 }
