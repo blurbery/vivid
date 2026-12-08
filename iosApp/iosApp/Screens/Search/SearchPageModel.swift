@@ -47,10 +47,14 @@ final class SearchViewModel {
     private(set) var otherProfiles: [OtherProfileResults] = []
     /// The query that found `otherProfiles`.
     private(set) var otherProfilesQuery = ""
-    /// The text of the last search that ran, which Recent Searches keeps
-    /// when a result is opened. Blank until a search runs, and again when
-    /// the field is cleared.
+    /// The text that found the results on screen, which Recent Searches
+    /// keeps when one is opened. It changes only when a new search's results
+    /// are shown, so a newer query still loading never takes the place of
+    /// the one the tapped result came from. Blank until results are shown,
+    /// and again when the field is cleared.
     @ObservationIgnored private(set) var searchedQuery = ""
+    /// The text of the search in progress, until its results are shown.
+    @ObservationIgnored private var runningQuery = ""
 
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var nextOffset = 0
@@ -142,7 +146,7 @@ final class SearchViewModel {
         let offset = isReset ? 0 : nextOffset
         let type = mediaType.queryValue
         if isReset {
-            searchedQuery = text
+            runningQuery = text
             searchOtherProfiles(text, type: type, token: token)
         }
         isSearching = true
@@ -278,12 +282,14 @@ final class SearchViewModel {
     }
 
     private func show() {
+        searchedQuery = runningQuery
         results = list.items
         displayedTotal = hasMore ? max(serverTotal ?? 0, results.count) : results.count
     }
 
     private func reset() {
         searchedQuery = ""
+        runningQuery = ""
         list = SearchResultList()
         results = []
         isSearching = false

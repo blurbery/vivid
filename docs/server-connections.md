@@ -404,14 +404,14 @@ Before anything is typed, Search shows the six most recent searches of the saved
 They're one row of searches with a bin at the end: on Apple TV just under the keyboard, above the Top Results, Movies and Series tabs, and on iPhone and iPad at the top of the page, where the tabs show once something is typed.
 A row too wide for the screen scrolls sideways.
 Choosing one fills the search field and runs it again with the All, Movies or Series choice currently selected.
-A search is kept when it's submitted from the keyboard, or when a title, a title or heading in another profile's row, or a request is opened from its results, so the half-typed text in between is never kept.
+A search is kept when it's submitted from the keyboard, or when a title, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.
 Searching again for a kept search moves it to the top, and one that differs only in case or accents replaces the older spelling.
 A seventh search pushes out the oldest.
 The bin clears them all, and touching and holding a search (pressing and holding on Apple TV) removes only that one.
 
 Only the text is kept, up to 100 characters, in the app's standard defaults on this device (on Apple TV, for the native tvOS user).
-It isn't synced through iCloud or sent anywhere, and each saved profile only sees its own.
+The list isn't synced through iCloud or sent anywhere, though running a saved search again sends it like any other search, and each saved profile only sees its own.
 Deleting a saved profile removes its searches, and a profile deleted on another device loses them the next time Search opens.
 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
