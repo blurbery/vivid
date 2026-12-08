@@ -10,8 +10,12 @@ final class RequestsFeatureStore {
     static let shared = RequestsFeatureStore()
 
     enum Availability: Equatable {
-        /// Not asked yet since the last reset, or the check hasn't answered.
+        /// Not asked yet since the last reset, or the check is still running.
         case unknown
+        /// The first check since the last reset failed (offline, a timeout,
+        /// a 5xx, a refusal other than 404, or a reply that didn't decode),
+        /// so whether Silo has requests isn't known.
+        case failed
         /// On, set up on the server and allowed for this profile.
         case usable
         /// On and set up, but Silo refuses this account or profile, so no
@@ -56,7 +60,8 @@ final class RequestsFeatureStore {
     }
 
     /// A server that answers 404 has no requests. Any other failure keeps
-    /// the current answer; the next foreground or sign-in checks again.
+    /// an answer the server already gave, and otherwise records `.failed`;
+    /// the next foreground or sign-in checks again.
     func refresh() async {
         await refresh(retryingRefusal: true)
     }
@@ -80,6 +85,8 @@ final class RequestsFeatureStore {
             }
             return
         } catch {
+            guard started == generation, availability == .unknown else { return }
+            availability = .failed
             return
         }
         guard started == generation else { return }

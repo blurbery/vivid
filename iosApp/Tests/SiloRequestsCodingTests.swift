@@ -47,6 +47,14 @@ final class SiloRequestsCodingTests: XCTestCase {
         XCTAssertEqual(RequestsFeatureStore.availability(for: nil), .unavailable)
     }
 
+    /// A new or reset store hasn't asked yet, so Silo requests start off.
+    @MainActor
+    func testStoreStartsUnknownAndOff() {
+        let store = RequestsFeatureStore()
+        XCTAssertEqual(store.availability, .unknown)
+        XCTAssertFalse(store.isEnabled)
+    }
+
     func testSearchPageDecodes() throws {
         let page = try decode(RequestMediaPage.self, """
         {"page":1,"total_pages":2,"total_results":3,"results":[

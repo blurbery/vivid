@@ -677,21 +677,22 @@ A Silo server with media requests turned on fills Search's "Available to request
 There is nothing to set up in Vivid.
 [MediaRequestsSource](../iosApp/iosApp/Networking/MediaRequestsSource.swift) picks where requests go for the active account: Silo when its requests are usable, otherwise the account's [Seerr connection](#optional-seerr-requests-on-apple-tv-iphone-and-ipad), otherwise nowhere and the section stays hidden.
 So a Silo account with requests on ignores a Seerr connection saved for it, and one with requests off still uses Seerr.
-A Silo account doesn't fall back to Seerr while the status check hasn't answered, or when Silo refuses the profile, so a request never goes to Seerr when Silo should have it.
+A Silo account doesn't fall back to Seerr while the status check is still running, or when Silo refuses the profile, so a request doesn't go to Seerr when Silo should have it.
+If the check fails instead (offline, a timeout, a server error or a reply that doesn't decode), the account uses Seerr as it would with Silo requests off.
 
 [RequestsFeatureStore](../iosApp/iosApp/Networking/RequestsFeatureStore.swift) asks `GET /api/v2/requests/status` at session start, on each foreground, and after a sign-in, server switch, profile switch or switch to another saved account.
 Requests are usable only when the answer has `requests_enabled` and `allowed` true and `state` is `available`.
 When requests are on and set up but `allowed` is false, the profile is refused and gets no request results at all, not even from Seerr, as Silo asks of clients.
 A 404 turns them off.
 The check never renews the session, so a 401 is tried once more three seconds later, in the background, since the access token may still be renewing at launch.
-Any other failure keeps the last answer until the next check.
-The answer starts unknown after every reset, so a Silo account shows no request results until the first check answers, and none if every check fails.
+Any other failure keeps an answer the server already gave, or else counts as a failed check, until the next check.
+The answer starts unknown after every reset, so a Silo account shows no request results until the first check answers or fails.
 
 Search, the request page and Request use `GET /api/v2/requests/search` (with the Search page's media type), `GET /api/v2/requests/detail/{media_type}/{tmdb_id}` and `POST /api/v2/requests`.
 A series request names no seasons, so Silo asks for every aired season the library doesn't have yet.
 Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
-A 409 or 429 also reloads the page, and when that reload succeeds the title shows as requested or unavailable instead of keeping the Request button; if it fails, the page keeps what it showed.
+A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
 Every call goes through `optionalSiloV2Request`, so an account that isn't Silo, or a Silo server that only speaks v1, sends nothing.
 Search, detail and Request run only after the status check said requests are on, so a 401 from them renews the session once and is sent again, as an ordinary request's is.
 Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` routes are no longer used.
@@ -718,7 +719,8 @@ Search and request details use Seerr’s `/api/v1` endpoints.
 Movie requests use the default non-4K destination; series requests ask for all seasons.
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
-On a Silo account whose server has [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) turned on, Silo is used instead and the Seerr connection is ignored.
+On a Silo account, the connection is used only once the server's status check has said [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) are off, not set up or unsupported, or the check has failed.
+While the check is still running, or when Silo refuses the profile, the account gets no request results, and when Silo's requests are on, Silo is used instead.
 The mobile app uses this same account-scoped Seerr connection.
 
 Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal and request-body checks.

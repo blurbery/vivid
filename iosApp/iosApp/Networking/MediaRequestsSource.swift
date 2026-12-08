@@ -4,10 +4,11 @@ import Foundation
 ///
 /// A Silo account whose server has requests on, and allows them for this
 /// profile, uses Silo's own requests through its existing sign-in. A Silo
-/// account gets nothing while its server hasn't answered yet or refuses the
-/// profile, so a request never goes to Seerr when Silo should have it.
-/// Any other account (Emby, Jellyfin, or Silo with requests off or on a
-/// v1-only server) uses its saved Seerr connection, if it has one.
+/// account gets nothing while its status check is still running or when
+/// Silo refuses the profile, so a request doesn't go to Seerr when Silo
+/// should have it. Any other account (Emby, Jellyfin, or Silo with requests
+/// off, on a v1-only server, or whose check failed) uses its saved Seerr
+/// connection, if it has one.
 @MainActor
 enum MediaRequestsSource {
     enum Backend: Equatable {
@@ -21,7 +22,7 @@ enum MediaRequestsSource {
         case .usable: return .silo
         case .denied: return nil
         case .unknown where isSilo: return nil
-        case .unknown, .unavailable: break
+        case .unknown, .unavailable, .failed: break
         }
         return TVSeerrConnectionStore.shared.isConfigured ? .seerr : nil
     }
