@@ -207,7 +207,6 @@ enum SiloDeviceSignIn {
         throw SiloDeviceSignInError.expired
     }
 
-    /// The server's pace, but never more than once a second.
     /// Signs out a session nobody will use, best effort. `send` answers
     /// false when an account switch kept the request from going out; it is
     /// then asked again in the background, each time once `untilOpen`
@@ -229,6 +228,7 @@ enum SiloDeviceSignIn {
         }
     }
 
+    /// The server's pace, but never more than once a second.
     private static func pollInterval(_ seconds: Int) -> Int { max(seconds, 1) }
 
     /// A failure that says nothing about the request: no connection, a

@@ -57,6 +57,8 @@ The requests go to the user's own Silo server only.
 > Without one it uses the address Vivid connected with, so a server added by a LAN address gives a link that only opens on that network.
 
 An approved session that Vivid then can't save, for example because the approval came from a different Silo account, is signed out again rather than left live on the server.
+If Update Login saved it to the card but couldn't make it the active session, the card gets its earlier session back first.
+When an account switch is holding requests back at that moment, Vivid asks again in the background once requests go out, up to five tries in all, then gives up.
 If the connection drops on the one poll that collects the session, the next poll finds the code already used, and Vivid says the approval was lost and offers a new code.
 
 Device Sign-In was checked on 8 December 2026 on the Apple TV 4K (4th generation) simulator (tvOS 27.2) and the iPhone 18 Pro simulator (iOS 27.2), against a local Silo server built from `Silo-Server/silo-server` `main` at `b121178`, with a password account.
