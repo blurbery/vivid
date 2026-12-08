@@ -53567,9 +53567,6 @@
     "Scan the QR code with your phone, or go to %@ on another device and enter this code. Then sign in to Silo and approve this Apple TV." : {
       "extractionState" : "manual"
     },
-    "Scan the QR code with your phone, then sign in to Silo and approve this Apple TV." : {
-      "extractionState" : "manual"
-    },
     "Scan the code with your phone, or go to %@%@ and enter:" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58854,7 +58851,7 @@
         }
       }
     },
-    "Sign in to Silo in the page that opens, then approve this device." : {
+    "Sign in to Silo and approve this device, without a password." : {
       "extractionState" : "manual"
     },
     "Sign in to Silo in the page that opens, then approve this device. Or, on another device, go to %@ and enter this code." : {

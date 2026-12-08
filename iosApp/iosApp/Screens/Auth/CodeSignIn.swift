@@ -96,7 +96,8 @@ final class CodeSignIn {
 
         /// What to do with the code. Silo's names the server's own approval
         /// page, so it is written once that address has arrived (see
-        /// ``CodeSignIn/instructions``); until then it says what is coming.
+        /// ``CodeSignIn/instructions``). Until then, and after a failure, no
+        /// QR code or page is on screen, so it only says how the sign-in works.
         var instructions: String {
             switch self {
             case .jellyfinQuickConnect:
@@ -105,9 +106,9 @@ final class CodeSignIn {
                 return String(localized: "On your phone or computer, go to emby.media/pin and enter this PIN with your Emby Connect email and password.")
             case .siloDeviceSignIn:
                 #if os(tvOS)
-                return String(localized: "Scan the QR code with your phone, then sign in to Silo and approve this Apple TV.")
+                return String(localized: "Scan a QR code with your phone and approve this Apple TV in Silo, without a password.")
                 #else
-                return String(localized: "Sign in to Silo in the page that opens, then approve this device.")
+                return String(localized: "Sign in to Silo and approve this device, without a password.")
                 #endif
             }
         }

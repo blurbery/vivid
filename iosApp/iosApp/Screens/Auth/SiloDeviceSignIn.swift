@@ -178,7 +178,10 @@ enum SiloDeviceSignIn {
         let body = DeviceLoginPollRequest(deviceCode: start.deviceCode, bindingSecret: request.binding?.secret)
         var missedReply = false
         while now() < deadline {
-            try await sleep(.seconds(interval))
+            // A wait longer than the request has left ends at its expiry, so
+            // one last poll still happens before giving up.
+            let remaining = Int(deadline.timeIntervalSince(now()).rounded(.up))
+            try await sleep(.seconds(pollInterval(min(interval, remaining))))
             do {
                 switch try outcome(of: try await transport.poll(body)) {
                 case .approved(let login):
@@ -197,13 +200,15 @@ enum SiloDeviceSignIn {
             } catch let error where isTemporary(error) {
                 try Task.checkCancellation()
                 missedReply = true
-                if case HTTPError.http(429, _) = error { interval = min(interval * 2, 30) }
+                // Backing off never polls sooner than the server last asked.
+                if case HTTPError.http(429, _) = error { interval = max(interval, min(interval * 2, 30)) }
             }
         }
         throw SiloDeviceSignInError.expired
     }
 
-    private static func pollInterval(_ seconds: Int) -> Int { min(max(seconds, 1), 30) }
+    /// The server's pace, but never more than once a second.
+    private static func pollInterval(_ seconds: Int) -> Int { max(seconds, 1) }
 
     /// A failure that says nothing about the request: no connection, a
     /// timeout, rate limiting, a server error, or a request Vivid dropped

@@ -271,6 +271,18 @@ final class SiloDeviceSignInTests: XCTestCase {
         XCTAssertEqual(script.sleeps, [.seconds(3), .seconds(5), .seconds(5), .seconds(5), .seconds(10), .seconds(10)])
     }
 
+    func testWaitKeepsTheServersSlowerPaceButStillPollsBeforeExpiry() async throws {
+        let script = Script([
+            .success(pending(pollAfter: 45)),
+            .success(pending(pollAfter: 45)),
+            .success(try approved()),
+        ])
+        let login = try await script.wait(SiloDeviceSignIn.Request(start: start(expiresIn: 60), binding: nil))
+        XCTAssertEqual(login.accessToken, "access")
+        // 45 seconds as asked, then only the 12 left before the code expires.
+        XCTAssertEqual(script.sleeps, [.seconds(3), .seconds(45), .seconds(12)])
+    }
+
     func testWaitEndsOnAnAnswerAboutTheCode() async {
         let answers: [(Result<DeviceLoginPollResponse, Error>, SiloDeviceSignInError)] = [
             (.success(DeviceLoginPollResponse(status: "denied", pollAfter: 3, accessToken: nil, refreshToken: nil,
