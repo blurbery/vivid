@@ -101,6 +101,7 @@ Continue Watching, Next Up, the other landscape episode rows on Home and the Lib
 Episodes substitute episode details for the year and keep them with Title Only, because their title is the series name.
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
+While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
 Every Apple TV poster grid (Search and its Seerr results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
@@ -169,6 +170,7 @@ Dragging down closes Search or the Settings overview; Settings subpages keep the
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.

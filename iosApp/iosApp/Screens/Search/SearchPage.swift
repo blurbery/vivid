@@ -145,7 +145,13 @@ struct SearchView: View {
     private var otherProfileRows: some View {
         if otherProfileSettings.isEnabled, !model.isQueryBlank, !model.otherProfiles.isEmpty,
            !(model.isSearching && model.results.isEmpty) {
-            OtherProfileSearchRows(rows: model.otherProfiles, query: model.otherProfilesQuery)
+            // Switching to another profile rebuilds the app, so the search is
+            // kept here, under the profile it was made in, before it starts.
+            OtherProfileSearchRows(
+                rows: model.otherProfiles,
+                query: model.otherProfilesQuery,
+                onLeave: { rememberSearch(model.otherProfilesQuery) }
+            )
         }
     }
 
