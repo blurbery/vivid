@@ -48,10 +48,6 @@ struct SearchView: View {
             .onChange(of: otherProfileSettings.isEnabled) {
                 model.otherProfilesSettingDidChange()
             }
-            .onChange(of: router.path.count) { old, new in
-                // A result, row or request opened from Search.
-                if new > old { rememberSearch(model.searchedQuery) }
-            }
             .onSubmit(of: .search) {
                 rememberSearch(model.query)
             }
@@ -85,7 +81,9 @@ struct SearchView: View {
         type == .all ? String(localized: "Top Results") : type.title
     }
 
+    /// Opens a library result, keeping the search whose results it came from.
     private func open(_ item: BrowseItem) {
+        rememberSearch(model.searchedQuery)
         router.navigate(to: .itemDetail(browseItem: item))
     }
 
@@ -212,7 +210,7 @@ struct SearchView: View {
                 content
                 otherProfileRows
                 if seerr.isConfigured {
-                    RequestSearchSectionView(viewModel: requests)
+                    RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
                 }
             }
             .padding(.horizontal, 16)
@@ -241,10 +239,7 @@ struct SearchView: View {
         }
         .onChange(of: blurRequest) { fieldFocused = false }
         .onChange(of: router.presentedItemDetail?.id) { _, id in
-            if id != nil {
-                fieldFocused = false
-                rememberSearch(model.searchedQuery)
-            }
+            if id != nil { fieldFocused = false }
         }
         .onDisappear { fieldFocused = false }
     }
@@ -394,7 +389,7 @@ struct SearchView: View {
                 content
                 otherProfileRows
                 if seerr.isConfigured {
-                    RequestSearchSectionView(viewModel: requests)
+                    RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
                 }
             }
             // With recent searches the row moves up over the keyboard's

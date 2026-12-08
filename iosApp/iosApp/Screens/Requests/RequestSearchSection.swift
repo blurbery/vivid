@@ -5,6 +5,9 @@ import SwiftUI
 @Observable
 final class RequestSearchSectionViewModel {
     private(set) var results: [RequestMediaResult] = []
+    /// The query that found `results`, which Search keeps as a recent
+    /// search when one of them is opened.
+    @ObservationIgnored private(set) var resultsQuery = ""
 
     @ObservationIgnored private var search: Task<Void, Never>?
 
@@ -20,6 +23,7 @@ final class RequestSearchSectionViewModel {
         search?.cancel()
         search = nil
         results = []
+        resultsQuery = ""
 
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard TVSeerrConnectionStore.shared.isConfigured, trimmed.count >= Self.minimumQueryLength else { return }
@@ -34,6 +38,7 @@ final class RequestSearchSectionViewModel {
             guard let page = try? await TVSeerrConnectionStore.shared.search(trimmed) else { return }
             guard !Task.isCancelled, let self else { return }
             self.results = Self.shown(page.results, mediaType: mediaType)
+            self.resultsQuery = trimmed
         }
     }
 
@@ -53,6 +58,8 @@ final class RequestSearchSectionViewModel {
 /// The "Available to request" section below the library results on Search.
 struct RequestSearchSectionView: View {
     let viewModel: RequestSearchSectionViewModel
+    /// Called as a result opens its request page.
+    var onOpen: () -> Void = {}
 
     #if os(tvOS)
     /// Kept here so emptying and refilling the results keeps the last measured width.
@@ -71,9 +78,9 @@ struct RequestSearchSectionView: View {
 
     private var content: some View {
         #if os(tvOS)
-        RequestSearchSectionContent(viewModel: viewModel, gridWidth: $gridWidth)
+        RequestSearchSectionContent(viewModel: viewModel, gridWidth: $gridWidth, onOpen: onOpen)
         #else
-        RequestSearchSectionContent(viewModel: viewModel)
+        RequestSearchSectionContent(viewModel: viewModel, onOpen: onOpen)
         #endif
     }
 }
@@ -83,8 +90,10 @@ private struct RequestSearchSectionContent: View {
 
     #if os(tvOS)
     @Binding var gridWidth: CGFloat
+    let onOpen: () -> Void
     private let sectionSpacing: CGFloat = 20
     #else
+    let onOpen: () -> Void
     private let sectionSpacing: CGFloat = 10
     #endif
 
@@ -101,9 +110,9 @@ private struct RequestSearchSectionContent: View {
         VStack(alignment: .leading, spacing: sectionSpacing) {
             header
             #if os(tvOS)
-            RequestResultGrid(results: viewModel.results, gridWidth: $gridWidth)
+            RequestResultGrid(results: viewModel.results, gridWidth: $gridWidth, onOpen: onOpen)
             #else
-            RequestResultRail(results: viewModel.results)
+            RequestResultRail(results: viewModel.results, onOpen: onOpen)
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,6 +140,7 @@ private struct RequestSearchSectionContent: View {
 private struct RequestResultGrid: View {
     let results: [RequestMediaResult]
     @Binding var gridWidth: CGFloat
+    let onOpen: () -> Void
 
     private let columnCount = VividTheme.Skyline.posterGridColumns
     private let columnSpacing: CGFloat = 40
@@ -147,7 +157,7 @@ private struct RequestResultGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 60) {
             ForEach(results) { result in
-                RequestResultCard(result: result, width: cardWidth)
+                RequestResultCard(result: result, width: cardWidth, onOpen: onOpen)
             }
         }
         .padding(.vertical, 24)
