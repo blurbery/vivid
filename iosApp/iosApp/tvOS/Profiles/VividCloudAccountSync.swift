@@ -276,7 +276,7 @@ final class VividCloudAccountSync {
     /// True when `local` has an address list iCloud's copy lacks or that
     /// changed more recently, for example after an older build synced the
     /// profile without it.
-    static func hasNewerAddresses(_ local: ServerEntry, than remote: ServerEntry) -> Bool {
+    nonisolated static func hasNewerAddresses(_ local: ServerEntry, than remote: ServerEntry) -> Bool {
         guard local.alternateURLs != nil else { return false }
         guard remote.alternateURLs != nil else { return true }
         return (local.addressesUpdatedAt ?? .distantPast) > (remote.addressesUpdatedAt ?? .distantPast)

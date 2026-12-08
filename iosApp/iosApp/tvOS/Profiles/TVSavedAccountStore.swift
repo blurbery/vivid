@@ -1078,14 +1078,9 @@ final class TVSavedAccountStore {
     /// is newer and stays. Otherwise a list changed on another device would
     /// never arrive once this device had uploaded its newer profile with it.
     func adoptNewerAddresses(from server: ServerEntry) {
-        guard let local = ServerRegistry.shared.entry(with: server.id),
-              VividCloudAccountSync.hasNewerAddresses(server, than: local) else { return }
-        var updated = local
-        updated.alternateURLs = server.alternateURLs
-        updated.addressesUpdatedAt = server.addressesUpdatedAt
         // Not marked as changed here: it came from iCloud, so there's
         // nothing new to send back.
-        ServerRegistry.shared.addOrUpdate(updated)
+        ServerRegistry.shared.adoptNewerAddresses(from: server)
     }
 
     /// Restores the active saved profile's session after a sync, unless it's

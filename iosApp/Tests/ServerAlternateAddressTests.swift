@@ -539,6 +539,51 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
     #endif
 
+    func testANewerICloudListArrivesWhenTheProfileHereIsNewer() throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: "Renamed here", lastUsedAt: .distantPast,
+                                         alternateURLs: [vpn], addressesUpdatedAt: Date(timeIntervalSince1970: 5)))
+        // iCloud's profile is older than this device's, but its list was
+        // changed later on another device.
+        let cloud = ServerEntry(id: id, url: main, fetchedName: "Old name", lastUsedAt: .distantPast,
+                                alternateURLs: [local], addressesUpdatedAt: Date(timeIntervalSince1970: 15))
+
+        // First sync: the list arrives and the rest stays as it is here.
+        XCTAssertTrue(registry.adoptNewerAddresses(from: cloud))
+        var entry = try XCTUnwrap(registry.entry(with: id))
+        XCTAssertEqual(entry.alternateURLs, [local])
+        XCTAssertEqual(entry.addressesUpdatedAt, Date(timeIntervalSince1970: 15))
+        XCTAssertEqual(entry.fetchedName, "Renamed here")
+
+        // Second sync, with the same copy: nothing more changes.
+        XCTAssertFalse(registry.adoptNewerAddresses(from: cloud))
+        // An older list, or a copy without one, never replaces it.
+        let older = ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: [vpn], addressesUpdatedAt: Date(timeIntervalSince1970: 10))
+        XCTAssertFalse(registry.adoptNewerAddresses(from: older))
+        XCTAssertFalse(registry.adoptNewerAddresses(from: ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast)))
+        entry = try XCTUnwrap(registry.entry(with: id))
+        XCTAssertEqual(entry.alternateURLs, [local])
+    }
+
+    func testLinksOnARemovedAddressStillMoveOntoTheRoute() throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local], remoteServerID: "abc"))
+        registry.setAlternateAddresses([], forServerID: id)
+        // Queued while the removed address was in use.
+        let queued = try XCTUnwrap(URL(string: local + "/Items/1/Images/Primary"))
+        XCTAssertEqual(registry.rebasedOntoRoute(queued, serverID: id, checkingOtherServers: false).absoluteString,
+                       main + "/Items/1/Images/Primary")
+
+        // Once another saved server has that address, its links stay put.
+        registry.addOrUpdate(ServerEntry(id: ServerRegistry.serverId(for: local), url: local, fetchedName: nil,
+                                         lastUsedAt: .distantPast))
+        XCTAssertEqual(registry.rebasedOntoRoute(queued, serverID: id, checkingOtherServers: false), queued)
+    }
+
     // MARK: - Helpers
 
     /// Waits for `condition`, failing after two seconds rather than hanging.

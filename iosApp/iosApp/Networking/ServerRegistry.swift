@@ -149,6 +149,9 @@ enum ServerRegistryError: LocalizedError {
 private final class ServerAddressesSnapshot: @unchecked Sendable {
     private let lock = NSLock()
     private var value: [String: [String]] = [:]
+    /// Addresses removed from each server since launch. Links and queued
+    /// requests made while one was in use still move onto the route.
+    private var former: [String: [String]] = [:]
     /// The saved routes, read from defaults once and kept here after that.
     private var routes: [String: String]?
 
@@ -173,9 +176,26 @@ private final class ServerAddressesSnapshot: @unchecked Sendable {
         lock.withLock { value }
     }
 
+    func readFormer(_ id: String) -> [String] {
+        lock.withLock { former[id] ?? [] }
+    }
+
     func write(_ entries: [ServerEntry]) {
         let addresses = Dictionary(entries.map { ($0.id, $0.addresses) }, uniquingKeysWith: { first, _ in first })
-        lock.withLock { value = addresses }
+        // An address now saved for any server, this one or another, is no
+        // longer a former one.
+        let savedKeys = Set(addresses.values.joined().map(ServerRegistry.comparisonKey(for:)))
+        lock.withLock {
+            var updated: [String: [String]] = [:]
+            for id in addresses.keys {
+                var seen = savedKeys
+                let removed = (former[id] ?? []) + (value[id] ?? [])
+                let kept = removed.filter { seen.insert(ServerRegistry.comparisonKey(for: $0)).inserted }
+                if !kept.isEmpty { updated[id] = kept }
+            }
+            former = updated
+            value = addresses
+        }
     }
 }
 
@@ -656,18 +676,26 @@ final class ServerRegistry {
     /// unless it sits more specifically under another saved server's
     /// address (two servers behind one host, told apart by path).
     static func rebasedOntoRoute(_ url: URL, serverID: String? = nil) -> URL {
-        guard let id = serverID ?? activeServerIDSnapshot,
-              let addresses = shared.addressesSnapshot.read(id), addresses.count > 1 else { return url }
-        let stored = shared.storedRoutes()[id].map(comparisonKey(for:))
-        let route = addresses.first { comparisonKey(for: $0) == stored } ?? addresses[0]
-        if serverID == nil {
-            let own = matchedBase(url, among: requestBases(addresses, serverID: id))?.basePath.count ?? -1
-            for (otherID, otherAddresses) in shared.addressesSnapshot.readAll() where otherID != id {
-                let other = matchedBase(url, among: requestBases(otherAddresses, serverID: otherID))?.basePath.count ?? -1
+        shared.rebasedOntoRoute(url, serverID: serverID ?? activeServerIDSnapshot, checkingOtherServers: serverID == nil)
+    }
+
+    /// `rebasedOntoRoute(_:serverID:)` for this registry. Addresses removed
+    /// since launch still count as the server's, so what was queued while
+    /// one was in use still moves.
+    func rebasedOntoRoute(_ url: URL, serverID id: String?, checkingOtherServers: Bool) -> URL {
+        guard let id, let current = addressesSnapshot.read(id) else { return url }
+        let addresses = current + addressesSnapshot.readFormer(id)
+        guard addresses.count > 1 else { return url }
+        let stored = storedRoutes()[id].map(Self.comparisonKey(for:))
+        let route = current.first { Self.comparisonKey(for: $0) == stored } ?? current[0]
+        if checkingOtherServers {
+            let own = Self.matchedBase(url, among: Self.requestBases(addresses, serverID: id))?.basePath.count ?? -1
+            for (otherID, otherAddresses) in addressesSnapshot.readAll() where otherID != id {
+                let other = Self.matchedBase(url, among: Self.requestBases(otherAddresses, serverID: otherID))?.basePath.count ?? -1
                 if other > own { return url }
             }
         }
-        return rebase(url, serverID: id, from: addresses, onto: route)
+        return Self.rebase(url, serverID: id, from: addresses, onto: route)
     }
 
     /// `rebase(_:from:onto:)` with each address as the server's requests
@@ -821,6 +849,19 @@ final class ServerRegistry {
         }
         recordRegistryEvent(phase: "setAddresses", outcome: "succeeded", reason: "count\(alternates.count)")
         return true
+    }
+
+    /// Takes `server`'s list of addresses from another device's copy when it
+    /// changed more recently than the one saved here, keeping everything
+    /// else saved here. True when the list changed.
+    @discardableResult
+    func adoptNewerAddresses(from server: ServerEntry) -> Bool {
+        guard let local = entry(with: server.id),
+              VividCloudAccountSync.hasNewerAddresses(server, than: local) else { return false }
+        var updated = local
+        updated.alternateURLs = server.alternateURLs
+        updated.addressesUpdatedAt = server.addressesUpdatedAt
+        return addOrUpdate(updated) != nil
     }
 
     /// Saves the identity a server reported at its main address, when it
