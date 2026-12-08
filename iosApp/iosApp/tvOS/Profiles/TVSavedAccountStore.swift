@@ -53,6 +53,9 @@ final class TVSavedAccountStore {
         accounts.count < Self.maximumAccounts
     }
     var error: String?
+    /// The access token of the last session `authenticate` saved or made
+    /// active, including one it then failed to finish with.
+    @ObservationIgnored private var keptAccessToken: String?
     /// The saved profile whose PIN was just entered, until it is selected.
     private var unlockedID: String?
     private let defaults = SharedDefaults.shared
@@ -531,15 +534,24 @@ final class TVSavedAccountStore {
         }
     }
 
+    /// Whether `authenticate` saved `login`'s session or made it the active
+    /// one, even if it then reported a failure. A session it never kept can
+    /// be signed out on its server; one it kept is in use.
+    func keeps(_ login: LoginResponse) -> Bool {
+        keptAccessToken == login.accessToken
+    }
+
     /// - Parameters:
     ///   - quickConnect: a Jellyfin session already approved through Quick
     ///     Connect for `serverURL`, used instead of the username and password.
     ///   - embyConnect: an Emby session for `serverURL` reached through Emby
     ///     Connect, used the same way.
+    ///   - siloDeviceSignIn: a Silo session for `serverURL` approved through
+    ///     its device sign-in, used the same way.
     func authenticate(id: String?, serverURL: String, username: String, password: String, router: AppRouter,
                       provider requestedProvider: MediaServerProvider? = nil, quickConnect: JellyfinLogin? = nil,
-                      embyConnect: EmbyLogin? = nil, verified: VerifiedServerLogin? = nil,
-                      serverName: String? = nil) async -> Bool {
+                      embyConnect: EmbyLogin? = nil, siloDeviceSignIn: LoginResponse? = nil,
+                      verified: VerifiedServerLogin? = nil, serverName: String? = nil) async -> Bool {
         guard !busy else { return false }
         guard id != nil || canAddAccount else {
             error = String(localized: "You can save up to eight profiles. Delete a saved profile to add another.")
@@ -565,6 +577,8 @@ final class TVSavedAccountStore {
                 checked = .jellyfin(quickConnect)
             } else if provider == .emby, let embyConnect {
                 checked = .emby(embyConnect)
+            } else if provider == .silo, let siloDeviceSignIn {
+                checked = .silo(siloDeviceSignIn)
             } else {
                 checked = try await .signIn(serverURL: normalized, provider: provider, username: username, password: password)
             }
@@ -587,7 +601,10 @@ final class TVSavedAccountStore {
                 let saved = TVSavedAccountSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
                                                   profile: nil, profileToken: nil, nativeUserID: nativeUserID)
                 try saveServer()
+                // Past its own early exits, the restore saves these tokens
+                // as the active session.
                 try await AuthService.shared.restoreTVAccount(saved, serverID: serverID, accountID: userID)
+                keptAccessToken = login.accessToken
                 if let identity = await TokenStore.shared.refreshAccountIdentity() {
                     // Silo's sign-in carries the account's real role, so the
                     // chosen profile is saved with it.
@@ -621,6 +638,7 @@ final class TVSavedAccountStore {
             let saved = TVSavedAccountSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
                                               profile: pairing, profileToken: nil, nativeUserID: nativeUserID)
             try saveSession(saved, id: accountID)
+            keptAccessToken = login.accessToken
             try saveServer()
             try await AuthService.shared.restoreTVAccount(saved, serverID: serverID, accountID: userID)
             if let index = accountIndex(accountID) { accounts[index] = account } else { accounts.append(account) }
@@ -635,6 +653,8 @@ final class TVSavedAccountStore {
                 self.error = String(localized: "Couldn’t finish signing in with Quick Connect. Please try again.")
             } else if embyConnect != nil {
                 self.error = String(localized: "Couldn’t finish signing in with Emby Connect. Please try again.")
+            } else if siloDeviceSignIn != nil {
+                self.error = String(localized: "Couldn’t finish signing in with Device Sign-In. Please try again.")
             } else {
                 self.error = String(localized: "Couldn’t sign in. Check the server address, username and password, then try again.")
             }

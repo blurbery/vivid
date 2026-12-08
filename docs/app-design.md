@@ -172,7 +172,7 @@ Search opens its keyboard only after the search bar is tapped and resigns it as 
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
-Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, or [Emby Connect](cores/emby.md#emby-connect) on Emby.
+Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
 
 Library opens on a row of library cards above the Watchlist, Favourites and Collections page tabs and their Filter menu.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.

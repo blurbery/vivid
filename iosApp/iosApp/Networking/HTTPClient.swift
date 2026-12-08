@@ -253,6 +253,23 @@ actor HTTPClient {
         return try decode(T.self, from: data, path: diagnosticPath ?? path)
     }
 
+    /// Posts to a server nobody is signed in to yet, without the active
+    /// server's routing or credentials. It carries the device headers, which
+    /// Silo records on the session a device sign-in opens. A reply that has
+    /// arrived is kept even when an account switch closed the gate
+    /// meanwhile: it belongs to no account, and a device sign-in's approving
+    /// poll hands its tokens over only once.
+    func postUnauthenticated<T: Decodable>(serverURL: String, path: String, body: (any Encodable)?) async throws -> T {
+        let revision = try captureRequestDispatchRevision()
+        var request = try buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
+                                       path: path, query: [:], body: body)
+        AppleDeviceIdentity.current.applyHeaders(to: &request)
+        let (data, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false,
+                                                 keepsFinishedReply: true)
+        try ensureSuccess(data, response, method: "POST")
+        return try decode(T.self, from: data, path: path)
+    }
+
     #if os(tvOS) || os(iOS)
     func loginSavedAccount(serverURL: String, username: String, password: String) async throws -> LoginResponse {
         let data = try await sendDetached(serverURL: serverURL, method: "POST", path: "/api/v1/auth/login",
@@ -1032,12 +1049,13 @@ extension HTTPClient {
         request: URLRequest,
         timeout: HTTPTimeout = .standard,
         dispatchRevision: UInt64,
-        reportReachability: Bool = true
+        reportReachability: Bool = true,
+        keepsFinishedReply: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
         let transport = { (request: URLRequest) in
             try await self.performTransport(request: request, timeout: timeout, dispatchRevision: dispatchRevision,
-                                            reportReachability: reportReachability)
+                                            reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply)
         }
         guard let url = request.url, let legacyPath = SiloAPICompatibility.legacyPath(url) else {
             return try await transport(request)
@@ -1066,7 +1084,8 @@ extension HTTPClient {
         request: URLRequest,
         timeout: HTTPTimeout = .standard,
         dispatchRevision: UInt64,
-        reportReachability: Bool = true
+        reportReachability: Bool = true,
+        keepsFinishedReply: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         #if os(iOS) || os(tvOS)
         // The URL holds the host and query, so only its template is kept
@@ -1108,8 +1127,10 @@ extension HTTPClient {
         if let responseReceivedBarrier { await responseReceivedBarrier() }
         // Cancelling a task is best effort, so a finished response can race a
         // switch. Drop it before it reaches reachability or any cache.
+        // `keepsFinishedReply` is only for a request that carries no account
+        // and reports no reachability, so there is nothing it could mix up.
         do {
-            try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
+            if !keepsFinishedReply { try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision) }
         } catch {
             #if os(iOS) || os(tvOS)
             trace.identityChanged("response rejected", includesDuration: true)

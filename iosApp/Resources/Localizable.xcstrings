@@ -20535,6 +20535,9 @@
         }
       }
     },
+    "Couldn’t finish signing in with Device Sign-In. Please try again." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t finish signing in with Emby Connect. Please try again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23380,6 +23383,15 @@
           }
         }
       }
+    },
+    "Device Sign-In" : {
+      "extractionState" : "manual"
+    },
+    "Device Sign-In code %@" : {
+      "extractionState" : "manual"
+    },
+    "Device Sign-In isn’t set up on this Silo server." : {
+      "extractionState" : "manual"
     },
     "Diagnostics" : {
       "extractionState" : "manual",
@@ -42458,6 +42470,9 @@
         }
       }
     },
+    "Open Approval Page Again" : {
+      "extractionState" : "manual"
+    },
     "Open Simkl" : {
       "extractionState" : "manual"
     },
@@ -42740,6 +42755,9 @@
           }
         }
       }
+    },
+    "Open the approval page again" : {
+      "extractionState" : "manual"
     },
     "Open your libraries, Watchlist, Favourites, or Collections" : {
       "extractionState" : "manual",
@@ -53543,6 +53561,15 @@
         }
       }
     },
+    "Scan a QR code with your phone and approve this Apple TV in Silo, without a password." : {
+      "extractionState" : "manual"
+    },
+    "Scan the QR code with your phone, or go to %@ on another device and enter this code. Then sign in to Silo and approve this Apple TV." : {
+      "extractionState" : "manual"
+    },
+    "Scan the QR code with your phone, then sign in to Silo and approve this Apple TV." : {
+      "extractionState" : "manual"
+    },
     "Scan the code with your phone, or go to %@%@ and enter:" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58827,6 +58854,12 @@
         }
       }
     },
+    "Sign in to Silo in the page that opens, then approve this device." : {
+      "extractionState" : "manual"
+    },
+    "Sign in to Silo in the page that opens, then approve this device. Or, on another device, go to %@ and enter this code." : {
+      "extractionState" : "manual"
+    },
     "Sign in to Simkl to sync." : {
       "extractionState" : "manual"
     },
@@ -59005,6 +59038,9 @@
         }
       }
     },
+    "Sign in with Silo" : {
+      "extractionState" : "manual"
+    },
     "Sign in with Simkl" : {
       "extractionState" : "manual"
     },
@@ -59147,6 +59183,9 @@
           }
         }
       }
+    },
+    "Sign-in wasn’t approved." : {
+      "extractionState" : "manual"
     },
     "Signed out" : {
       "extractionState" : "manual",
@@ -66965,6 +67004,9 @@
         }
       }
     },
+    "The server’s reply couldn’t be used to sign in. Please try again." : {
+      "extractionState" : "manual"
+    },
     "The video took too long to start. Check your connection and try again." : {
       "comment" : "Playback failure message",
       "extractionState" : "manual",
@@ -67632,6 +67674,18 @@
           }
         }
       }
+    },
+    "This code has already been used." : {
+      "extractionState" : "manual"
+    },
+    "This code has expired." : {
+      "extractionState" : "manual"
+    },
+    "This code was approved, but the connection dropped before Vivid could sign in. Get a new code and approve it again." : {
+      "extractionState" : "manual"
+    },
+    "This code was cancelled." : {
+      "extractionState" : "manual"
     },
     "This collection does not have any items yet." : {
       "extractionState" : "manual",

@@ -2,7 +2,8 @@
 import SwiftUI
 
 /// First-run sign-in on Apple TV: a password, or a code approved on another
-/// device for Emby and Jellyfin.
+/// device (Quick Connect, Emby Connect or Silo's device sign-in, which also
+/// shows a QR code of its approval page).
 struct TVLoginView: View {
     var router: AppRouter
 
@@ -146,19 +147,36 @@ struct TVLoginView: View {
     @ViewBuilder
     private var codeFields: some View {
         let service = codeSignIn.service
-        Text("Sign in with \(service.title)")
+        Text(verbatim: service.signInTitle)
             .font(.vividTitle)
             .foregroundStyle(Color.auroraInk)
-        Text(verbatim: service.instructions)
-            .font(.vividBody)
-            .foregroundStyle(Color.auroraInkSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        if let code = codeSignIn.code {
-            Text(verbatim: code)
-                .font(.system(size: 76, weight: .semibold, design: .monospaced))
-                .tracking(14)
-                .foregroundStyle(Color.auroraInk)
-                .accessibilityLabel(service.codeAccessibilityLabel(code))
+        if let code = codeSignIn.code, let approval = codeSignIn.approval {
+            // The QR code sits beside the instructions and code, as on the
+            // Simkl sign-in. It isn't focusable.
+            HStack(alignment: .center, spacing: 32) {
+                QRCodeView(content: approval.page.absoluteString, size: 220)
+                    .padding(12)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 16) {
+                    codeInstructions
+                    Text(verbatim: code)
+                        .font(.system(size: 56, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.auroraInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityLabel(service.codeAccessibilityLabel(code))
+                }
+            }
+        } else {
+            codeInstructions
+            if let code = codeSignIn.code {
+                Text(verbatim: code)
+                    .font(.system(size: 76, weight: .semibold, design: .monospaced))
+                    .tracking(14)
+                    .foregroundStyle(Color.auroraInk)
+                    .accessibilityLabel(service.codeAccessibilityLabel(code))
+            }
         }
         if let status = codeSignIn.status {
             HStack(spacing: 14) {
@@ -179,6 +197,13 @@ struct TVLoginView: View {
             .buttonStyle(AuroraPrimaryButtonStyle())
             .focused($focusedTarget, equals: .newCode)
         }
+    }
+
+    private var codeInstructions: some View {
+        Text(verbatim: codeSignIn.instructions)
+            .font(.vividBody)
+            .foregroundStyle(Color.auroraInkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var bottomRow: some View {

@@ -1,7 +1,8 @@
 import Foundation
 
 /// The sign-in form on iPhone, iPad and Apple TV: a password, or a code
-/// approved on another device for Emby and Jellyfin.
+/// approved somewhere else (Quick Connect, Emby Connect or Silo's device
+/// sign-in).
 @MainActor @Observable
 final class SignInForm {
     var username = ""
@@ -89,6 +90,23 @@ final class SignInForm {
                 await self.prepareHome(router: router)
                 return nil
             }
+        case .siloDeviceSignIn:
+            // Continues as a Silo password sign-in does: the saved profile is
+            // made once the viewing profile is chosen.
+            flow.startSiloDeviceSignIn(serverURL: serverURL) { login in
+                do {
+                    try await AuthService.shared.installSiloDeviceSession(login, approvedAt: serverURL, defersSiloSignInRecord: true)
+                } catch {
+                    // Every failure here comes before the tokens are saved.
+                    return .failed(message: error.localizedDescription, sessionKept: false)
+                }
+                self.password = ""
+                #if os(iOS) || os(tvOS)
+                TVSavedAccountStore.shared.beginProfileChoice()
+                #endif
+                await self.prepareHome(router: router)
+                return .signedIn
+            }
         }
     }
 
@@ -154,6 +172,14 @@ final class SignInForm {
                     provider: .emby, embyConnect: login, serverName: server.fetchedName
                 )
                 return added ? nil : store.error ?? fallback
+            }
+        case .siloDeviceSignIn:
+            flow.startSiloDeviceSignIn(serverURL: server.url) { login in
+                let added = await store.authenticate(
+                    id: nil, serverURL: server.url, username: login.user.username, password: "", router: router,
+                    provider: .silo, siloDeviceSignIn: login, serverName: server.fetchedName
+                )
+                return added ? .signedIn : .failed(message: store.error ?? fallback, sessionKept: store.keeps(login))
             }
         }
     }
