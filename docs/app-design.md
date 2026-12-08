@@ -433,7 +433,7 @@ Device Accessibility settings can control caption selection and appearance; loca
 Preferences remain on the device for the current profile.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
 Downloaded tracks remain temporary and use the existing subtitle renderer; translation is not offered.
-Servers contains registered connections and Manage Servers; Sign Out remains in account settings.
+Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
 About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark, version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.

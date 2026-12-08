@@ -255,7 +255,7 @@ struct TVCatalogGrid: View {
         guard !band.isEmpty else { return [] }
         let pivot = min(max(visibleRows.min() ?? band.lowerBound, band.lowerBound), band.upperBound)
         let order = Array(pivot..<band.upperBound) + Array((band.lowerBound..<pivot).reversed())
-        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         let pixelWidth = cellWidth(columns: columns) * displayScale
         let pixelSize = CGSize(width: pixelWidth, height: pixelWidth * 1.5)
         return order.compactMap { index in

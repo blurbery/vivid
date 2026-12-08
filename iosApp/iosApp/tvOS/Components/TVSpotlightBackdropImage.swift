@@ -33,7 +33,7 @@ struct TVSpotlightBackdropImage: View {
         .clipped()
         .task(id: "\(url)#\(size)#\(displayScale)") {
             let base = MediaServerProvider.active == .silo
-                ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+                ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
             guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: base) else {
                 onReady()
                 return

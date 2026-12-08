@@ -141,8 +141,9 @@ enum OtherProfileSearch {
         init?(_ account: TVSavedAccount, store: TVSavedAccountStore) {
             guard let session = store.savedSession(for: account), !session.accessToken.isEmpty else { return nil }
             // On Apple TV a server no saved profile is using can be missing
-            // from the registry, and its address is in its ID.
-            let address = ServerRegistry.shared.entry(with: account.serverID)?.url
+            // from the registry, and its address is in its ID. A saved one is
+            // read at the address this device uses for it.
+            let address = ServerRegistry.shared.route(forServerID: account.serverID)
                 ?? ServerRegistry.address(forServerID: account.serverID)
             guard let address, !address.isEmpty else { return nil }
             self.init(account, session: session, serverURL: address)

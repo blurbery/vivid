@@ -252,9 +252,34 @@ final class VividCloudAccountSync {
             let existing = vault.accounts[identity]
             envelope.authenticatedAt = [existing?.authenticatedAt, resurrections[identity]].compactMap { $0 }.max()
             if let existing, existing.updatedAt >= envelope.updatedAt,
-               existing.authenticatedAt == envelope.authenticatedAt { continue }
+               existing.authenticatedAt == envelope.authenticatedAt {
+                // iCloud's copy is current, unless this device has a newer
+                // list of the server's addresses (for example after an older
+                // build synced the profile without one). Then only the list
+                // goes up, dated now so other devices take it.
+                guard Self.hasNewerAddresses(envelope.server, than: existing.server) else { continue }
+                var updated = existing
+                updated.server = ServerEntry.merging(envelope.server, over: existing.server)
+                updated.updatedAt = max(Date(), existing.updatedAt.addingTimeInterval(0.001))
+                vault.accounts[identity] = updated
+                continue
+            }
+            if let existing {
+                // A newer profile doesn't carry an older address list over a
+                // newer one.
+                envelope.server = ServerEntry.merging(envelope.server, over: existing.server)
+            }
             vault.accounts[identity] = envelope
         }
+    }
+
+    /// True when `local` has an address list iCloud's copy lacks or that
+    /// changed more recently, for example after an older build synced the
+    /// profile without it.
+    static func hasNewerAddresses(_ local: ServerEntry, than remote: ServerEntry) -> Bool {
+        guard local.alternateURLs != nil else { return false }
+        guard remote.alternateURLs != nil else { return true }
+        return (local.addressesUpdatedAt ?? .distantPast) > (remote.addressesUpdatedAt ?? .distantPast)
     }
 
     private func applyOrder(from preferences: [String: VividCloudPreference]?) {

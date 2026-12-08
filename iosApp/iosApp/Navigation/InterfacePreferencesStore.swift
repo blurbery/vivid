@@ -609,8 +609,10 @@ final class UICustomizationPreferences {
         let registry = ServerRegistry.shared
         guard let entry = registry.activeServer, registry.activeServerId == entry.id,
               let profileId = AuthService.shared.profileId, !profileId.isEmpty else { return nil }
+        // The request goes to the address in use, which `TokenStore` checks
+        // the captured address against.
         return HTTPRequestIdentity(
-            serverId: entry.id, serverURL: entry.url, profileId: profileId,
+            serverId: entry.id, serverURL: registry.route(for: entry), profileId: profileId,
             clientFamily: AppleDeviceIdentity.current.clientFamily
         )
     }

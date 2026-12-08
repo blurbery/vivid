@@ -73,7 +73,8 @@ final class SiloHouseholdSearch {
             if let pin {
                 guard let server = ServerRegistry.shared.entry(with: account.serverID) else { throw HTTPError.serverUrlNotConfigured }
                 profileToken = try await HTTPClient.shared.verifyProfilePIN(
-                    serverURL: server.url, accessToken: session.accessToken, profileID: profile.id, pin: pin
+                    serverURL: ServerRegistry.shared.route(for: server), accessToken: session.accessToken,
+                    profileID: profile.id, pin: pin
                 )
                 guard profileToken != nil else {
                     message = String(localized: "That PIN didn’t match. Try again.")
@@ -113,7 +114,8 @@ final class SiloHouseholdSearch {
         guard let approved else { return }
         self.approved = nil
         guard let server = ServerRegistry.shared.entry(with: account.serverID) else { return }
-        Task { await HTTPClient.shared.logoutSession(serverURL: server.url, accessToken: approved.accessToken) }
+        let route = ServerRegistry.shared.route(for: server)
+        Task { await HTTPClient.shared.logoutSession(serverURL: route, accessToken: approved.accessToken) }
     }
 }
 

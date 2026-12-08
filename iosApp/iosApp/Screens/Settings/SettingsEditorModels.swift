@@ -124,7 +124,9 @@ final class SettingsViewModel {
         ServerRegistry.shared.activeServer?.displayName ?? String(localized: "Not configured")
     }
 
-    var serverAddress: String { ServerRegistry.shared.activeServerUrl }
+    /// The address this device uses for the active server, which can be one
+    /// of its extra addresses.
+    var serverAddress: String { ServerRegistry.shared.activeServerRoute }
 
     // MARK: Changes
 
@@ -334,7 +336,9 @@ final class TVSettingsViewModel {
     var backupApplies: Bool { PlaybackChoices.backupApplies }
 
     var serverDisplayName: String { ServerRegistry.shared.activeServer?.displayName ?? "" }
-    var serverAddress: String { ServerRegistry.shared.activeServerUrl }
+    /// The address this device uses for the active server, which can be one
+    /// of its extra addresses.
+    var serverAddress: String { ServerRegistry.shared.activeServerRoute }
 
     // MARK: Changes
 
@@ -446,3 +450,19 @@ final class TVSettingsViewModel {
     }
 }
 #endif
+
+extension ServerRouteCoordinator.AddressChangeFailure {
+    /// What Settings > Servers > Addresses says when an address couldn't be
+    /// added, on iPhone, iPad and Apple TV.
+    var displayMessage: String {
+        switch self {
+        case .invalid: String(localized: "Enter a valid server address.")
+        case .alreadyAdded: String(localized: "This server already has that address.")
+        case .otherServer: String(localized: "That address belongs to another saved server.")
+        case .limitReached: String(localized: "A server can have up to five addresses.")
+        case .unreachable: String(localized: "Couldn’t reach that address. Check it and try again while the server is reachable there.")
+        case .differentServer: String(localized: "That address reaches a different server.")
+        case .notSaved: String(localized: "Couldn’t save the address. Please try again.")
+        }
+    }
+}

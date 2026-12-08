@@ -146,6 +146,14 @@ final class AppRootModel {
             }
         }
 
+        // A server with extra addresses starts on whichever answers first,
+        // before the first request goes out, unless none answers within a
+        // few seconds; the check then finishes in the background.
+        if hasToken, !needsProviderSetup {
+            await ServerRouteCoordinator.shared.checkActiveServerBeforeContinuing()
+            ServerRouteCoordinator.shared.refreshInactiveServers()
+        }
+
         let target: AppRouter.AuthState
         if needsProviderSetup || !AuthService.shared.hasServer {
             target = .needsServerSetup

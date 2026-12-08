@@ -400,7 +400,7 @@ final class TVHomeMetadataCache {
 
     /// The base for Silo's relative artwork paths.
     private var artworkBase: URL? {
-        MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
     }
 
     /// The artwork the saved rows and slides show, series backgrounds included.

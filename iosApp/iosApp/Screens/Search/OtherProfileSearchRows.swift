@@ -64,10 +64,11 @@ private struct OtherProfileSearchRow: View {
         row.items.map { Card(id: account.id + "|" + $0.contentId, item: $0) }
     }
 
-    /// The account's own server, for poster paths given relative to it. The
-    /// cards would otherwise resolve them against the signed-in server.
+    /// The account's own server at the address in use, for poster paths
+    /// given relative to it. The cards would otherwise resolve them against
+    /// the signed-in server.
     private var serverURL: URL? {
-        ServerRegistry.shared.entry(with: account.serverID).flatMap { URL(string: $0.url) }
+        ServerRegistry.shared.route(forServerID: account.serverID).flatMap { URL(string: $0) }
     }
 
     private func posterURL(_ item: BrowseItem) -> String {

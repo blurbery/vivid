@@ -45,33 +45,57 @@ final class AuthService: @unchecked Sendable {
     // MARK: Servers
 
     /// Finds the server at `address` without saving, switching or caching
-    /// anything.
+    /// anything. An address of a saved server, main or extra, is found as
+    /// that server; when it can't be reached, the server's other addresses
+    /// are tried before giving up, and `url` is the address that answered.
     func locateServer(at address: String, provider: MediaServerProvider) async throws -> ServerProbe {
         let url = ServerRegistry.normalize(url: address)
+        let saved = registry.savedServer(atAddress: url, provider: provider)
+        do {
+            return try await probeServer(at: url, provider: provider, savedID: saved?.id)
+        } catch where saved != nil && LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable {
+            let typedKey = ServerRegistry.comparisonKey(for: url)
+            for other in saved?.addresses ?? [] where ServerRegistry.comparisonKey(for: other) != typedKey {
+                try Task.checkCancellation()
+                if let found = try? await probeServer(at: other, provider: provider, savedID: saved?.id) { return found }
+            }
+            throw error
+        }
+    }
+
+    private func probeServer(at url: String, provider: MediaServerProvider, savedID: String?) async throws -> ServerProbe {
         let registryID = ServerRegistry.serverId(for: url)
         switch provider {
         case .jellyfin:
             let name = try await JellyfinConnection.probe(serverURL: url)
             try Task.checkCancellation()
-            return ServerProbe(provider: .jellyfin, url: url, id: "jellyfin:" + registryID, fetchedName: name, needsSetup: false)
+            return ServerProbe(provider: .jellyfin, url: url, id: savedID ?? "jellyfin:" + registryID, fetchedName: name, needsSetup: false)
         case .emby:
             let name = try await EmbyConnection.probe(serverURL: url)
             try Task.checkCancellation()
-            return ServerProbe(provider: .emby, url: url, id: "emby:" + registryID, fetchedName: name, needsSetup: false)
+            return ServerProbe(provider: .emby, url: url, id: savedID ?? "emby:" + registryID, fetchedName: name, needsSetup: false)
         case .silo:
             let name = await identityResolver.fetchServerName(serverURL: url)
             try Task.checkCancellation()
             let status: SetupStatus = try await HTTPClient.shared.getUnauthenticated(serverURL: url, path: "/api/v1/auth/setup")
             try Task.checkCancellation()
-            return ServerProbe(provider: .silo, url: url, id: registryID, fetchedName: name, needsSetup: status.needsSetup)
+            return ServerProbe(provider: .silo, url: url, id: savedID ?? registryID, fetchedName: name, needsSetup: status.needsSetup)
         }
     }
 
     /// Finds the server, saves it and makes it the active one.
     func checkServer(url: String, provider: MediaServerProvider = .silo) async throws -> SetupStatus {
         let server = try await locateServer(at: url, provider: provider)
-        let entry = ServerEntry(id: server.id, url: server.url, fetchedName: server.fetchedName, lastUsedAt: Date())
-        guard registry.addOrUpdate(entry) != nil else { throw ServerRegistryError.persistenceFailed }
+        if let saved = registry.entry(with: server.id),
+           ServerRegistry.comparisonKey(for: saved.url) != ServerRegistry.comparisonKey(for: server.url) {
+            // It answered at one of a saved server's extra addresses: that
+            // server is used, at that address, and keeps its main address.
+            registry.updateFetchedName(for: saved.id, fetchedName: server.fetchedName)
+            guard await registry.useAddress(server.url, forServerID: saved.id) else { throw ServerRegistryError.persistenceFailed }
+        } else {
+            let entry = ServerEntry(id: server.id, url: server.url, fetchedName: server.fetchedName, lastUsedAt: Date())
+            guard registry.addOrUpdate(entry) != nil else { throw ServerRegistryError.persistenceFailed }
+        }
         if provider != .silo || registry.activeServerId != server.id {
             guard await registry.switchTo(serverId: server.id) else { throw ServerRegistryError.persistenceFailed }
         }
@@ -83,7 +107,7 @@ final class AuthService: @unchecked Sendable {
     func refreshActiveServerName() async {
         guard let serverID = registry.activeServerId, let server = registry.activeServer,
               MediaServerProvider.forServerID(serverID) == .silo else { return }
-        let name = await identityResolver.fetchServerName(serverURL: server.url)
+        let name = await identityResolver.fetchServerName(serverURL: registry.route(for: server))
         guard let name, registry.activeServerId == serverID else { return }
         registry.updateFetchedName(for: serverID, fetchedName: name)
     }

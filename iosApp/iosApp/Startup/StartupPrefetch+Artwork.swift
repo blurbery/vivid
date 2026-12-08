@@ -115,7 +115,7 @@ extension StartupContentPrefetcher {
     /// Silo artwork can be root-relative; it resolves against the server.
     private static func artworkBaseURL() -> URL? {
         guard MediaServerProvider.active == .silo else { return nil }
-        return URL(string: ServerRegistry.shared.activeServerUrl)
+        return URL(string: ServerRegistry.shared.activeServerRoute)
     }
 
     private static func normalisedArtworkURL(_ raw: String?, base: URL?) -> URL? {

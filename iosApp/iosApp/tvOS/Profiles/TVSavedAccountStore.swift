@@ -520,6 +520,9 @@ final class TVSavedAccountStore {
             #endif
             if activeID != account.id || ServerRegistry.shared.activeServerId != account.serverID
                 || !AuthService.shared.isLoggedIn {
+                if ServerRegistry.shared.activeServerId != account.serverID {
+                    await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
+                }
                 try await AuthService.shared.restoreTVAccount(saved, serverID: account.serverID, accountID: account.userID)
             }
             activeID = account.id
@@ -558,6 +561,18 @@ final class TVSavedAccountStore {
             let selected = id.flatMap { accountIndex($0) }.map { accounts[$0] }
             let provider = requestedProvider
                 ?? MediaServerProvider.forServerID(selected?.serverID ?? ServerRegistry.shared.activeServerId)
+            // Any address of a saved server, main or extra, signs in to that
+            // server, which keeps its main address as its identity.
+            let savedServer = ServerRegistry.shared.savedServer(atAddress: normalized, provider: provider)
+            let mainAddress = savedServer?.url ?? normalized
+            let serverID = savedServer?.id
+                ?? (provider.usesNativeUser ? provider.rawValue + ":" : "") + ServerRegistry.serverId(for: mainAddress)
+            // Where the sign-in went, so requests carry on there: the address
+            // typed when it's one of the server's extra ones, or wherever a
+            // password sign-in below answered. Otherwise the address this
+            // device already uses stays.
+            var signedInAt: String? = ServerRegistry.comparisonKey(for: normalized)
+                == ServerRegistry.comparisonKey(for: mainAddress) ? nil : normalized
             let checked: VerifiedServerLogin
             if let verified {
                 checked = verified
@@ -566,16 +581,23 @@ final class TVSavedAccountStore {
             } else if provider == .emby, let embyConnect {
                 checked = .emby(embyConnect)
             } else {
-                checked = try await .signIn(serverURL: normalized, provider: provider, username: username, password: password)
+                let (login, address) = try await signInTryingEachAddress(
+                    typed: normalized, saved: savedServer, provider: provider, username: username, password: password
+                )
+                checked = login
+                signedInAt = address
             }
             let (login, nativeUserID) = checked.response
-            let serverID = (provider.usesNativeUser ? provider.rawValue + ":" : "") + ServerRegistry.serverId(for: normalized)
             let userID = String(login.user.id)
             let sameLogin = accounts.first { $0.serverID == serverID && $0.userID == userID }
-            func saveServer() throws {
-                let entry = ServerEntry(id: serverID, url: normalized,
+            func saveServer() async throws {
+                let entry = ServerEntry(id: serverID, url: mainAddress,
                                         fetchedName: fetchedName(serverName, serverID: serverID), lastUsedAt: Date())
                 guard ServerRegistry.shared.addOrUpdate(entry) != nil else { throw ServerRegistryError.persistenceFailed }
+                // Requests carry on at the address the sign-in answered at.
+                if let signedInAt, ServerRegistry.shared.savedAddress(signedInAt, forServerID: serverID) != nil {
+                    await ServerRegistry.shared.useAddress(signedInAt, forServerID: serverID)
+                }
             }
             // Adding a Silo profile may be another household member of a login
             // that is already saved, so its saved profile is chosen once the
@@ -586,7 +608,7 @@ final class TVSavedAccountStore {
                 }
                 let saved = TVSavedAccountSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
                                                   profile: nil, profileToken: nil, nativeUserID: nativeUserID)
-                try saveServer()
+                try await saveServer()
                 try await AuthService.shared.restoreTVAccount(saved, serverID: serverID, accountID: userID)
                 if let identity = await TokenStore.shared.refreshAccountIdentity() {
                     // Silo's sign-in carries the account's real role, so the
@@ -621,7 +643,7 @@ final class TVSavedAccountStore {
             let saved = TVSavedAccountSession(accessToken: login.accessToken, refreshToken: login.refreshToken,
                                               profile: pairing, profileToken: nil, nativeUserID: nativeUserID)
             try saveSession(saved, id: accountID)
-            try saveServer()
+            try await saveServer()
             try await AuthService.shared.restoreTVAccount(saved, serverID: serverID, accountID: userID)
             if let index = accountIndex(accountID) { accounts[index] = account } else { accounts.append(account) }
             activeID = accountID
@@ -640,6 +662,37 @@ final class TVSavedAccountStore {
             }
             return false
         }
+    }
+
+    /// Signs in with a username and password. For a saved server with more
+    /// than one address it starts at the address that answers here (or the
+    /// one typed, when that's an extra address), and when an address can't
+    /// be reached it tries the server's others before giving up. A wrong
+    /// password or any answer from the server ends it at once, so no
+    /// password is sent twice to a server that answered.
+    private func signInTryingEachAddress(
+        typed: String, saved: ServerEntry?, provider: MediaServerProvider, username: String, password: String
+    ) async throws -> (VerifiedServerLogin, String) {
+        guard let saved, saved.addresses.count > 1 else {
+            return (try await .signIn(serverURL: typed, provider: provider, username: username, password: password), typed)
+        }
+        let typedIsMain = ServerRegistry.comparisonKey(for: typed) == ServerRegistry.comparisonKey(for: saved.url)
+        if typedIsMain { await ServerRouteCoordinator.shared.prepareServer(id: saved.id) }
+        let first = typedIsMain ? (ServerRegistry.shared.route(forServerID: saved.id) ?? typed) : typed
+        let firstKey = ServerRegistry.comparisonKey(for: first)
+        let order = [first] + (ServerRegistry.shared.entry(with: saved.id) ?? saved).addresses
+            .filter { ServerRegistry.comparisonKey(for: $0) != firstKey }
+        var lastError: Error = HTTPError.serverUrlNotConfigured
+        for address in order {
+            try Task.checkCancellation()
+            do {
+                return (try await .signIn(serverURL: address, provider: provider, username: username, password: password), address)
+            } catch {
+                guard LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { throw error }
+                lastError = error
+            }
+        }
+        throw lastError
     }
 
     /// The name the server just gave wins over a saved one, so a renamed
@@ -831,6 +884,18 @@ final class TVSavedAccountStore {
         accounts[index].serverName = name
         commitChange(to: accountID)
         return true
+    }
+
+    /// A server's extra addresses changed. The server travels with each of
+    /// its saved profiles, so marking them changed shares the new list with
+    /// the person's other devices through iCloud.
+    func serverAddressesChanged(serverID: String) {
+        let affected = accounts.filter { $0.serverID == serverID }.map(\.id)
+        guard !affected.isEmpty else { return }
+        let now = Date()
+        for id in affected { markAccountChanged(id, at: now) }
+        persist()
+        Task { await VividCloudAccountSync.shared.synchronize() }
     }
 
     @discardableResult

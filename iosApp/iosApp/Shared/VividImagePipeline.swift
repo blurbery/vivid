@@ -46,8 +46,14 @@ struct VividImageRequest: Hashable, Sendable {
     /// where the layout puts the image.
     var trimsTransparentEdges = false
 
+    /// Moves a link saved on another of the server's addresses onto the one
+    /// in use, so it still loads and shares a cache entry with links made
+    /// now. The app sets it once at launch; Top Shelf compiles this file
+    /// without the server list, so it keeps links as they are.
+    nonisolated(unsafe) static var rebasedURL: (URL) -> URL = { $0 }
+
     init(url: URL, priority: Priority = .normal, cacheScope: String = VividCacheScope.artwork) {
-        self.url = url
+        self.url = Self.rebasedURL(url)
         self.priority = priority
         self.cacheScope = cacheScope
     }
@@ -376,6 +382,8 @@ final class VividImagePipeline: @unchecked Sendable {
     // MARK: Clearing
 
     func removeCachedArtwork(for urls: Set<URL>, scope: String = VividCacheScope.artwork) async {
+        // Matched the way requests store them.
+        let urls = Set(urls.map(VividImageRequest.rebasedURL))
         cache.removeAll(caches: .memory)
         await flights.cancel(urls: urls, scope: scope)
         await dataFlights.cancel(urls: urls, scope: scope)

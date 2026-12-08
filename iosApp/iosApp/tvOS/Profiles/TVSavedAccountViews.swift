@@ -224,7 +224,10 @@ struct TVSavedAccountEditor: View {
                                     HStack {
                                         TVSettingsRowLabel(title: entry.displayName, detail: entry.url)
                                         Spacer()
-                                        if ServerRegistry.normalize(url: serverURL) == entry.url {
+                                        // Also ticked when the address typed is one of the server's extra ones.
+                                        if ServerRegistry.normalize(url: serverURL) == entry.url
+                                            || registry.savedServer(atAddress: registry.normalizedUserAddress(serverURL),
+                                                                    provider: selectedProvider)?.id == entry.id {
                                             Image(systemName: "checkmark")
                                         }
                                     }
@@ -380,6 +383,13 @@ struct TVSavedAccountEditor: View {
             store.error = nil
         }
         .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel() }
+        .task {
+            // A saved server with extra addresses is signed in to at the one
+            // that answers here.
+            if let account, store.needsLogin(account) {
+                await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
+            }
+        }
         .onChange(of: provider) {
             if codeSignIn.canCancel { codeSignIn.cancel() }
             if account == nil { serverURL = registry.address(serverURL, keptFor: selectedProvider) }
@@ -410,17 +420,20 @@ struct TVSavedAccountEditor: View {
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
         store.error = nil
         let address = account.flatMap { registry.entry(with: $0.serverID)?.url } ?? registry.normalizedUserAddress(serverURL)
+        // The code is asked for at the address this device uses for a saved
+        // profile's server; the sign-in is still saved under its main address.
+        let requestAddress = account.flatMap { registry.route(forServerID: $0.serverID) } ?? address
         let accountID = accountID
         let fallback = String(localized: "Couldn’t finish signing in with \(service.title). Please try again.")
         switch service {
         case .jellyfinQuickConnect:
-            codeSignIn.startQuickConnect(serverURL: address) { login in
+            codeSignIn.startQuickConnect(serverURL: requestAddress) { login in
                 let success = await store.authenticate(id: accountID, serverURL: address, username: login.username, password: "",
                                                        router: router, provider: .jellyfin, quickConnect: login)
                 return success ? nil : store.error ?? fallback
             }
         case .embyConnect:
-            codeSignIn.startEmbyConnect(serverURL: address) { login in
+            codeSignIn.startEmbyConnect(serverURL: requestAddress) { login in
                 let success = await store.authenticate(id: accountID, serverURL: address, username: login.username, password: "",
                                                        router: router, provider: .emby, embyConnect: login)
                 return success ? nil : store.error ?? fallback

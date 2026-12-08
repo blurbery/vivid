@@ -36,6 +36,16 @@ extension VividAPI {
     /// own origin, or from storage it signed when the path is a bare https URL
     /// (or http, for a plain-HTTP Silo server).
     func fetchDownloadAssetData(path: String, auth: CapturedOrdinaryRequestAuth) async throws -> Data {
+        // A manifest saved while another of the server's addresses was in use
+        // names that address. It's moved onto the address this request was
+        // captured with, so the origin checks below still accept it; other
+        // hosts are left as they are.
+        var path = path
+        if let url = URL(string: path), url.scheme != nil,
+           let addresses = ServerRegistry.addresses(forServerID: auth.account.serverId), addresses.count > 1 {
+            let moved = ServerRegistry.rebase(url, from: addresses, onto: auth.account.serverURL)
+            if moved != url { path = moved.absoluteString }
+        }
         switch MediaServerProvider.forServerID(auth.account.serverId) {
         case .jellyfin:
             return try await JellyfinConnection.current(matching: auth).assetData(path)

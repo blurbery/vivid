@@ -19,10 +19,32 @@ struct ServerEntry: Codable, Identifiable, Equatable, Hashable {
     /// When the server was last activated. Only used for sorting.
     var lastUsedAt: Date
 
+    /// Other addresses the same server answers at, such as a local network
+    /// name beside a VPN or public one. `url` stays the server's main
+    /// address and its identity. Nil means none were ever set here, which is
+    /// also how an entry from an older build arrives, so a merge keeps the
+    /// list it already has; an empty list means they were all removed.
+    var alternateURLs: [String]?
+
+    /// When `alternateURLs` last changed, so the newer list wins when two
+    /// devices' copies of the server meet through iCloud.
+    var addressesUpdatedAt: Date?
+
+    /// The identity the server itself reports (Silo's `server_id`, Emby's and
+    /// Jellyfin's system `Id`), learned from the main address. An extra
+    /// address that reports a different identity is never used.
+    var remoteServerID: String?
+
     /// The advertised name, or the address without one.
     var displayName: String {
         if let fetchedName, !fetchedName.isEmpty { return fetchedName }
         return url
+    }
+
+    /// The main address first, then the extra ones, without repeats.
+    var addresses: [String] {
+        var seen = Set<String>()
+        return ([url] + (alternateURLs ?? [])).filter { seen.insert(ServerRegistry.comparisonKey(for: $0)).inserted }
     }
 
     /// Only read while moving the older registry's profile into the current
@@ -30,12 +52,16 @@ struct ServerEntry: Codable, Identifiable, Equatable, Hashable {
     /// is shared between Apple TV users while the profile choice isn't.
     fileprivate(set) var legacyProfileId: String?
 
-    init(id: String, url: String, fetchedName: String?, profileId: String? = nil, lastUsedAt: Date) {
+    init(id: String, url: String, fetchedName: String?, profileId: String? = nil, lastUsedAt: Date,
+         alternateURLs: [String]? = nil, addressesUpdatedAt: Date? = nil, remoteServerID: String? = nil) {
         self.id = id
         self.url = url
         self.fetchedName = fetchedName
         self.lastUsedAt = lastUsedAt
         self.legacyProfileId = profileId
+        self.alternateURLs = alternateURLs
+        self.addressesUpdatedAt = addressesUpdatedAt
+        self.remoteServerID = remoteServerID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -44,6 +70,9 @@ struct ServerEntry: Codable, Identifiable, Equatable, Hashable {
         case fetchedName
         case profileId
         case lastUsedAt
+        case alternateURLs
+        case addressesUpdatedAt
+        case remoteServerID
     }
 
     init(from decoder: Decoder) throws {
@@ -53,6 +82,12 @@ struct ServerEntry: Codable, Identifiable, Equatable, Hashable {
         fetchedName = try container.decodeIfPresent(String.self, forKey: .fetchedName)
         lastUsedAt = try container.decode(Date.self, forKey: .lastUsedAt)
         legacyProfileId = try container.decodeIfPresent(String.self, forKey: .profileId)
+        // Read leniently: a list this build can't read is treated as unknown,
+        // so it never stops the server, or the iCloud vault it travels in,
+        // from loading.
+        alternateURLs = (try? container.decodeIfPresent([String].self, forKey: .alternateURLs)) ?? nil
+        addressesUpdatedAt = (try? container.decodeIfPresent(Date.self, forKey: .addressesUpdatedAt)) ?? nil
+        remoteServerID = (try? container.decodeIfPresent(String.self, forKey: .remoteServerID)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -64,6 +99,29 @@ struct ServerEntry: Codable, Identifiable, Equatable, Hashable {
         // move that's interrupted can try again.
         try container.encodeIfPresent(legacyProfileId, forKey: .profileId)
         try container.encode(lastUsedAt, forKey: .lastUsedAt)
+        // Left out when unset, so a server without extra addresses encodes
+        // exactly as before and doesn't change the iCloud vault.
+        try container.encodeIfPresent(alternateURLs, forKey: .alternateURLs)
+        try container.encodeIfPresent(addressesUpdatedAt, forKey: .addressesUpdatedAt)
+        try container.encodeIfPresent(remoteServerID, forKey: .remoteServerID)
+    }
+
+    /// `incoming` saved over `existing`: what the incoming copy doesn't know
+    /// (an empty name, no address list, no identity) is kept from the saved
+    /// one, and of two address lists the one changed most recently wins.
+    static func merging(_ incoming: ServerEntry, over existing: ServerEntry) -> ServerEntry {
+        var merged = incoming
+        if merged.fetchedName?.isEmpty ?? true { merged.fetchedName = existing.fetchedName }
+        // The identity is learnt once, from the main address, and never
+        // replaced by another device's copy.
+        if let saved = existing.remoteServerID { merged.remoteServerID = saved }
+        let incomingDate = incoming.addressesUpdatedAt ?? .distantPast
+        let existingDate = existing.addressesUpdatedAt ?? .distantPast
+        if incoming.alternateURLs == nil || (existing.alternateURLs != nil && existingDate > incomingDate) {
+            merged.alternateURLs = existing.alternateURLs
+            merged.addressesUpdatedAt = existing.addressesUpdatedAt
+        }
+        return merged
     }
 }
 
@@ -83,6 +141,37 @@ enum ServerRegistryError: LocalizedError {
 
     var errorDescription: String? {
         String(localized: "Vivid couldn't save the server list. Please try again.")
+    }
+}
+
+/// A lock-protected copy of every saved server's addresses, by server ID,
+/// for code off the main actor.
+private final class ServerAddressesSnapshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: [String: [String]] = [:]
+    /// The saved routes, read from defaults once and kept here after that.
+    private var routes: [String: String]?
+
+    func readRoutes(loading load: () -> [String: String]) -> [String: String] {
+        lock.withLock {
+            if let routes { return routes }
+            let loaded = load()
+            routes = loaded
+            return loaded
+        }
+    }
+
+    func writeRoutes(_ newValue: [String: String]) {
+        lock.withLock { routes = newValue }
+    }
+
+    func read(_ id: String) -> [String]? {
+        lock.withLock { value[id] }
+    }
+
+    func write(_ entries: [ServerEntry]) {
+        let addresses = Dictionary(entries.map { ($0.id, $0.addresses) }, uniquingKeysWith: { first, _ in first })
+        lock.withLock { value = addresses }
     }
 }
 
@@ -114,6 +203,7 @@ final class ServerRegistry {
     static let shared = ServerRegistry()
 
     private let activeServerSnapshot = ActiveServerIDSnapshot()
+    private let addressesSnapshot = ServerAddressesSnapshot()
 
     /// The active server ID for background code, which can't read the
     /// observable property safely.
@@ -145,7 +235,9 @@ final class ServerRegistry {
 
     /// Every change goes through `persist()`, so saved and observed state
     /// stay together.
-    private(set) var entries: [ServerEntry] = []
+    private(set) var entries: [ServerEntry] = [] {
+        didSet { addressesSnapshot.write(entries) }
+    }
     private(set) var activeServerId: String? {
         didSet { activeServerSnapshot.write(activeServerId) }
     }
@@ -173,6 +265,7 @@ final class ServerRegistry {
         do { try migrateLegacyProfileMappingsIfNeeded() }
         catch { needsProfileMigrationRetry = true }
         activeServerSnapshot.write(activeServerId)
+        addressesSnapshot.write(entries)
     }
 
     // MARK: - Reading
@@ -182,7 +275,23 @@ final class ServerRegistry {
         return entry(with: activeServerId)
     }
 
+    /// The active server's main address, which identifies it. Requests go
+    /// to `activeServerRoute`, which can be one of its other addresses.
     var activeServerUrl: String { activeServer?.url ?? "" }
+
+    /// The address requests to the active server use on this device: its
+    /// main address, or the extra address last found answering.
+    var activeServerRoute: String { activeServer.map(route(for:)) ?? "" }
+
+    /// The address requests to the active server are going to right now,
+    /// which a route change writes last.
+    var activeServerRoutingAddress: String? { defaults.string(forKey: SharedStorage.serverUrlKey) }
+
+    /// Changes whenever a saved route does, so views showing the address in
+    /// use update with it. Routes themselves live in defaults, which
+    /// observation doesn't see.
+    private(set) var routeRevision = 0
+
     var activeProfileId: String? { defaults.string(forKey: SharedStorage.profileIdKey) }
     var hasActiveServer: Bool { activeServer != nil }
 
@@ -211,7 +320,9 @@ final class ServerRegistry {
         var merged = entry
         let index = entries.firstIndex { $0.id == entry.id }
         if let index {
-            if merged.fetchedName?.isEmpty ?? true { merged.fetchedName = entries[index].fetchedName }
+            // Sign-in, setup and an older build's iCloud copy all arrive
+            // without the extra addresses, which mustn't erase them.
+            merged = ServerEntry.merging(entry, over: entries[index])
             entries[index] = merged
         } else {
             entries.append(merged)
@@ -226,10 +337,18 @@ final class ServerRegistry {
         }
         // Logged after the host is registered, so no line is written while
         // the redactor doesn't know it yet.
-        registerDiagnosticsSensitiveHosts([entry])
+        registerDiagnosticsSensitiveHosts([merged])
         recordRegistryEvent(phase: "addServer", outcome: "succeeded", reason: index == nil ? "addedNew" : "updatedExisting")
         if !preservingProfile {
             launchPreferences.clearRememberedProfile(for: entry.id)
+        }
+        // Another device may have removed the address requests are using.
+        if merged.id == activeServerId, let routed = defaults.string(forKey: SharedStorage.serverUrlKey),
+           savedAddress(routed, forServerID: merged.id) == nil {
+            let id = merged.id
+            Task { @MainActor in
+                if let entry = self.entry(with: id) { await self.useAddress(self.route(for: entry), forServerID: id) }
+            }
         }
         return merged
     }
@@ -474,7 +593,7 @@ final class ServerRegistry {
     /// active ID changes, so views reacting to it read matching defaults.
     private func mirror(_ entry: ServerEntry?) {
         if let entry {
-            defaults.set(entry.url, forKey: "serverUrl")
+            defaults.set(route(for: entry), forKey: "serverUrl")
             defaults.set(entry.id, forKey: SharedStorage.activeServerIdKey)
         } else {
             defaults.removeObject(forKey: "serverUrl")
@@ -483,7 +602,195 @@ final class ServerRegistry {
         defaults.removeObject(forKey: SharedStorage.profileIdKey)
     }
 
+    // MARK: - Extra addresses
+
+    /// Which of each server's addresses this device last used, by server ID.
+    /// Kept per device and never synced: a phone and an Apple TV reach the
+    /// same server differently.
+    private static let routesKey = "vivid.serverRoutes.v1"
+    static let maximumAlternateAddresses = 4
+
+    private func storedRoutes() -> [String: String] {
+        addressesSnapshot.readRoutes {
+            guard let data = defaults.data(forKey: Self.routesKey),
+                  let routes = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+            return routes
+        }
+    }
+
+    private func storeRoute(_ address: String?, for serverID: String) {
+        var routes = storedRoutes().filter { id, _ in entries.contains { $0.id == id } }
+        routes[serverID] = address
+        addressesSnapshot.writeRoutes(routes)
+        if let data = try? JSONEncoder().encode(routes) { defaults.set(data, forKey: Self.routesKey) }
+        routeRevision &+= 1
+    }
+
+    /// The address this device uses for `entry`: the extra address it last
+    /// found answering while that's still one of the server's, otherwise the
+    /// main address.
+    func route(for entry: ServerEntry) -> String {
+        _ = routeRevision
+        guard let stored = storedRoutes()[entry.id] else { return entry.url }
+        let key = Self.comparisonKey(for: stored)
+        return entry.addresses.first { Self.comparisonKey(for: $0) == key } ?? entry.url
+    }
+
+    /// The address this device uses for a saved server, or nil when the
+    /// server isn't saved.
+    func route(forServerID id: String) -> String? {
+        entry(with: id).map(route(for:))
+    }
+
+    /// `url` moved onto the address this device uses for a saved server (the
+    /// active one by default) when it points at one of that server's other
+    /// addresses, so artwork and files saved while another address was in
+    /// use still load. Anything else, such as signed storage links on
+    /// another host, comes back unchanged. Safe off the main actor.
+    static func rebasedOntoRoute(_ url: URL, serverID: String? = nil) -> URL {
+        guard let id = serverID ?? activeServerIDSnapshot,
+              let addresses = shared.addressesSnapshot.read(id), addresses.count > 1 else { return url }
+        let stored = shared.storedRoutes()[id].map(comparisonKey(for:))
+        let route = addresses.first { comparisonKey(for: $0) == stored } ?? addresses[0]
+        return rebase(url, from: addresses, onto: route)
+    }
+
+    /// A saved server's addresses, main first. Safe off the main actor.
+    static func addresses(forServerID id: String) -> [String]? {
+        shared.addressesSnapshot.read(id)
+    }
+
+    /// `url` with the address it starts with, when that's one of `addresses`
+    /// other than `route`, replaced by `route`. The scheme, host and port
+    /// must match (a default port written or not), and the address's path
+    /// must be a whole-segment prefix of the URL's path.
+    static func rebase(_ url: URL, from addresses: [String], onto route: String) -> URL {
+        guard let target = URLComponents(string: normalize(url: route)),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let origin = originKey(components) else { return url }
+        let routeKey = comparisonKey(for: route)
+        for address in addresses where comparisonKey(for: address) != routeKey {
+            guard let base = URLComponents(string: normalize(url: address)), originKey(base) == origin else { continue }
+            let basePath = base.percentEncodedPath
+            let path = components.percentEncodedPath
+            guard basePath.isEmpty || path == basePath || path.hasPrefix(basePath + "/") else { continue }
+            components.scheme = target.scheme
+            components.percentEncodedHost = target.percentEncodedHost
+            components.port = target.port
+            components.percentEncodedPath = target.percentEncodedPath + String(path.dropFirst(basePath.count))
+            return components.url ?? url
+        }
+        return url
+    }
+
+    /// The scheme, host and effective port, compared without case.
+    private static func originKey(_ components: URLComponents) -> String? {
+        guard let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = components.percentEncodedHost?.lowercased(), !host.isEmpty else { return nil }
+        let port = components.port ?? (scheme == "https" ? 443 : 80)
+        return "\(scheme)://\(host):\(port)"
+    }
+
+    /// The saved server of type `provider` that `address` is one of the
+    /// addresses of, main or extra, or nil when it's none of them.
+    func savedServer(atAddress address: String, provider: MediaServerProvider) -> ServerEntry? {
+        let key = Self.comparisonKey(for: address)
+        return entries.first { entry in
+            MediaServerProvider.forServerID(entry.id) == provider
+                && entry.addresses.contains { Self.comparisonKey(for: $0) == key }
+        }
+    }
+
+    /// The saved server's address matching `address`, in its saved spelling.
+    func savedAddress(_ address: String, forServerID id: String) -> String? {
+        let key = Self.comparisonKey(for: address)
+        return entry(with: id)?.addresses.first { Self.comparisonKey(for: $0) == key }
+    }
+
+    /// Uses `address`, one of the server's own, for it from now on. For the
+    /// active server the change happens inside an identity transition, so a
+    /// request started on one address never finishes against the other;
+    /// caches stay, because it's the same server. False when the address
+    /// isn't the server's, the server stopped being active meanwhile or the
+    /// transition couldn't be taken.
+    @discardableResult
+    func useAddress(_ address: String, forServerID id: String) async -> Bool {
+        guard let match = savedAddress(address, forServerID: id) else { return false }
+        guard id == activeServerId else {
+            storeRoute(match, for: id)
+            return true
+        }
+        if defaults.string(forKey: SharedStorage.serverUrlKey) == match {
+            storeRoute(match, for: id)
+            return true
+        }
+        guard let lease = await HTTPClient.shared.beginIdentityTransition() else { return false }
+        // Checked again after waiting for the lease.
+        guard id == activeServerId, savedAddress(match, forServerID: id) == match else {
+            await HTTPClient.shared.endIdentityTransition(lease)
+            return false
+        }
+        await HTTPClient.shared.cancelInFlightRequests()
+        storeRoute(match, for: id)
+        defaults.set(match, forKey: SharedStorage.serverUrlKey)
+        await HTTPClient.shared.endIdentityTransition(lease)
+        recordRegistryEvent(phase: "switchAddress", outcome: "succeeded",
+                            reason: match == entry(with: id)?.url ? "mainAddress" : "extraAddress")
+        return true
+    }
+
+    /// Replaces a server's extra addresses, here and, through its saved
+    /// profiles, on the person's other devices. A route that's no longer one
+    /// of its addresses goes back to the main one; for the active server the
+    /// caller switches requests over with `useAddress`. False when the
+    /// server isn't saved or the change couldn't be saved.
+    @discardableResult
+    func setAlternateAddresses(_ addresses: [String], remoteServerID: String? = nil, forServerID id: String) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        let previousEntries = entries
+        let mainKey = Self.comparisonKey(for: entries[index].url)
+        var seen: Set<String> = [mainKey]
+        let alternates = addresses.map(Self.normalize(url:)).filter { seen.insert(Self.comparisonKey(for: $0)).inserted }
+        entries[index].alternateURLs = Array(alternates.prefix(Self.maximumAlternateAddresses))
+        entries[index].addressesUpdatedAt = Date()
+        if let remoteServerID, entries[index].remoteServerID == nil {
+            entries[index].remoteServerID = remoteServerID
+        }
+        guard persist() else {
+            entries = previousEntries
+            persist()
+            recordRegistryEvent(phase: "setAddresses", outcome: "failed", reason: "persistFailed")
+            return false
+        }
+        registerDiagnosticsSensitiveHosts([entries[index]])
+        if let stored = storedRoutes()[id], savedAddress(stored, forServerID: id) == nil {
+            storeRoute(nil, for: id)
+        }
+        recordRegistryEvent(phase: "setAddresses", outcome: "succeeded", reason: "count\(alternates.count)")
+        return true
+    }
+
+    /// Saves the identity a server reported at its main address, when it
+    /// isn't known yet. It never replaces one already saved.
+    func learnRemoteServerID(_ remoteServerID: String, forServerID id: String) {
+        guard let index = entries.firstIndex(where: { $0.id == id }),
+              entries[index].remoteServerID == nil, !remoteServerID.isEmpty else { return }
+        let previousEntries = entries
+        entries[index].remoteServerID = remoteServerID
+        if !persist() {
+            entries = previousEntries
+            persist()
+        }
+    }
+
     // MARK: - Addresses
+
+    /// The key two spellings of one address share: the scheme and host
+    /// lowercased and a default port dropped. An address that isn't http or
+    /// https keeps its trimmed spelling.
+    static func comparisonKey(for url: String) -> String {
+        canonicalComparisonURL(for: url) ?? normalize(url: url)
+    }
 
     /// The registry key for an address. The exact normalised spelling is
     /// kept, because this value already scopes credentials and local data.
@@ -545,12 +852,7 @@ final class ServerRegistry {
     /// case-sensitive. An address matching a saved server reuses that
     /// server's stored spelling, so its ID and saved accounts stay the same.
     func normalizedUserAddress(_ input: String) -> String {
-        let trimmed = Self.normalize(url: input)
-        guard var components = URLComponents(string: trimmed), components.host != nil else { return trimmed }
-        components.scheme = components.scheme?.lowercased()
-        components.host = components.host?.lowercased()
-        guard let lowered = components.string else { return trimmed }
-        let candidate = Self.normalize(url: lowered)
+        let candidate = Self.lowercasedAddress(input)
         // Addresses are compared rather than IDs: an ID is made from one exact
         // spelling, so it wouldn't match the same server typed differently.
         if let canonical = Self.canonicalComparisonURL(for: candidate),
@@ -558,6 +860,17 @@ final class ServerRegistry {
             return saved.url
         }
         return candidate
+    }
+
+    /// A typed address trimmed, with its scheme and host lowercased and the
+    /// path's case kept.
+    static func lowercasedAddress(_ input: String) -> String {
+        let trimmed = normalize(url: input)
+        guard var components = URLComponents(string: trimmed), components.host != nil else { return trimmed }
+        components.scheme = components.scheme?.lowercased()
+        components.host = components.host?.lowercased()
+        guard let lowered = components.string else { return trimmed }
+        return normalize(url: lowered)
     }
 
     /// Trimmed, with trailing slashes removed.
@@ -664,7 +977,7 @@ final class ServerRegistry {
         if defaults.suite.data(forKey: Self.defaultsKey) == nil {
             persist()
             if let activeServer {
-                defaults.set(activeServer.url, forKey: SharedStorage.serverUrlKey)
+                defaults.set(route(for: activeServer), forKey: SharedStorage.serverUrlKey)
             }
         }
         #endif
@@ -694,8 +1007,10 @@ final class ServerRegistry {
     private func registerDiagnosticsSensitiveHosts(_ entries: [ServerEntry]) {
         #if os(iOS) || os(tvOS)
         for entry in entries {
-            if let host = URL(string: entry.url)?.host {
-                DiagLog.registerSensitiveHost(host)
+            for address in entry.addresses {
+                if let host = URL(string: address)?.host {
+                    DiagLog.registerSensitiveHost(host)
+                }
             }
         }
         #endif
@@ -747,7 +1062,7 @@ final class ServerRegistry {
             defaults.removeObject(forKey: SharedStorage.activeServerIdKey)
             return
         }
-        defaults.set(active.url, forKey: SharedStorage.serverUrlKey)
+        defaults.set(route(for: active), forKey: SharedStorage.serverUrlKey)
         defaults.set(active.id, forKey: SharedStorage.activeServerIdKey)
     }
 

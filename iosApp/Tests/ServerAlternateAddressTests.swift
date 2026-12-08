@@ -1,0 +1,369 @@
+import XCTest
+@testable import Vivid
+
+/// A saved server's extra addresses: how they're saved and merged, which one
+/// requests use, and how saved URLs follow the address in use.
+@MainActor
+final class ServerAlternateAddressTests: XCTestCase {
+    private let main = "https://media.example.test"
+    private let local = "http://media.local:8090"
+    private let vpn = "https://media.tail.example.test"
+
+    // MARK: - Saving
+
+    func testServerWithoutExtraAddressesEncodesExactlyAsBefore() throws {
+        let original = #"{"fetchedName":"Media","id":"s","lastUsedAt":0,"url":"https:\/\/media.example.test"}"#
+        let entry = try JSONDecoder().decode(ServerEntry.self, from: Data(original.utf8))
+        XCTAssertNil(entry.alternateURLs)
+        XCTAssertNil(entry.addressesUpdatedAt)
+        XCTAssertNil(entry.remoteServerID)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(String(decoding: try encoder.encode(entry), as: UTF8.self), original)
+    }
+
+    func testExtraAddressesTravelWithTheServer() throws {
+        let entry = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: [local], addressesUpdatedAt: Date(timeIntervalSince1970: 10),
+                                remoteServerID: "abc")
+        let decoded = try JSONDecoder().decode(ServerEntry.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual(decoded, entry)
+        XCTAssertEqual(decoded.addresses, [main, local])
+    }
+
+    func testAnUnreadableAddressListDoesNotStopTheServerLoading() throws {
+        let data = Data(#"{"id":"s","lastUsedAt":0,"url":"https://a.test","alternateURLs":5,"remoteServerID":[1]}"#.utf8)
+        let entry = try JSONDecoder().decode(ServerEntry.self, from: data)
+        XCTAssertEqual(entry.url, "https://a.test")
+        XCTAssertNil(entry.alternateURLs)
+        XCTAssertNil(entry.remoteServerID)
+    }
+
+    func testAddressesSkipRepeatsOfTheMainAddress() {
+        let entry = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: ["HTTPS://Media.Example.Test:443", local, "http://MEDIA.local:8090/"])
+        XCTAssertEqual(entry.addresses, [main, local])
+    }
+
+    func testACopyWithoutTheListKeepsTheSavedOne() {
+        let saved = ServerEntry(id: "s", url: main, fetchedName: "Media", lastUsedAt: .distantPast,
+                                alternateURLs: [local], addressesUpdatedAt: Date(timeIntervalSince1970: 10),
+                                remoteServerID: "abc")
+        // What sign-in, setup and an older build's iCloud copy look like.
+        let incoming = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: Date())
+        let merged = ServerEntry.merging(incoming, over: saved)
+        XCTAssertEqual(merged.alternateURLs, [local])
+        XCTAssertEqual(merged.addressesUpdatedAt, Date(timeIntervalSince1970: 10))
+        XCTAssertEqual(merged.remoteServerID, "abc")
+        XCTAssertEqual(merged.fetchedName, "Media")
+        XCTAssertEqual(merged.lastUsedAt, incoming.lastUsedAt)
+    }
+
+    func testTheMostRecentlyChangedListWins() {
+        let saved = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: [local], addressesUpdatedAt: Date(timeIntervalSince1970: 10))
+        let older = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: [vpn], addressesUpdatedAt: Date(timeIntervalSince1970: 5))
+        let cleared = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                  alternateURLs: [], addressesUpdatedAt: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(ServerEntry.merging(older, over: saved).alternateURLs, [local])
+        XCTAssertEqual(ServerEntry.merging(cleared, over: saved).alternateURLs, [])
+        XCTAssertEqual(ServerEntry.merging(saved, over: cleared).alternateURLs, [])
+    }
+
+    func testSigningInAgainKeepsTheExtraAddresses() throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: "Media", lastUsedAt: .distantPast))
+        XCTAssertTrue(registry.setAlternateAddresses([local], remoteServerID: "abc", forServerID: id))
+
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: Date()))
+        let entry = try XCTUnwrap(registry.entry(with: id))
+        XCTAssertEqual(entry.alternateURLs, [local])
+        XCTAssertEqual(entry.remoteServerID, "abc")
+        XCTAssertNotNil(entry.addressesUpdatedAt)
+    }
+
+    func testExtraAddressesAreTidiedAndLimited() throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        let typed = [main + "/", local + "/", "HTTP://MEDIA.LOCAL:8090", vpn, "http://10.0.0.2", "http://10.0.0.3", "http://10.0.0.4"]
+        XCTAssertTrue(registry.setAlternateAddresses(typed, forServerID: id))
+        XCTAssertEqual(registry.entry(with: id)?.alternateURLs, [local, vpn, "http://10.0.0.2", "http://10.0.0.3"])
+        XCTAssertFalse(registry.setAlternateAddresses([local], forServerID: "missing"))
+    }
+
+    func testAnyOfAServersAddressesFindsThatServer() {
+        let (registry, _) = makeRegistry()
+        let siloID = ServerRegistry.serverId(for: main)
+        let jellyfinID = "jellyfin:" + ServerRegistry.serverId(for: "https://jf.example.test")
+        registry.addOrUpdate(ServerEntry(id: siloID, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local]))
+        registry.addOrUpdate(ServerEntry(id: jellyfinID, url: "https://jf.example.test", fetchedName: nil,
+                                         lastUsedAt: .distantPast))
+        // Typing the home address on a device that only has the server's
+        // main address saved still signs in to that server.
+        XCTAssertEqual(registry.savedServer(atAddress: "HTTP://Media.Local:8090/", provider: .silo)?.id, siloID)
+        XCTAssertEqual(registry.savedServer(atAddress: main, provider: .silo)?.id, siloID)
+        XCTAssertNil(registry.savedServer(atAddress: local, provider: .jellyfin))
+        XCTAssertEqual(registry.savedServer(atAddress: "https://jf.example.test", provider: .jellyfin)?.id, jellyfinID)
+        XCTAssertNil(registry.savedServer(atAddress: vpn, provider: .silo))
+    }
+
+    // MARK: - The address in use
+
+    func testRequestsUseTheChosenAddressUntilItIsRemoved() async throws {
+        let (registry, defaults) = makeRegistryWithDefaults()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        registry.setAlternateAddresses([local], forServerID: id)
+        let entry = try XCTUnwrap(registry.entry(with: id))
+        XCTAssertEqual(registry.route(for: entry), main)
+
+        let moved = await registry.useAddress("HTTP://MEDIA.LOCAL:8090/", forServerID: id)
+        XCTAssertTrue(moved)
+        XCTAssertEqual(registry.route(forServerID: id), local)
+        // The server keeps its identity; only where requests go changes.
+        XCTAssertEqual(registry.entry(with: id)?.id, id)
+        // A server that isn't active only has its choice saved.
+        XCTAssertNil(defaults.string(forKey: SharedStorage.serverUrlKey))
+
+        registry.setAlternateAddresses([], forServerID: id)
+        XCTAssertEqual(registry.route(forServerID: id), main)
+    }
+
+    func testAnAddressThatIsNotTheServersIsRefused() async {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        let moved = await registry.useAddress(local, forServerID: id)
+        XCTAssertFalse(moved)
+        XCTAssertEqual(registry.route(forServerID: id), main)
+    }
+
+    // MARK: - Saved URLs
+
+    func testSavedURLsMoveOntoTheAddressInUse() throws {
+        let addresses = [main, "http://media.local:8090/silo", vpn]
+        func rebase(_ string: String, onto route: String) -> String {
+            ServerRegistry.rebase(URL(string: string)!, from: addresses, onto: route).absoluteString
+        }
+        XCTAssertEqual(rebase("https://media.example.test/api/v1/images/1.jpg?w=300", onto: "http://media.local:8090/silo"),
+                       "http://media.local:8090/silo/api/v1/images/1.jpg?w=300")
+        XCTAssertEqual(rebase("https://MEDIA.example.test:443/Items/1/Images/Primary", onto: vpn),
+                       "https://media.tail.example.test/Items/1/Images/Primary")
+        XCTAssertEqual(rebase("http://media.local:8090/silo/a.jpg", onto: main), "https://media.example.test/a.jpg")
+        // Not under the address's path, another host or already on the route.
+        XCTAssertEqual(rebase("http://media.local:8090/other/a.jpg", onto: main), "http://media.local:8090/other/a.jpg")
+        XCTAssertEqual(rebase("http://media.local:8090/silos/a.jpg", onto: main), "http://media.local:8090/silos/a.jpg")
+        XCTAssertEqual(rebase("https://cdn.example.test/a.jpg", onto: vpn), "https://cdn.example.test/a.jpg")
+        XCTAssertEqual(rebase("https://media.example.test/a.jpg", onto: main), "https://media.example.test/a.jpg")
+        XCTAssertEqual(rebase("http://media.example.test/a.jpg", onto: vpn), "http://media.example.test/a.jpg")
+    }
+
+    // MARK: - Choosing an address
+
+    func testKeepsTheCurrentAddressWhileItAnswers() {
+        var decision = ServerRouteDecision(addresses: [main, local], current: main, expectedRemoteID: "abc")
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: local), .wait)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: main), .use(main))
+    }
+
+    func testMovesWhenTheCurrentAddressStopsAnswering() {
+        var decision = ServerRouteDecision(addresses: [main, local], current: main, expectedRemoteID: "abc")
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: local), .wait)
+        XCTAssertEqual(decision.record(.unreachable, for: main), .use(local))
+    }
+
+    func testWithoutACurrentAddressTheFirstAnswerWins() {
+        var decision = ServerRouteDecision(addresses: [main, local, vpn], current: nil, expectedRemoteID: "abc")
+        XCTAssertEqual(decision.record(.unreachable, for: main), .wait)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: vpn), .use(vpn))
+    }
+
+    func testAnAddressReachingAnotherServerIsSkipped() {
+        var decision = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: "abc")
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "other"), for: local), .wait)
+        XCTAssertEqual(decision.record(.unreachable, for: main), .none)
+    }
+
+    func testWithoutASavedIdentityTheMainAddressDecides() {
+        var decision = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: nil)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "other"), for: local), .wait)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: main), .use(main))
+
+        var unknown = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: nil)
+        XCTAssertEqual(unknown.record(.answered(remoteServerID: "abc"), for: local), .wait)
+        XCTAssertEqual(unknown.record(.unreachable, for: main), .use(local))
+    }
+
+    func testAnAddressReportingNoIdentityIsRefusedOnceOneIsKnown() {
+        // It could be anything answering at that address, such as another
+        // device at the same local address on a different network.
+        var decision = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: "abc")
+        XCTAssertEqual(decision.record(.answered(remoteServerID: nil), for: local), .wait)
+        XCTAssertEqual(decision.record(.unreachable, for: main), .none)
+    }
+
+    func testAServerThatNeverReportedAnIdentityStillCounts() {
+        var decision = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: nil)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: nil), for: local), .wait)
+        XCTAssertEqual(decision.record(.answered(remoteServerID: nil), for: main), .use(local))
+    }
+
+    // MARK: - Adding addresses
+
+    func testAnAddedAddressIsSavedInTheFormThatAnswered() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        let main = self.main
+        let coordinator = makeCoordinator(registry) { address in
+            switch address {
+            case main, "http://media.local", "http://media.local:8090": return .answered(remoteServerID: "abc")
+            default: return .unreachable
+            }
+        }
+        let added = await coordinator.addAddress("  Media.Local  ", toServerID: id)
+        XCTAssertEqual(added, .success("http://media.local"))
+        let entry = try XCTUnwrap(registry.entry(with: id))
+        XCTAssertEqual(entry.alternateURLs, ["http://media.local"])
+        XCTAssertEqual(entry.remoteServerID, "abc")
+        let again = await coordinator.addAddress("http://MEDIA.local", toServerID: id)
+        XCTAssertEqual(again, .failure(.alreadyAdded))
+    }
+
+    func testAnAddressIsOnlyAddedWhenItReachesTheSameServer() async {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         remoteServerID: "abc"))
+        let coordinator = makeCoordinator(registry) { address in
+            switch address {
+            case "https://elsewhere.example.test": return .answered(remoteServerID: "other")
+            case "https://unnamed.example.test": return .answered(remoteServerID: nil)
+            default: return .unreachable
+            }
+        }
+        let different = await coordinator.addAddress("elsewhere.example.test", toServerID: id)
+        XCTAssertEqual(different, .failure(.differentServer))
+        let unnamed = await coordinator.addAddress("unnamed.example.test", toServerID: id)
+        XCTAssertEqual(unnamed, .failure(.differentServer))
+        let unreachable = await coordinator.addAddress("nobody.example.test", toServerID: id)
+        XCTAssertEqual(unreachable, .failure(.unreachable))
+        let invalid = await coordinator.addAddress("  /  ", toServerID: id)
+        XCTAssertEqual(invalid, .failure(.invalid))
+        let own = await coordinator.addAddress("https://Media.Example.Test/", toServerID: id)
+        XCTAssertEqual(own, .failure(.alreadyAdded))
+        XCTAssertNil(registry.entry(with: id)?.alternateURLs)
+    }
+
+    func testChoosingAnAddressLearnsTheMainAddressIdentity() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local]))
+        let main = self.main
+        let coordinator = makeCoordinator(registry) { address in
+            address == main ? .answered(remoteServerID: "abc") : .unreachable
+        }
+        let entry = try XCTUnwrap(registry.entry(with: id))
+        let chosen = await coordinator.chooseAddress(for: entry, current: nil)
+        XCTAssertEqual(chosen, main)
+        XCTAssertEqual(registry.entry(with: id)?.remoteServerID, "abc")
+    }
+
+    func testKeepingTheCurrentAddressOnlyAsksThatAddress() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local, vpn], remoteServerID: "abc"))
+        let asked = AskedAddresses()
+        let coordinator = makeCoordinator(registry) { address in
+            asked.add(address)
+            return .answered(remoteServerID: "abc")
+        }
+        let entry = try XCTUnwrap(registry.entry(with: id))
+        let kept = await coordinator.chooseAddress(for: entry, current: local)
+        XCTAssertEqual(kept, local)
+        XCTAssertEqual(asked.all, [local])
+    }
+
+    func testRemovingTheAddressInUseGoesBackToTheMainAddress() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local, vpn], remoteServerID: "abc"))
+        let moved = await registry.useAddress(local, forServerID: id)
+        XCTAssertTrue(moved)
+        let vpn = self.vpn
+        var changed: [String] = []
+        let coordinator = ServerRouteCoordinator(registry: registry, probe: { address, _ in
+            address == vpn ? .answered(remoteServerID: "abc") : .unreachable
+        }, addressesChanged: { changed.append($0) })
+        let removed = await coordinator.removeAddress(local, fromServerID: id)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(registry.entry(with: id)?.alternateURLs, [vpn])
+        // The main address doesn't answer here, so it moves on to one that does.
+        XCTAssertEqual(registry.route(forServerID: id), vpn)
+        XCTAssertEqual(changed, [id])
+        let mainRemoved = await coordinator.removeAddress(main, fromServerID: id)
+        XCTAssertFalse(mainRemoved)
+    }
+
+    func testASavedIdentityIsNeverReplacedByAnotherCopy() {
+        let saved = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast, remoteServerID: "abc")
+        let incoming = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast, remoteServerID: "other")
+        XCTAssertEqual(ServerEntry.merging(incoming, over: saved).remoteServerID, "abc")
+    }
+
+    func testANewerLocalListIsSharedAgain() {
+        let listed = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                 alternateURLs: [local], addressesUpdatedAt: Date(timeIntervalSince1970: 10))
+        let stripped = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast)
+        let older = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                alternateURLs: [vpn], addressesUpdatedAt: Date(timeIntervalSince1970: 5))
+        XCTAssertTrue(VividCloudAccountSync.hasNewerAddresses(listed, than: stripped))
+        XCTAssertTrue(VividCloudAccountSync.hasNewerAddresses(listed, than: older))
+        XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(older, than: listed))
+        XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(stripped, than: listed))
+        XCTAssertFalse(VividCloudAccountSync.hasNewerAddresses(listed, than: listed))
+    }
+
+    // MARK: - Helpers
+
+    private final class AskedAddresses: @unchecked Sendable {
+        private let lock = NSLock()
+        private var addresses: [String] = []
+        func add(_ address: String) { lock.withLock { addresses.append(address) } }
+        var all: [String] { lock.withLock { addresses } }
+    }
+
+    private func makeCoordinator(_ registry: ServerRegistry,
+                                 probe: @escaping @Sendable (String) -> ServerAddressAnswer) -> ServerRouteCoordinator {
+        ServerRouteCoordinator(registry: registry, probe: { address, _ in probe(address) }, addressesChanged: { _ in })
+    }
+
+    private func makeRegistry() -> (ServerRegistry, SharedDefaults) {
+        makeRegistryWithDefaults()
+    }
+
+    private func makeRegistryWithDefaults() -> (ServerRegistry, SharedDefaults) {
+        let suiteName = "alternate-address-tests.shared.\(UUID().uuidString)"
+        let standardName = "alternate-address-tests.standard.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        let standard = UserDefaults(suiteName: standardName)!
+        addTeardownBlock {
+            UserDefaults().removePersistentDomain(forName: suiteName)
+            UserDefaults().removePersistentDomain(forName: standardName)
+        }
+        let defaults = SharedDefaults(suite: suite, standard: standard)
+        let registry = ServerRegistry(
+            defaults: defaults,
+            keychain: SharedKeychain(service: "alternate-address-tests.\(UUID().uuidString)", accessGroup: nil),
+            launchPreferences: ProfileLaunchPreferences(defaults: defaults)
+        )
+        return (registry, defaults)
+    }
+}
