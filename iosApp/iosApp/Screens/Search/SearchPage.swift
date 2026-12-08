@@ -11,6 +11,8 @@ struct SearchView: View {
     @State private var requests = RequestSearchSectionViewModel()
     @State private var seerr = TVSeerrConnectionStore.shared
     @State private var otherProfileSettings = OtherProfileSearchSettings.shared
+    @State private var recents = RecentSearches.shared
+    @State private var savedAccounts = TVSavedAccountStore.shared
     @Environment(AppRouter.self) private var router
 
     #if os(iOS)
@@ -46,9 +48,17 @@ struct SearchView: View {
             .onChange(of: otherProfileSettings.isEnabled) {
                 model.otherProfilesSettingDidChange()
             }
+            .onChange(of: router.path.count) { old, new in
+                // A result, row or request opened from Search.
+                if new > old { rememberSearch(model.searchedQuery) }
+            }
+            .onSubmit(of: .search) {
+                rememberSearch(model.query)
+            }
             .onAppear {
                 model.warmUp()
                 updateRequests()
+                recents.keepOnly(profileIDs: Set(savedAccounts.accounts.map(\.id)))
             }
             .task(id: seededQuery?.id) {
                 // A Siri search applies once, then the request is cleared.
@@ -81,6 +91,32 @@ struct SearchView: View {
 
     private func loadMore() {
         Task { await model.loadMore() }
+    }
+
+    // MARK: Recent searches
+
+    /// Recent searches belong to the saved profile in use.
+    private var profileID: String? { savedAccounts.activeID }
+
+    private var recentQueries: [String] { recents.queries(for: profileID) }
+
+    private var showsRecentSearches: Bool { model.isQueryBlank && !recentQueries.isEmpty }
+
+    private func rememberSearch(_ text: String) {
+        recents.record(text, for: profileID)
+    }
+
+    private func searchAgain(_ text: String) {
+        model.query = text
+        rememberSearch(text)
+    }
+
+    private func forget(_ text: String) {
+        recents.remove(text, for: profileID)
+    }
+
+    private func clearRecentSearches() {
+        recents.clear(for: profileID)
     }
 
     // MARK: Content
@@ -161,6 +197,9 @@ struct SearchView: View {
                 if isPad {
                     inlineField
                 }
+                if showsRecentSearches {
+                    recentSearches
+                }
                 if showsTypeTabs && !usesDuoSideTabBar {
                     typeTabs
                 }
@@ -196,7 +235,10 @@ struct SearchView: View {
         }
         .onChange(of: blurRequest) { fieldFocused = false }
         .onChange(of: router.presentedItemDetail?.id) { _, id in
-            if id != nil { fieldFocused = false }
+            if id != nil {
+                fieldFocused = false
+                rememberSearch(model.searchedQuery)
+            }
         }
         .onDisappear { fieldFocused = false }
     }
@@ -210,6 +252,7 @@ struct SearchView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .onSubmit { rememberSearch(model.query) }
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
@@ -258,6 +301,58 @@ struct SearchView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// The recent searches in one row, newest first, then a bin that clears
+    /// them all. Centred when they fit, otherwise the row scrolls sideways.
+    /// Touch and hold a search to remove only that one.
+    private var recentSearches: some View {
+        ViewThatFits(in: .horizontal) {
+            recentSearchRow
+                .frame(maxWidth: .infinity)
+            ScrollView(.horizontal, showsIndicators: false) {
+                recentSearchRow
+            }
+        }
+    }
+
+    private var recentSearchRow: some View {
+        HStack(spacing: 8) {
+            ForEach(recentQueries, id: \.self) { query in
+                Button {
+                    searchAgain(query)
+                } label: {
+                    Label {
+                        Text(verbatim: query).lineLimit(1)
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button(role: .destructive) {
+                        forget(query)
+                    } label: {
+                        Label("Remove from Recent Searches", systemImage: "trash")
+                    }
+                }
+            }
+            Button(action: clearRecentSearches) {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.1), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Clear Recent Searches"))
+        }
+        .fixedSize()
+    }
+
     /// The system search field in the navigation bar, used on iPhone. iPad
     /// shows its own field in the page instead.
     private struct PhoneSearchField: ViewModifier {
@@ -278,9 +373,14 @@ struct SearchView: View {
     #else
     private var resultsSpacing: CGFloat { 24 }
 
+    private static let recentSearchesTopPadding: CGFloat = -40
+
     private var page: some View {
         ScrollView(.vertical) {
             VStack(spacing: 24) {
+                if showsRecentSearches {
+                    recentSearches
+                }
                 typeTabs
                     .padding(.horizontal, 48)
                     .frame(maxWidth: .infinity)
@@ -291,7 +391,9 @@ struct SearchView: View {
                     RequestSearchSectionView(viewModel: requests)
                 }
             }
-            .padding(.top, 48)
+            // With recent searches the row moves up over the keyboard's
+            // divider, as far from the letters as it is from the tabs below.
+            .padding(.top, showsRecentSearches ? Self.recentSearchesTopPadding : 48)
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,6 +426,56 @@ struct SearchView: View {
         .padding(.vertical, 20)
     }
 
+    /// The recent searches in one row, newest first, then a bin that clears
+    /// them all. Press and hold a search to remove only that one.
+    private var recentSearches: some View {
+        ViewThatFits(in: .horizontal) {
+            recentSearchRow
+                .frame(maxWidth: .infinity)
+            ScrollView(.horizontal) {
+                recentSearchRow
+                    .padding(.horizontal, 48)
+            }
+            .scrollClipDisabled()
+        }
+        .focusSection()
+    }
+
+    private var recentSearchRow: some View {
+        HStack(spacing: 16) {
+            ForEach(recentQueries, id: \.self) { query in
+                Button {
+                    searchAgain(query)
+                } label: {
+                    Label {
+                        Text(verbatim: query).lineLimit(1)
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .font(.system(size: 23, weight: .semibold))
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 13)
+                }
+                .buttonStyle(TabButtonStyle(isSelected: false, restingFill: Color.white.opacity(0.12)))
+                .contextMenu {
+                    Button(role: .destructive) {
+                        forget(query)
+                    } label: {
+                        Label("Remove from Recent Searches", systemImage: "trash")
+                    }
+                }
+            }
+            Button(action: clearRecentSearches) {
+                Image(systemName: "trash")
+                    .font(.system(size: 23, weight: .semibold))
+                    .padding(13)
+            }
+            .buttonStyle(TabButtonStyle(isSelected: false, restingFill: Color.white.opacity(0.12)))
+            .accessibilityLabel(Text("Clear Recent Searches"))
+        }
+        .fixedSize()
+    }
+
     private var rule: some View {
         Rectangle()
             .fill(Color.white.opacity(0.18))
@@ -333,15 +485,17 @@ struct SearchView: View {
 
     private struct TabButtonStyle: ButtonStyle {
         let isSelected: Bool
+        var restingFill: Color = .clear
 
         func makeBody(configuration: Configuration) -> some View {
-            TabButton(configuration: configuration, isSelected: isSelected)
+            TabButton(configuration: configuration, isSelected: isSelected, restingFill: restingFill)
         }
     }
 
     private struct TabButton: View {
         let configuration: ButtonStyleConfiguration
         let isSelected: Bool
+        let restingFill: Color
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
@@ -354,7 +508,7 @@ struct SearchView: View {
 
         private var fill: Color {
             if isFocused { return .white }
-            return isSelected ? Color.white.opacity(0.24) : .clear
+            return isSelected ? Color.white.opacity(0.24) : restingFill
         }
     }
     #endif

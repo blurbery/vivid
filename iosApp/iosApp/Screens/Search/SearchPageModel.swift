@@ -47,6 +47,10 @@ final class SearchViewModel {
     private(set) var otherProfiles: [OtherProfileResults] = []
     /// The query that found `otherProfiles`.
     private(set) var otherProfilesQuery = ""
+    /// The text of the last search that ran, which Recent Searches keeps
+    /// when a result is opened. Blank until a search runs, and again when
+    /// the field is cleared.
+    @ObservationIgnored private(set) var searchedQuery = ""
 
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var nextOffset = 0
@@ -138,6 +142,7 @@ final class SearchViewModel {
         let offset = isReset ? 0 : nextOffset
         let type = mediaType.queryValue
         if isReset {
+            searchedQuery = text
             searchOtherProfiles(text, type: type, token: token)
         }
         isSearching = true
@@ -278,6 +283,7 @@ final class SearchViewModel {
     }
 
     private func reset() {
+        searchedQuery = ""
         list = SearchResultList()
         results = []
         isSearching = false

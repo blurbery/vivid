@@ -10557,7 +10557,7 @@
       }
     },
     "App privacy information · Updated 20 November 2026" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -10660,6 +10660,9 @@
           }
         }
       }
+    },
+    "App privacy information · Updated 8 December 2026" : {
+      "extractionState" : "manual"
     },
     "App-level options for this Apple TV." : {
       "extractionState" : "manual",
@@ -16681,6 +16684,9 @@
           }
         }
       }
+    },
+    "Clear Recent Searches" : {
+      "extractionState" : "manual"
     },
     "Clear filters" : {
       "extractionState" : "manual",
@@ -49912,6 +49918,9 @@
           }
         }
       }
+    },
+    "Remove from Recent Searches" : {
+      "extractionState" : "manual"
     },
     "Remove from Watchlist" : {
       "extractionState" : "manual",
