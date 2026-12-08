@@ -41,6 +41,12 @@ actor PlaybackSessionBridge {
         /// takes a new attempt.
         let negotiatedAuthorizedMediaOrigins: Bool
         var plan: PlaybackV3Plan
+        /// Plan keys that already had their one retry through the API origin
+        /// after failing on a proxy origin, since the ladder last restarted.
+        var proxyOriginRetriedPlanKeys: Set<String> = []
+        /// The plan the server kept for an API-origin retry, until its first
+        /// frame shows the API origin plays what the proxy didn't.
+        var apiOriginRetryPlanKey: String?
 
         /// Enough to tell whether a replan that suspended has since been
         /// overtaken by a newer load or a stop.
@@ -628,8 +634,12 @@ actor PlaybackSessionBridge {
         // Optional. A server that never advertises authorised media origins
         // isn't sent the token, and the attempt stays on the API origin. A
         // receiver attempt never asks: it only applies to header-authenticated
-        // media.
-        let asksForMediaOrigins = receiverServerURL == nil && capability.authorizedMediaOrigins
+        // media. Nor does a start on a server whose proxy already failed on
+        // this device while its API origin played.
+        let skipsProxyOrigins = receiverServerURL == nil && capability.authorizedMediaOrigins
+            ? await PlaybackV3CapabilityGate.shared.skipsProxyOrigins()
+            : false
+        let asksForMediaOrigins = receiverServerURL == nil && capability.authorizedMediaOrigins && !skipsProxyOrigins
 
         #if os(iOS)
         let snapshot = receiverServerURL == nil
@@ -694,6 +704,23 @@ actor PlaybackSessionBridge {
         let allocated: String
         switch response.validatedForApple() {
         case .terminal(let terminal):
+            if skipsProxyOrigins, terminal.reason == Self.routingPolicyUnsatisfiedReason {
+                // The server routes this media only through a proxy, so ask
+                // for proxy origins after all. Cleared first, so this happens
+                // once.
+                await PlaybackV3CapabilityGate.shared.clearProxyOriginFailure()
+                return try await requestStartPlan(
+                    detail: detail,
+                    version: version,
+                    profileId: profileId,
+                    quality: quality,
+                    bandwidthCapKbps: bandwidthCapKbps,
+                    startPosition: startPosition,
+                    audioIndex: audioIndex,
+                    subtitleCombinedIndex: subtitleCombinedIndex,
+                    airPlayReceiverServerURL: airPlayReceiverServerURL
+                )
+            }
             Task {
                 await Self.reportTerminalStart(playbackAttemptId: playbackAttemptId, snapshot: snapshot, terminal: terminal)
             }
@@ -842,13 +869,35 @@ actor PlaybackSessionBridge {
         // failure rules out every plan key tried so far, and a seek re-anchor
         // stays on the current plan.
         let restartsLadder = intentOperations.contains(operation) || outputChanged
-        let excludedKeys: [String]
-        if isSeekReanchor {
-            excludedKeys = attempt.triedPlanKeys
-        } else if restartsLadder {
-            excludedKeys = []
-        } else {
-            excludedKeys = Set(attempt.triedPlanKeys + [attempt.planAttemptKey]).sorted()
+        // A plan that failed on a proxy origin may be sound while the proxy
+        // isn't (unreachable from this device, or a URL Vivid won't use).
+        // Silo answers `sourceRefused` on such a plan with the same plan
+        // through its own origin, so the first failure of each proxy plan
+        // asks for that, leaving its key out of the excluded set. A second
+        // failure of the same key is an ordinary one.
+        let retriesOnAPIOrigin = operation == PlaybackProtocolV3.ReplanOperation.failureRecovery
+            && !restartsLadder
+            && Self.retriesProxyPlanOnAPIOrigin(
+                streamURL: attempt.plan.stream.url,
+                negotiatedAuthorizedMediaOrigins: attempt.negotiatedAuthorizedMediaOrigins,
+                classification: classification,
+                alreadyRetried: attempt.proxyOriginRetriedPlanKeys.contains(attempt.planAttemptKey)
+            )
+        let failedKey = attempt.planAttemptKey
+        let excludedKeys = Self.excludedPlanKeys(
+            tried: attempt.triedPlanKeys,
+            current: failedKey,
+            isSeekReanchor: isSeekReanchor,
+            restartsLadder: restartsLadder,
+            retriesOnAPIOrigin: retriesOnAPIOrigin
+        )
+        if restartsLadder {
+            // A new intent starts a new ladder, and its proxy plans get their
+            // retry again.
+            attempt.proxyOriginRetriedPlanKeys = []
+        }
+        if retriesOnAPIOrigin {
+            attempt.proxyOriginRetriedPlanKeys.insert(failedKey)
         }
         let tracks = requestedTracks(
             for: attempt,
@@ -927,7 +976,11 @@ actor PlaybackSessionBridge {
             bandwidthEstimateKbps: nil,
             bandwidthCapKbps: bandwidthCap,
             selectedTracks: tracks,
-            failure: Self.replanFailure(operation: operation, classification: classification, message: message),
+            failure: Self.replanFailure(
+                operation: operation,
+                classification: retriesOnAPIOrigin ? PlaybackErrorKind.sourceRefused.rawValue : classification,
+                message: message
+            ),
             // Vivid never alters a server plan locally, so there's never a
             // change to fold into the server's next attempt key.
             localMutations: [],
@@ -1029,11 +1082,28 @@ actor PlaybackSessionBridge {
                     message: "The server changed the route or playback intent during a V3 seek re-anchor."
                 )
             }
+            // Silo routes a re-anchor under its normal policy, so a plan it
+            // had moved to the API origin can come back on the proxy, which
+            // then deserves its retry again.
+            if Self.isAbsoluteHTTPStreamURL(nextPlan.stream.url) {
+                attempt.proxyOriginRetriedPlanKeys.remove(nextKey)
+            }
         } else {
+            let ladder = Self.ladderAfterReplan(
+                excluded: excludedKeys,
+                failedKey: failedKey,
+                nextKey: nextKey,
+                attemptCount: attempt.attemptCount,
+                restartsLadder: restartsLadder,
+                retriesOnAPIOrigin: retriesOnAPIOrigin
+            )
             attempt.planAttemptId = Self.newPlanAttemptId()
             attempt.planAttemptKey = nextKey
-            attempt.triedPlanKeys = excludedKeys + [nextKey]
-            attempt.attemptCount = restartsLadder ? 1 : attempt.attemptCount + 1
+            attempt.triedPlanKeys = ladder.tried
+            attempt.attemptCount = ladder.attemptCount
+            attempt.apiOriginRetryPlanKey = ladder.keptPlanOnRetry && !Self.isAbsoluteHTTPStreamURL(nextPlan.stream.url)
+                ? nextKey
+                : nil
         }
         attempt.serverFeatures = response.serverFeatures
         attempt.plan = nextPlan
@@ -1306,6 +1376,13 @@ actor PlaybackSessionBridge {
               liveSessionId == expectedSessionId,
               attempt.plan.planId == expectedPlanId,
               protocolV3FirstFramePlanIds.insert(attempt.plan.planId).inserted else { return }
+        if let rescued = attempt.apiOriginRetryPlanKey, rescued == attempt.planAttemptKey {
+            // The plan the proxy couldn't deliver plays from the API origin,
+            // so later starts on this server skip the proxy (see
+            // `PlaybackV3CapabilityGate.noteProxyOriginFailed`).
+            activeProtocolV3?.apiOriginRetryPlanKey = nil
+            await PlaybackV3CapabilityGate.shared.noteProxyOriginFailed()
+        }
         let diagnostics = milliseconds.map { ["first_frame_ms": String(max(0, $0))] } ?? [:]
         await emitProtocolV3Event(
             active: attempt,
@@ -2203,6 +2280,84 @@ extension PlaybackSessionBridge {
         if case .playable(_, let id) = decision { return id }
         if case .incompatible(let id) = decision { return id }
         return nil
+    }
+
+    /// Failures about the media or the device rather than how it travels:
+    /// the same plan through another origin would fail the same way.
+    static let proxyIndependentFailureClassifications: Set<String> = [
+        "decoder_error",
+        "unsupported_stream",
+        "subtitle_embedded_failed",
+        "authentication",
+        PlaybackErrorKind.dolbyVisionRequiresHardware.rawValue,
+        PlaybackErrorKind.demuxedAudioLiveUnsupported.rawValue,
+        PlaybackErrorKind.audioBridgeProducedNoOutput.rawValue,
+        PlaybackErrorKind.audioTrackSwitchFailed.rawValue,
+        PlaybackErrorKind.audioSessionUnavailable.rawValue,
+        PlaybackErrorKind.sourceRateLimited.rawValue,
+    ]
+
+    /// Whether a failure-recovery replan should first ask for the failed plan
+    /// again through the API origin: only for a plan Silo served from a proxy
+    /// origin (the one case it hands out an absolute stream URL), once per
+    /// plan, and not for a failure another origin can't fix.
+    static func retriesProxyPlanOnAPIOrigin(
+        streamURL: String,
+        negotiatedAuthorizedMediaOrigins: Bool,
+        classification: String,
+        alreadyRetried: Bool
+    ) -> Bool {
+        guard negotiatedAuthorizedMediaOrigins, !alreadyRetried,
+              !proxyIndependentFailureClassifications.contains(classification) else { return false }
+        return isAbsoluteHTTPStreamURL(streamURL)
+    }
+
+    /// Silo hands out an absolute stream URL only for a proxy origin.
+    /// Silo's terminal reason when its routing policy leaves no route.
+    static let routingPolicyUnsatisfiedReason = "routing_policy_unsatisfied"
+
+    static func isAbsoluteHTTPStreamURL(_ streamURL: String) -> Bool {
+        let url = streamURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return url.hasPrefix("https://") || url.hasPrefix("http://")
+    }
+
+    /// The plan keys a replan asks the server to skip. A seek re-anchor
+    /// stays on the current plan, a new intent starts the ladder over, a
+    /// failure rules out every key tried so far, and an API-origin retry
+    /// leaves the failed key out so the server can serve that same plan.
+    static func excludedPlanKeys(
+        tried: [String],
+        current: String,
+        isSeekReanchor: Bool,
+        restartsLadder: Bool,
+        retriesOnAPIOrigin: Bool
+    ) -> [String] {
+        if isSeekReanchor { return tried }
+        if restartsLadder { return [] }
+        if retriesOnAPIOrigin { return Set(tried).subtracting([current]).sorted() }
+        return Set(tried + [current]).sorted()
+    }
+
+    /// The ladder after a replan that moved to `nextKey`. An API-origin retry
+    /// the server answered with the same plan isn't a new rung, so it costs
+    /// no attempt; one it answered with another plan still counts the failed
+    /// key as tried.
+    static func ladderAfterReplan(
+        excluded: [String],
+        failedKey: String,
+        nextKey: String,
+        attemptCount: Int,
+        restartsLadder: Bool,
+        retriesOnAPIOrigin: Bool
+    ) -> (tried: [String], attemptCount: Int, keptPlanOnRetry: Bool) {
+        let keptPlanOnRetry = retriesOnAPIOrigin && nextKey == failedKey
+        var tried = excluded
+        if retriesOnAPIOrigin, !keptPlanOnRetry, !tried.contains(failedKey) {
+            tried.append(failedKey)
+        }
+        if !tried.contains(nextKey) { tried.append(nextKey) }
+        let count = restartsLadder ? 1 : (keptPlanOnRetry ? attemptCount : attemptCount + 1)
+        return (tried, count, keptPlanOnRetry)
     }
 
     /// The protocol operation for a failure or intent classification. A

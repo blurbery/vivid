@@ -428,7 +428,7 @@ final class PlaybackProtocolV3Tests: XCTestCase {
         )
     }
 
-    func testNativeV2NeverAsksForAuthorizedMediaOrigins() {
+    func testAsksForAuthorizedMediaOriginsWheneverAdvertised() {
         func capability(nativeApiMajor: Int?, advertised: Bool) -> PlaybackV3CapabilityResponse {
             var features = [
                 PlaybackProtocolV3.planFeature,
@@ -446,11 +446,14 @@ final class PlaybackProtocolV3Tests: XCTestCase {
                 reason: nil
             )
         }
-        // A native v2 stream must stay on the API origin, so a v2 server that
-        // advertises proxy origins (as every current Silo does) isn't asked
-        // for them; a proxy URL would be refused on every route.
-        XCTAssertFalse(PlaybackV3CapabilityGate.asksForAuthorizedMediaOrigins(
+        // Without the feature a header-authenticated attempt can't use a proxy
+        // node, so a server routing egress only through a proxy has no route
+        // for Vivid. Native v2 asks exactly like v1, and only when advertised.
+        XCTAssertTrue(PlaybackV3CapabilityGate.asksForAuthorizedMediaOrigins(
             capability(nativeApiMajor: 2, advertised: true)
+        ))
+        XCTAssertFalse(PlaybackV3CapabilityGate.asksForAuthorizedMediaOrigins(
+            capability(nativeApiMajor: 2, advertised: false)
         ))
         XCTAssertTrue(PlaybackV3CapabilityGate.asksForAuthorizedMediaOrigins(
             capability(nativeApiMajor: nil, advertised: true)
@@ -459,8 +462,9 @@ final class PlaybackProtocolV3Tests: XCTestCase {
             capability(nativeApiMajor: nil, advertised: false)
         ))
 
-        // The refusal this avoids: a proxy URL on native v2.
-        XCTAssertNil(StreamRequest.resolve(
+        // A negotiated v2 attempt takes its proxy URL, and the relative v2
+        // path still works for a plan the server kept on its own origin.
+        XCTAssertNotNil(StreamRequest.resolve(
             rawURL: "https://proxy.example.com/stream/v3/session-1",
             serverURL: "https://silo.example.com",
             additionalHeaders: [:],
@@ -477,6 +481,126 @@ final class PlaybackProtocolV3Tests: XCTestCase {
             requiresHeaderAuthenticatedMedia: true,
             nativeApiMajor: 2
         ))
+    }
+
+    func testProxyPlanFailureRetriesOnceThroughTheAPIOrigin() {
+        func retries(
+            _ url: String,
+            negotiated: Bool = true,
+            classification: String = PlaybackErrorKind.softwarePipelineFailed.rawValue,
+            alreadyRetried: Bool = false
+        ) -> Bool {
+            PlaybackSessionBridge.retriesProxyPlanOnAPIOrigin(
+                streamURL: url,
+                negotiatedAuthorizedMediaOrigins: negotiated,
+                classification: classification,
+                alreadyRetried: alreadyRetried
+            )
+        }
+        // Silo only hands out an absolute stream URL for a proxy origin. An
+        // open failure there (unreachable proxy, refused URL, engine error)
+        // first asks for the same plan through the API origin.
+        for url in [
+            "https://proxy.example.com/stream/v3/session-1",
+            "http://proxy.example.com:8082/stream/v3/session-1/master.m3u8",
+            " HTTPS://proxy.example.com/stream/v3/session-1",
+        ] {
+            XCTAssertTrue(retries(url), url)
+        }
+        for classification in [
+            PlaybackErrorKind.sourceRefused.rawValue,
+            PlaybackErrorKind.vodSourceFailed.rawValue,
+            PlaybackErrorKind.nativeItemFailed.rawValue,
+            PlaybackErrorKind.noPlayableTrackWithinBudget.rawValue,
+            PlaybackErrorKind.masterPlaylistRejected.rawValue,
+            "network_degraded",
+            "source_unavailable",
+            "playback_error",
+        ] {
+            XCTAssertTrue(retries("https://proxy.example.com/stream/v3/session-1", classification: classification),
+                          classification)
+        }
+
+        // Once per plan key; a second failure is an ordinary one.
+        XCTAssertFalse(retries("https://proxy.example.com/stream/v3/session-1", alreadyRetried: true))
+        // The API origin's own relative URLs have nothing to fall back to.
+        XCTAssertFalse(retries("/api/v2/stream/session-1"))
+        XCTAssertFalse(retries("/stream/v3/session-1/master.m3u8"))
+        XCTAssertFalse(retries("file:///private/movie.mkv"))
+        // Without negotiated origins there is no proxy plan to retry.
+        XCTAssertFalse(retries("https://proxy.example.com/stream/v3/session-1", negotiated: false))
+        // Failures about the media or the device fail the same way anywhere.
+        for classification in PlaybackSessionBridge.proxyIndependentFailureClassifications {
+            XCTAssertFalse(retries("https://proxy.example.com/stream/v3/session-1", classification: classification),
+                           classification)
+        }
+    }
+
+    func testProxyRetryLeavesOnlyTheFailedKeyOffTheExcludedList() {
+        let tried = ["key-a", "key-b"]
+        // An API-origin retry: every earlier rung stays excluded, the failed
+        // plan doesn't, so Silo can serve that same plan.
+        XCTAssertEqual(PlaybackSessionBridge.excludedPlanKeys(
+            tried: tried, current: "key-b", isSeekReanchor: false, restartsLadder: false, retriesOnAPIOrigin: true
+        ), ["key-a"])
+        // An ordinary failure excludes the failed plan too, as before.
+        XCTAssertEqual(PlaybackSessionBridge.excludedPlanKeys(
+            tried: tried, current: "key-c", isSeekReanchor: false, restartsLadder: false, retriesOnAPIOrigin: false
+        ), ["key-a", "key-b", "key-c"])
+        // Re-anchors and new intents are unchanged.
+        XCTAssertEqual(PlaybackSessionBridge.excludedPlanKeys(
+            tried: tried, current: "key-b", isSeekReanchor: true, restartsLadder: false, retriesOnAPIOrigin: false
+        ), tried)
+        XCTAssertEqual(PlaybackSessionBridge.excludedPlanKeys(
+            tried: tried, current: "key-b", isSeekReanchor: false, restartsLadder: true, retriesOnAPIOrigin: false
+        ), [])
+    }
+
+    func testProxyRetryThatKeepsThePlanCostsNoAttempt() {
+        // Silo answered the retry with the same plan on its own origin.
+        let kept = PlaybackSessionBridge.ladderAfterReplan(
+            excluded: ["key-a"], failedKey: "key-b", nextKey: "key-b",
+            attemptCount: 3, restartsLadder: false, retriesOnAPIOrigin: true
+        )
+        XCTAssertTrue(kept.keptPlanOnRetry)
+        XCTAssertEqual(kept.attemptCount, 3)
+        XCTAssertEqual(kept.tried, ["key-a", "key-b"])
+
+        // A server that stepped down instead still records the failed key.
+        let steppedDown = PlaybackSessionBridge.ladderAfterReplan(
+            excluded: ["key-a"], failedKey: "key-b", nextKey: "key-c",
+            attemptCount: 3, restartsLadder: false, retriesOnAPIOrigin: true
+        )
+        XCTAssertFalse(steppedDown.keptPlanOnRetry)
+        XCTAssertEqual(steppedDown.attemptCount, 4)
+        XCTAssertEqual(steppedDown.tried, ["key-a", "key-b", "key-c"])
+
+        // An ordinary failure and a new intent count as before.
+        let ordinary = PlaybackSessionBridge.ladderAfterReplan(
+            excluded: ["key-a", "key-b"], failedKey: "key-b", nextKey: "key-c",
+            attemptCount: 3, restartsLadder: false, retriesOnAPIOrigin: false
+        )
+        XCTAssertEqual(ordinary.attemptCount, 4)
+        XCTAssertEqual(ordinary.tried, ["key-a", "key-b", "key-c"])
+        let intent = PlaybackSessionBridge.ladderAfterReplan(
+            excluded: [], failedKey: "key-b", nextKey: "key-d",
+            attemptCount: 5, restartsLadder: true, retriesOnAPIOrigin: false
+        )
+        XCTAssertEqual(intent.attemptCount, 1)
+        XCTAssertEqual(intent.tried, ["key-d"])
+    }
+
+    func testProxyOriginFailureIsRememberedUntilCleared() async {
+        let gate = PlaybackV3CapabilityGate.shared
+        await gate.clearProxyOriginFailure()
+        let initiallySkips = await gate.skipsProxyOrigins()
+        XCTAssertFalse(initiallySkips)
+        await gate.noteProxyOriginFailed()
+        let skipsAfterFailure = await gate.skipsProxyOrigins()
+        XCTAssertTrue(skipsAfterFailure)
+        await gate.clearProxyOriginFailure()
+        let skipsAfterClear = await gate.skipsProxyOrigins()
+        XCTAssertFalse(skipsAfterClear)
     }
 
     func testRecoveredServerRequestAndCapabilityFixturesDecode() throws {

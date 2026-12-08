@@ -920,6 +920,182 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         }
     }
 
+    // MARK: - authorized_media_origins_v1 on native v2
+
+    private static let nativeV2ProfileHeaders = [
+        "X-Profile-Id": "profile-7",
+        "X-Profile-Token": "profile-secret",
+    ]
+
+    /// A native v2 stream request as `makeStreamRequest` builds one. The
+    /// start path reads `requiresHeaderAuthenticatedMedia` from the server's
+    /// features, which a v2 server may leave out, so both values must agree.
+    private func resolveNativeV2(
+        _ raw: String,
+        server: String = "https://dev.example.test",
+        session: String? = "session-1",
+        requiresHeaders: Bool,
+        headers: [String: String] = nativeV2ProfileHeaders
+    ) -> StreamRequest? {
+        StreamRequest.resolve(
+            rawURL: raw,
+            serverURL: server,
+            additionalHeaders: headers,
+            accessToken: "current-token",
+            requiresHeaderAuthenticatedMedia: requiresHeaders,
+            authorizedMediaOriginSessionId: session,
+            nativeApiMajor: 2
+        )
+    }
+
+    func testNativeV2AuthorizedOriginsAcceptProxyMediaFamilyVerbatim() throws {
+        for requiresHeaders in [true, false] {
+            for raw in [
+                "\(Self.proxyOrigin)/stream/v3/session-1",
+                "\(Self.proxyOrigin)/stream/v3/session-1?seek=12.5",
+                "\(Self.proxyOrigin)/stream/v3/session-1/master.m3u8",
+                "\(Self.proxyOrigin)/stream/v3/session-1/master.m3u8?seek=0",
+                "\(Self.proxyOrigin)/stream/v3/session-1/segment/seg-00042.m4s",
+                "https://proxy.example.test/stream/v3/session-1",
+            ] {
+                let request = try XCTUnwrap(
+                    resolveNativeV2(raw, requiresHeaders: requiresHeaders,
+                                    headers: Self.nativeV2ProfileHeaders.merging(["X-Transport": "preserved"]) { a, _ in a }),
+                    "unexpectedly rejected \(raw) (requiresHeaders \(requiresHeaders))"
+                )
+                // Used exactly as handed: no `/api/v2` prefix, no rewriting.
+                XCTAssertEqual(request.url.absoluteString, raw)
+                XCTAssertEqual(request.headers["Authorization"], "Bearer current-token")
+                XCTAssertEqual(request.headers["X-Transport"], "preserved")
+                XCTAssertEqual(request.serverUrl, "https://dev.example.test")
+                // The proxy reads only the bearer; the profile stays on the API.
+                XCTAssertNil(request.headers["X-Profile-Id"])
+                XCTAssertNil(request.headers["X-Profile-Token"])
+                // Subtitle files on the API origin still get the full set.
+                let apiHeaders = try XCTUnwrap(request.apiOriginHeaders)
+                XCTAssertEqual(apiHeaders["Authorization"], "Bearer current-token")
+                XCTAssertEqual(apiHeaders["X-Profile-Id"], "profile-7")
+                XCTAssertEqual(apiHeaders["X-Profile-Token"], "profile-secret")
+                XCTAssertEqual(apiHeaders["X-Transport"], "preserved")
+            }
+        }
+    }
+
+    func testNativeV2ProxyDropsProfileHeadersWhateverTheirCase() throws {
+        let request = try XCTUnwrap(resolveNativeV2(
+            "\(Self.proxyOrigin)/stream/v3/session-1",
+            requiresHeaders: true,
+            headers: ["x-profile-id": "profile-7", "X-PROFILE-TOKEN": "profile-secret", "authorization": "Bearer stale"]
+        ))
+        XCTAssertEqual(request.headers, ["Authorization": "Bearer current-token"])
+    }
+
+    func testNativeV2RelativeMediaKeepsProfileHeadersWhenOriginsAreNegotiated() throws {
+        // A server with no proxy (or one that kept this plan on its own
+        // origin) still answers a negotiated attempt with relative v2 paths,
+        // which must resolve and carry the profile exactly as before.
+        for session in ["session-1", nil] {
+            for raw in [
+                "/api/v2/stream/session-1",
+                "/api/v2/stream/session-1?st=signed&seek=12",
+                "/api/v2/playback/transcode/session-1/master.m3u8",
+            ] {
+                let request = try XCTUnwrap(
+                    resolveNativeV2(raw, session: session, requiresHeaders: true),
+                    "unexpectedly rejected \(raw)"
+                )
+                XCTAssertEqual(request.url.absoluteString, "https://dev.example.test" + raw)
+                XCTAssertEqual(request.headers["Authorization"], "Bearer current-token")
+                XCTAssertEqual(request.headers["X-Profile-Id"], "profile-7")
+                XCTAssertEqual(request.headers["X-Profile-Token"], "profile-secret")
+                XCTAssertNil(request.apiOriginHeaders, "an API-origin stream's own headers are the API headers")
+            }
+        }
+    }
+
+    func testProxiedStreamKeepsProfileHeadersForAPIOriginSubtitleFiles() throws {
+        let stream = try XCTUnwrap(resolveNativeV2("\(Self.proxyOrigin)/stream/v3/session-1", requiresHeaders: true))
+        let sidecar = try XCTUnwrap(URL(string: "https://dev.example.test/api/v2/stream/session-1/subtitles/2.vtt?file_id=9"))
+        let trusted = try XCTUnwrap(URL(string: stream.serverUrl))
+        let headers = VividLoadSpec.subtitleRequestHeaders(
+            stream.apiOriginHeaders ?? stream.headers, resourceURL: sidecar, trustedOriginURLs: [trusted]
+        )
+        XCTAssertEqual(headers, [
+            "Authorization": "Bearer current-token",
+            "X-Profile-Id": "profile-7",
+            "X-Profile-Token": "profile-secret",
+        ])
+        // The API-origin set never travels to the proxy.
+        let proxyFile = try XCTUnwrap(URL(string: "\(Self.proxyOrigin)/stream/v3/session-1/subtitles/2.vtt"))
+        XCTAssertEqual(VividLoadSpec.subtitleRequestHeaders(
+            stream.apiOriginHeaders ?? stream.headers, resourceURL: proxyFile, trustedOriginURLs: [trusted]
+        ), [:])
+    }
+
+    func testNativeV2RejectsProxyMediaWithoutNegotiatedOrigins() {
+        for session in [nil, "", " "] as [String?] {
+            for raw in [
+                "\(Self.proxyOrigin)/stream/v3/session-1",
+                "\(Self.proxyOrigin)/stream/v3/session-1/master.m3u8",
+                "https://dev.example.test/api/v2/stream/session-1",
+            ] {
+                XCTAssertNil(resolveNativeV2(raw, session: session, requiresHeaders: true),
+                             "unexpectedly accepted \(raw) with session \(String(describing: session))")
+            }
+        }
+    }
+
+    func testNativeV2ProxySchemeFollowsTheServer() throws {
+        let raw = "http://proxy.example.test:8080/stream/v3/session-1"
+        let plain = try XCTUnwrap(resolveNativeV2(raw, server: "http://dev.example.test", requiresHeaders: true))
+        XCTAssertEqual(plain.url.absoluteString, raw)
+        XCTAssertNil(resolveNativeV2(raw, server: "https://dev.example.test", requiresHeaders: true),
+                     "an https deployment must never downgrade the bearer to an http proxy origin")
+    }
+
+    func testNativeV2AuthorizedOriginsRejectEverythingOutsideTheProxyMediaFamily() {
+        for raw in [
+            "\(Self.proxyOrigin)/stream/v3/session-2",
+            "\(Self.proxyOrigin)/stream/v3/session-2/master.m3u8",
+            "\(Self.proxyOrigin)/stream/session-1",
+            "\(Self.proxyOrigin)/api/v2/stream/session-1",
+            "\(Self.proxyOrigin)/playback/transcode/session-1/master.m3u8",
+            "\(Self.proxyOrigin)/stream/v3/session-1/",
+            "\(Self.proxyOrigin)/stream/v3/session-1/index.m3u8",
+            "\(Self.proxyOrigin)/stream/v3/session-1/subtitles/0.vtt",
+            "\(Self.proxyOrigin)/stream/v3/session-1/../../admin/settings",
+            "\(Self.proxyOrigin)/stream/v3/session-1/segment/a%2fb",
+            "https://user:pass@proxy.example.test/stream/v3/session-1",
+            "\(Self.proxyOrigin)/stream/v3/session-1#token=secret",
+            "ftp://proxy.example.test/stream/v3/session-1",
+            "//proxy.example.test/stream/v3/session-1",
+            "\(Self.proxyOrigin)/stream/v3/session-1?st=signed",
+            "\(Self.proxyOrigin)/stream/v3/session-1?token=secret",
+            "\(Self.proxyOrigin)/stream/v3/session-1?file_id=631745",
+            "\(Self.proxyOrigin)/stream/v3/session-1?seek=12&seek=13",
+            "\(Self.proxyOrigin)/stream/v3/session-1?seek=-1",
+        ] {
+            for requiresHeaders in [true, false] {
+                XCTAssertNil(resolveNativeV2(raw, requiresHeaders: requiresHeaders),
+                             "unexpectedly accepted \(raw)")
+            }
+        }
+    }
+
+    func testNativeV2NegotiationDoesNotRelaxTheRelativeMediaContract() {
+        for raw in [
+            "/stream/v3/session-1",
+            "/api/v1/stream/session-1",
+            "/api/v2/admin/settings",
+            "/api/v2/stream/../admin/settings",
+            "/api/v2/stream/session-1?token=secret",
+            "/api/v2/stream/session-1#token=secret",
+            "file:///private/movie.mkv",
+        ] {
+            XCTAssertNil(resolveNativeV2(raw, requiresHeaders: true), "unexpectedly accepted \(raw)")
+        }
+    }
+
     func testLegacyResolutionStillNeverForwardsBearerAcrossOrigins() {
         XCTAssertNil(StreamRequest.resolve(
             rawURL: "https://cdn.example.test/movie.mkv",
