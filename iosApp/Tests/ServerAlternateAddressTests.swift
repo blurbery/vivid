@@ -585,10 +585,16 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testAnEncodedEmbyBaseCountsAsEmby() throws {
-        let url = try XCTUnwrap(URL(string: "https://a.example.test/%65mby/Items/1/Images/Primary"))
-        let moved = ServerRegistry.rebase(url, serverID: "emby:x", from: ["https://a.example.test/%65mby", "https://b.example.test"],
-                                          onto: "https://b.example.test")
-        XCTAssertEqual(moved.absoluteString, "https://b.example.test/emby/Items/1/Images/Primary")
+        let encoded = "https://a.example.test/%65mby", plain = "https://b.example.test"
+        let addresses = [encoded, plain]
+        // Links as Emby requests build them at each address.
+        let atEncoded = try EmbyConnection.url(serverURL: encoded, path: "/Items/1/Images/Primary")
+        let atPlain = try EmbyConnection.url(serverURL: plain, path: "/Items/1/Images/Primary")
+        XCTAssertEqual(ServerRegistry.rebase(atEncoded, serverID: "emby:x", from: addresses, onto: plain), atPlain)
+        XCTAssertEqual(ServerRegistry.rebase(atPlain, serverID: "emby:x", from: addresses, onto: encoded), atEncoded)
+        // Another host's link stays as it is.
+        let elsewhere = try EmbyConnection.url(serverURL: "https://c.example.test", path: "/Items/1/Images/Primary")
+        XCTAssertEqual(ServerRegistry.rebase(elsewhere, serverID: "emby:x", from: addresses, onto: plain), elsewhere)
     }
 
     func testCachedArtworkIsFoundAtEveryAddress() throws {

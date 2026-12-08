@@ -731,12 +731,12 @@ final class ServerRegistry {
         return addresses.map { address in
             let normalized = normalize(url: address)
             guard var components = URLComponents(string: normalized) else { return normalized }
-            // Decided on the decoded path, as `EmbyConnection.url` decides
-            // it, so `/%65mby` counts as `/emby` too.
+            // Built as `EmbyConnection.url` builds its requests: from the
+            // decoded path, so `/%65mby` counts as `/emby` and reads as the
+            // links Emby requests make.
             let decoded = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard decoded.split(separator: "/").last?.lowercased() != "emby" else { return normalized }
-            let path = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            components.percentEncodedPath = "/" + (path.isEmpty ? "emby" : path + "/emby")
+            let endsInEmby = decoded.split(separator: "/").last?.lowercased() == "emby"
+            components.path = "/" + (endsInEmby ? decoded : decoded.isEmpty ? "emby" : decoded + "/emby")
             return components.string ?? normalized
         }
     }
@@ -744,6 +744,12 @@ final class ServerRegistry {
     /// A saved server's addresses, main first. Safe off the main actor.
     static func addresses(forServerID id: String) -> [String]? {
         shared.addressesSnapshot.read(id)
+    }
+
+    /// `addresses(forServerID:)` followed by those removed since launch, for
+    /// moving links saved while one of them was in use.
+    static func addressesIncludingRemoved(forServerID id: String) -> [String]? {
+        shared.addressesSnapshot.read(id).map { $0 + shared.addressesSnapshot.readFormer(id) }
     }
 
     /// `url` with the address it starts with, when that's one of `addresses`

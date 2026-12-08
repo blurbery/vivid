@@ -68,6 +68,15 @@ struct VividImageRequest: Hashable, Sendable {
         self.cacheScope = cacheScope
     }
 
+    /// This request with another URL and every other field kept.
+    func replacingURL(_ url: URL) -> Self {
+        var copy = Self(exactURL: url, priority: priority, cacheScope: cacheScope)
+        copy.thumbnail = thumbnail
+        copy.softening = softening
+        copy.trimsTransparentEdges = trimsTransparentEdges
+        return copy
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url
             && lhs.cacheScope == rhs.cacheScope
@@ -403,6 +412,16 @@ final class VividImagePipeline: @unchecked Sendable {
         }
     }
 
+    /// Removes everything cached in `scope`, on disk and in memory, and
+    /// cancels its work in flight: for a profile being deleted, whichever
+    /// addresses its artwork came from.
+    func removeAllArtwork(inScope scope: String) async {
+        cache.removeAll(caches: .memory)
+        await flights.cancel(scope: scope)
+        await dataFlights.cancel(scope: scope)
+        cache.responses(for: scope).removeAllCachedResponses()
+    }
+
     /// Called before the next account is published. Cancels the shared work,
     /// not just its waiters, and stops earlier decodes refilling memory.
     func cancelForAccountSwitch() async {
@@ -717,6 +736,10 @@ actor VividImageDataFlights {
         table.cancel { $0.scope == scope && urls.contains($0.url) }
     }
 
+    func cancel(scope: String) {
+        table.cancel { $0.scope == scope }
+    }
+
     #if DEBUG
     func debugWaiterCount(for url: URL, scope: String) -> Int {
         table.waiterCount(for: Key(url: url, scope: scope))
@@ -770,6 +793,10 @@ private actor VividImageFlights {
 
     func cancel(urls: Set<URL>, scope: String) {
         table.cancel { $0.cacheScope == scope && urls.contains($0.url) }
+    }
+
+    func cancel(scope: String) {
+        table.cancel { $0.cacheScope == scope }
     }
 
     #if DEBUG
@@ -870,10 +897,11 @@ final class VividImagePrefetcher: @unchecked Sendable {
 
     func stopPrefetching(with requests: [VividImageRequest]) {
         // A request started before the server moved to another of its
-        // addresses still names the old one; it matches once moved too.
-        let targets = Set(requests.map(\.url))
+        // addresses still names the old one; it matches once moved too,
+        // with every other field still compared.
+        let targets = Set(requests)
         let matches = { (request: VividImageRequest) in
-            targets.contains(request.url) || targets.contains(VividImageRequest.rebasedURL(request.url))
+            targets.contains(request) || targets.contains(request.replacingURL(VividImageRequest.rebasedURL(request.url)))
         }
         locked {
             pending.removeAll(where: matches)

@@ -126,13 +126,17 @@ final class SiloHouseholdSearch {
         self.approved = nil
         guard let server = ServerRegistry.shared.entry(with: account.serverID) else { return }
         let route = ServerRegistry.shared.route(for: server)
-        let serverID = account.serverID
+        let routeKey = ServerRegistry.comparisonKey(for: route)
         Task {
             guard !(await HTTPClient.shared.logoutSession(serverURL: route, accessToken: approved.accessToken)) else { return }
-            // Nothing answered there: once more where the server answers.
-            guard let moved = await ServerRouteCoordinator.shared.recoverRoute(forServerID: serverID),
-                  ServerRegistry.comparisonKey(for: moved) != ServerRegistry.comparisonKey(for: route) else { return }
-            await HTTPClient.shared.logoutSession(serverURL: moved, accessToken: approved.accessToken)
+            // The server wasn't reached there (no reply, or a proxy reporting
+            // it down): each other address that answers as this server is
+            // tried in turn, even when the one in use still answers checks.
+            let latest = ServerRegistry.shared.entry(with: server.id) ?? server
+            for address in latest.addresses where ServerRegistry.comparisonKey(for: address) != routeKey {
+                guard await ServerRouteCoordinator.shared.answersAsSameServer(address, entry: latest) else { continue }
+                if await HTTPClient.shared.logoutSession(serverURL: address, accessToken: approved.accessToken) { return }
+            }
         }
     }
 }

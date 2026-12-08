@@ -376,6 +376,9 @@ final class TVHomeMetadataCache {
         }
         PosterImageCache.stopPrefetchingCardArtwork(Array(artwork))
         await VividImagePipeline.shared.removeCachedArtwork(for: artwork, scope: scope)
+        // The profile's whole scope too, which also covers artwork fetched
+        // through an address removed before this launch.
+        await VividImagePipeline.shared.removeAllArtwork(inScope: scope)
     }
 
     /// Deletes a snapshot file and returns every web URL it named, so their

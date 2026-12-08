@@ -42,7 +42,7 @@ extension VividAPI {
         // hosts are left as they are.
         var path = path
         if let url = URL(string: path), url.scheme != nil,
-           let addresses = ServerRegistry.addresses(forServerID: auth.account.serverId), addresses.count > 1 {
+           let addresses = ServerRegistry.addressesIncludingRemoved(forServerID: auth.account.serverId), addresses.count > 1 {
             let moved = ServerRegistry.rebase(url, serverID: auth.account.serverId, from: addresses,
                                               onto: auth.account.serverURL)
             if moved != url { path = moved.absoluteString }

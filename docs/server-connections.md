@@ -238,6 +238,7 @@ Requests then carry on at the address the sign-in used.
 Each device keeps its own choice of address, which isn't synced.
 At launch, when a saved profile on another server is opened or signed in to, and when a signed-out profile's sign-in page opens, Vivid checks every address at once and uses the first that answers as the same server.
 Launch and opening a profile wait at most three seconds for that; without an answer they go ahead with the address used last, and the check finishes in the background.
+A later answer still moves requests to the address it found, unless something else has moved them first.
 Opening or signing in to a profile on the server already in use keeps the address in use while it answers, as below.
 After that Vivid keeps the address in use for as long as it answers.
 When a request can't reach the server (for Emby and Jellyfin, a request to the address in use that gets no reply), when the device moves to another kind of network (for example from Wi-Fi to cellular) or when Vivid returns from the background, it asks the address in use again, and only checks the others when it doesn't answer.
@@ -249,7 +250,8 @@ Removing the address in use moves requests to the main address at once, then to 
 A server with only its main address is never checked, so it behaves exactly as before.
 
 Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
-Links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
+Artwork and subtitle links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
+Deleting a profile on Apple TV removes all of its cached artwork, whichever address it came from.
 Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
 Top Shelf uses the address Vivid last used and doesn't check the others itself.
 A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.

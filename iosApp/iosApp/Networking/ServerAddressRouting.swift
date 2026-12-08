@@ -364,7 +364,7 @@ final class ServerRouteCoordinator {
               !Task.isCancelled, registry.activeServerId == entry.id,
               // Another check may have moved it meanwhile.
               registry.activeServerRoute == current, chosen != current else { return }
-        if await registry.useAddress(chosen, forServerID: entry.id) {
+        if await registry.useAddress(chosen, forServerID: entry.id, replacing: current) {
             Self.logger.info("Moved requests to another of the server's addresses")
             await ConnectionMonitor.shared.probeServer()
         }
@@ -402,8 +402,9 @@ final class ServerRouteCoordinator {
     /// An Emby or Jellyfin request to `serverURL` failed without a reply.
     /// When that's where the active server's requests go, the address in use
     /// is asked again, as for a failed Silo request. Unlike Silo's, these
-    /// failures don't mark the server unreachable, and while a check already
-    /// runs nothing more is queued, so an outage doesn't keep one coming.
+    /// failures don't mark the server unreachable, and while any check of
+    /// the active server runs or is scheduled nothing more is queued, so an
+    /// outage doesn't keep one coming.
     nonisolated static func nativeRequestFailed(_ error: Error, serverURL: String) {
         guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
               LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { return }
@@ -412,7 +413,7 @@ final class ServerRouteCoordinator {
             let coordinator = ServerRouteCoordinator.shared
             guard let routed = coordinator.registry.activeServerRoutingAddress,
                   ServerRegistry.comparisonKey(for: routed) == key,
-                  coordinator.scheduledCheck == nil else { return }
+                  coordinator.scheduledCheck == nil, coordinator.runningCheck == nil else { return }
             coordinator.scheduleActiveServerCheck()
         }
     }
@@ -435,9 +436,10 @@ final class ServerRouteCoordinator {
 
     /// Before signing in to or opening a saved server, chooses the address
     /// that answers first, so the sign-in and the first requests go there.
-    /// A server that isn't active only has its choice saved; the active one
-    /// keeps the address in use while it answers. Waits at most
-    /// `waitBeforeContinuing`; a slower answer is still saved for next time.
+    /// The active server keeps the address in use while it answers. Waits at
+    /// most `waitBeforeContinuing`. A slower answer is still used: saved for
+    /// a server that isn't active, or, once the server has become active,
+    /// it moves requests unless something else has moved them first.
     func prepareServer(id: String) async {
         guard let entry = registry.entry(with: id), entry.addresses.count > 1 else { return }
         if id == registry.activeServerId {
