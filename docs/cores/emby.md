@@ -22,6 +22,7 @@ AirPlay video receivers are the exception: a receiver can't send request headers
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
 Address fallback, TMDb lookup, direct-play HDR options and download checks remain scoped to Emby.
+For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` under the `/emby` base without following redirects.
 
 More Like This on iPhone, iPad and Apple TV uses Emby’s native similar-items endpoint with browse fields only and retains results in the existing account-scoped cache. iPhone and iPad pass the detail page's own item, so the movie isn't fetched again.
 Emby item artwork shares in-flight image bytes across display, crop and palette sizes, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.

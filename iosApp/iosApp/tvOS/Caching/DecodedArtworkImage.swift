@@ -118,7 +118,7 @@ struct CachedAsyncImage: View {
 
     private var resolvedURL: URL? {
         let base = MediaServerProvider.active == .silo
-            ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+            ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         return SiloAPICompatibility.artworkURL(url, relativeTo: base)
     }
 

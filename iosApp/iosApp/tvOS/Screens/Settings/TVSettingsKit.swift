@@ -254,6 +254,7 @@ struct TVSettingsRowLabel: View {
         case "Background Opacity": Text("Adjust the opacity of the subtitle box.")
         case "Background Color": Text("Choose the subtitle box colour.")
         case "Position": Text("Adjust where subtitles appear.")
+        case "Addresses": Text("View the server’s addresses or add another one.")
         case "Manage Servers": Text("View saved connections or add another server.")
         case "Privacy Policy": Text("Read how Vivid handles your information.")
         case "Sign Out": Text("Keep this profile saved and require credentials next time.")

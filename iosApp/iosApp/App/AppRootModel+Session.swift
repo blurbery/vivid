@@ -93,11 +93,14 @@ extension AppRootModel {
         switch phase {
         case .active:
             savedAccounts.enteredForeground()
+            // The network may have changed while Vivid was away.
+            ServerRouteCoordinator.shared.enteredForeground()
             #if os(iOS)
             DownloadManager.shared.resumeNormalPreparation()
             #endif
         case .background:
             savedAccounts.enteredBackground()
+            ServerRouteCoordinator.shared.enteredBackground()
             #if os(tvOS)
             // The Home Screen is next on screen, so the Top Shelf reloads to
             // show what was just watched.

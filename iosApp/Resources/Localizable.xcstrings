@@ -1119,6 +1119,9 @@
         }
       }
     },
+    "%@ will be removed from this server on your Vivid devices through iCloud." : {
+      "extractionState" : "manual"
+    },
     "%@ · %@" : {
       "comment" : "A saved profile's role and server, for example Admin · Emby",
       "extractionState" : "manual",
@@ -7712,6 +7715,9 @@
         }
       }
     },
+    "A server can have up to five addresses." : {
+      "extractionState" : "manual"
+    },
     "A server message was received." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8591,6 +8597,9 @@
         }
       }
     },
+    "Add Address" : {
+      "extractionState" : "manual"
+    },
     "Add Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8975,6 +8984,9 @@
           }
         }
       }
+    },
+    "Addresses" : {
+      "extractionState" : "manual"
     },
     "Adjust card sizes on Home only." : {
       "extractionState" : "stale",
@@ -10258,6 +10270,9 @@
           }
         }
       }
+    },
+    "Another address this server answers at, such as its address on your home network." : {
+      "extractionState" : "manual"
     },
     "Another video started" : {
       "extractionState" : "manual",
@@ -15317,6 +15332,9 @@
         }
       }
     },
+    "Checking address…" : {
+      "extractionState" : "manual"
+    },
     "Checking each episode's files…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16716,6 +16734,9 @@
           }
         }
       }
+    },
+    "Clear Recent Searches" : {
+      "extractionState" : "manual"
     },
     "Clear filters" : {
       "extractionState" : "manual",
@@ -20920,6 +20941,12 @@
         }
       }
     },
+    "Couldn’t reach that address. Check it and try again while the server is reachable there." : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t reach the server’s main address to check that address is the same server. Try again while the main address is reachable." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t remove the PIN." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20954,6 +20981,9 @@
           }
         }
       }
+    },
+    "Couldn’t remove the address. Try again." : {
+      "extractionState" : "manual"
     },
     "Couldn’t remove the saved server. Try again." : {
       "extractionState" : "manual",
@@ -21129,6 +21159,9 @@
           }
         }
       }
+    },
+    "Couldn’t save the address. Please try again." : {
+      "extractionState" : "manual"
     },
     "Couldn’t save the profile order. Try again." : {
       "extractionState" : "manual",
@@ -31758,6 +31791,9 @@
         }
       }
     },
+    "In use" : {
+      "extractionState" : "manual"
+    },
     "In your library" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35383,6 +35419,9 @@
           }
         }
       }
+    },
+    "Main address" : {
+      "extractionState" : "manual"
     },
     "Manage Home content saved on this Apple TV." : {
       "extractionState" : "manual",
@@ -49948,6 +49987,9 @@
         }
       }
     },
+    "Remove from Recent Searches" : {
+      "extractionState" : "manual"
+    },
     "Remove from Watchlist" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50087,6 +50129,12 @@
           }
         }
       }
+    },
+    "Remove this address" : {
+      "extractionState" : "manual"
+    },
+    "Remove this address?" : {
+      "extractionState" : "manual"
     },
     "Remove this server?" : {
       "extractionState" : "manual",
@@ -64777,6 +64825,12 @@
         }
       }
     },
+    "That address belongs to another saved server." : {
+      "extractionState" : "manual"
+    },
+    "That address reaches a different server." : {
+      "extractionState" : "manual"
+    },
     "That request couldn't be submitted" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65345,6 +65399,9 @@
         }
       }
     },
+    "The addresses this server can be reached at." : {
+      "extractionState" : "manual"
+    },
     "The audio track couldn't be switched. The previous track was kept." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65806,6 +65863,9 @@
           }
         }
       }
+    },
+    "The main address can’t be removed" : {
+      "extractionState" : "manual"
     },
     "The media server this Apple TV is connected to." : {
       "extractionState" : "manual",
@@ -68589,6 +68649,9 @@
           }
         }
       }
+    },
+    "This server already has that address." : {
+      "extractionState" : "manual"
     },
     "This server can't store that preference." : {
       "extractionState" : "stale",
@@ -73716,6 +73779,9 @@
         }
       }
     },
+    "View the server’s addresses or add another one." : {
+      "extractionState" : "manual"
+    },
     "Vivid" : {
       "extractionState" : "manual"
     },
@@ -74327,6 +74393,9 @@
           }
         }
       }
+    },
+    "Vivid uses whichever address answers and keeps using it while it works. The list is shared with your other Vivid devices through iCloud." : {
+      "extractionState" : "manual"
     },
     "Vivid will use %@ the next time it opens. Close Vivid in the app switcher, then open it again." : {
       "extractionState" : "manual",

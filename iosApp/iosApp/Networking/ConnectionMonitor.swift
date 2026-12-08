@@ -46,10 +46,19 @@ final class ConnectionMonitor {
     private var hasInitialPath = false
     private var probeLoop: Task<Void, Never>?
 
+    /// The kinds of interface the current path can use, so a move between
+    /// networks (Wi-Fi to cellular, joining a wired network) can be told
+    /// apart from churn on the same one. Never traced or logged.
+    private var pathInterfaceKinds: Set<String> = []
+
     private init() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
-            Task { @MainActor in self?.devicePathChanged(online: online) }
+            let kinds = Set(path.availableInterfaces.map { String(describing: $0.type) })
+            Task { @MainActor in
+                self?.devicePathChanged(online: online)
+                self?.interfacesChanged(kinds)
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.vivid.connection-monitor"))
     }
@@ -82,6 +91,8 @@ final class ConnectionMonitor {
         serverStatus = .unreachable
         AppHealthMonitor.serverReachabilityChanged(false)
         startProbing()
+        // A server with other addresses may still answer at one of them.
+        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
     }
 
     // MARK: - Probing
@@ -135,6 +146,15 @@ final class ConnectionMonitor {
         }
     }
 
+    /// Moving to another kind of network can change which of a server's
+    /// addresses answers (a local name only works at home), so the address
+    /// in use is checked again. Servers with one address aren't affected.
+    private func interfacesChanged(_ kinds: Set<String>) {
+        defer { pathInterfaceKinds = kinds }
+        guard hasInitialPath, !pathInterfaceKinds.isEmpty, kinds != pathInterfaceKinds, isDeviceOnline else { return }
+        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+    }
+
     /// Arming is traced once; ticks aren't. A failed probe is already traced
     /// by HTTPClient and the recovery by `noteServerResponded`.
     private func startProbing() {
@@ -148,6 +168,7 @@ final class ConnectionMonitor {
                       self.serverStatus == .unreachable,
                       self.isDeviceOnline
                 else { return }
+                ServerRouteCoordinator.shared.scheduleActiveServerCheck()
                 await self.probeServer()
             }
         }

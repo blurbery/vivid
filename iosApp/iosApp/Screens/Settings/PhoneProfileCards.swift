@@ -342,11 +342,12 @@ extension PhoneSavedProfilesScreen {
                                      })
         }
 
-        /// A server-relative image path is joined to the account's server.
+        /// A server-relative image path is joined to the address in use for
+        /// the account's server.
         private func imageURL(for account: TVSavedAccount) -> String? {
             guard let url = account.profile?.avatarImageUrl else { return nil }
-            guard url.hasPrefix("/"), let server = ServerRegistry.shared.entry(with: account.serverID) else { return url }
-            let base = server.url.hasSuffix("/") ? String(server.url.dropLast()) : server.url
+            guard url.hasPrefix("/"), let server = ServerRegistry.shared.route(forServerID: account.serverID) else { return url }
+            let base = server.hasSuffix("/") ? String(server.dropLast()) : server
             return base + url
         }
 

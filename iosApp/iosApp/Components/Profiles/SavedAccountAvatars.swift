@@ -40,11 +40,12 @@ struct SavedAccountAvatar: View {
         return account.profile
     }
 
-    /// A server-relative image path is joined to the profile's server.
+    /// A server-relative image path is joined to the address in use for the
+    /// profile's server.
     private func imageURL(for profile: UserProfile?) -> String? {
         guard let url = profile?.avatarImageUrl else { return nil }
-        guard url.hasPrefix("/"), let server = ServerRegistry.shared.entry(with: account.serverID) else { return url }
-        let base = server.url.hasSuffix("/") ? String(server.url.dropLast()) : server.url
+        guard url.hasPrefix("/"), let server = ServerRegistry.shared.route(forServerID: account.serverID) else { return url }
+        let base = server.hasSuffix("/") ? String(server.dropLast()) : server
         return base + url
     }
 }

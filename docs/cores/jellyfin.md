@@ -27,6 +27,7 @@ Credentials are not placed in generated image, subtitle or media URLs, and API r
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `ApiKey` (see [Playback and limits](#playback-and-limits)).
 Custom server base paths are preserved without adding `/emby` or `/jellyfin`.
+For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 
 ### Quick Connect
 
