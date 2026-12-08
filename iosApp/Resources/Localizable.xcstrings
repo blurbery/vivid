@@ -10677,7 +10677,39 @@
       }
     },
     "App privacy information · Updated 8 December 2026" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 8. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 8 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 8 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月8日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 8 日"
+          }
+        }
+      }
     },
     "App-level options for this Apple TV." : {
       "extractionState" : "manual",
@@ -64544,6 +64576,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文本字幕遵循这些设置。带样式的 ASS 字幕和图像字幕会保留其原有的外观和位置。"
+          }
+        }
+      }
+    },
+    "Thank you for Silo’s preset profile pictures. Fun Emoji is a remix of Davis Uche’s Fun Emoji Set, used under CC BY 4.0." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danke für die voreingestellten Profilbilder von Silo. Fun Emoji ist ein Remix von Davis Uches Fun Emoji Set, verwendet unter CC BY 4.0."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gracias por las imágenes de perfil predefinidas de Silo. Fun Emoji es un remix del Fun Emoji Set de Davis Uche, usado con la licencia CC BY 4.0."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merci pour les images de profil prédéfinies de Silo. Fun Emoji est un remix du Fun Emoji Set de Davis Uche, utilisé sous licence CC BY 4.0."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silo のプリセットのプロフィール画像の提供に感謝します。Fun Emoji は Davis Uche の Fun Emoji Set のリミックスです（CC BY 4.0 に基づき使用）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "感谢提供 Silo 的预设头像。Fun Emoji 是 Davis Uche 的 Fun Emoji Set 的改编作品，依据 CC BY 4.0 使用。"
           }
         }
       }

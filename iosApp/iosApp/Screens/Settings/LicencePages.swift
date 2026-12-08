@@ -362,6 +362,9 @@ struct ServiceAcknowledgementsView: View {
             Credit(id: "TVmaze", image: "calendar", isSymbol: true,
                    thanks: String(localized: "Thank you for the episode air times in the Calendar, used under CC BY-SA 4.0."),
                    website: "tvmaze.com"),
+            Credit(id: "DiceBear", image: "face.smiling", isSymbol: true,
+                   thanks: String(localized: "Thank you for Silo’s preset profile pictures. Fun Emoji is a remix of Davis Uche’s Fun Emoji Set, used under CC BY 4.0."),
+                   website: "dicebear.com"),
         ]
     }
 

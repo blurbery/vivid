@@ -103,12 +103,14 @@ enum ProfileAvatarResolver {
     private static let imageMarkers = ["/", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif"]
     private static let slash = CharacterSet(charactersIn: "/")
 
-    /// The server's own avatar URL, made absolute. SVG is left out because
-    /// the image pipeline can't decode it.
+    /// The server's own avatar URL, made absolute. The image pipeline can't
+    /// decode SVG, so Silo's DiceBear presets are asked for as PNG and any
+    /// other SVG (Silo's older bundled presets) is left out.
     static func serverResolvedImageURL(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
+        if let png = DiceBearAvatar.pngURL(fromServerURL: trimmed) { return png }
         let lowered = trimmed.lowercased()
         // Everything before the first question mark, which may be nothing.
         let path = lowered.firstIndex(of: "?").map { String(lowered[..<$0]) } ?? lowered
@@ -120,14 +122,14 @@ enum ProfileAvatarResolver {
 
     static func isImage(_ value: String) -> Bool {
         let lowered = value.lowercased()
-        if lowered.hasPrefix("preset:") { return false }
+        if lowered.hasPrefix("preset:") { return DiceBearAvatar.pngURL(forPreset: value) != nil }
         if schemePrefixes.contains(where: { lowered.hasPrefix($0) }) || lowered.hasPrefix("/") { return true }
         return imageMarkers.contains { lowered.contains($0) }
     }
 
     static func imageURL(for value: String) -> String? {
         let lowered = value.lowercased()
-        if lowered.hasPrefix("preset:") { return nil }
+        if lowered.hasPrefix("preset:") { return DiceBearAvatar.pngURL(forPreset: value) }
         if schemePrefixes.contains(where: { lowered.hasPrefix($0) }) { return value }
         guard value.contains("/") else { return value }
         guard let base = serverBase else { return nil }
@@ -142,6 +144,71 @@ enum ProfileAvatarResolver {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: slash)
         return base.isEmpty ? nil : base
+    }
+}
+
+/// Silo's preset avatars, which come from the DiceBear HTTP API. Silo links
+/// them as SVG, which the image pipeline can't decode, so Vivid asks DiceBear
+/// for the same picture as PNG.
+enum DiceBearAvatar {
+    private static let host = "api.dicebear.com"
+    /// Pixels per side: enough for the largest tile at 2x.
+    private static let size = "256"
+    private static let styleCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+    private static let seedCharacters = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+    )
+
+    /// A DiceBear SVG URL from the server, such as
+    /// `https://api.dicebear.com/9.x/fun-emoji/svg?seed=Felix`, as PNG with
+    /// its other options kept. Nil for anything else. Options are sorted by
+    /// name, as in ``pngURL(forPreset:)``, so a preset gives the same URL
+    /// and cache entry by either route when Silo sends its usual options.
+    static func pngURL(fromServerURL value: String) -> String? {
+        guard var components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              components.host?.lowercased() == host else { return nil }
+        var path = components.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard path.count >= 3, path.last?.lowercased() == "svg" else { return nil }
+        path[path.count - 1] = "png"
+        components.path = path.joined(separator: "/")
+        var items = components.queryItems ?? []
+        if let index = items.firstIndex(where: { $0.name == "size" }) {
+            items[index].value = size
+        } else {
+            items.append(URLQueryItem(name: "size", value: size))
+        }
+        components.queryItems = sorted(items)
+        return components.string
+    }
+
+    /// The PNG for a `preset:dicebear:<style>:<seed>` value, with the options
+    /// Silo uses for its own URL. Nil for any other value.
+    static func pngURL(forPreset value: String) -> String? {
+        let parts = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0].lowercased() == "preset", parts[1] == "dicebear" else { return nil }
+        let style = String(parts[2])
+        let seed = String(parts[3])
+        guard !style.isEmpty, style.unicodeScalars.allSatisfy(styleCharacters.contains),
+              !seed.isEmpty, seed.count <= 64, seed.unicodeScalars.allSatisfy(seedCharacters.contains)
+        else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = "/9.x/\(style)/png"
+        components.queryItems = sorted([
+            URLQueryItem(name: "backgroundType", value: "gradientLinear"),
+            URLQueryItem(name: "radius", value: "24"),
+            URLQueryItem(name: "seed", value: seed),
+            URLQueryItem(name: "size", value: size),
+        ])
+        return components.string
+    }
+
+    /// Options in one order, so equal options make equal URLs.
+    private static func sorted(_ items: [URLQueryItem]) -> [URLQueryItem] {
+        items.sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
     }
 }
 
