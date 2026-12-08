@@ -139,7 +139,7 @@ final class TVAdaptiveAmbience {
 
     /// A card's artwork address, as the card resolved it to draw it.
     private static func cardURL(_ raw: String) -> URL? {
-        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         return SiloAPICompatibility.artworkURL(raw, relativeTo: base)
     }
 

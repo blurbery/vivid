@@ -376,6 +376,9 @@ final class TVHomeMetadataCache {
         }
         PosterImageCache.stopPrefetchingCardArtwork(Array(artwork))
         await VividImagePipeline.shared.removeCachedArtwork(for: artwork, scope: scope)
+        // The profile's whole scope too, which also covers artwork fetched
+        // through an address removed before this launch.
+        await VividImagePipeline.shared.removeAllArtwork(inScope: scope)
     }
 
     /// Deletes a snapshot file and returns every web URL it named, so their
@@ -400,7 +403,7 @@ final class TVHomeMetadataCache {
 
     /// The base for Silo's relative artwork paths.
     private var artworkBase: URL? {
-        MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
     }
 
     /// The artwork the saved rows and slides show, series backgrounds included.

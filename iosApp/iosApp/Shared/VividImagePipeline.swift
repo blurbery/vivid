@@ -46,10 +46,35 @@ struct VividImageRequest: Hashable, Sendable {
     /// where the layout puts the image.
     var trimsTransparentEdges = false
 
+    /// Moves a link saved on another of the server's addresses onto the one
+    /// in use, so it still loads and shares a cache entry with links made
+    /// now. The app sets it once at launch; Top Shelf compiles this file
+    /// without the server list, so it keeps links as they are.
+    nonisolated(unsafe) static var rebasedURL: (URL) -> URL = { $0 }
+
+    /// A link as it reads at each of its server's addresses, for removing
+    /// what was cached while any of them was in use. Set with `rebasedURL`.
+    nonisolated(unsafe) static var addressVariants: (URL) -> Set<URL> = { [$0] }
+
     init(url: URL, priority: Priority = .normal, cacheScope: String = VividCacheScope.artwork) {
+        self.init(exactURL: Self.rebasedURL(url), priority: priority, cacheScope: cacheScope)
+    }
+
+    /// A request for `url` exactly as given, not moved onto the address in
+    /// use: for removing what was cached under another address.
+    init(exactURL url: URL, priority: Priority = .normal, cacheScope: String = VividCacheScope.artwork) {
         self.url = url
         self.priority = priority
         self.cacheScope = cacheScope
+    }
+
+    /// This request with another URL and every other field kept.
+    func replacingURL(_ url: URL) -> Self {
+        var copy = Self(exactURL: url, priority: priority, cacheScope: cacheScope)
+        copy.thumbnail = thumbnail
+        copy.softening = softening
+        copy.trimsTransparentEdges = trimsTransparentEdges
+        return copy
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -376,12 +401,25 @@ final class VividImagePipeline: @unchecked Sendable {
     // MARK: Clearing
 
     func removeCachedArtwork(for urls: Set<URL>, scope: String = VividCacheScope.artwork) async {
+        // At every address of the server, since each was stored under the
+        // address in use when it was fetched.
+        let urls = urls.reduce(into: Set<URL>()) { $0.formUnion(VividImageRequest.addressVariants($1)) }
         cache.removeAll(caches: .memory)
         await flights.cancel(urls: urls, scope: scope)
         await dataFlights.cancel(urls: urls, scope: scope)
         for url in urls {
-            cache.removeCachedData(for: VividImageRequest(url: url, cacheScope: scope))
+            cache.removeCachedData(for: VividImageRequest(exactURL: url, cacheScope: scope))
         }
+    }
+
+    /// Removes everything cached in `scope`, on disk and in memory, and
+    /// cancels its work in flight: for a profile being deleted, whichever
+    /// addresses its artwork came from.
+    func removeAllArtwork(inScope scope: String) async {
+        cache.removeAll(caches: .memory)
+        await flights.cancel(scope: scope)
+        await dataFlights.cancel(scope: scope)
+        cache.responses(for: scope).removeAllCachedResponses()
     }
 
     /// Called before the next account is published. Cancels the shared work,
@@ -698,6 +736,10 @@ actor VividImageDataFlights {
         table.cancel { $0.scope == scope && urls.contains($0.url) }
     }
 
+    func cancel(scope: String) {
+        table.cancel { $0.scope == scope }
+    }
+
     #if DEBUG
     func debugWaiterCount(for url: URL, scope: String) -> Int {
         table.waiterCount(for: Key(url: url, scope: scope))
@@ -751,6 +793,10 @@ private actor VividImageFlights {
 
     func cancel(urls: Set<URL>, scope: String) {
         table.cancel { $0.cacheScope == scope && urls.contains($0.url) }
+    }
+
+    func cancel(scope: String) {
+        table.cancel { $0.cacheScope == scope }
     }
 
     #if DEBUG
@@ -850,9 +896,16 @@ final class VividImagePrefetcher: @unchecked Sendable {
     }
 
     func stopPrefetching(with requests: [VividImageRequest]) {
+        // A request started before the server moved to another of its
+        // addresses still names the old one; it matches once moved too,
+        // with every other field still compared.
+        let targets = Set(requests)
+        let matches = { (request: VividImageRequest) in
+            targets.contains(request) || targets.contains(request.replacingURL(VividImageRequest.rebasedURL(request.url)))
+        }
         locked {
-            pending.removeAll { requests.contains($0) }
-            for request in requests { active.removeValue(forKey: request)?.task.cancel() }
+            pending.removeAll(where: matches)
+            for request in active.keys where matches(request) { active.removeValue(forKey: request)?.task.cancel() }
             launchPending()
         }
     }

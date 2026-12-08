@@ -54,7 +54,7 @@ struct TVLoginView: View {
         .onAppear { focusedTarget = .username }
         .onDisappear { codeSignIn.cancel() }
         .task {
-            if let service = await SignInForm.offeredCodeService(for: .active, serverURL: AuthService.shared.serverUrl) {
+            if let service = await SignInForm.offeredCodeService(for: .active, serverURL: ServerRegistry.shared.activeServerRoute) {
                 offeredService = service
             }
         }

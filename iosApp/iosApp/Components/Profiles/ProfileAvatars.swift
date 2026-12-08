@@ -135,9 +135,10 @@ enum ProfileAvatarResolver {
         return base + "/" + value.trimmingCharacters(in: slash)
     }
 
-    /// The active server URL without surrounding whitespace or slashes.
+    /// The address requests to the active server use, without surrounding
+    /// whitespace or slashes.
     private static var serverBase: String? {
-        let base = ServerRegistry.shared.activeServerUrl
+        let base = ServerRegistry.shared.activeServerRoute
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: slash)
         return base.isEmpty ? nil : base

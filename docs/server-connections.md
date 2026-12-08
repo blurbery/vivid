@@ -174,6 +174,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
     <tr><td>Rename Server</td><td>In Settings > Servers, select the Server row to name the server for the profile you're using. The name shows under that profile's picture, instead of “Emby”, “Jellyfin” or the Silo server's name, and in the Server row while that profile is active. Other profiles on the same server keep their own label. Leaving the name blank or choosing Use Server Name goes back to the usual labels: “Emby”, “Jellyfin” or the Silo server's name under the profile, and the server's own name in the Server row. The name is part of the saved profile, so it syncs with it through iCloud and stays through sign-ins. An older Vivid build that changes the profile drops it. Nothing changes on the actual server.</td></tr>
+    <tr><td>Addresses</td><td>In Settings > Servers, select Addresses to see every address of the server for the profile you're using, with the one in use ticked. Add Address adds another address the same server answers at; remove an extra address by swiping it on iPhone and iPad or selecting it on Apple TV. On Apple TV, Menu while an address is being checked stops the check and goes back. The main address can't be removed. The list is part of the saved server, so it syncs through iCloud to every device with a profile on that server. See <a href="#extra-server-addresses">Extra server addresses</a>.</td></tr>
     <tr><td>Update Login</td><td>Validate the current server username/password, a [Quick Connect](cores/jellyfin.md#quick-connect) approval on Jellyfin, or an [Emby Connect](cores/emby.md#emby-connect) PIN on Emby, and update the saved session for the same server user identity. It does not change the username or password on the server.</td></tr>
     <tr><td>First sign-in</td><td>Enter the Silo account's only viewing profile directly. When the account has several, choose which one this card is for. An existing server PIN is still enforced.</td></tr>
   </tbody>
@@ -208,6 +209,57 @@ See [appearance and startup](app-design.md#settings-and-startup) for the shared 
 Apple TV opens the same username/password form for all three providers, without starting QR pairing.
 A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores/jellyfin.md#quick-connect) there and in Add Profile, Sign In and Update Login, on mobile and Apple TV.
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
+
+### Extra server addresses
+
+A saved server can have up to four addresses besides its main one, for a server reached differently from different devices or places.
+For example, an iPhone might use a Tailscale address everywhere while an Apple TV that isn't on Tailscale uses the server's `.local` address at home.
+Addresses are added in Settings > Servers > Addresses on iPhone, iPad and Apple TV, for every server type.
+
+The main address stays the server's identity: the server ID, saved profiles, sign-in tokens, caches and per-server settings all stay keyed to it, so adding or removing an extra address changes none of them.
+An address is added only once it answers as the same server.
+Typed without a scheme, HTTPS is tried first and, for a local address, plain HTTP after it (with the provider's usual port), as when [adding a server](#saved-accounts-on-apple-tv-iphone-and-ipad).
+The address is saved in the form that answered.
+Vivid checks it's the same server by the identity the server reports: Silo's `server_id` from `/api/v2/system/identity`, or the `Id` Emby and Jellyfin report from `/System/Info/Public`.
+That identity is learnt from the main address and saved with the server, and another device's copy never replaces it.
+Once it's known, an address is used only while it reports that same identity: one that reports a different identity, or none, is refused when it's added and never used afterwards, since it could be another device at the same local address on a different network.
+A Silo server too old to report an identity at any address is accepted once its main address answers its health check.
+Until a server's identity is known, a main address that doesn't answer proves nothing, so no other address is used or added: adding one then asks you to try again while the main address is reachable.
+Only addresses that answer can be added, so add a home network address while at home.
+
+Signing in works from any of a server's addresses.
+Typing an extra address in Add Server, Add Profile or a profile's sign-in page signs in to the saved server it belongs to, which keeps its main address and profiles, rather than adding a second server.
+A password sign-in to a server with more than one address starts at the address that answers on this device (or the extra address typed), and when an address can't be reached it tries the server's others before showing an error.
+The password goes to another address only once that address answers as the same server.
+A failed connection, a timeout or a proxy reporting the server down (HTTP 502, 503, 504, 520 to 524 or 530) moves it on; a wrong password or any other answer from the server ends the sign-in there.
+Checking a typed main address that can't be reached also tries the server's other addresses, so an Apple TV that can't reach the main address still finds the server at home.
+Requests then carry on at the address the sign-in used.
+
+Each device keeps its own choice of address, which isn't synced.
+At launch, when a saved profile on another server is opened or signed in to, and when a signed-out profile's sign-in page opens, Vivid checks every address at once and uses the first that answers as the same server.
+Launch and opening a profile wait at most three seconds for that; without an answer they go ahead with the address used last, and the check finishes in the background.
+A later answer still moves requests to the address it found, unless something else has moved them first.
+Opening or signing in to a profile on the server already in use keeps the address in use while it answers, as below.
+After that Vivid keeps the address in use for as long as it answers.
+When a request can't reach the server (for Emby and Jellyfin, a request to the address in use that gets no reply), when the device moves to another kind of network (for example from Wi-Fi to cellular) or when Vivid returns from the background, it asks the address in use again, and only checks the others when it doesn't answer.
+At launch and on returning from the background it also checks the other saved servers with more than one address, so their profile pictures and searches across profiles use an address that answers.
+Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
+Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
+Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+Removing the address in use moves requests to the main address at once, then to whichever address answers.
+A server with only its main address is never checked, so it behaves exactly as before.
+
+Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
+Artwork and subtitle links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
+Deleting a Silo profile on Apple TV removes all of its cached artwork, whichever address it came from.
+Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
+Top Shelf uses the address Vivid last used and doesn't check the others itself.
+A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.
+
+The list travels with the saved server inside each of its profiles' iCloud records, so it reaches every device with a profile on that server; a server with no saved profile doesn't sync.
+When two devices' lists differ, the one changed most recently wins.
+Signing in again, setting a server up again or receiving a copy without a list keeps the list a device already has.
+An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build that still has the list puts it back when it syncs, without changing the rest of that profile's iCloud copy.
 
 ### Silo household profiles
 
@@ -441,7 +493,7 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.

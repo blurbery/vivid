@@ -166,7 +166,16 @@ final class UICustomizationPreferences {
         capabilityState = .checking
         setRefreshError(nil)
         let answer = await transport.contractCapabilities(requestIdentity: identity)
-        guard !isStale() else { return }
+        guard !isStale() else {
+            // Only the request identity changed (the server moved to another
+            // of its addresses), so nothing else will start a refresh: start
+            // one for the new identity, leaving this answer unused.
+            if generation == refreshGeneration, edits == editCount, activeCacheKey() == target,
+               capabilityState == .checking {
+                Task { await self.refresh() }
+            }
+            return
+        }
         guard case .available(let capabilities) = answer, capabilities.supportsUICustomizationRevision else {
             capabilityState = .unavailable
             setRefreshError(Self.unavailableMessage)
@@ -609,8 +618,10 @@ final class UICustomizationPreferences {
         let registry = ServerRegistry.shared
         guard let entry = registry.activeServer, registry.activeServerId == entry.id,
               let profileId = AuthService.shared.profileId, !profileId.isEmpty else { return nil }
+        // The request goes to the address in use, which `TokenStore` checks
+        // the captured address against.
         return HTTPRequestIdentity(
-            serverId: entry.id, serverURL: entry.url, profileId: profileId,
+            serverId: entry.id, serverURL: registry.route(for: entry), profileId: profileId,
             clientFamily: AppleDeviceIdentity.current.clientFamily
         )
     }

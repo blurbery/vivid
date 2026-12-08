@@ -125,7 +125,8 @@ final class VividCloudPreferences {
               let server = ServerRegistry.shared.activeServer,
               let profile = AuthService.shared.profileId, !profile.isEmpty,
               AuthService.shared.isLoggedIn else { return nil }
-        return HTTPRequestIdentity(serverId: server.id, serverURL: server.url, profileId: profile,
+        // The address in use, which `TokenStore` checks the captured one against.
+        return HTTPRequestIdentity(serverId: server.id, serverURL: ServerRegistry.shared.route(for: server), profileId: profile,
                                    clientFamily: AppleDeviceIdentity.current.clientFamily)
     }
 

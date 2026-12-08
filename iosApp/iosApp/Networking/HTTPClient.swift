@@ -270,14 +270,24 @@ actor HTTPClient {
         return result.valid ? result.profileToken : nil
     }
 
-    /// Ends a session other than the active one, best effort.
-    func logoutSession(serverURL: String, accessToken: String) async {
+    /// Ends a session other than the active one, best effort. False when
+    /// the server wasn't reached at `serverURL`: no reply, or a proxy
+    /// reporting it down (502, 503, 504, 520 to 524 or 530). Any other reply
+    /// counts as delivered.
+    @discardableResult
+    func logoutSession(serverURL: String, accessToken: String) async -> Bool {
         guard let revision = try? captureRequestDispatchRevision(),
               var request = try? buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
                                               path: "/api/v1/auth/logout", query: [:], body: nil)
-        else { return }
+        else { return true }
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        _ = try? await perform(request: request, dispatchRevision: revision, reportReachability: false)
+        do {
+            let (_, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
+            let status = HTTPError.http(statusCode: response.statusCode, body: nil)
+            return LoginPreparationFailure.classify(status, enteredPIN: false) != .unreachable
+        } catch {
+            return LoginPreparationFailure.classify(error, enteredPIN: false) != .unreachable
+        }
     }
 
     /// Reads a Silo route for a saved profile other than the active one,
