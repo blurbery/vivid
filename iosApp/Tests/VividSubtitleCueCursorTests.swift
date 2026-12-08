@@ -220,6 +220,105 @@ final class VividSubtitleCueCursorTests: XCTestCase {
         XCTAssertTrue(engine.secondarySubtitleCues.isEmpty)
     }
 
+    /// A server stream that starts partway through the film (a resumed or
+    /// re-anchored remux) runs its clock from near zero, while a subtitle
+    /// file's cues stay on the film's timeline. The file's cues are chosen
+    /// on the film's clock: the engine's plus the track's timeline offset.
+    func testFileCuesFollowTheMovieClockOnAnOffsetStream() async throws {
+        let engine = VividEngine()
+        defer { engine.stop() }
+        let film = try fixture("1\n00:00:01,000 --> 00:00:03,000\nEarly\n\n2\n00:10:01,000 --> 00:10:03,000\nLate\n")
+        let plain = try fixture("1\n00:00:01,000 --> 00:00:03,000\nPlain\n")
+        defer { try? FileManager.default.removeItem(at: film); try? FileManager.default.removeItem(at: plain) }
+        let offset = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: film, nativeTimelineOffsetSeconds: 600))
+        let zero = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: plain))
+        try await waitForSubtitles(engine)
+        engine.selectSubtitleTrack(index: offset.id)
+        engine.selectSecondarySubtitleTrack(index: zero.id)
+
+        engine.debugReceivePlaybackTime(2)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Late"], "ten minutes and two seconds into the film")
+        XCTAssertEqual(texts(engine.secondarySubtitleCues), ["Plain"], "a track with no offset is unchanged")
+        engine.debugReceivePlaybackTime(3)
+        XCTAssertTrue(engine.subtitleCues.isEmpty)
+        // A seek back inside the stream.
+        engine.debugReceivePlaybackTime(1.5)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Late"])
+        engine.debugReceivePlaybackTime(0.5)
+        XCTAssertTrue(engine.subtitleCues.isEmpty, "before the cue; the film's first cue is ten minutes behind")
+        // The subtitle delay moves the same clock.
+        engine.applySubtitleSettings(appearance: .default, delayMilliseconds: 1_000)
+        engine.debugReceivePlaybackTime(1.5)
+        XCTAssertTrue(engine.subtitleCues.isEmpty)
+        engine.debugReceivePlaybackTime(2.5)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Late"])
+        engine.applySubtitleSettings(appearance: .default, delayMilliseconds: 0)
+
+        // As the second subtitle it follows the film's clock too.
+        engine.selectSubtitleTrack(index: zero.id)
+        engine.selectSecondarySubtitleTrack(index: offset.id)
+        engine.debugReceivePlaybackTime(2)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Plain"])
+        XCTAssertEqual(texts(engine.secondarySubtitleCues), ["Late"])
+
+        // A replan to another offset is a new load with the file added again.
+        engine.stop()
+        let moved = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: film, nativeTimelineOffsetSeconds: 0))
+        try await waitForSubtitles(engine)
+        engine.selectSubtitleTrack(index: moved.id)
+        engine.debugReceivePlaybackTime(2)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Early"])
+        engine.debugReceivePlaybackTime(602)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Late"])
+    }
+
+    /// A file that can't be fetched says so and can be forgotten, so adding
+    /// it again fetches it again. A file that loaded stays.
+    func testFailedFileIsReportedAndCanBeAddedAgain() async throws {
+        let engine = VividEngine()
+        defer { engine.stop() }
+        var failures: [Int] = []
+        let subscription = engine.externalSubtitleFailed.sink { failures.append($0) }
+        defer { subscription.cancel() }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("srt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let missing = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: file))
+        engine.selectSubtitleTrack(index: missing.id)
+        try await waitForSubtitles(engine)
+        XCTAssertEqual(failures, [missing.id])
+        XCTAssertTrue(engine.subtitleTracks.contains { $0.id == missing.id }, "listed until its owner forgets it")
+
+        XCTAssertTrue(engine.removeExternalSubtitleTrack(id: missing.id))
+        XCTAssertFalse(engine.subtitleTracks.contains { $0.id == missing.id })
+        XCTAssertNil(engine.activeSubtitleTrackIndex)
+        XCTAssertFalse(engine.removeExternalSubtitleTrack(id: missing.id), "already gone")
+
+        try "1\n00:00:00,000 --> 00:00:10,000\nCaption\n".write(to: file, atomically: true, encoding: .utf8)
+        let retried = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: file))
+        XCTAssertNotEqual(retried.id, missing.id)
+        try await waitForSubtitles(engine)
+        engine.selectSubtitleTrack(index: retried.id)
+        engine.debugReceivePlaybackTime(1)
+        XCTAssertEqual(texts(engine.subtitleCues), ["Caption"])
+        XCTAssertEqual(failures, [missing.id], "a file that loads reports nothing")
+        XCTAssertFalse(engine.removeExternalSubtitleTrack(id: retried.id), "a loaded file stays")
+        XCTAssertEqual(texts(engine.subtitleCues), ["Caption"])
+    }
+
+    /// A busy server (503) is asked once more after its Retry-After, within
+    /// bounds; nothing else is retried.
+    func testOnlyABusyServerIsAskedAgain() {
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: "5"), 5)
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: " 0 "), 0)
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: "3600"), 10, "never a long wait")
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: nil), 2)
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT"), 2)
+        XCTAssertEqual(VividSubtitleLoader.retryDelay(status: 503, retryAfter: "-4"), 2)
+        for status in [200, 401, 404, 429, 500, 502, 504] {
+            XCTAssertNil(VividSubtitleLoader.retryDelay(status: status, retryAfter: "5"), "\(status)")
+        }
+    }
+
     private func fixture(_ text: String, extension ext: String = "srt") throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
         try text.write(to: file, atomically: true, encoding: .utf8)

@@ -667,6 +667,11 @@ final class VividPlaybackBoundaryTests: XCTestCase {
             "/stream/session-1/subtitles/2/fonts?file_id=631745",
             // Silo external subtitle files carry the hex key of their path.
             "/stream/session-1/subtitles/0.vtt?file_id=631745&external_subtitle_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef",
+            // The file's own streams carry their stream index, on the
+            // sidecar and on its font bundle.
+            "/stream/session-1/subtitles/3.vtt?file_id=631745&embedded_stream_index=4",
+            "/stream/session-1/subtitles/3.ass?file_id=631745&embedded_stream_index=0",
+            "/stream/session-1/subtitles/3/fonts?file_id=631745&embedded_stream_index=0",
         ] {
             let request = try XCTUnwrap(StreamRequest.resolve(
                 rawURL: raw,
@@ -706,6 +711,15 @@ final class VividPlaybackBoundaryTests: XCTestCase {
             "/stream/session-1/subtitles/0.vtt?external_subtitle_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0123456789abcdef0123456789abcde",
             "/stream/session-1/subtitles/0.vtt?external_subtitle_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdeg",
             "/stream/session-1/subtitles/0.vtt?external_subtitle_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef&downloaded_subtitle_id=8",
+            // Stream indexes: subtitle artifacts only, non-negative integers, one identity.
+            "/stream/session-1?embedded_stream_index=4",
+            "/playback/transcode/session-1/master.m3u8?embedded_stream_index=4",
+            "/stream/session-1/subtitles/3.vtt?file_id=1&embedded_stream_index=-1",
+            "/stream/session-1/subtitles/3.vtt?file_id=1&embedded_stream_index=abc",
+            "/stream/session-1/subtitles/3.vtt?file_id=1&embedded_stream_index=",
+            "/stream/session-1/subtitles/3.vtt?file_id=1&embedded_stream_index=4&embedded_stream_index=5",
+            "/stream/session-1/subtitles/3.vtt?file_id=1&embedded_stream_index=4&downloaded_subtitle_id=8",
+            "/stream/session-1/subtitles/3.vtt?embedded_stream_index=4&external_subtitle_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef",
         ] {
             XCTAssertNil(StreamRequest.resolve(
                 rawURL: raw,

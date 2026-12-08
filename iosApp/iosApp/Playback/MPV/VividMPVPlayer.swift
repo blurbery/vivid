@@ -18,6 +18,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     let clock = PlaybackClock()
     let diagnostics = VividDiagnostics()
     let systemCaptionRequest = PassthroughSubject<SystemCaptionRequest, Never>()
+    /// The id of an external subtitle file that couldn't be fetched or read
+    /// for the current load. The track stays listed until its owner removes
+    /// it with `removeExternalSubtitleTrack(id:)`.
+    let externalSubtitleFailed = PassthroughSubject<Int, Never>()
     @Published private(set) var state: PlaybackState = .idle
     @Published private(set) var playbackPhase: PlaybackPhase = .idle
     @Published private(set) var duration: Double = 0
@@ -1098,6 +1102,7 @@ extension VividMPVPlayer {
     private func loadExternalSubtitle(_ track: ExternalSubtitleTrack, id: Int, token: UInt64) -> Task<Void, Never> {
         Task { @MainActor [weak self] in
             var pendingNativeFile: URL?
+            var failed = false
             defer {
                 if let pendingNativeFile { try? FileManager.default.removeItem(at: pendingNativeFile) }
             }
@@ -1130,11 +1135,31 @@ extension VividMPVPlayer {
             } catch {
                 guard let self, generation == token else { return }
                 trace?.event("mpv_external_subtitle_failed")
+                // A load that was stopped or replaced isn't a failed file.
+                failed = !(error is CancellationError) && !Task.isCancelled
             }
             guard let self, generation == token else { return }
             subtitleTasks[id] = nil
             isLoadingSubtitles = !subtitleTasks.isEmpty
+            if failed, externalTracks[id] != nil { externalSubtitleFailed.send(id) }
         }
+    }
+
+    /// Forgets an external subtitle file whose text never arrived, so adding
+    /// the same file again fetches it again. A file that loaded stays: Lucid
+    /// may hold a copy of it. Returns whether the track was removed.
+    @discardableResult
+    func removeExternalSubtitleTrack(id: Int) -> Bool {
+        guard externalTracks[id] != nil, externalCues[id] == nil, nativeExternalFiles[id] == nil,
+              pictureInPictureFiles[id] == nil, pictureInPictureTexts[id] == nil else { return false }
+        subtitleTasks[id]?.cancel()
+        subtitleTasks[id] = nil
+        isLoadingSubtitles = !subtitleTasks.isEmpty
+        externalTracks[id] = nil
+        if activeSubtitleTrackIndex == id { clearSubtitle() }
+        if secondarySubtitleID == id { clearSecondarySubtitle() }
+        readTracks()
+        return true
     }
 
     private static func temporarySubtitleFile(extension pathExtension: String) -> URL {
@@ -1198,10 +1223,18 @@ extension VividMPVPlayer {
         #endif
     }
 
+    /// The time an external file's cues are chosen at. Its cues are on the
+    /// movie's timeline, which a server stream that starts partway through
+    /// (a resumed or re-anchored remux) runs ahead of the engine's clock by
+    /// the track's timeline offset. With no offset the two are the same.
+    private func externalCueClock(track id: Int?, delay: Double) -> Double {
+        currentTime + (externalTracks[id ?? -1]?.nativeTimelineOffsetSeconds ?? 0) - delay
+    }
+
     /// Publishes the cues the overlay draws, only when they change.
     private func updateExternalCues() {
         let primary = externalCues[activeSubtitleTrackIndex ?? -1]?
-            .selection(at: currentTime - subtitleDelaySeconds) ?? .empty
+            .selection(at: externalCueClock(track: activeSubtitleTrackIndex, delay: subtitleDelaySeconds)) ?? .empty
         let primaryPublication = CuePublication(
             trackID: primary.offsets.isEmpty ? nil : activeSubtitleTrackIndex, offsets: primary.offsets)
         if primaryPublication != primaryCuePublication {
@@ -1209,7 +1242,7 @@ extension VividMPVPlayer {
             subtitleCues = primary.cues
         }
         let secondary = externalCues[secondarySubtitleID ?? -1]?
-            .selection(at: currentTime - secondarySubtitleDelaySeconds) ?? .empty
+            .selection(at: externalCueClock(track: secondarySubtitleID, delay: secondarySubtitleDelaySeconds)) ?? .empty
         let secondaryPublication = CuePublication(
             trackID: secondary.offsets.isEmpty ? nil : secondarySubtitleID, offsets: secondary.offsets)
         if secondaryPublication != secondaryCuePublication {

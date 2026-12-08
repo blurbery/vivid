@@ -205,6 +205,7 @@ See [quality and playback settings](../playback/README.md) for the bounded buffe
 
 Chapters and embedded subtitles come from Lucid’s actual media inventory.
 With Emby and Jellyfin, the player also mounts the server's text subtitle files as external tracks, and on a transcode offers the file's bitmap tracks for the server to draw into the video; Silo's external files are offered the same way and fetched when chosen.
+Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks are listed from the plan as files fetched when chosen; see [Playback architecture](../playback/architecture.md).
 The detail and in-player Subtitles menus share track labels, ordering and selection identities.
 The detail reader is bounded and scoped to the chosen account, content and file; it produces no audio, video or viewing-progress updates.
 
@@ -270,6 +271,6 @@ A successful build is separate from a device playback check.
 On Apple TV, detail-screen subtitle discovery starts when the subtitle selector receives focus for that file, rather than whenever a detail screen appears.
 If the file changes while that selector retains focus, its subtitle list refreshes.
 Ordinary Play therefore avoids opening a second server session and demuxer just to populate an unused subtitle menu.
-Actual playback still records its embedded tracks in the existing inventory cache.
+Actual playback records its embedded tracks in the existing inventory cache only when it plays the stored file (a download, Emby or Jellyfin direct play, or a Silo `original_http` plan).
 Device test builds can enable `VIVID_P8_TRIAL` to record bounded startup, buffering and skip-activation traces.
 The 256 KiB rolling trace retains recent events across title changes within the app run, including native Select receipt, skip actions and seek completion.

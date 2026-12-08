@@ -199,6 +199,7 @@ This path must not introduce a preliminary probe or second source open.
 See [audio selection](README.md#audio-selection-and-startup) for the policy and its limits.
 
 Chapters and embedded subtitle tracks come only from the engine’s media inventory, without server chapter fallbacks.
+The one exception is a Silo stream that carries no subtitle streams, described with the Silo files below.
 Physical iPhones and iPads running Lucid advertise its original-file pipeline, including client-managed dynamic range and audio selection, so compatible MKV sources need not be remuxed just to normalise their container.
 Inventory notifications are delivered after the engine stores the updated lists, so menus read the latest chapters and tracks.
 Selection and disabling happen locally without a Silo replan.
@@ -209,6 +210,7 @@ Language, behaviour and appearance preferences live in Settings → Subtitles.
 Neither reads a server's `effective_subtitle_*` values or remembered subtitle prefs, and the detail page never sends a remembered track or Off to the player as a choice.
 
 The detail menu reuses a five-minute, account/content/file-scoped runtime inventory or opens a bounded metadata-only Lucid reader for the selected file.
+The player records that inventory only while it plays the stored file (a download, Emby or Jellyfin direct play, or Silo's `original_http`): a server stream lists none of the file's subtitle streams, and keeping its empty list would hide them from the detail menu for five minutes.
 For Silo, Emby and Jellyfin it also lists the selected file's external text subtitles from the catalogue, using the same sidecar IDs the player uses: the server stream index for Emby and Jellyfin, and for Silo the position among the file's external files.
 Silo's plan numbers external files first in its combined index, so that position is the combined index; before applying a Silo detail choice, Vivid checks that the plan lists external files first, with the same count, and the same language, format and name at that position, and otherwise skips it.
 A choice that passes selects the same file locally when playback starts.
@@ -235,6 +237,27 @@ A burned-in track takes no subtitle style, so its style controls are hidden as f
 Silo plans list external files in the same sidecar ID space by combined index; Vivid offers them as rows, fetches one only when it's chosen (each fetch can start a server subtitle sync job), never sends that pick to Silo on replans or renewals, and re-applies it locally after replacement loads of the same file.
 `StreamRequest` accepts Silo's `external_subtitle_key` (64 lowercase hex) on subtitle artefact routes only.
 Embedded choices made before playback are applied locally only to the same content and file.
+
+Silo makes its HLS streams (`server_transcode_hls` and `server_remux_hls`) and its progressive remux without subtitle streams, and Vivid doesn't negotiate Silo's HLS subtitle renditions, so on those plans the engine lists no embedded tracks.
+The player then offers the file's own text tracks from the plan: each `source: embedded` item with `delivery: sidecar` whose URL ends in a text format (`.vtt`, or `.ass` for an ASS or SSA stream).
+They are lazy rows in the sidecar ID space by combined index, like the other Silo files, but read like the engine's rows for the same streams (not external, with the plan's codec, label and default, forced and SDH flags) and sit ahead of the subtitle files, where the engine's embedded tracks would be.
+Silo publishes these URLs on every plan whatever its subtitle mode, so a pick, Auto's included, fetches the file and never asks Silo for a new plan; Off is local too.
+`StreamRequest` accepts the stream pin on those URLs, `embedded_stream_index` (a non-negative integer), on subtitle artefact routes only, and at most one of the three identities.
+A pick is carried across reloads by the track's stream index, the number the engine gives the same track in the stored file: the item's `stream_index` when Silo publishes it, otherwise the URL's pin, otherwise the catalogue track at the item's place among the plan's embedded items.
+A row whose stream can't be named any of these ways is remembered like Silo's other files, by its row, for replacement loads of the same file.
+So a quality change, replan, renewal or reopen that moves between the stored file and a server stream keeps the subtitle, a detail-page choice of an embedded track is applied on a server stream, and an AirPlay hand-off asks Silo for the same track for the receiver, as it does for an embedded track picked while the stored file plays.
+`original_http` plans never offer them, so a track is listed once.
+They can't be a secondary subtitle, and an authored ASS track's font bundle isn't fetched.
+Silo reads an embedded track out of the media file when its file is first asked for, so the fetch can be slow, refused while the server is busy, or cut off partway.
+A `503` is asked once more after its `Retry-After` (ten seconds at most, two when it names none), for every server's subtitle files.
+When one of Silo's fetched-on-demand files still can't be loaded, the player forgets it: subtitles go off, the "Couldn't show subtitles" notice shows if it was the subtitle on screen, the row is offered again and picking it fetches it again.
+Nothing fetches it again by itself until the viewer picks it or Auto runs again after an audio switch, a Subtitles settings change or a replacement load such as a quality change, renewal or replan.
+Emby and Jellyfin files, a download's files and OpenSubtitles files are added with the load and stay listed when one fails, as before.
+The file's PGS, VobSub and DVB tracks stay unlisted on these plans: Silo serves PGS only as a `.sup` file, which Vivid can't draw from a file, and the others only by burning them into a transcode, which Vivid doesn't request on Silo.
+So a bitmap track picked while the stored file plays is dropped when playback moves to a server stream (a lower quality, a replan to another route), and subtitles stay off there.
+A subtitle file's cues are on the film's timeline, while a server stream that starts partway through (a resumed or re-anchored remux, whose plan has a non-zero `timeline_offset_seconds`) runs the engine's clock from its own origin.
+The adapter therefore chooses a file's cues at the engine's time plus the track's timeline offset, for the primary and the secondary subtitle and with the subtitle delay applied to that clock, which is the film time the overlay then draws them at; with no offset nothing changes.
+This applies to every subtitle file the overlay draws, Silo's files beside the media and stored subtitles included.
 A detail-page download is held in memory for up to 30 minutes and consumed only by the matching account connection, content and file; starting another version cannot attach it.
 
 Silo also stores subtitles of its own for a file: downloaded from a provider, uploaded, or made by its AI.
@@ -610,7 +633,8 @@ The receiver's session asks for formats it can play: HLS with H.264 (up to 1080p
 The server will often transcode or remux: Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p, while HDR10 and HLG HEVC can be copied on Jellyfin and Silo.
 Emby's receiver profile uses MPEG-TS HLS with H.264 only, so HEVC reaches an Emby receiver only as a direct MP4, M4V or MOV file.
 Jellyfin and Emby text subtitles become WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; Silo's receiver subtitles are burned in only.
-Sidecar files, OpenSubtitles downloads and other subtitles only the phone has don't reach the receiver.
+Sidecar files, Silo's stored files, OpenSubtitles downloads and other subtitles only the phone has don't reach the receiver.
+An embedded track picked as one of Silo's files is asked of Silo for the receiver by its stream index, as any embedded track is.
 Progress and stop reports continue against the receiver's session, and returning to Lucid starts a normal session through the existing reload path.
 
 A receiver can't send Vivid's request headers, so its stream address carries its own credential.

@@ -106,7 +106,8 @@ During an AirPlay hand-off there is no replan: the receiver's stream is restarte
 While the catalogue is listed, the Info panel's audio badge and Apple TV's Audio details describe the ticked catalogue track, which is the source track rather than the stream Silo converted it to; Stats shows what the engine plays.
 This is covered by unit tests, was read against Silo's server source and was checked in the iPad simulator against a live Silo server; it has not been checked on a physical device or Apple TV hardware.
 
-Vivid reads chapters and embedded subtitle tracks from the opened media.
+On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
+Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.
 Silo's external subtitle files (text files the playback plan lists with `source: external` and a sidecar URL) appear as player rows and in the detail-page subtitle menus.
 Vivid fetches one only when it's chosen, with the account's bearer sent only to the API origin, and renders it locally; the choice is never sent to Silo, so it can't change the server's plan, and replacement loads of the same file re-apply it on the device.
@@ -116,7 +117,15 @@ Silo pins each one's URL to its stored row with `downloaded_subtitle_id`, so Viv
 The catalogue doesn't list them, so detail pages read them from `GET /api/v1/subtitles/{file}` (v2 `listStoredSubtitles`) and add them to the subtitle menu and the Auto preview after the file's own tracks, with the plan's label (release name and provider); a detail choice of one is applied only when the plan lists that stored ID.
 When Silo finishes making a subtitle during playback, its `subtitle_ready` event adds the row straight away.
 Stored bitmap files have no sidecar and aren't offered, and Vivid doesn't start translations.
-Embedded text tracks still come from the media, not from Silo's extracted sidecars.
+While the stored file plays (`original_http`), embedded tracks come from the media, not from Silo's extracted sidecars.
+Silo makes its HLS streams and remuxes without subtitle streams, and Vivid doesn't ask for HLS subtitle renditions, so on those plans the player lists the file's own text tracks from the plan instead: the `source: embedded` items Silo serves as a WebVTT or ASS sidecar.
+They take the place of the engine's embedded rows, with the plan's label, language, codec and default, forced and SDH flags, and are fetched only when chosen, by hand or by Auto, like the other Silo files.
+The choice is never sent to Silo, so it needs no replan, and it's carried across reloads by the track's stream index in the file (`embedded_stream_index` in the sidecar URL), so it survives a move between a server stream and the stored file.
+A track fetched this way can't be the second subtitle, and authored ASS fonts aren't fetched.
+Silo reads the track out of the media file on request and can answer `503` with `Retry-After` while it's busy, which Vivid waits out once; a file that still can't be fetched turns subtitles off with a notice and can be chosen again.
+Embedded bitmap tracks (PGS, VobSub and DVB) aren't listed on those plans: Silo serves PGS only as a `.sup` file, which Vivid can't draw from a file, and the others only by burning them into a transcode, which Vivid doesn't ask for.
+A bitmap track picked while the stored file plays is therefore dropped when playback moves to one of those plans.
+This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
 Server appearance settings, live subtitle translation and skip markers do not supply the player’s subtitle or chapter inventory.
 Phone-assisted Apple TV setup and its Bonjour discovery are removed.
 Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it.

@@ -339,6 +339,8 @@ flowchart LR
 - **Embedded text subtitles** (ASS, SSA, SubRip and others) and **ASS sidecars** (added with `sub-add`) go through mpv's subtitle decoder to libass. **Bitmap subtitles** such as PGS are decoded by mpv and FFmpeg.
   Either way the video output asks mpv for the frame's bitmaps with `osd_render`, accepting libass and BGRA bitmaps only (engine 4.14.4).
 - **External plain-text sidecars** (OpenSubtitles downloads and server text files) are parsed by the adapter, keeping SubRip and WebVTT bold, italic, underline, strike-through, `<font color>` and `{\anN}` alignment, and Vivid's overlay draws them.
+  Their cues are on the film's timeline, so the adapter chooses them at the engine's time plus the track's timeline offset (zero unless a server stream starts partway through the film), less the subtitle delay.
+  A file that can't be fetched or read is reported once (`externalSubtitleFailed`) and stays listed until its owner removes it, after which adding it again fetches it again; a file that loaded can't be removed.
   On iOS, once one is chosen, the adapter also gives the engine an unselected copy of it with `sub-add`, and selects the copy only while Picture in Picture runs, because Picture in Picture shows only the engine's pictures.
   The copy's temporary file is removed when the load ends.
 - **One canvas.**

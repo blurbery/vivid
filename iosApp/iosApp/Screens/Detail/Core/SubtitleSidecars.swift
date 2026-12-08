@@ -68,6 +68,71 @@ enum ServerSubtitleSidecars {
             && isMountable(codec: item.codec)
     }
 
+    /// One of the media file's own text subtitle streams, which Silo also
+    /// serves as a text sidecar. Silo's HLS streams and remuxes carry no
+    /// subtitle streams, so there the player fetches this file instead of
+    /// reading the stream. The URL's extension is the format Silo serves
+    /// (WebVTT, or ASS for an ASS or SSA stream), whatever the stream's codec;
+    /// a PGS stream's `.sup` file and burn-in-only streams aren't text.
+    static func isSiloEmbeddedSidecar(_ item: PlaybackV3SubtitleInventoryItem) -> Bool {
+        item.source == "embedded"
+            && item.delivery == "sidecar"
+            && !SubtitleCodecClassifier.isBitmap(item.codec)
+            && isMountable(codec: sidecarFormat(of: item.url))
+    }
+
+    /// The file extension of a plan's sidecar URL, lowercased.
+    static func sidecarFormat(of rawURL: String?) -> String? {
+        guard let raw = rawURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let path = URLComponents(string: raw)?.path else { return nil }
+        let format = (path as NSString).pathExtension.lowercased()
+        return format.isEmpty ? nil : format
+    }
+
+    /// The FFmpeg stream index of an embedded plan item in the media file,
+    /// which is how the engine numbers the same track when it plays the file
+    /// itself. Silo publishes it on the item (`stream_index`) and pins it in
+    /// the sidecar URL (`embedded_stream_index`); with neither, it's the
+    /// catalogue track at the item's place among the plan's embedded items.
+    static func siloEmbeddedStreamIndex(
+        _ item: PlaybackV3SubtitleInventoryItem,
+        inventory: [PlaybackV3SubtitleInventoryItem],
+        version: FileVersion?
+    ) -> Int? {
+        guard item.source == "embedded" else { return nil }
+        if let index = item.streamIndex, index >= 0 { return index }
+        if let raw = item.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let value = URLComponents(string: raw)?.queryItems?.first(where: { $0.name == "embedded_stream_index" })?.value,
+           let index = Int(value), index >= 0 {
+            return index
+        }
+        guard let version, !inventory.isEmpty else { return nil }
+        return ApplePlaybackV3PlanAdapter.ffmpegSubtitleStreamIndex(
+            serverCombinedIndex: item.combinedIndex, in: version, inventory: inventory)
+    }
+
+    /// The picker row for an embedded stream Silo serves as a sidecar. It
+    /// reads like the engine's row for the same stream when the file plays
+    /// directly: not external, with the stream's codec and flags, in the
+    /// sidecar ID space by combined index.
+    static func siloEmbeddedSidecarRow(_ item: PlaybackV3SubtitleInventoryItem, streamIndex: Int?) -> PlayerTrack {
+        // Silo labels an untitled stream with its language, which the row
+        // already shows.
+        var title = item.label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title?.isEmpty == true || title?.caseInsensitiveCompare(item.language ?? "") == .orderedSame { title = nil }
+        let language = item.language?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title == nil, language?.isEmpty != false || language?.caseInsensitiveCompare("und") == .orderedSame {
+            // As `PlayerTrack.primaryLabel` names an untitled engine track.
+            title = String(localized: "Track \(streamIndex ?? item.combinedIndex)",
+                           comment: "Fallback name for an untitled audio or subtitle track")
+        }
+        return PlayerTrack(
+            trackId: SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: item.combinedIndex), kind: .sub,
+            title: title, lang: item.language, codec: item.codec, audioChannelCount: nil, bitrate: nil,
+            isDefault: item.default, isForced: item.forced, isHearingImpaired: item.hearingImpaired,
+            isExternal: false, isSelected: false, ffIndex: nil, srcId: item.combinedIndex)
+    }
+
     /// The stored subtitle a player sidecar URL serves, if it names one.
     static func storedSubtitleID(in url: URL) -> Int? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []

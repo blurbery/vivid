@@ -207,8 +207,9 @@ struct StreamRequest {
     }
 
     /// Native v2 queries: the signed `st` reference, `seek`, numeric
-    /// `file_id` and `downloaded_subtitle_id`, and `external_subtitle_key` on
-    /// subtitle artefact paths. Each at most once and never empty.
+    /// `file_id` and `downloaded_subtitle_id`, and `external_subtitle_key`
+    /// and `embedded_stream_index` on subtitle artefact paths. Each at most
+    /// once and never empty.
     private static func hasAllowedNativeV2Query(path: String, items: [URLQueryItem]) -> Bool {
         var seen = Set<String>()
         for item in items {
@@ -218,6 +219,7 @@ struct StreamRequest {
             case "seek": guard isSeekValue(value) else { return false }
             case "file_id", "downloaded_subtitle_id": guard value.allSatisfy({ $0.isNumber }) else { return false }
             case "external_subtitle_key": guard isSubtitleArtifactPath(path), isExternalSubtitleKey(value) else { return false }
+            case "embedded_stream_index": guard isSubtitleArtifactPath(path), isNonNegativeInteger(value) else { return false }
             default: return false
             }
         }
@@ -226,7 +228,8 @@ struct StreamRequest {
 
     /// V3 media routes take one non-secret `seek`. Subtitle artefact routes
     /// also take `file_id`, `downloaded_subtitle_id` (catalogue row ids the
-    /// caller can already read) and `external_subtitle_key`. Anything else,
+    /// caller can already read), `external_subtitle_key` and
+    /// `embedded_stream_index` (the file's own stream number). Anything else,
     /// and any repeat, is refused, so an old or compromised server can't
     /// slip a signed media credential into the source URL.
     private static func hasAllowedHeaderAuthenticatedMediaQuery(path: String, items: [URLQueryItem]) -> Bool {
@@ -241,6 +244,8 @@ struct StreamRequest {
                 guard isSubtitleArtifact, isNonNegativeInteger(value) else { return false }
             case "external_subtitle_key":
                 guard isSubtitleArtifact, isExternalSubtitleKey(value) else { return false }
+            case "embedded_stream_index":
+                guard isSubtitleArtifact, isNonNegativeInteger(value) else { return false }
             default:
                 return false
             }
@@ -259,9 +264,10 @@ struct StreamRequest {
         value.count == 64 && value.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    /// A subtitle artefact names a stored or an external file, never both.
+    /// A subtitle artefact names one thing: a stored subtitle, an external
+    /// file or one of the media file's own streams.
     private static func hasSingleSubtitleIdentity(_ names: Set<String>) -> Bool {
-        !(names.contains("external_subtitle_key") && names.contains("downloaded_subtitle_id"))
+        names.intersection(["external_subtitle_key", "downloaded_subtitle_id", "embedded_stream_index"]).count <= 1
     }
 
     private static func isNonNegativeInteger(_ value: String) -> Bool {

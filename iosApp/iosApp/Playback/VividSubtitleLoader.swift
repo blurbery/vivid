@@ -32,23 +32,50 @@ enum VividSubtitleLoader {
         return text
     }
 
+    /// The longest a busy server's `Retry-After` is waited for, and the wait
+    /// when it names none.
+    private static let maximumRetryDelay: TimeInterval = 10
+    private static let defaultRetryDelay: TimeInterval = 2
+
+    /// Downloads the file. A server that answers 503 (busy, as Silo does
+    /// while it has no room to read a subtitle out of a media file) is asked
+    /// once more after its `Retry-After`; any other refusal fails at once.
     private static func download(_ track: ExternalSubtitleTrack) async throws -> Data {
         var request = URLRequest(url: track.url)
         request.timeoutInterval = 20
         let headers = track.httpHeaders ?? [:]
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        // Media-server credentials must never follow a redirect elsewhere.
-        let (bytes, response) = try await URLSession.shared.bytes(
-            for: request, delegate: headers.isEmpty ? nil : CredentialRedirectGuard())
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+        for attempt in 0..<2 {
+            // Media-server credentials must never follow a redirect elsewhere.
+            let (bytes, response) = try await URLSession.shared.bytes(
+                for: request, delegate: headers.isEmpty ? nil : CredentialRedirectGuard())
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            if let delay = retryDelay(status: http.statusCode,
+                                      retryAfter: http.value(forHTTPHeaderField: "Retry-After")), attempt == 0 {
+                bytes.task.cancel()
+                try await Task.sleep(for: .seconds(delay))
+                continue
+            }
+            guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+            var received = Data()
+            for try await byte in bytes {
+                guard received.count < maximumBytes else { throw URLError(.dataLengthExceedsMaximum) }
+                received.append(byte)
+            }
+            return received
         }
-        var received = Data()
-        for try await byte in bytes {
-            guard received.count < maximumBytes else { throw URLError(.dataLengthExceedsMaximum) }
-            received.append(byte)
+        throw URLError(.badServerResponse)
+    }
+
+    /// How long to wait before asking again, for a 503 only: the server's
+    /// `Retry-After` in whole seconds, at most ten, or two seconds when it
+    /// gives none this reads. Nil for any other status.
+    static func retryDelay(status: Int, retryAfter: String?) -> TimeInterval? {
+        guard status == 503 else { return nil }
+        guard let text = retryAfter?.trimmingCharacters(in: .whitespaces), let seconds = Int(text), seconds >= 0 else {
+            return defaultRetryDelay
         }
-        return received
+        return min(TimeInterval(seconds), maximumRetryDelay)
     }
 
     /// A script with an `[Script Info]` first line, or named as ASS or SSA,

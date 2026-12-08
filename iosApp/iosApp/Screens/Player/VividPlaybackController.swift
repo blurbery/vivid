@@ -40,6 +40,9 @@ final class VividPlaybackController {
         case duration(Double)
         case buffering(Bool)
         case subtitleLoading(Bool)
+        /// A subtitle file added under this app track ID couldn't be fetched
+        /// or read. It stays registered until the player removes it.
+        case subtitleFileFailed(Int64)
         case firstFrame
         case inventoryChanged
         case telemetryChanged(LiveTelemetry?)
@@ -645,6 +648,19 @@ final class VividPlaybackController {
         return appTrackID
     }
 
+    /// Forgets a subtitle file whose text never arrived, so adding it again
+    /// under the same `appTrackID` fetches it again. A file that loaded, or
+    /// an ID that names no file, is left alone. Returns whether it was
+    /// removed.
+    @discardableResult
+    func removeExternalSubtitleTrack(appTrackID: Int64) -> Bool {
+        guard let engineID = engineSubtitleIDs[appTrackID],
+              engine.removeExternalSubtitleTrack(id: engineID) else { return false }
+        engineSubtitleIDs[appTrackID] = nil
+        appSubtitleIDs[engineID] = nil
+        return true
+    }
+
     private func forgetSubtitleAliases() {
         engineSubtitleIDs.removeAll()
         appSubtitleIDs.removeAll()
@@ -682,6 +698,14 @@ final class VividPlaybackController {
         engine.$isLoadingSubtitles
             .removeDuplicates()
             .sink { [weak self] loading in self?.engineSignal { $0.emit(.subtitleLoading(loading)) } }
+            .store(in: &engineObservers)
+        // Not held back during a hand-off: the file failed either way, and
+        // the player has to forget it before it can be chosen again.
+        engine.externalSubtitleFailed
+            .sink { [weak self] engineID in
+                guard let self, let appTrackID = appSubtitleIDs[engineID] else { return }
+                emit(.subtitleFileFailed(appTrackID))
+            }
             .store(in: &engineObservers)
         #if DEBUG && (os(iOS) || os(tvOS))
         engine.$startupProgress

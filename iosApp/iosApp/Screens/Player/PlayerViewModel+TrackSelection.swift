@@ -123,8 +123,9 @@ extension PlayerViewModel {
 
     // MARK: - Subtitles
 
-    /// Server subtitle files beside the media: mounted for Emby and Jellyfin,
-    /// or offered for Silo and mounted when chosen.
+    /// Server subtitle files: mounted for Emby and Jellyfin, or offered for
+    /// Silo and mounted when chosen. Silo's include the files it serves for
+    /// the media file's own text streams when its stream carries none.
     func isServerSidecarSubtitle(_ trackID: Int64) -> Bool {
         SubtitleTrackIdSpace.isSidecar(trackID)
             && (vividPlaybackController.containsSubtitle(appTrackID: trackID) || lazySubtitleSidecars[trackID] != nil)
@@ -134,7 +135,9 @@ extension PlayerViewModel {
     /// track it holds, a server sidecar, or a mounted OpenSubtitles file.
     func isSelectableSubtitle(_ track: PlayerTrack) -> Bool {
         #if os(iOS) || os(tvOS)
-        if track.isExternal {
+        // The ID space decides for a server file: a Silo row for one of the
+        // file's own streams reads as embedded but is fetched like the rest.
+        if track.isExternal || SubtitleTrackIdSpace.isSidecar(track.trackId) {
             return (openSubtitleIDs.contains(track.trackId) && vividPlaybackController.containsSubtitle(appTrackID: track.trackId))
                 || isServerSidecarSubtitle(track.trackId)
         }
@@ -207,6 +210,38 @@ extension PlayerViewModel {
         scheduleHideControls()
     }
 
+    /// A Silo subtitle file that couldn't be fetched (the server was busy,
+    /// stopped partway through reading it out of the media file, or didn't
+    /// answer) is forgotten, so its row is offered again and picking it
+    /// fetches it again. Subtitles go off meanwhile, with a notice when it
+    /// was the one showing. Nothing fetches it again by itself until the
+    /// viewer picks it or Auto runs again (an audio switch, a Subtitles
+    /// settings change or a replacement load).
+    ///
+    /// Only files fetched when chosen are handled. Emby and Jellyfin files,
+    /// a download's files and OpenSubtitles files are added with the load
+    /// and stay listed as before.
+    func handleSubtitleFileFailure(_ trackID: Int64) {
+        guard !isDisposed, lazySubtitleSidecars[trackID] != nil,
+              vividPlaybackController.removeExternalSubtitleTrack(appTrackID: trackID) else { return }
+        Self.logger.warning("[CMP-SUB] subtitle file \(trackID, privacy: .public) failed to load; offered again")
+        if replaySubtitleSession?.trackID == trackID {
+            // A replay only borrowed it; the viewer's own selection returns.
+            endReplaySubtitles(restoringSelection: true, reason: "file_failed")
+        } else if selectedSubtitleId == trackID {
+            selectedSubtitleId = nil
+            if localExternalSubtitlePick?.trackID == trackID { localExternalSubtitlePick = nil }
+            if pendingSidecarSubtitleTrackId == trackID { pendingSidecarSubtitleTrackId = nil }
+            showNotice(
+                title: String(localized: "Couldn't show subtitles"),
+                message: String(localized: "The server didn't add this subtitle this time, so subtitles are off. Choose it again to retry."),
+                tone: .warning,
+                duration: 6
+            )
+        }
+        adoptVividInventory()
+    }
+
     /// Keeps an explicit subtitle pick (or Off when `track` is nil) for the
     /// rest of this viewing. Settings > Subtitles is left alone: one pick
     /// must not turn Auto into Always, or Off, for everything played later.
@@ -236,9 +271,11 @@ extension PlayerViewModel {
     }
 
     /// Whether a picker row can be shown as the secondary subtitle: an
-    /// embedded track the engine already holds.
+    /// embedded track the engine already holds. A server file never is, even
+    /// one Silo serves for one of the file's own streams.
     func canRenderAsSecondarySubtitle(_ track: PlayerTrack) -> Bool {
-        !track.isExternal && vividPlaybackController.containsSubtitle(appTrackID: track.trackId)
+        !track.isExternal && !SubtitleTrackIdSpace.isSidecar(track.trackId)
+            && vividPlaybackController.containsSubtitle(appTrackID: track.trackId)
     }
 
     func applySecondarySubtitleTrackSelection(_ trackId: Int64?) {
@@ -294,8 +331,15 @@ extension PlayerViewModel {
                 if !vividPlaybackController.containsSubtitle(appTrackID: trackId) {
                     vividPlaybackController.addExternalSubtitleTrack(sidecar, appTrackID: trackId)
                 }
-                localExternalSubtitlePick = currentWatchDetail.map {
-                    (trackId, $0.contentId, currentSelectedVersion?.fileId, ServerSubtitleSidecars.storedSubtitleID(in: sidecar.url))
+                if siloEmbeddedSubtitleStreams[trackId] != nil {
+                    // One of the file's own streams: a reload carries it by
+                    // stream index, like the engine's embedded tracks.
+                    localExternalSubtitlePick = nil
+                } else {
+                    localExternalSubtitlePick = currentWatchDetail.map {
+                        (trackId, $0.contentId, currentSelectedVersion?.fileId,
+                         ServerSubtitleSidecars.storedSubtitleID(in: sidecar.url))
+                    }
                 }
             } else {
                 localExternalSubtitlePick = nil

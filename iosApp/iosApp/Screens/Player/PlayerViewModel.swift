@@ -805,6 +805,17 @@ class PlayerViewModel {
     /// uploaded or AI-made). They're fetched only when chosen, because each
     /// fetch can start a server subtitle sync job.
     var lazySubtitleSidecars: [Int64: ExternalSubtitleTrack] = [:]
+    /// The media file's own text subtitle streams that Silo serves as files
+    /// for the current load, by sidecar track ID. Silo's HLS streams and
+    /// remuxes carry no subtitle streams, so these stand in for the engine's
+    /// embedded rows there. Each is also in `lazySubtitleSidecars`, fetched
+    /// only when chosen. Empty while the stored file plays.
+    @ObservationIgnored var siloEmbeddedSubtitleRows: [Int64: PlayerTrack] = [:]
+    /// The FFmpeg stream index in the media file of each row above that has
+    /// one. A pick is carried across reloads by it, as the engine's own
+    /// embedded tracks are, so it survives a move between a server stream
+    /// and the stored file.
+    @ObservationIgnored var siloEmbeddedSubtitleStreams: [Int64: Int] = [:]
     /// The request the current load's Silo subtitle files resolve against, so
     /// a subtitle Silo finishes making mid-playback can be offered too.
     var lazySubtitleSidecarRequest: StreamRequest?

@@ -70,6 +70,8 @@ extension PlayerViewModel {
             refreshPlaybackStats(force: true)
         case .subtitleLoading(let loading):
             isLoadingSubtitles = loading
+        case .subtitleFileFailed(let trackID):
+            handleSubtitleFileFailure(trackID)
         case .firstFrame:
             handleVividStartupMilestone(epoch: scopedEvent.epoch)
         case .inventoryChanged:
