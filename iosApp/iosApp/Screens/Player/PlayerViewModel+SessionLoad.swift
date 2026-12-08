@@ -482,7 +482,7 @@ extension PlayerViewModel {
 
         switch origin {
         case .userInitiated:
-            finalizeTerminalPlaybackError(message)
+            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(
                 "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
@@ -531,8 +531,10 @@ extension PlayerViewModel {
     /// Ends the current item at the Retry screen and writes the "playback
     /// ended in failure" breadcrumb. A failed autoplay load goes back to
     /// Next Up and a failed recovery load shows a notice instead; neither
-    /// comes through here.
-    func finalizeTerminalPlaybackError(_ message: String) {
+    /// comes through here. `terminalReason` is the reason code of a Silo
+    /// start or re-plan that ended for good, from the server or from Vivid,
+    /// recorded in place of one guessed from the message.
+    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif
@@ -540,7 +542,7 @@ extension PlayerViewModel {
         #if os(iOS) || os(tvOS)
         // Recorded before teardown, while the position and plan still
         // describe the failed session.
-        let failureToken = stablePlaybackFailureToken(for: message)
+        let failureToken = Self.playbackFailureToken(message: message, terminalReason: terminalReason)
         let failurePositionMs = PlaybackSessionBridge.diagnosticsPositionMilliseconds(currentTime)
         DiagTrace.breadcrumb(
             .essential,
@@ -724,6 +726,7 @@ extension PlayerViewModel {
         nextUpAutoplayCancelled = false
         nextUpPromptDismissed = false
         audioTracks = []
+        audioTracksAreCatalogueRows = false
         subtitleTracks = []
         chapters = []
         loadedIntroDBSegments = nil
@@ -1015,8 +1018,16 @@ extension PlayerViewModel {
         )
     }
 
-    /// A stable reason for the diagnostics breadcrumb, read from the message.
-    private func stablePlaybackFailureToken(for message: String) -> String {
+    /// A stable reason for the diagnostics breadcrumb. A Silo start or
+    /// re-plan that ended for good carries a reason code, from the server
+    /// (such as `routing_policy_unsatisfied`) or from Vivid (such as
+    /// `invalid_replan`), and that code wins when it is a short snake_case
+    /// token. Otherwise the reason is read from the message.
+    static func playbackFailureToken(message: String, terminalReason: String? = nil) -> String {
+        if let terminalReason, isDiagnosticsReasonCode(terminalReason),
+           !messageReasonTokens.contains(terminalReason) {
+            return terminalReason
+        }
         let lowered = message.lowercased()
         if lowered.contains("timed out") || lowered.contains("timeout") { return "timeout" }
         if lowered.contains("404") || lowered.contains("not found") { return "not_found" }
@@ -1028,5 +1039,24 @@ extension PlayerViewModel {
         if lowered.contains("remux") || lowered.contains("mux") { return "remux" }
         if lowered.contains("network") || lowered.contains("connection") { return "network" }
         return "playback_error"
+    }
+
+    /// The reasons read from a message. `AppHealthMonitor` treats some of
+    /// them specially (it skips `cancelled`, and `network` and `timeout`
+    /// while offline), so a terminal code with one of these names falls back
+    /// to the message instead of borrowing that meaning.
+    private static let messageReasonTokens: Set<String> = [
+        "timeout", "not_found", "auth", "cancelled", "decode", "remux", "network", "playback_error",
+    ]
+
+    /// Lowercase letters, digits and underscores, starting with a letter and
+    /// short enough for the diagnostics report's 32-character reason field.
+    /// This limits the code to a short snake_case token; it checks the shape
+    /// only, not what the token says.
+    private static func isDiagnosticsReasonCode(_ value: String) -> Bool {
+        guard let first = value.unicodeScalars.first, ("a"..."z").contains(first), value.count <= 32 else {
+            return false
+        }
+        return value.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }
     }
 }

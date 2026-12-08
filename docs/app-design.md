@@ -101,6 +101,7 @@ Continue Watching, Next Up, the other landscape episode rows on Home and the Lib
 Episodes substitute episode details for the year and keep them with Title Only, because their title is the series name.
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
+While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
 Every Apple TV poster grid (Search and its Seerr results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
@@ -169,6 +170,7 @@ Dragging down closes Search or the Settings overview; Settings subpages keep the
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
@@ -433,7 +435,7 @@ Device Accessibility settings can control caption selection and appearance; loca
 Preferences remain on the device for the current profile.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
 Downloaded tracks remain temporary and use the existing subtitle renderer; translation is not offered.
-Servers contains registered connections and Manage Servers; Sign Out remains in account settings.
+Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
 About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark, version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.
@@ -668,6 +670,13 @@ The line times only the capture's own reads on the main thread, not the server s
 To avoid false reports, nothing is recorded while a debugger or the test runner is attached, after an app update or after a device restart.
 Network errors only count when they point at the app; connectivity, timeouts, TLS, server 5xx, and 401, 403, 404, 408 and 429 responses do not.
 Cancelled playback, and network failures while the device is offline or the server is unreachable, are not playback failures.
+When a Silo start the viewer chose, or a later re-plan, ends with a terminal failure, the playback failure records that failure's reason code.
+The code comes from Silo when it refuses the plan, such as `routing_policy_unsatisfied` or `route_capacity_unavailable`, or from Vivid when it rejects the plan, such as `invalid_replan` for an incompatible plan or `attempt_limit_reached`.
+Other re-plan endings, such as a replacement plan the player can't run or a re-plan with no active Silo attempt, use the message-based reason.
+A refused autoplay or recovery load records no playback failure: it shows the Next Up error or a notice instead.
+Vivid only accepts a code of at most 32 lowercase letters, digits and underscores that starts with a letter, which limits it to a short token; it checks the shape, not what the code says.
+A code named like a message-based reason (`timeout`, `not_found`, `auth`, `cancelled`, `decode`, `remux`, `network` or `playback_error`) is ignored, so a server can't trigger their special handling, such as `cancelled` never being reported.
+Other playback failures record a reason read from the error message, such as `timeout` or `decode`, or `playback_error` when none fits.
 Likewise, cancelled or paused downloads, revoked downloads, an account or profile switch, a season with nothing left to download, connectivity, timeout and TLS failures (a background transfer can't tell whether the server was down), and other network failures while offline are not download failures, and at most 10 are recorded per launch.
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.

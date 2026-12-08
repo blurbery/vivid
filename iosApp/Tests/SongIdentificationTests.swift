@@ -278,8 +278,22 @@ final class SongIdentificationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: path) }
         let outcome = await SongIdentifier(catalog: catalog).identify(reader: reader, at: 1)
         XCTAssertEqual(outcome, .failed(.unreadable))
+        XCTAssertEqual(reader.failureDetail, "open:\(VIVID_AUDIO_CLIP_ERROR_OPEN)", "the log says which step failed, and how")
         let asked = await catalog.asked
         XCTAssertTrue(asked.isEmpty)
+    }
+
+    func testShazamErrorsKeepTheirDomainsAndCodesForTheLog() {
+        let server = NSError(domain: "AMSErrorDomain", code: 306,
+                             userInfo: ["AMSStatusCode": 401, NSLocalizedDescriptionKey: "for app com.example.private"])
+        let outer = NSError(domain: "com.apple.ShazamCore", code: 102, userInfo: [NSUnderlyingErrorKey: server])
+        XCTAssertEqual(SongCatalogAnswer.detail(of: outer), "com.apple.ShazamCore:102<AMSErrorDomain:306,status=401",
+                       "domains, codes and the status, never the message")
+        var deep = NSError(domain: "Five", code: 5)
+        for (domain, code) in [("Four", 4), ("Three", 3), ("Two", 2), ("One", 1)] {
+            deep = NSError(domain: domain, code: code, userInfo: [NSUnderlyingErrorKey: deep])
+        }
+        XCTAssertEqual(SongCatalogAnswer.detail(of: deep), "One:1<Two:2<Three:3<Four:4<...", "a deeper chain says it was cut short")
     }
 
     // MARK: - Model

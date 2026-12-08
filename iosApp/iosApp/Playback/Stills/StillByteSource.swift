@@ -22,11 +22,15 @@ protocol StillByteSource: AnyObject, Sendable {
     /// True once the source has turned itself off for good, so a failed
     /// read is not worth trying again.
     var isPermanentlyUnusable: Bool { get }
+    /// Why the last read that failed did, in a few words for the log
+    /// (`status=401`, `timeout`): never an address or a header.
+    var lastProblem: String? { get }
 }
 
 extension StillByteSource {
     func noteKeyframeSize(_ bytes: Int) {}
     var isPermanentlyUnusable: Bool { false }
+    var lastProblem: String? { nil }
 }
 
 enum StillByteSourceError: Error, Equatable {
@@ -82,6 +86,7 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
     private var isDisabled = false
     private var inFlight: (task: URLSessionDataTask, receiver: RangeReceiver)?
     private var counted = Counters()
+    private var problem: String?
 
     init(url: URL, session: URLSession? = nil, headers: @escaping @Sendable () -> [String: String] = { [:] }) {
         self.url = url
@@ -99,6 +104,7 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
     /// True once a reply showed the server doesn't serve the byte ranges
     /// it is asked for.
     var isPermanentlyUnusable: Bool { lock.withLock { isDisabled } }
+    var lastProblem: String? { lock.withLock { problem } }
 
     /// How much one request asks for: twice the largest keyframe seen plus
     /// a margin, in 64 KiB steps, between 256 KiB and 1 MiB.
@@ -173,6 +179,8 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
         task.resume()
         let outcome = receiver.wait(seconds: Self.requestTimeout + 2)
         task.cancel()
+        // No reply at all before the wait ran out.
+        let replyProblem = receiver.problem ?? "timeout"
 
         return try lock.withLock {
             inFlight = nil
@@ -180,10 +188,13 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
             case .cancelled:
                 throw StillByteSourceError.cancelled
             case .failed:
-                throw isCancelled ? StillByteSourceError.cancelled : StillByteSourceError.failed
+                if isCancelled { throw StillByteSourceError.cancelled }
+                problem = replyProblem
+                throw StillByteSourceError.failed
             case .unusable:
                 isDisabled = true
                 blocks = []
+                problem = replyProblem
                 throw StillByteSourceError.disabled
             case let .pastEnd(total):
                 // Nothing at this offset. With the length given, that is
@@ -193,14 +204,21 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
                     if let totalSize, totalSize != total {
                         isDisabled = true
                         blocks = []
+                        problem = "length-changed"
                         throw StillByteSourceError.disabled
                     }
-                    guard offset >= total else { throw StillByteSourceError.failed }
+                    guard offset >= total else {
+                        problem = "status=416"
+                        throw StillByteSourceError.failed
+                    }
                     totalSize = total
                 } else {
                     // Inside a file whose length is known this is a
                     // passing fault, not the end.
-                    guard totalSize == nil else { throw StillByteSourceError.failed }
+                    guard totalSize == nil else {
+                        problem = "status=416"
+                        throw StillByteSourceError.failed
+                    }
                     knownEnd = min(knownEnd ?? offset, offset)
                 }
                 return 0
@@ -211,6 +229,7 @@ final class HTTPStillByteSource: StillByteSource, @unchecked Sendable {
                     if let totalSize, totalSize != total {
                         isDisabled = true
                         blocks = []
+                        problem = "length-changed"
                         throw StillByteSourceError.disabled
                     }
                     totalSize = total
@@ -276,6 +295,7 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
     private let done = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var outcome: Outcome?
+    private var firstProblem: String?
     private var body = Data()
     private var total: Int64?
     /// How many bytes the reply said it carries.
@@ -289,11 +309,15 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
         self.allowsRedirect = allowsRedirect
     }
 
+    /// Why the read failed, when it did, in a few words for the log.
+    var problem: String? { lock.withLock { firstProblem } }
+
     /// The first answer wins. Later ones are dropped.
-    func finish(_ result: Outcome) {
+    func finish(_ result: Outcome, problem: String? = nil) {
         let isFirst = lock.withLock { () -> Bool in
             guard outcome == nil else { return false }
             outcome = result
+            firstProblem = problem
             return true
         }
         if isFirst { done.signal() }
@@ -321,7 +345,7 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let http = response as? HTTPURLResponse else {
             completionHandler(.cancel)
-            finish(.failed)
+            finish(.failed, problem: "not-http")
             return
         }
         switch http.statusCode {
@@ -332,7 +356,7 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
                   range.first == start, range.last - range.first < Int64(limit)
             else {
                 completionHandler(.cancel)
-                finish(.unusable)
+                finish(.unusable, problem: "range-mismatch")
                 return
             }
             total = range.total
@@ -343,13 +367,14 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
             // The server ignored the range and is sending the whole file,
             // which must never be downloaded for a preview.
             completionHandler(.cancel)
-            finish(.unusable)
+            finish(.unusable, problem: "status=200")
         case 416:
             completionHandler(.cancel)
             finish(.pastEnd(total: Self.unsatisfiedTotal(http.value(forHTTPHeaderField: "Content-Range"))))
         default:
+            // A refused redirect lands here too, as its 3xx reply.
             completionHandler(.cancel)
-            finish(.failed)
+            finish(.failed, problem: "status=\(http.statusCode)")
         }
     }
 
@@ -362,7 +387,7 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
             // More than the reply said it carries: not the range it claims.
             body = Data()
             dataTask.cancel()
-            finish(.unusable)
+            finish(.unusable, problem: "too-long")
         }
     }
 
@@ -371,8 +396,10 @@ private final class RangeReceiver: NSObject, URLSessionDataDelegate, @unchecked 
         // connection, whether or not the session calls it an error.
         if error == nil, expected > 0, body.count == expected {
             finish(.received(body, total: total))
+        } else if let error = error as NSError? {
+            finish(.failed, problem: "error=\(error.domain):\(error.code)")
         } else {
-            finish(.failed)
+            finish(.failed, problem: "short-reply")
         }
         body = Data()
     }

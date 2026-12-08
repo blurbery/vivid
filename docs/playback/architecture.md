@@ -119,6 +119,7 @@ Lucid Engine presents video through `VividMPVHostView`, wrapped by `VividMPVSurf
 The same persistent surface survives episode handoff while Vivid retains its own controls.
 The Info tab's Stream badges show the selected file's resolution, its dynamic range (DV with the Dolby Vision profile, such as DV P5, DV P7 or DV P8.1, then HDR10+, HDR10, HLG, or HDR when the type isn't known, and nothing for SDR), its video codec and the codec of the audio track that's playing, which matches the Audio row and changes when you switch tracks.
 Until the engine reports the playing track, the file's main audio codec is shown.
+On a packaged Silo plan the Audio row is the file's catalogue track (see the [Silo server core](../cores/silo.md#shared-player-boundary)), so the badge shows the source track's codec, not the one Silo converted it to.
 Profile 7 shows as DV P7 even though Vivid plays it as 8.1 on a Dolby Vision display and as its HDR10 base layer on other displays; the stats show the actual output.
 The detail pages (one badge on Apple TV, the hero chip and Video range fact on iPhone and iPad) and the version pickers use the same dynamic-range label.
 Catalogue summaries carry no video-track details, and a downloaded HDR file still shows HDR. iPhone and iPad have no Info panel badges.
@@ -415,7 +416,15 @@ A download is always read.
 An attempt that hasn't finished after 45 seconds gives up and says so, and a later step that only finds a sliver at the end of the file isn't asked about again once an earlier one was asked about.
 Later steps are also skipped after a seek or an audio track change; the playhead's expected movement allows for the playback speed and hold-to-fast-forward.
 A gap in the track's timestamps or a new channel layout ends a clip there, rather than joining sound from different points or mixed with the wrong weights; the next read carries on after it, starting a fresh run after a gap, with at most four reads in all.
-Only a ShazamKit signature leaves the device, never the sound, and the unified log (category `SongID`) records only the outcome, steps, bytes read, time taken and ShazamKit's error code, with no titles, addresses or tokens.
+Only a ShazamKit signature leaves the device, never the sound, and the unified log (category `SongID`) records only the outcome, steps, bytes read, time taken and why an attempt failed, with no titles, addresses, tokens or error messages.
+Each attempt logs one line at info level.
+`code=` is the error's code when ShazamKit gives one in `SHErrorDomain`, or -1 for an error from any other domain, such as the `com.apple.ShazamCore` error Shazam returns when it refuses a request.
+`error=` has the real detail: the domain and code of the error and of up to three errors under it, outermost first, each with the lowest HTTP status it carries (for example `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`), ending in `<...` when the chain goes deeper.
+`clip=` is the reader's step and error number, with the server's reply when a read failed (for example `open:-13` or `read:-7 status=401`).
+The reader's numbers are the `VIVID_AUDIO_CLIP_ERROR_` values in `iosApp/CShims/VividAudioClipC/VividAudioClipC.h`.
+Info lines aren't kept on disk by default, so they only show while the log is being watched as identification runs.
+On an iPhone, iPad or Apple TV, open Console on a Mac, select the device in the sidebar, choose Action > Include Info Messages, start streaming and search for `SongID`; an Apple TV must first be paired with Xcode on that Mac.
+For a simulator or a Mac build, `log stream --level info --predicate 'subsystem == "com.blurbery.vivid" AND category == "SongID"'` shows the same line, with `xcrun simctl spawn booted` in front for a simulator.
 
 Save to Shazam adds the song to the viewer's synced Shazam library with `SHLibrary`, available on iOS 17 and tvOS 17 and later.
 Apple's library only takes songs with a Shazam ID, so the button only appears for those.
@@ -672,6 +681,7 @@ Lucid applies general subtitle appearance and delay preferences to its native pl
 Authored ASS and bitmap subtitle styles stay intact.
 Automatic audio selection uses English when the requested language is unavailable, then the file default if English is also absent.
 A reload of the same item (quality change, session renewal, Silo replan or Retry) asks for the audio that's playing: the engine's track when its list lines up with the file's, otherwise the track the load asked for, since a transcode's single track is its ordinal 0 and not the file's first.
+On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).
 The track a skip-back replay shows isn't the viewer's selection, so while one is showing the report sends what it would send for the selection the replay goes back to (-1 for Off), under the same rules, including the transcode rule below.
@@ -679,6 +689,7 @@ On a transcode the audio, and an embedded subtitle, stay as the session asked fo
 The automatic subtitle choice waits until the load is established, so the engine has picked its audio track and Emby and Jellyfin subtitle files are mounted; it then holds for the item.
 Auto compares the subtitle language with the playing audio's stream tag, or, when the stream has no usable tag, with the catalogue language for that audio track.
 When the engine's track can't be matched to the catalogue (nothing selected, or a transcode whose audio tracks don't line up with the file's), it uses the audio ordinal from the Silo plan or the load request instead, unless the viewer has switched audio since the load.
+On a packaged Silo plan the ticked row is a catalogue track, so Auto reads that track's catalogue language.
 Only when no ordinal is left, or the ordinal doesn't name a catalogue track, does it use the file's only audio language.
 Audio whose language still can't be told gets the full track, as foreign audio does.
 An audio switch runs the automatic choice again with the new audio, in every mode, unless a subtitle was picked for the item.

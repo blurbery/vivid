@@ -393,7 +393,7 @@ final class HomeCollectionsStore {
         guard isCurrent, Self.retryIsDue(after: rejectedPosterReloadAt),
               !postersBeforeRejectedReload.contains(url) else { return }
         let serverURL = MediaServerProvider.active == .silo
-            ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+            ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         let posters = Self.posterURLs(of: collections, serverURL: serverURL)
         guard posters.contains(url) else { return }
         let rejectedAt = Date()
@@ -421,10 +421,14 @@ final class HomeCollectionsStore {
         return loadedAt >= date
     }
 
-    /// The entries' poster links, resolved the way artwork views resolve them.
+    /// The entries' poster links, resolved the way artwork views resolve them,
+    /// including the move onto the address in use that every artwork request
+    /// makes.
     nonisolated static func posterURLs(of entries: [HomeCollection], serverURL: URL?) -> Set<URL> {
         Set(entries.compactMap { entry in
-            entry.collection.posterUrl.flatMap { SiloAPICompatibility.artworkURL($0, relativeTo: serverURL) }
+            entry.collection.posterUrl
+                .flatMap { SiloAPICompatibility.artworkURL($0, relativeTo: serverURL) }
+                .map { ServerRegistry.rebasedOntoRoute($0) }
         })
     }
 

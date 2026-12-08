@@ -72,9 +72,21 @@ final class SiloHouseholdSearch {
             var profileToken: String?
             if let pin {
                 guard let server = ServerRegistry.shared.entry(with: account.serverID) else { throw HTTPError.serverUrlNotConfigured }
-                profileToken = try await HTTPClient.shared.verifyProfilePIN(
-                    serverURL: server.url, accessToken: session.accessToken, profileID: profile.id, pin: pin
-                )
+                let route = ServerRegistry.shared.route(for: server)
+                do {
+                    profileToken = try await HTTPClient.shared.verifyProfilePIN(
+                        serverURL: route, accessToken: session.accessToken, profileID: profile.id, pin: pin
+                    )
+                } catch where LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable {
+                    // This request never reports reachability, so the
+                    // address in use is checked here, and the PIN tried once
+                    // more where the server answers.
+                    guard let moved = await ServerRouteCoordinator.shared.recoverRoute(forServerID: account.serverID),
+                          ServerRegistry.comparisonKey(for: moved) != ServerRegistry.comparisonKey(for: route) else { throw error }
+                    profileToken = try await HTTPClient.shared.verifyProfilePIN(
+                        serverURL: moved, accessToken: session.accessToken, profileID: profile.id, pin: pin
+                    )
+                }
                 guard profileToken != nil else {
                     message = String(localized: "That PIN didn’t match. Try again.")
                     pinProfile = profile
@@ -113,7 +125,19 @@ final class SiloHouseholdSearch {
         guard let approved else { return }
         self.approved = nil
         guard let server = ServerRegistry.shared.entry(with: account.serverID) else { return }
-        Task { await HTTPClient.shared.logoutSession(serverURL: server.url, accessToken: approved.accessToken) }
+        let route = ServerRegistry.shared.route(for: server)
+        let routeKey = ServerRegistry.comparisonKey(for: route)
+        Task {
+            guard !(await HTTPClient.shared.logoutSession(serverURL: route, accessToken: approved.accessToken)) else { return }
+            // The server wasn't reached there (no reply, or a proxy reporting
+            // it down): each other address that answers as this server is
+            // tried in turn, even when the one in use still answers checks.
+            let latest = ServerRegistry.shared.entry(with: server.id) ?? server
+            for address in latest.addresses where ServerRegistry.comparisonKey(for: address) != routeKey {
+                guard await ServerRouteCoordinator.shared.answersAsSameServer(address, entry: latest) else { continue }
+                if await HTTPClient.shared.logoutSession(serverURL: address, accessToken: approved.accessToken) { return }
+            }
+        }
     }
 }
 

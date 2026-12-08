@@ -208,7 +208,8 @@ final class PlayerTestRecorder {
         /// An early end asked to reopen the same route. Whether the reopen
         /// started shows in what follows it.
         case sameRouteReopenRequest
-        case serverReplan(classification: String)
+        /// A replan about to be sent, with the audio ordinal it asks for.
+        case serverReplan(classification: String, audioTrackIndex: Int?)
         case terminalError(String)
         case postroll(videoEnded: Bool)
         case watchedMutation(contentId: String)

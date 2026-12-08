@@ -39,7 +39,9 @@ struct LoginView: View {
         }
         .task {
             let provider = adding?.provider ?? .active
-            if let service = await SignInForm.offeredCodeService(for: provider, serverURL: serverURL) {
+            // Asked at the address in use; the heading shows the main one.
+            let requestURL = adding?.url ?? ServerRegistry.shared.activeServerRoute
+            if let service = await SignInForm.offeredCodeService(for: provider, serverURL: requestURL) {
                 offeredService = service
             }
         }

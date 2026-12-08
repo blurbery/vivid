@@ -247,8 +247,9 @@ extension StudiosNetworksStore {
 
     /// Reads every library title of one type into `library`, a page at a
     /// time, carrying on from where an earlier read of the same file stopped.
-    /// Each page is written with the progress it brings, so memory holds a
-    /// few pages at most however large the library is.
+    /// Each page goes into the database with the progress it brings, and is
+    /// committed with the others in its batch, so memory holds a few pages at
+    /// most however large the library is.
     nonisolated static func readLibrary(
         _ media: StudioLibraryDatabase.Media,
         into library: StudioLibraryDatabase,

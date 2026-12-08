@@ -57,7 +57,7 @@ enum TVPosterWallStore {
         let rows = sections
             .filter { !history.contains($0.sectionType.lowercased()) }
             .map { $0.items.filter { $0.type.lowercased() != "episode" && !($0.posterUrl ?? "").isEmpty } }
-        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerUrl) : nil
+        let base = MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         var seen = Set<String>()
         var posters: [(name: String, url: URL)] = []
         // One from each row in turn, so the wall mixes the rows.

@@ -54,8 +54,9 @@ enum SongCatalogAnswer: Sendable {
     case match(SongMatch)
     case noMatch
     /// The catalogue couldn't be asked. Carries ShazamKit's error code, or
-    /// -1 for an error from elsewhere.
-    case failed(code: Int)
+    /// -1 for an error from elsewhere, and for the log the error chain's
+    /// domains and codes as `detail(of:)` writes them.
+    case failed(code: Int, detail: String? = nil)
 }
 
 /// Something signatures can be matched against: Shazam's own catalogue in
@@ -116,8 +117,30 @@ extension SongCatalogAnswer {
             self = .noMatch
         case let .error(error, _):
             let code = (error as NSError).domain == SHErrorDomain ? (error as NSError).code : -1
-            self = .failed(code: code)
+            self = .failed(code: code, detail: Self.detail(of: error))
         }
+    }
+
+    /// The domain and code of the error and of up to three errors under
+    /// it, outermost first, each with the lowest HTTP status it carries,
+    /// such as `com.apple.ShazamCore:102<AMSErrorDomain:306,status=401`.
+    /// A deeper chain ends in `<...`. Never the messages: they can name the
+    /// account's storefront or the app's identifier.
+    static func detail(of error: Error) -> String {
+        var parts: [String] = []
+        var next: NSError? = error as NSError
+        while let current = next, parts.count < 4 {
+            var part = "\(current.domain):\(current.code)"
+            let statuses = current.userInfo
+                .filter { $0.key.hasSuffix("StatusCode") }
+                .compactMap { ($0.value as? NSNumber)?.intValue }
+                .sorted()
+            if let status = statuses.first { part += ",status=\(status)" }
+            parts.append(part)
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        if next != nil { parts.append("...") }
+        return parts.joined(separator: "<")
     }
 }
 
@@ -182,6 +205,7 @@ struct SongIdentifier: Sendable {
         var asked = false
         var answered = false
         var lastFailureCode: Int?
+        var lastFailureDetail: String?
         var steps = 0
 
         while Double(mix.count) / SongClip.sampleRate < longest - 0.01, steps < Self.mostSteps {
@@ -239,13 +263,14 @@ struct SongIdentifier: Sendable {
                         return finish(.found(found), reader: reader, steps: steps, started: started)
                     case .noMatch:
                         answered = true
-                    case let .failed(code):
+                    case let .failed(code, detail):
                         lastFailureCode = code
+                        lastFailureDetail = detail
                         // Shazam can't be reached: the other mix won't do
                         // better.
                         if Self.isConnectionFailure(code) {
                             return finish(.failed(.shazamUnavailable), reader: reader, steps: steps, started: started,
-                                          code: code)
+                                          code: code, error: detail)
                         }
                     }
                 }
@@ -257,7 +282,8 @@ struct SongIdentifier: Sendable {
         if mix.isEmpty || !asked { return finish(.failed(.noSound), reader: reader, steps: steps, started: started) }
         // Every question failed: Shazam never actually said no.
         if !answered, let lastFailureCode {
-            return finish(.failed(.shazamUnavailable), reader: reader, steps: steps, started: started, code: lastFailureCode)
+            return finish(.failed(.shazamUnavailable), reader: reader, steps: steps, started: started, code: lastFailureCode,
+                          error: lastFailureDetail)
         }
         return finish(.notFound, reader: reader, steps: steps, started: started)
     }
@@ -299,9 +325,11 @@ struct SongIdentifier: Sendable {
         code == SHError.Code.matchAttemptFailed.rawValue
     }
 
-    /// Numbers only: no title, address or file name goes in the log.
+    /// Logs the attempt's one line. Numbers and short reasons only: no
+    /// title, address, file name or error message goes in the log. `error`
+    /// is what Shazam's error was made of; the reader says what it ran into.
     private func finish(_ outcome: SongIdentificationOutcome, reader: SongClipReader, steps: Int, started: TimeInterval,
-                        code: Int? = nil) -> SongIdentificationOutcome {
+                        code: Int? = nil, error: String? = nil) -> SongIdentificationOutcome {
         let name: String
         switch outcome {
         case .found: name = "found"
@@ -312,7 +340,8 @@ struct SongIdentifier: Sendable {
         Self.logger.info("""
         song-id \(name, privacy: .public) steps=\(steps, privacy: .public) \
         bytes=\(reader.bytesRead, privacy: .public) ms=\(milliseconds, privacy: .public) \
-        code=\(code.map(String.init) ?? "-", privacy: .public)
+        code=\(code.map(String.init) ?? "-", privacy: .public) \
+        error=\(error ?? "-", privacy: .public) clip=\(reader.failureDetail ?? "-", privacy: .public)
         """)
         return outcome
     }

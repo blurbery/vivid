@@ -540,20 +540,41 @@ extension PlayerViewModel {
     /// Restores a queued pick to the selection just before the deferred
     /// replan reads it, undoing whatever the interim plan republished.
     ///
-    /// The Vivid id is tried first and then the server ordinal, so a stream
-    /// that was renumbered is still found. A target that matches neither is
-    /// dropped: the interim plan may not have that track, and a selection
-    /// that names nothing resolves to no index at all, which is worse than
-    /// keeping the track that's playing.
+    /// The server ordinal is tried first, because it's what the replan sends
+    /// and it means the same in every list. The Vivid id is only a fallback:
+    /// the interim plan can swap the engine's tracks for catalogue rows or
+    /// back, and the same id then names another track. A target that matches
+    /// neither is dropped: the interim plan may not have that track, and a
+    /// selection that names nothing resolves to no index at all, which is
+    /// worse than keeping the track that's playing.
     private func restoreQueuedAudioSelection(_ target: QueuedProtocolV3TrackTarget) {
-        let match = audioTracks.first { $0.trackId == target.audioTrackId }
-            ?? target.selectionIndex.flatMap { ordinal in
-                audioTracks.first { audioSelectionIndex(for: $0) == ordinal }
-            }
+        let match = target.selectionIndex.flatMap { ordinal in
+            audioTracks.first { audioSelectionIndex(for: $0) == ordinal }
+        } ?? audioTracks.first { $0.trackId == target.audioTrackId }
         guard let match, match.trackId != selectedAudioId else { return }
         pendingAudioFfIndex = nil
         selectedAudioId = match.trackId
         reapplyAutomaticSubtitlePolicy()
+    }
+
+    /// Takes the queued track change, if there is one, and sends it with its
+    /// own target, so the server gets the track that was picked rather than
+    /// whatever the interim plan republished. With `canIssue` false it is
+    /// dropped. Returns whether there was one.
+    @discardableResult
+    func drainQueuedProtocolV3TrackChange(canIssue: Bool) -> Bool {
+        guard let change = pendingProtocolV3TrackChange else { return false }
+        pendingProtocolV3TrackChange = nil
+        if canIssue {
+            attemptProtocolV3Replan(
+                position: currentTime,
+                classification: change.classification,
+                message: change.message,
+                requeueWhenBusy: true,
+                trackTarget: change.target
+            )
+        }
+        return true
     }
 
     /// Once the replan or reload that held them back has finished, sends the
@@ -562,19 +583,7 @@ extension PlayerViewModel {
     /// waiting, so neither is lost and the seek lands last. With `canIssue`
     /// false the queue is still emptied but nothing is sent.
     private func drainQueuedProtocolV3Work(seekSource: String, canIssue: Bool = true) {
-        if let change = pendingProtocolV3TrackChange {
-            pendingProtocolV3TrackChange = nil
-            if canIssue {
-                attemptProtocolV3Replan(
-                    position: currentTime,
-                    classification: change.classification,
-                    message: change.message,
-                    requeueWhenBusy: true,
-                    trackTarget: change.target
-                )
-            }
-            return
-        }
+        if drainQueuedProtocolV3TrackChange(canIssue: canIssue) { return }
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
         if canIssue {
@@ -681,7 +690,7 @@ extension PlayerViewModel {
 
             do {
                 #if DEBUG
-                self.testRecorder?.record(.serverReplan(classification: classification))
+                self.testRecorder?.record(.serverReplan(classification: classification, audioTrackIndex: audioIndex))
                 #endif
                 let answer = try await self.sessionBridge.replanProtocolV3(
                     watchDetail: detail,
@@ -747,7 +756,10 @@ extension PlayerViewModel {
                    self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session", observedPosition: position) {
                     return
                 }
-                self.finalizeTerminalPlaybackError(error.localizedDescription)
+                self.finalizeTerminalPlaybackError(
+                    error.localizedDescription,
+                    terminalReason: (error as? PlaybackV3TerminalFailure)?.reason
+                )
             }
         }
         return true

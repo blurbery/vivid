@@ -340,8 +340,8 @@ struct TVProfileOrbit: View {
 
     private func avatarURL(_ account: TVSavedAccount) -> String? {
         guard let raw = displayedProfile(account)?.avatarImageUrl else { return nil }
-        if raw.hasPrefix("/"), let server = ServerRegistry.shared.entry(with: account.serverID) {
-            return server.url + raw
+        if raw.hasPrefix("/"), let server = ServerRegistry.shared.route(forServerID: account.serverID) {
+            return server + raw
         }
         return raw
     }
