@@ -133,7 +133,7 @@ Workers Paid includes 10 million requests a month.
 ## Tests
 
 Run the tests from the repository root.
-They use Node's built-in test runner, so they need Node 26.13 or later but no installed packages:
+They use Node's built-in test runner and need no installed packages; the repository's `engines` field asks for Node 26.13 or later:
 
 ```sh
 npm run test:relay
