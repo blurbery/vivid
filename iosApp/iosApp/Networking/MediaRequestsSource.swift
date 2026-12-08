@@ -3,9 +3,11 @@ import Foundation
 /// Where request search, detail and submit go for the active account.
 ///
 /// A Silo account whose server has requests on, and allows them for this
-/// profile, uses Silo's own requests through its existing sign-in. Any
-/// other account (Emby, Jellyfin, or Silo with requests off or on a v1-only
-/// server) uses its saved Seerr connection, if it has one.
+/// profile, uses Silo's own requests through its existing sign-in. A Silo
+/// account gets nothing while its server hasn't answered yet or refuses the
+/// profile, so a request never goes to Seerr when Silo should have it.
+/// Any other account (Emby, Jellyfin, or Silo with requests off or on a
+/// v1-only server) uses its saved Seerr connection, if it has one.
 @MainActor
 enum MediaRequestsSource {
     enum Backend: Equatable {
@@ -14,9 +16,14 @@ enum MediaRequestsSource {
     }
 
     static var backend: Backend? {
-        if RequestsFeatureStore.shared.isEnabled { return .silo }
-        if TVSeerrConnectionStore.shared.isConfigured { return .seerr }
-        return nil
+        let isSilo = MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId) == .silo
+        switch RequestsFeatureStore.shared.availability {
+        case .usable: return .silo
+        case .denied: return nil
+        case .unknown where isSilo: return nil
+        case .unknown, .unavailable: break
+        }
+        return TVSeerrConnectionStore.shared.isConfigured ? .seerr : nil
     }
 
     static var isAvailable: Bool { backend != nil }
@@ -32,47 +39,54 @@ enum MediaRequestsSource {
     }
 
     static func search(_ query: String, mediaType: RequestMediaType) async throws -> RequestMediaPage {
-        switch try current() {
+        switch try activeBackend() {
         case .silo:
             return try await silo { try await VividAPI.shared.siloRequestsSearch(query, mediaType: mediaType) }
         case .seerr:
-            return try await TVSeerrConnectionStore.shared.search(query)
+            return try await current { try await TVSeerrConnectionStore.shared.search(query) }
         }
     }
 
     static func detail(type: RequestMediaType, id: Int) async throws -> RequestMediaDetail {
-        switch try current() {
+        switch try activeBackend() {
         case .silo:
             return try await silo { try await VividAPI.shared.siloRequestDetail(type: type, tmdbId: id) }
         case .seerr:
-            return try await TVSeerrConnectionStore.shared.detail(type: type, id: id)
+            return try await current { try await TVSeerrConnectionStore.shared.detail(type: type, id: id) }
         }
     }
 
     static func create(_ input: CreateRequestInput) async throws -> MediaRequest {
-        switch try current() {
+        switch try activeBackend() {
         case .silo:
             return try await silo { try await VividAPI.shared.siloCreateRequest(input) }
         case .seerr:
-            return try await TVSeerrConnectionStore.shared.create(input)
+            return try await current { try await TVSeerrConnectionStore.shared.create(input) }
         }
     }
 
     // MARK: Helpers
 
-    private static func current() throws -> Backend {
+    private static func activeBackend() throws -> Backend {
         guard let backend else { throw MediaRequestsUnavailable() }
         return backend
     }
 
-    /// Runs a Silo call, dropping the answer if the account, profile or
-    /// backend changed meanwhile. Nil means the account stopped being a
-    /// Silo v2 account while the call was being set up.
+    /// Runs a Silo call through `current`. Nil means the account stopped
+    /// being a Silo v2 account while the call was being set up.
     private static func silo<T>(_ call: () async throws -> T?) async throws -> T {
+        guard let result = try await current(call) else { throw MediaRequestsUnavailable() }
+        return result
+    }
+
+    /// Drops the answer if the account, profile or request source changed
+    /// while the call ran, so a late reply from one source can't show or be
+    /// published once another has taken over. A request the old source has
+    /// already accepted stays made.
+    private static func current<T>(_ call: () async throws -> T) async throws -> T {
         let start = identity
         let result = try await call()
         guard start == identity else { throw CancellationError() }
-        guard let result else { throw MediaRequestsUnavailable() }
         return result
     }
 }

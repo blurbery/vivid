@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Silo's v2 request replies decode into the models the request screens
 /// share with Seerr, and a request body encodes the way Silo expects. The
@@ -27,6 +31,20 @@ final class SiloRequestsCodingTests: XCTestCase {
 
         let notConfigured = #"{"state":"not_configured","allowed":true,"requests_enabled":true}"#
         XCTAssertFalse(try decode(SiloRequestsStatus.self, notConfigured).isUsable)
+    }
+
+    /// A refusal is kept apart from "off", so a blocked profile gets no
+    /// request service at all instead of falling back to Seerr.
+    func testAvailabilitySeparatesADenialFromOff() throws {
+        func availability(_ json: String) throws -> RequestsFeatureStore.Availability {
+            RequestsFeatureStore.availability(for: try decode(SiloRequestsStatus.self, json))
+        }
+        XCTAssertEqual(try availability(#"{"state":"available","allowed":true,"requests_enabled":true}"#), .usable)
+        XCTAssertEqual(try availability(#"{"state":"available","allowed":false,"requests_enabled":true}"#), .denied)
+        XCTAssertEqual(try availability(#"{"state":"disabled","allowed":false,"requests_enabled":false}"#), .unavailable)
+        XCTAssertEqual(try availability(#"{"state":"not_configured","allowed":true,"requests_enabled":true}"#), .unavailable)
+        XCTAssertEqual(try availability(#"{"state":"unsupported","allowed":false,"requests_enabled":false}"#), .unavailable)
+        XCTAssertEqual(RequestsFeatureStore.availability(for: nil), .unavailable)
     }
 
     func testSearchPageDecodes() throws {

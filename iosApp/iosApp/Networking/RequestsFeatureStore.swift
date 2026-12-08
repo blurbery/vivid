@@ -1,21 +1,35 @@
 import Foundation
 
-/// Whether the active Silo account and profile can use Silo's own media
-/// requests. `AuthService` and `ServerRegistry` reset it on sign-out and
-/// profile or server switches, and the app root checks it again at session
-/// start and on each foreground.
+/// What the active Silo account and profile's server says about its own
+/// media requests. `AuthService` and `ServerRegistry` reset it on sign-out
+/// and profile or server switches, and the app root checks it again at
+/// session start and on each foreground.
 @MainActor
 @Observable
 final class RequestsFeatureStore {
     static let shared = RequestsFeatureStore()
 
-    /// False until a check reports requests on and allowed, so Silo request
-    /// entry points stay hidden while the first check runs. Always false for
-    /// Emby, Jellyfin and Silo servers that don't speak v2.
-    private(set) var isEnabled = false
+    enum Availability: Equatable {
+        /// Not asked yet since the last reset, or the check hasn't answered.
+        case unknown
+        /// On, set up on the server and allowed for this profile.
+        case usable
+        /// On and set up, but Silo refuses this account or profile, so no
+        /// request service is offered at all.
+        case denied
+        /// Off, not set up, or not supported: not Silo, a v1-only Silo, or
+        /// a server that answers 404.
+        case unavailable
+    }
+
+    /// `.unknown` after every reset, so Silo request entry points stay
+    /// hidden while the first check runs.
+    private(set) var availability: Availability = .unknown
+
+    var isEnabled: Bool { availability == .usable }
 
     /// Bumped by `reset()`, so a check that finishes after a sign-out or
-    /// profile switch can't set the next account's flag.
+    /// profile switch can't set the next account's answer.
     private var generation = 0
     private let api: VividAPI
 
@@ -31,9 +45,18 @@ final class RequestsFeatureStore {
         return "\(generation):\(server):\(profile)"
     }
 
-    /// A server that answers 404 has no requests, which turns the flag off.
-    /// Any other failure keeps the current value; the next foreground or
-    /// sign-in checks again.
+    /// No status (not Silo, or Silo without v2) means unavailable. Requests
+    /// that are on and set up but not allowed are a denial, which Silo asks
+    /// clients to respect by hiding the feature.
+    nonisolated static func availability(for status: SiloRequestsStatus?) -> Availability {
+        guard let status else { return .unavailable }
+        if status.isUsable { return .usable }
+        if status.requestsEnabled, status.state == "available", !status.allowed { return .denied }
+        return .unavailable
+    }
+
+    /// A server that answers 404 has no requests. Any other failure keeps
+    /// the current answer; the next foreground or sign-in checks again.
     func refresh() async {
         await refresh(retryingRefusal: true)
     }
@@ -44,11 +67,11 @@ final class RequestsFeatureStore {
     /// its own, so callers that await `refresh()` aren't held up.
     private func refresh(retryingRefusal: Bool) async {
         let started = generation
-        let enabled: Bool
+        let answer: Availability
         do {
-            enabled = try await api.siloRequestsStatus()?.isUsable ?? false
+            answer = Self.availability(for: try await api.siloRequestsStatus())
         } catch HTTPError.http(404, _) {
-            enabled = false
+            answer = .unavailable
         } catch HTTPError.http(401, _) where retryingRefusal {
             Task { [weak self] in
                 try? await Task.sleep(for: Self.refusalRetryDelay)
@@ -60,13 +83,13 @@ final class RequestsFeatureStore {
             return
         }
         guard started == generation else { return }
-        isEnabled = enabled
+        availability = answer
     }
 
     private static let refusalRetryDelay: Duration = .seconds(3)
 
     func reset() {
         generation &+= 1
-        isEnabled = false
+        availability = .unknown
     }
 }
