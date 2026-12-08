@@ -169,6 +169,10 @@ private final class ServerAddressesSnapshot: @unchecked Sendable {
         lock.withLock { value[id] }
     }
 
+    func readAll() -> [String: [String]] {
+        lock.withLock { value }
+    }
+
     func write(_ entries: [ServerEntry]) {
         let addresses = Dictionary(entries.map { ($0.id, $0.addresses) }, uniquingKeysWith: { first, _ in first })
         lock.withLock { value = addresses }
@@ -647,12 +651,43 @@ final class ServerRegistry {
     /// addresses, so artwork and files saved while another address was in
     /// use still load. Anything else, such as signed storage links on
     /// another host, comes back unchanged. Safe off the main actor.
+    ///
+    /// Without `serverID` the link is taken to be the active server's,
+    /// unless it sits more specifically under another saved server's
+    /// address (two servers behind one host, told apart by path).
     static func rebasedOntoRoute(_ url: URL, serverID: String? = nil) -> URL {
         guard let id = serverID ?? activeServerIDSnapshot,
               let addresses = shared.addressesSnapshot.read(id), addresses.count > 1 else { return url }
         let stored = shared.storedRoutes()[id].map(comparisonKey(for:))
         let route = addresses.first { comparisonKey(for: $0) == stored } ?? addresses[0]
-        return rebase(url, from: addresses, onto: route)
+        if serverID == nil {
+            let own = matchedBase(url, among: requestBases(addresses, serverID: id))?.basePath.count ?? -1
+            for (otherID, otherAddresses) in shared.addressesSnapshot.readAll() where otherID != id {
+                let other = matchedBase(url, among: requestBases(otherAddresses, serverID: otherID))?.basePath.count ?? -1
+                if other > own { return url }
+            }
+        }
+        return rebase(url, serverID: id, from: addresses, onto: route)
+    }
+
+    /// `rebase(_:from:onto:)` with each address as the server's requests
+    /// use it: Emby's API sits under `/emby`, which its links carry even
+    /// when an address was saved without it.
+    static func rebase(_ url: URL, serverID: String, from addresses: [String], onto route: String) -> URL {
+        let bases = requestBases(addresses, serverID: serverID)
+        return rebase(url, from: bases, onto: requestBases([route], serverID: serverID)[0])
+    }
+
+    private static func requestBases(_ addresses: [String], serverID: String) -> [String] {
+        guard MediaServerProvider.forServerID(serverID) == .emby else { return addresses }
+        return addresses.map { address in
+            let normalized = normalize(url: address)
+            guard var components = URLComponents(string: normalized) else { return normalized }
+            let path = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard path.split(separator: "/").last?.lowercased() != "emby" else { return normalized }
+            components.percentEncodedPath = "/" + (path.isEmpty ? "emby" : path + "/emby")
+            return components.string ?? normalized
+        }
     }
 
     /// A saved server's addresses, main first. Safe off the main actor.
@@ -663,24 +698,36 @@ final class ServerRegistry {
     /// `url` with the address it starts with, when that's one of `addresses`
     /// other than `route`, replaced by `route`. The scheme, host and port
     /// must match (a default port written or not), and the address's path
-    /// must be a whole-segment prefix of the URL's path.
+    /// must be a whole-segment prefix of the URL's path. When several
+    /// addresses match, the one with the longest path is the one it starts
+    /// with; when that's `route` itself, the URL is already there.
     static func rebase(_ url: URL, from addresses: [String], onto route: String) -> URL {
         guard let target = URLComponents(string: normalize(url: route)),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
-              let origin = originKey(components) else { return url }
-        let routeKey = comparisonKey(for: route)
-        for address in addresses where comparisonKey(for: address) != routeKey {
+              let match = matchedBase(url, among: addresses + [route]),
+              comparisonKey(for: match.address) != comparisonKey(for: route) else { return url }
+        let path = components.percentEncodedPath
+        components.scheme = target.scheme
+        components.percentEncodedHost = target.percentEncodedHost
+        components.port = target.port
+        components.percentEncodedPath = target.percentEncodedPath + String(path.dropFirst(match.basePath.count))
+        return components.url ?? url
+    }
+
+    /// The address among `addresses` that `url` sits under with the longest
+    /// path, and that path.
+    private static func matchedBase(_ url: URL, among addresses: [String]) -> (address: String, basePath: String)? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let origin = originKey(components) else { return nil }
+        let path = components.percentEncodedPath
+        var best: (address: String, basePath: String)?
+        for address in addresses {
             guard let base = URLComponents(string: normalize(url: address)), originKey(base) == origin else { continue }
             let basePath = base.percentEncodedPath
-            let path = components.percentEncodedPath
             guard basePath.isEmpty || path == basePath || path.hasPrefix(basePath + "/") else { continue }
-            components.scheme = target.scheme
-            components.percentEncodedHost = target.percentEncodedHost
-            components.port = target.port
-            components.percentEncodedPath = target.percentEncodedPath + String(path.dropFirst(basePath.count))
-            return components.url ?? url
+            if basePath.count > (best?.basePath.count ?? -1) { best = (address, basePath) }
         }
-        return url
+        return best
     }
 
     /// The scheme, host and effective port, compared without case.
@@ -731,6 +778,12 @@ final class ServerRegistry {
             return false
         }
         await HTTPClient.shared.cancelInFlightRequests()
+        // And again after cancelling: another device may have removed the
+        // address meanwhile.
+        guard id == activeServerId, savedAddress(match, forServerID: id) == match else {
+            await HTTPClient.shared.endIdentityTransition(lease)
+            return false
+        }
         storeRoute(match, for: id)
         defaults.set(match, forKey: SharedStorage.serverUrlKey)
         await HTTPClient.shared.endIdentityTransition(lease)
@@ -979,6 +1032,13 @@ final class ServerRegistry {
             if let activeServer {
                 defaults.set(route(for: activeServer), forKey: SharedStorage.serverUrlKey)
             }
+        }
+        // Vivid may have stopped after an address was removed but before
+        // requests moved off it. A request address that's still one of the
+        // active server's is left alone; nothing is checked over the network.
+        if let activeServer, let routed = defaults.string(forKey: SharedStorage.serverUrlKey),
+           savedAddress(routed, forServerID: activeServer.id) == nil {
+            defaults.set(route(for: activeServer), forKey: SharedStorage.serverUrlKey)
         }
         #endif
     }

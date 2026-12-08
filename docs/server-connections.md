@@ -223,7 +223,8 @@ The address is saved in the form that answered.
 Vivid checks it's the same server by the identity the server reports: Silo's `server_id` from `/api/v2/system/identity`, or the `Id` Emby and Jellyfin report from `/System/Info/Public`.
 That identity is learnt from the main address and saved with the server, and another device's copy never replaces it.
 Once it's known, an address is used only while it reports that same identity: one that reports a different identity, or none, is refused when it's added and never used afterwards, since it could be another device at the same local address on a different network.
-A Silo server too old to report an identity at any address is accepted once its health check answers.
+A Silo server too old to report an identity at any address is accepted once its main address answers its health check.
+Until a server's identity is known, a main address that doesn't answer proves nothing, so no other address is used or added: adding one then asks you to try again while the main address is reachable.
 Only addresses that answer can be added, so add a home network address while at home.
 
 Signing in works from any of a server's addresses.
@@ -239,23 +240,24 @@ At launch, when a saved profile on another server is opened or signed in to, and
 Launch and opening a profile wait at most three seconds for that; without an answer they go ahead with the address used last, and the check finishes in the background.
 Opening or signing in to a profile on the server already in use keeps the address in use while it answers, as below.
 After that Vivid keeps the address in use for as long as it answers.
-When a request can't reach the server, when the device moves to another kind of network (for example from Wi-Fi to cellular) or when Vivid returns from the background, it asks the address in use again, and only checks the others when it doesn't answer.
+When a request can't reach the server (for Emby and Jellyfin, a request to the address in use that gets no reply), when the device moves to another kind of network (for example from Wi-Fi to cellular) or when Vivid returns from the background, it asks the address in use again, and only checks the others when it doesn't answer.
 At launch and on returning from the background it also checks the other saved servers with more than one address, so their profile pictures and searches across profiles use an address that answers.
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
-Checks run one at a time, and one asked for while another runs follows straight after it.
+Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
 A server with only its main address is never checked, so it behaves exactly as before.
 
-Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links.
+Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
+Links saved under an address that has since been removed aren't moved and may not load.
 Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
 Top Shelf uses the address Vivid last used and doesn't check the others itself.
-A download that was already transferring keeps its original address until it's retried.
+A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.
 
 The list travels with the saved server inside each of its profiles' iCloud records, so it reaches every device with a profile on that server; a server with no saved profile doesn't sync.
 When two devices' lists differ, the one changed most recently wins.
 Signing in again, setting a server up again or receiving a copy without a list keeps the list a device already has.
-An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build to sync puts its list back, without changing the rest of that profile's iCloud copy.
+An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build that still has the list puts it back when it syncs, without changing the rest of that profile's iCloud copy.
 
 ### Silo household profiles
 

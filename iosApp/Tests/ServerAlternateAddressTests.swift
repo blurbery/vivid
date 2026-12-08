@@ -197,9 +197,11 @@ final class ServerAlternateAddressTests: XCTestCase {
         XCTAssertEqual(decision.record(.answered(remoteServerID: "other"), for: local), .wait)
         XCTAssertEqual(decision.record(.answered(remoteServerID: "abc"), for: main), .use(main))
 
+        // A main address that doesn't answer can't say which server counts,
+        // so an unknown server isn't moved to another address.
         var unknown = ServerRouteDecision(addresses: [main, local], current: nil, expectedRemoteID: nil)
         XCTAssertEqual(unknown.record(.answered(remoteServerID: "abc"), for: local), .wait)
-        XCTAssertEqual(unknown.record(.unreachable, for: main), .use(local))
+        XCTAssertEqual(unknown.record(.unreachable, for: main), .none)
     }
 
     func testAnAddressReportingNoIdentityIsRefusedOnceOneIsKnown() {
@@ -312,10 +314,11 @@ final class ServerAlternateAddressTests: XCTestCase {
 
         // A keep-current check is running, held at the main address.
         let running = Task { await coordinator.checkActiveServer(mode: .keepCurrent) }
-        while asked.all.isEmpty { await Task.yield() }
-        // Launch's check arrives meanwhile.
+        try await waitUntil { !asked.all.isEmpty }
+        // Launch's check arrives meanwhile and waits for it.
         let launch = Task { await coordinator.checkActiveServer(mode: .fastest) }
-        for _ in 0..<20 { await Task.yield() }
+        try await waitUntil { coordinator.checksWaiting == 1 }
+        XCTAssertEqual(asked.all, [main])
         gate.open()
         await running.value
         await launch.value
@@ -323,6 +326,7 @@ final class ServerAlternateAddressTests: XCTestCase {
         // The launch check ran after the first one, asking every address.
         XCTAssertEqual(asked.all.filter { $0 == main }.count, 2)
         XCTAssertTrue(asked.all.contains(local))
+        XCTAssertEqual(coordinator.checksWaiting, 0)
         XCTAssertEqual(registry.activeServerRoute, main)
     }
 
@@ -388,7 +392,166 @@ final class ServerAlternateAddressTests: XCTestCase {
         XCTAssertTrue(neverReported)
     }
 
+    func testAPasswordIsOnlySentToAnAddressAnsweringAsTheSameServer() async throws {
+        let local = self.local, vpn = self.vpn
+        var sentTo: [String] = []
+        // The address in use here now reaches another server; the next
+        // doesn't answer; the last is this server.
+        let (login, address) = try await ServerAddressSignIn.attempt(
+            order: [vpn, main, local],
+            mainAddress: main,
+            answersAsSameServer: { $0 == local },
+            signIn: { address -> String in
+                sentTo.append(address)
+                guard address == local else { throw URLError(.cannotConnectToHost) }
+                return "signed in"
+            }
+        )
+        XCTAssertEqual(login, "signed in")
+        XCTAssertEqual(address, local)
+        // The main address is the server's identity, so it's always tried;
+        // the address reaching another server never gets the password.
+        XCTAssertEqual(sentTo, [main, local])
+    }
+
+    func testAWrongPasswordEndsTheSignIn() async {
+        let local = self.local
+        var sentTo: [String] = []
+        do {
+            _ = try await ServerAddressSignIn.attempt(
+                order: [main, local], mainAddress: main, answersAsSameServer: { _ in true },
+                signIn: { address -> String in
+                    sentTo.append(address)
+                    throw HTTPError.http(statusCode: 401, body: nil)
+                }
+            )
+            XCTFail("A wrong password should end the sign-in")
+        } catch {}
+        XCTAssertEqual(sentTo, [main])
+    }
+
+    func testAnUnknownServerIsOnlyMatchedThroughItsMainAddress() async {
+        let local = self.local, main = self.main
+        let entry = ServerEntry(id: "s", url: main, fetchedName: nil, lastUsedAt: .distantPast)
+        let mainDown = makeCoordinator(makeRegistry().0) { address in
+            address == local ? .answered(remoteServerID: "abc") : .unreachable
+        }
+        let refused = await mainDown.answersAsSameServer(local, entry: entry)
+        XCTAssertFalse(refused)
+        let mainUp = makeCoordinator(makeRegistry().0) { address in
+            address == main ? .answered(remoteServerID: "abc") : .answered(remoteServerID: address == local ? "abc" : "other")
+        }
+        let same = await mainUp.answersAsSameServer(local, entry: entry)
+        let other = await mainUp.answersAsSameServer(vpn, entry: entry)
+        XCTAssertTrue(same)
+        XCTAssertFalse(other)
+    }
+
+    func testAnAlreadySavedFormDoesNotStopAnotherFromBeingAdded() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: ["http://media.local"], remoteServerID: "abc"))
+        let coordinator = makeCoordinator(registry) { address in
+            address == "https://media.local" ? .answered(remoteServerID: "abc") : .unreachable
+        }
+        let added = await coordinator.addAddress("media.local", toServerID: id)
+        XCTAssertEqual(added, .success("https://media.local"))
+        XCTAssertEqual(registry.entry(with: id)?.alternateURLs, ["http://media.local", "https://media.local"])
+    }
+
+    func testNothingIsAddedWhileAnUnknownServersMainAddressIsDown() async {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        let local = self.local
+        let coordinator = makeCoordinator(registry) { address in
+            address == local ? .answered(remoteServerID: "other") : .unreachable
+        }
+        let added = await coordinator.addAddress(local, toServerID: id)
+        XCTAssertEqual(added, .failure(.mainAddressUnreachable))
+        XCTAssertNil(registry.entry(with: id)?.alternateURLs)
+    }
+
+    func testAnIdentityLearntWhileAddingIsStillChecked() async {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
+        let main = self.main, local = self.local
+        let coordinator = ServerRouteCoordinator(registry: registry, probe: { address, _ in
+            if address == main { return .answered(remoteServerID: nil) }
+            // Another check learns the identity while this one is out.
+            await MainActor.run { registry.learnRemoteServerID("abc", forServerID: id) }
+            return address == local ? .answered(remoteServerID: "other") : .unreachable
+        }, addressesChanged: { _ in })
+        let added = await coordinator.addAddress(local, toServerID: id)
+        XCTAssertEqual(added, .failure(.differentServer))
+        XCTAssertNil(registry.entry(with: id)?.alternateURLs)
+    }
+
+    func testRebasingUsesTheMostSpecificAddress() throws {
+        let addresses = ["https://media.test", "https://media.test/proxy"]
+        let atRoute = try XCTUnwrap(URL(string: "https://media.test/proxy/poster.jpg"))
+        XCTAssertEqual(ServerRegistry.rebase(atRoute, from: addresses, onto: "https://media.test/proxy"), atRoute)
+        let atMain = try XCTUnwrap(URL(string: "https://media.test/poster.jpg"))
+        XCTAssertEqual(ServerRegistry.rebase(atMain, from: addresses, onto: "https://media.test/proxy").absoluteString,
+                       "https://media.test/proxy/poster.jpg")
+    }
+
+    func testEmbyLinksMoveBetweenTheirAPIBases() throws {
+        let url = try XCTUnwrap(URL(string: "https://a.example.test/emby/Videos/1/Subtitles/2/Stream.srt?api_key=k"))
+        let moved = ServerRegistry.rebase(url, serverID: "emby:x", from: ["https://a.example.test", "https://b.example.test/emby"],
+                                          onto: "https://b.example.test/emby")
+        XCTAssertEqual(moved.absoluteString, "https://b.example.test/emby/Videos/1/Subtitles/2/Stream.srt?api_key=k")
+        let back = ServerRegistry.rebase(moved, serverID: "emby:x", from: ["https://a.example.test", "https://b.example.test/emby"],
+                                         onto: "https://a.example.test")
+        XCTAssertEqual(back, url)
+    }
+
+    #if !os(tvOS)
+    func testARemovedRequestAddressIsRepairedAtLaunch() async throws {
+        let suiteName = "alternate-address-tests.shared.\(UUID().uuidString)"
+        let standardName = "alternate-address-tests.standard.\(UUID().uuidString)"
+        addTeardownBlock {
+            UserDefaults().removePersistentDomain(forName: suiteName)
+            UserDefaults().removePersistentDomain(forName: standardName)
+        }
+        let defaults = SharedDefaults(suite: UserDefaults(suiteName: suiteName)!, standard: UserDefaults(suiteName: standardName)!)
+        let service = "alternate-address-tests.\(UUID().uuidString)"
+        func load() -> ServerRegistry {
+            ServerRegistry(defaults: defaults, keychain: SharedKeychain(service: service, accessGroup: nil),
+                           launchPreferences: ProfileLaunchPreferences(defaults: defaults))
+        }
+        let registry = load()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local], remoteServerID: "abc"))
+        let switched = await registry.switchTo(serverId: id)
+        XCTAssertTrue(switched)
+        let moved = await registry.useAddress(local, forServerID: id)
+        XCTAssertTrue(moved)
+        // Saved without the address, then stopped before requests moved.
+        registry.setAlternateAddresses([], forServerID: id)
+        XCTAssertEqual(defaults.string(forKey: SharedStorage.serverUrlKey), local)
+
+        _ = load()
+        XCTAssertEqual(defaults.string(forKey: SharedStorage.serverUrlKey), main)
+    }
+    #endif
+
     // MARK: - Helpers
+
+    /// Waits for `condition`, failing after two seconds rather than hanging.
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = Date().addingTimeInterval(2)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail("Timed out waiting", file: file, line: line)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
 
     private final class AskedAddresses: @unchecked Sendable {
         private let lock = NSLock()
@@ -402,8 +565,11 @@ final class ServerAlternateAddressTests: XCTestCase {
         private let lock = NSLock()
         private var isOpen = false
         func open() { lock.withLock { isOpen = true } }
+        /// Gives up after five seconds, so a probe left waiting can't hang
+        /// the test.
         func wait() async {
-            while !lock.withLock({ isOpen }) {
+            let deadline = Date().addingTimeInterval(5)
+            while !lock.withLock({ isOpen }), Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }

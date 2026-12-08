@@ -218,6 +218,8 @@ struct TVCatalogGrid: View {
         let width: CGFloat
         let displayScale: CGFloat
         let posterURLs: [String?]
+        /// The address in use, so moving to another refreshes the window.
+        let route: String
     }
 
     private func artworkRange(columns: Int) -> Range<Int> {
@@ -239,7 +241,8 @@ struct TVCatalogGrid: View {
             fixedColumnCount: fixedColumnCount,
             width: availableWidth,
             displayScale: displayScale,
-            posterURLs: fixedColumnCount == nil ? [] : items[band].map(\.posterUrl)
+            posterURLs: fixedColumnCount == nil ? [] : items[band].map(\.posterUrl),
+            route: ServerRegistry.shared.activeServerRoute
         )
     }
 

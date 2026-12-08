@@ -20906,6 +20906,9 @@
     "Couldn’t reach that address. Check it and try again while the server is reachable there." : {
       "extractionState" : "manual"
     },
+    "Couldn’t reach the server’s main address to check that address is the same server. Try again while the main address is reachable." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t remove the PIN." : {
       "extractionState" : "manual",
       "localizations" : {

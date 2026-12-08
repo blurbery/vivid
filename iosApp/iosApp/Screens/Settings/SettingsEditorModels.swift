@@ -462,6 +462,8 @@ extension ServerRouteCoordinator.AddressChangeFailure {
         case .limitReached: String(localized: "A server can have up to five addresses.")
         case .unreachable: String(localized: "Couldn’t reach that address. Check it and try again while the server is reachable there.")
         case .differentServer: String(localized: "That address reaches a different server.")
+        case .mainAddressUnreachable:
+            String(localized: "Couldn’t reach the server’s main address to check that address is the same server. Try again while the main address is reachable.")
         case .notSaved: String(localized: "Couldn’t save the address. Please try again.")
         }
     }

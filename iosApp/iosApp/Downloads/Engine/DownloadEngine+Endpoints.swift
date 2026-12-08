@@ -43,7 +43,8 @@ extension VividAPI {
         var path = path
         if let url = URL(string: path), url.scheme != nil,
            let addresses = ServerRegistry.addresses(forServerID: auth.account.serverId), addresses.count > 1 {
-            let moved = ServerRegistry.rebase(url, from: addresses, onto: auth.account.serverURL)
+            let moved = ServerRegistry.rebase(url, serverID: auth.account.serverId, from: addresses,
+                                              onto: auth.account.serverURL)
             if moved != url { path = moved.absoluteString }
         }
         switch MediaServerProvider.forServerID(auth.account.serverId) {

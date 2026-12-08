@@ -667,10 +667,8 @@ final class TVSavedAccountStore {
     /// Signs in with a username and password. For a saved server with more
     /// than one address it starts at the address that answers here (or the
     /// one typed, when that's an extra address), and when an address can't
-    /// be reached it tries the server's others, each only once it answers
-    /// as this same server. A wrong password or any other answer from the
-    /// server ends it there; only failures that count as unreachable (no
-    /// connection, a timeout, or a proxy reporting the server down) move on.
+    /// be reached it tries the server's others. See
+    /// `ServerAddressSignIn.attempt` for which addresses get the password.
     private func signInTryingEachAddress(
         typed: String, saved: ServerEntry?, provider: MediaServerProvider, username: String, password: String
     ) async throws -> (VerifiedServerLogin, String) {
@@ -683,24 +681,17 @@ final class TVSavedAccountStore {
         let firstKey = ServerRegistry.comparisonKey(for: first)
         let order = [first] + (ServerRegistry.shared.entry(with: saved.id) ?? saved).addresses
             .filter { ServerRegistry.comparisonKey(for: $0) != firstKey }
-        var lastError: Error = HTTPError.serverUrlNotConfigured
-        for (index, address) in order.enumerated() {
-            try Task.checkCancellation()
-            // Before the password goes to another address, that address
-            // must answer as this same server: something else could be
-            // answering at a local name on another network.
-            if index > 0 {
+        return try await ServerAddressSignIn.attempt(
+            order: order,
+            mainAddress: saved.url,
+            answersAsSameServer: { address in
                 let latest = ServerRegistry.shared.entry(with: saved.id) ?? saved
-                guard await ServerRouteCoordinator.shared.answersAsSameServer(address, entry: latest) else { continue }
+                return await ServerRouteCoordinator.shared.answersAsSameServer(address, entry: latest)
+            },
+            signIn: { address in
+                try await .signIn(serverURL: address, provider: provider, username: username, password: password)
             }
-            do {
-                return (try await .signIn(serverURL: address, provider: provider, username: username, password: password), address)
-            } catch {
-                guard LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { throw error }
-                lastError = error
-            }
-        }
-        throw lastError
+        )
     }
 
     /// The name the server just gave wins over a saved one, so a renamed
@@ -1051,7 +1042,10 @@ final class TVSavedAccountStore {
         guard existingIndex != nil || canAddAccount else { return }
         let localID = existingIndex.map { accounts[$0].id } ?? envelope.account.id
         let localDate = modificationDates[localID] ?? .distantPast
-        guard envelope.updatedAt > localDate || existingIndex == nil else { return }
+        guard envelope.updatedAt > localDate || existingIndex == nil else {
+            adoptNewerAddresses(from: envelope.server)
+            return
+        }
 
         let remote = envelope.account
         let imported = TVSavedAccount(
@@ -1077,6 +1071,21 @@ final class TVSavedAccountStore {
         if localID == previousActiveID, imported.requiresLogin || envelope.session == nil {
             result.activeSessionInvalidated = true
         }
+    }
+
+    /// Takes iCloud's list of a server's addresses when it changed more
+    /// recently than this device's, even when the rest of the profile here
+    /// is newer and stays. Otherwise a list changed on another device would
+    /// never arrive once this device had uploaded its newer profile with it.
+    func adoptNewerAddresses(from server: ServerEntry) {
+        guard let local = ServerRegistry.shared.entry(with: server.id),
+              VividCloudAccountSync.hasNewerAddresses(server, than: local) else { return }
+        var updated = local
+        updated.alternateURLs = server.alternateURLs
+        updated.addressesUpdatedAt = server.addressesUpdatedAt
+        // Not marked as changed here: it came from iCloud, so there's
+        // nothing new to send back.
+        ServerRegistry.shared.addOrUpdate(updated)
     }
 
     /// Restores the active saved profile's session after a sync, unless it's

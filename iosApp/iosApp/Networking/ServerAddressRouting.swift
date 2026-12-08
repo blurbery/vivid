@@ -29,6 +29,16 @@ enum ServerAddressProbe {
                           delegateQueue: nil)
     }()
 
+    /// Emby and Jellyfin requests never follow a redirect, so their check
+    /// doesn't either: an address that only answers through one can't be
+    /// used, however the server it leads to answers.
+    private static let nativeSession = URLSession(configuration: session.configuration,
+                                                  delegate: JellyfinRedirectPolicy(), delegateQueue: nil)
+
+    /// The largest reply read. Every endpoint checked answers with a small
+    /// JSON object; anything bigger stops downloading once it passes this.
+    static let maximumReplyBytes = 64 * 1024
+
     private enum Reply {
         case object([String: Any])
         /// The host answered, but not with a JSON object.
@@ -59,7 +69,7 @@ enum ServerAddressProbe {
             // older than that endpoint still counts once it answers health.
             // Nothing answering at all ends the check at once.
             guard let base = URL(string: ServerRegistry.normalize(url: address)) else { return .unreachable }
-            let identity = await get(base.appendingSiloPath("/api/v2/system/identity"))
+            let identity = await get(base.appendingSiloPath("/api/v2/system/identity"), session: session)
             switch identity {
             case .transportFailure: return .unreachable
             case .object(let object):
@@ -67,11 +77,13 @@ enum ServerAddressProbe {
             case .other: break
             }
             guard !Task.isCancelled else { return .unreachable }
-            if case .object(let health) = await get(base.appendingSiloPath("/api/v1/health")), health["status"] != nil {
+            if case .object(let health) = await get(base.appendingSiloPath("/api/v1/health"), session: session),
+               health["status"] != nil {
                 return .answered(remoteServerID: nil)
             }
             guard !Task.isCancelled else { return .unreachable }
-            if case .object(let info) = await get(base.appendingSiloPath("/api/v2/system/info")), info["api_major"] is Int {
+            if case .object(let info) = await get(base.appendingSiloPath("/api/v2/system/info"), session: session),
+               info["api_major"] is Int {
                 return .answered(remoteServerID: nil)
             }
             return .unreachable
@@ -84,20 +96,37 @@ enum ServerAddressProbe {
             } else {
                 url = try? JellyfinConnection.url(serverURL: address, path: "/System/Info/Public")
             }
-            guard case .object(let info) = await get(url),
+            guard case .object(let info) = await get(url, session: nativeSession),
                   let id = info["Id"] as? String, info["Version"] is String else { return .unreachable }
             return .answered(remoteServerID: id.isEmpty ? nil : id)
         }
     }
 
-    private static func get(_ url: URL?) async -> Reply {
+    /// The status is checked before the body is read, and the body stops
+    /// downloading once it passes `maximumReplyBytes`.
+    private static func get(_ url: URL?, session: URLSession) async -> Reply {
         guard let url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .transportFailure }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await session.data(for: request) else { return .transportFailure }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .other }
+        guard let (bytes, response) = try? await session.bytes(for: request) else { return .transportFailure }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            bytes.task.cancel()
+            return .other
+        }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maximumReplyBytes {
+                    bytes.task.cancel()
+                    return .other
+                }
+            }
+        } catch {
+            return .other
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .other }
         return .object(object)
     }
 }
@@ -115,10 +144,13 @@ private extension URL {
 /// The identity to match is the saved one, or else the one the main address
 /// reports. While it's known, only an address reporting that same identity
 /// counts; one reporting none could be any server, such as another device at
-/// the same local address on a different network. Only a server that has
-/// never reported an identity (a Silo server older than that endpoint) is
-/// accepted on its answer alone. With a current address to keep, it's kept
-/// for as long as it answers; otherwise the first usable address wins.
+/// the same local address on a different network. Without a saved identity
+/// nothing is usable until the main address answers: only when it answers
+/// without one (a Silo server older than that endpoint) are the addresses
+/// accepted on their answer alone. A main address that doesn't answer
+/// proves nothing, so then no other address is used. With a current address
+/// to keep, it's kept for as long as it answers; otherwise the first usable
+/// address wins.
 struct ServerRouteDecision {
     enum Outcome: Equatable {
         case use(String)
@@ -153,8 +185,16 @@ struct ServerRouteDecision {
 
     func isUsable(_ address: String) -> Bool {
         guard case .answered(let id)? = answers.first(where: { $0.address == address })?.answer else { return false }
-        guard let required = requiredRemoteID else { return true }
-        return id == required
+        if let required = requiredRemoteID { return id == required }
+        return mainAnsweredWithoutIdentity
+    }
+
+    /// The main address answered and reported no identity: a server too old
+    /// to report one.
+    private var mainAnsweredWithoutIdentity: Bool {
+        guard let main = addresses.first,
+              case .answered(nil)? = answers.first(where: { $0.address == main })?.answer else { return false }
+        return true
     }
 
     private var pending: [String] { addresses.filter { address in !answers.contains { $0.address == address } } }
@@ -206,6 +246,8 @@ final class ServerRouteCoordinator {
     private let probe: @Sendable (String, MediaServerProvider) async -> ServerAddressAnswer
     private let addressesChanged: @MainActor (String) -> Void
     private var runningCheck: Task<Void, Never>?
+    /// Checks waiting for the running one to finish. Read by tests.
+    private(set) var checksWaiting = 0
     private var needsRecheck = false
     private var scheduledCheck: Task<Void, Never>?
     private var inactiveRefresh: Task<Void, Never>?
@@ -221,13 +263,26 @@ final class ServerRouteCoordinator {
 
     // MARK: - Choosing an address
 
-    /// Whether `address` answers as `entry`'s server: with the saved
-    /// identity when one is known, or at all for a server that has never
-    /// reported one. Used before credentials go to another of its addresses.
+    /// Whether `address` answers as `entry`'s server, by the same rule as
+    /// choosing an address: with the saved identity, or else the one the
+    /// main address reports now (which is then saved). Without either, only
+    /// a server whose main address answers without an identity counts.
+    /// Used before credentials go to one of its other addresses.
     func answersAsSameServer(_ address: String, entry: ServerEntry) async -> Bool {
-        let answer = await probe(address, MediaServerProvider.forServerID(entry.id))
-        guard case .answered(let reported) = answer else { return false }
-        guard let expected = entry.remoteServerID else { return true }
+        let provider = MediaServerProvider.forServerID(entry.id)
+        var expected = entry.remoteServerID
+        let isMain = ServerRegistry.comparisonKey(for: address) == ServerRegistry.comparisonKey(for: entry.url)
+        if expected == nil, !isMain {
+            switch await probe(entry.url, provider) {
+            case .unreachable: return false
+            case .answered(let id?):
+                registry.learnRemoteServerID(id, forServerID: entry.id)
+                expected = id
+            case .answered(nil): break
+            }
+        }
+        guard case .answered(let reported) = await probe(address, provider) else { return false }
+        guard let expected else { return true }
         return reported == expected
     }
 
@@ -289,7 +344,9 @@ final class ServerRouteCoordinator {
         // running check clears `runningCheck` itself before it ends, so a
         // waiter never finds a finished check still marked as running.
         while let running = runningCheck {
+            checksWaiting += 1
             await running.value
+            checksWaiting -= 1
         }
         let check = Task {
             await self.performActiveServerCheck(mode: mode)
@@ -342,6 +399,40 @@ final class ServerRouteCoordinator {
         }
     }
 
+    /// An Emby or Jellyfin request to `serverURL` failed without a reply.
+    /// When that's where the active server's requests go, the address in use
+    /// is asked again, as for a failed Silo request. Unlike Silo's, these
+    /// failures don't mark the server unreachable, and while a check already
+    /// runs nothing more is queued, so an outage doesn't keep one coming.
+    nonisolated static func nativeRequestFailed(_ error: Error, serverURL: String) {
+        guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
+              LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { return }
+        let key = ServerRegistry.comparisonKey(for: serverURL)
+        Task { @MainActor in
+            let coordinator = ServerRouteCoordinator.shared
+            guard let routed = coordinator.registry.activeServerRoutingAddress,
+                  ServerRegistry.comparisonKey(for: routed) == key,
+                  coordinator.scheduledCheck == nil else { return }
+            coordinator.scheduleActiveServerCheck()
+        }
+    }
+
+    /// Asks `id`'s address in use again and, when it doesn't answer, moves
+    /// to another that answers as the same server. Returns the address to
+    /// use afterwards. For a request that just failed outside the usual
+    /// request path, which never reports reachability.
+    func recoverRoute(forServerID id: String) async -> String? {
+        guard let entry = registry.entry(with: id) else { return nil }
+        guard entry.addresses.count > 1, ConnectionMonitor.shared.isDeviceOnline else { return registry.route(for: entry) }
+        if id == registry.activeServerId {
+            await checkActiveServer(mode: .keepCurrent)
+        } else if let chosen = await chooseAddress(for: entry, current: registry.route(for: entry)),
+                  registry.activeServerId != id {
+            await registry.useAddress(chosen, forServerID: id)
+        }
+        return registry.route(forServerID: id)
+    }
+
     /// Before signing in to or opening a saved server, chooses the address
     /// that answers first, so the sign-in and the first requests go there.
     /// A server that isn't active only has its choice saved; the active one
@@ -354,8 +445,14 @@ final class ServerRouteCoordinator {
             return
         }
         guard ConnectionMonitor.shared.isDeviceOnline else { return }
+        let startRoute = registry.route(for: entry)
         let check = Task {
-            if let chosen = await self.chooseAddress(for: entry, current: nil), self.registry.activeServerId != id {
+            guard let chosen = await self.chooseAddress(for: entry, current: nil) else { return }
+            if self.registry.activeServerId != id {
+                await self.registry.useAddress(chosen, forServerID: id)
+            } else if self.registry.activeServerRoute == startRoute, chosen != startRoute {
+                // The profile opened before the answer came. Requests move
+                // over unless something else has moved them meanwhile.
                 await self.registry.useAddress(chosen, forServerID: id)
             }
         }
@@ -414,6 +511,7 @@ final class ServerRouteCoordinator {
         case limitReached
         case unreachable
         case differentServer
+        case mainAddressUnreachable
         case notSaved
     }
 
@@ -432,23 +530,37 @@ final class ServerRouteCoordinator {
         case .failure: return .failure(.invalid)
         }
         guard !candidates.isEmpty else { return .failure(.invalid) }
-        let candidateKeys = candidates.map(ServerRegistry.comparisonKey(for:))
+        // A form already saved, here or for another server, is skipped; the
+        // others are still tried.
         let ownKeys = Set(entry.addresses.map(ServerRegistry.comparisonKey(for:)))
-        if candidateKeys.contains(where: ownKeys.contains) { return .failure(.alreadyAdded) }
         let otherKeys = Set(registry.entries.filter { $0.id != id }.flatMap(\.addresses).map(ServerRegistry.comparisonKey(for:)))
-        if candidateKeys.contains(where: otherKeys.contains) { return .failure(.otherServer) }
+        let eligible = candidates.filter {
+            let key = ServerRegistry.comparisonKey(for: $0)
+            return !ownKeys.contains(key) && !otherKeys.contains(key)
+        }
+        guard !eligible.isEmpty else {
+            let keys = candidates.map(ServerRegistry.comparisonKey(for:))
+            return .failure(keys.contains(where: ownKeys.contains) ? .alreadyAdded : .otherServer)
+        }
 
         // The identity to match: the saved one, or what the main address
-        // reports now. Without either, the server has never reported one.
+        // reports now. A main address that doesn't answer can't confirm
+        // which server an address reaches, so nothing is added; one that
+        // answers without an identity is a server too old to report one.
         var expectedID = entry.remoteServerID
         var learnedID: String?
-        if expectedID == nil, case .answered(let id?) = await probe(entry.url, provider) {
-            expectedID = id
-            learnedID = id
+        if expectedID == nil {
+            switch await probe(entry.url, provider) {
+            case .unreachable: return .failure(.mainAddressUnreachable)
+            case .answered(let id?):
+                expectedID = id
+                learnedID = id
+            case .answered(nil): break
+            }
         }
         guard !Task.isCancelled else { return .failure(.unreachable) }
         var sawDifferentServer = false
-        for candidate in candidates {
+        for candidate in eligible {
             guard !Task.isCancelled else { return .failure(.unreachable) }
             guard case .answered(let reported) = await probe(candidate, provider) else { continue }
             if let expectedID, reported != expectedID {
@@ -456,8 +568,13 @@ final class ServerRouteCoordinator {
                 continue
             }
             guard !Task.isCancelled else { return .failure(.unreachable) }
-            // Read again: the list may have changed while checking.
+            // Read again: the list, or the identity, may have changed while
+            // checking.
             guard let latest = registry.entry(with: id) else { return .failure(.notSaved) }
+            if let saved = latest.remoteServerID, reported != saved {
+                sawDifferentServer = true
+                continue
+            }
             guard latest.addresses.count <= ServerRegistry.maximumAlternateAddresses else { return .failure(.limitReached) }
             guard registry.setAlternateAddresses((latest.alternateURLs ?? []) + [candidate], remoteServerID: learnedID,
                                                  forServerID: id) else { return .failure(.notSaved) }
@@ -489,6 +606,41 @@ final class ServerRouteCoordinator {
             await registry.useAddress(chosen, forServerID: id)
         }
         return true
+    }
+}
+
+/// A password sign-in tried at each of a saved server's addresses in turn.
+@MainActor
+enum ServerAddressSignIn {
+    /// Signs in at the first address in `order` that takes it. Any address
+    /// other than the main one gets the password only once it answers as
+    /// the same server. Only failures that count as unreachable (no
+    /// connection, a timeout, or a proxy reporting the server down) move on
+    /// to the next address; a wrong password or any other reply ends it.
+    static func attempt<Login>(
+        order: [String],
+        mainAddress: String,
+        answersAsSameServer: (String) async -> Bool,
+        signIn: (String) async throws -> Login
+    ) async throws -> (Login, String) {
+        let mainKey = ServerRegistry.comparisonKey(for: mainAddress)
+        var lastError: Error = HTTPError.serverUrlNotConfigured
+        for address in order {
+            try Task.checkCancellation()
+            // Something else could be answering at a local name on another
+            // network, so the password waits until the address proves it's
+            // this server.
+            if ServerRegistry.comparisonKey(for: address) != mainKey {
+                guard await answersAsSameServer(address) else { continue }
+            }
+            do {
+                return (try await signIn(address), address)
+            } catch {
+                guard LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { throw error }
+                lastError = error
+            }
+        }
+        throw lastError
     }
 }
 

@@ -18,6 +18,12 @@ struct TVSpotlightBackdropImage: View {
     @State private var subject: CGRect?
     @Environment(\.displayScale) private var displayScale
 
+    /// Read in `body`, so moving to another of the server's addresses
+    /// restarts the artwork load.
+    private var artworkBase: URL? {
+        MediaServerProvider.active == .silo ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let image {
@@ -31,10 +37,8 @@ struct TVSpotlightBackdropImage: View {
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
-        .task(id: "\(url)#\(size)#\(displayScale)") {
-            let base = MediaServerProvider.active == .silo
-                ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
-            guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: base) else {
+        .task(id: "\(url)#\(size)#\(displayScale)#\(artworkBase?.absoluteString ?? "")") {
+            guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: artworkBase) else {
                 onReady()
                 return
             }

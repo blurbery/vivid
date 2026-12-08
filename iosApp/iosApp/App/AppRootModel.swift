@@ -124,6 +124,7 @@ final class AppRootModel {
         }
 
         var hasToken = false
+        let checkedServerID = registry.activeServerId
         if !needsProviderSetup, let serverId = registry.activeServerId, !serverId.isEmpty {
             do {
                 // A server switch during the read makes the answer useless.
@@ -152,6 +153,13 @@ final class AppRootModel {
         if hasToken, !needsProviderSetup {
             await ServerRouteCoordinator.shared.checkActiveServerBeforeContinuing()
             ServerRouteCoordinator.shared.refreshInactiveServers()
+            // iCloud may have switched servers during that wait, so the
+            // token answer no longer fits. Start again for the new one.
+            guard registry.activeServerId == checkedServerID else {
+                isStartupCheckRunning = false
+                if !Task.isCancelled { startupAttempt += 1 }
+                return
+            }
         }
 
         let target: AppRouter.AuthState

@@ -52,6 +52,12 @@ final class AuthService: @unchecked Sendable {
         let url = ServerRegistry.normalize(url: address)
         let saved = registry.savedServer(atAddress: url, provider: provider)
         do {
+            // A saved extra address is that server only while it answers as
+            // it; otherwise it's treated as unreachable and the others tried.
+            if let saved, ServerRegistry.comparisonKey(for: url) != ServerRegistry.comparisonKey(for: saved.url),
+               !(await ServerRouteCoordinator.shared.answersAsSameServer(url, entry: saved)) {
+                throw URLError(.cannotConnectToHost)
+            }
             return try await probeServer(at: url, provider: provider, savedID: saved?.id)
         } catch where saved != nil && LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable {
             let typedKey = ServerRegistry.comparisonKey(for: url)
@@ -92,12 +98,15 @@ final class AuthService: @unchecked Sendable {
            ServerRegistry.comparisonKey(for: saved.url) != ServerRegistry.comparisonKey(for: server.url) {
             // It answered at one of a saved server's extra addresses: that
             // server is used, at that address, and keeps its main address.
-            registry.updateFetchedName(for: saved.id, fetchedName: server.fetchedName)
-            guard await registry.useAddress(server.url, forServerID: saved.id) else { throw ServerRegistryError.persistenceFailed }
+            guard registry.updateFetchedName(for: saved.id, fetchedName: server.fetchedName) else {
+                throw ServerRegistryError.persistenceFailed
+            }
         } else {
             let entry = ServerEntry(id: server.id, url: server.url, fetchedName: server.fetchedName, lastUsedAt: Date())
             guard registry.addOrUpdate(entry) != nil else { throw ServerRegistryError.persistenceFailed }
         }
+        // Requests go where the server answered, main address or extra.
+        guard await registry.useAddress(server.url, forServerID: server.id) else { throw ServerRegistryError.persistenceFailed }
         if provider != .silo || registry.activeServerId != server.id {
             guard await registry.switchTo(serverId: server.id) else { throw ServerRegistryError.persistenceFailed }
         }
