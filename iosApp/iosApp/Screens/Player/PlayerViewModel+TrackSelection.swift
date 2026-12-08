@@ -212,8 +212,9 @@ extension PlayerViewModel {
     /// stopped partway through reading it out of the media file, or didn't
     /// answer) is forgotten, so its row is offered again and picking it
     /// fetches it again. Subtitles go off meanwhile, with a notice when it
-    /// was the one showing. Nothing fetches it again by itself: Auto has
-    /// already answered for this load.
+    /// was the one showing. Nothing fetches it again by itself until the
+    /// viewer picks it or Auto runs again (an audio switch or a Subtitles
+    /// settings change).
     ///
     /// Only files fetched when chosen are handled. Emby and Jellyfin files,
     /// a download's files and OpenSubtitles files are added with the load

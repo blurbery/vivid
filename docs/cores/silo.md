@@ -64,7 +64,7 @@ A track fetched this way can't be the second subtitle, and authored ASS fonts ar
 Silo reads the track out of the media file on request and can answer `503` with `Retry-After` while it's busy, which Vivid waits out once; a file that still can't be fetched turns subtitles off with a notice and can be chosen again.
 Embedded bitmap tracks (PGS, VobSub and DVB) aren't listed on those plans: Silo serves PGS only as a `.sup` file, which Vivid can't draw from a file, and the others only by burning them into a transcode, which Vivid doesn't ask for.
 A bitmap track picked while the stored file plays is therefore dropped when playback moves to one of those plans.
-This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, physical devices and Apple TV hardware haven't been checked.
+This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
 Server appearance settings, live subtitle translation and skip markers do not supply the player’s subtitle or chapter inventory.
 Phone-assisted Apple TV setup and its Bonjour discovery are removed, and so is the QR sign-in screen: every platform uses the username/password form.
 Manual account login and the TV remote-playback receiver remain distinct active paths.
