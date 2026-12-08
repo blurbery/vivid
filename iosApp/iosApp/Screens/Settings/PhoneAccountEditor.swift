@@ -345,7 +345,7 @@ extension PhoneSavedProfilesScreen {
                     await finishCodeSignIn(service, url: url, username: login.username, embyConnect: login)
                 }
             case .siloDeviceSignIn:
-                codeSignIn.startSiloDeviceSignIn(serverURL: url) { login in
+                codeSignIn.startSiloDeviceSignIn(serverURL: requestURL) { login in
                     let message = await finishCodeSignIn(service, url: url, username: login.user.username, siloDeviceSignIn: login)
                     return message.map { .failed(message: $0, sessionKept: store.keeps(login)) } ?? .signedIn
                 }

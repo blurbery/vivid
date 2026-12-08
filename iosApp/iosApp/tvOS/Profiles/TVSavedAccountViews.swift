@@ -447,7 +447,7 @@ struct TVSavedAccountEditor: View {
                 return success ? nil : store.error ?? fallback
             }
         case .siloDeviceSignIn:
-            codeSignIn.startSiloDeviceSignIn(serverURL: address) { login in
+            codeSignIn.startSiloDeviceSignIn(serverURL: requestAddress) { login in
                 let success = await store.authenticate(id: accountID, serverURL: address, username: login.user.username, password: "",
                                                        router: router, provider: .silo, siloDeviceSignIn: login)
                 return success ? .signedIn : .failed(message: store.error ?? fallback, sessionKept: store.keeps(login))
