@@ -427,6 +427,7 @@ Reset Playback Settings and account Sign Out are centred.
 Auto-Skip Intros & Recaps and Auto-Skip Credits explicitly describe automatic skipping.
 
 The mobile Home tab bar ignores keyboard insets from the player; search and settings utility pages retain keyboard avoidance.
+On the iPhone Duo the Search page itself doesn't move for the keyboard, and the pages inside it make room for it instead; see [iPhone Duo](#iphone-duo).
 
 Subtitles contains embedded-track language, backup language and behaviour preferences, the Show Subtitles on Skip Back switch, plus an appearance preview.
 The backup language is used when full subtitles would play but the title has none in the main language.
