@@ -179,7 +179,7 @@ The tests cover major/minor/patch rules, ordinary commit messages, empty ranges,
 They validate release tooling, not the Apple app.
 For app changes, report relevant builds, tests, device checks and gaps under the contribution policy; blurbery controls publishing and merge decisions.
 
-Dependencies are pinned in `package-lock.json` and need Node.js 24.10 or later (the workflow uses 24.15.0); the Node tools do not become app dependencies; Dependabot proposes updates to them once a month.
+Dependencies are pinned in `package-lock.json` and need Node.js 26.13 or later (the workflows use 26.14.0); the Node tools do not become app dependencies; Dependabot proposes updates to them once a month.
 The `VIVID_GIT_NOREPLY_EMAIL` repository variable must hold `blurbery`'s GitHub noreply address.
 The workflow uses its scoped `GITHUB_TOKEN` and does not publish an npm package or comment on issues/PRs.
 

@@ -60,7 +60,7 @@ Use a running server for the provider being checked: Silo, Emby or Jellyfin.
 Keep each provider's integration checks separate and consult its core guide for supported features and device-verification gaps.
 Generated media fixtures cover focused engine checks without a server.
 
-The release tooling in `package.json` needs Node.js 24.10 or later; its checks are listed under [release validation](docs/release/versioning.md#validation).
+The release tooling in `package.json` needs Node.js 26.13 or later; its checks are listed under [release validation](docs/release/versioning.md#validation).
 The action pin check (`scripts/ci/check-action-pins.py`) parses workflows with the `ruby` command, which GitHub's runners include; to run it locally, have `ruby` on your `PATH`.
 
 ## Pull requests and repository control
