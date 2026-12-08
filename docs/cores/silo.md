@@ -45,7 +45,8 @@ Item-level markers from other editions and realtime marker updates do not overri
 See [marker timing](../playback/architecture.md#introdb-marker-timing).
 No Silo server configuration is changed by that client behaviour.
 
-Vivid reads chapters and embedded subtitle tracks from the opened media.
+On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
+Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.
 Silo's external subtitle files (text files the playback plan lists with `source: external` and a sidecar URL) appear as player rows and in the detail-page subtitle menus.
 Vivid fetches one only when it's chosen, with the account's bearer sent only to the API origin, and renders it locally; the choice is never sent to Silo, so it can't change the server's plan, and replacement loads of the same file re-apply it on the device.

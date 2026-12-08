@@ -315,7 +315,7 @@ The wobble honours Reduce Motion.
 Quality, Audio, Subtitles, Song and Chapters each have a separate round glass button above the playback bar and open scrollable anchored popovers.
 An open popover pins the controls, and the mobile presentation host stays mounted during buffering and quality reloads.
 Quality changes use the existing position-preserving reload path.
-Chapters and subtitles come from the media; chapter ticks are absent from the timeline.
+Chapters and subtitles come from the media, except on Silo HLS streams and remuxes, where the file's embedded text subtitles come from Silo's files for them; chapter ticks are absent from the timeline.
 Rotate, Lock, PiP and AirPlay remain separate round buttons.
 The AirPlay button shows for a server video playing on Lucid's own route; it's hidden for downloads, for Silo servers without the native v2 API and while Picture in Picture is active.
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).

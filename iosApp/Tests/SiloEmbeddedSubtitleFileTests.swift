@@ -324,6 +324,30 @@ final class SiloEmbeddedSubtitleFileTests: XCTestCase {
         }
     }
 
+    /// A replacement load that fails after clearing its Silo files leaves
+    /// the carried pick unapplied. A route advance then reads the intent
+    /// again and must get that pick back, not Off.
+    func testCarriedPickSurvivesAReplacementLoadThatFailed() async throws {
+        let silo = try prepared(delivery: PlaybackProtocolV3.PlanDelivery.transcodeHLS).protocolV3
+        try await withPlayer { model in
+            model.activePreparedProtocolV3 = silo
+            model.hasExplicitSubtitleChoice = true
+            // What the failed load left: the old row still selected, its
+            // file maps cleared, and the carried stream index unapplied.
+            model.selectedSubtitleId = sidecarID(2)
+            model.pendingSubtitleFfIndex = 3
+            XCTAssertEqual(model.resolvedSubtitleTrackIndexForResume(), 3)
+            // Or the selection already cleared by the failed load's inventory.
+            model.selectedSubtitleId = nil
+            XCTAssertFalse(model.hasDisabledServerSubtitlesForResume)
+            XCTAssertEqual(model.resolvedSubtitleTrackIndexForResume(), 3)
+            // An explicit Off replaces it.
+            model.pendingSubtitleFfIndex = -1
+            XCTAssertTrue(model.hasDisabledServerSubtitlesForResume)
+            XCTAssertEqual(model.resolvedSubtitleTrackIndexForResume(), -1)
+        }
+    }
+
     func testStreamIndexFindsItsRow() async throws {
         try await withPlayer { model in
             offerTranscode(model)

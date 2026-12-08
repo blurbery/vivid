@@ -624,7 +624,8 @@ The receiver's session asks for formats it can play: HLS with H.264 (up to 1080p
 The server will often transcode or remux: Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p, while HDR10 and HLG HEVC can be copied on Jellyfin and Silo.
 Emby's receiver profile uses MPEG-TS HLS with H.264 only, so HEVC reaches an Emby receiver only as a direct MP4, M4V or MOV file.
 Jellyfin and Emby text subtitles become WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; Silo's receiver subtitles are burned in only.
-Sidecar files, OpenSubtitles downloads and other subtitles only the phone has don't reach the receiver.
+Sidecar files, Silo's stored files, OpenSubtitles downloads and other subtitles only the phone has don't reach the receiver.
+An embedded track picked as one of Silo's files is asked of Silo for the receiver by its stream index, as any embedded track is.
 Progress and stop reports continue against the receiver's session, and returning to Lucid starts a normal session through the existing reload path.
 
 A receiver can't send Vivid's request headers, so its stream address carries its own credential.

@@ -856,6 +856,10 @@ extension PlayerViewModel {
             if activePreparedProtocolV3 == nil {
                 return SubtitleTrackIdSpace.sidecarIndex(from: selectedSubtitleId)
             }
+            // A Silo replacement load that failed after clearing its files
+            // left the carried pick unapplied, so that pick is still the
+            // intent. An explicit Off has already returned above.
+            if let carried = Self.unappliedSubtitlePick(pendingSubtitleFfIndex) { return carried }
             // Silo sidecars are re-applied locally once the new session lists
             // its files; embedded subtitles stay off until then.
             return -1
@@ -865,10 +869,23 @@ extension PlayerViewModel {
            let ffIndex = selected.ffIndex {
             return ffIndex
         }
+        // The same on Silo when the failed load had already cleared the
+        // selection: nothing playing replaces the carried pick.
+        if selectedSubtitleId == nil, activePreparedProtocolV3 != nil,
+           let carried = Self.unappliedSubtitlePick(pendingSubtitleFfIndex) {
+            return carried
+        }
         if !subtitleTracks.isEmpty || lastLoadRequest?.preferredSubtitleTrackIndex == -1 {
             return -1
         }
         return lastLoadRequest?.preferredSubtitleTrackIndex
+    }
+
+    /// A held embedded subtitle pick no load has applied yet, or nil when
+    /// there's none (nil) or it's Off (-1).
+    static func unappliedSubtitlePick(_ pending: Int?) -> Int? {
+        guard let pending, pending >= 0 else { return nil }
+        return pending
     }
 
     /// The subtitle a Silo replan asks for: always none, because Vivid picks
