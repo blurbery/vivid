@@ -841,7 +841,24 @@ actor PlaybackSessionBridge {
         let operation = operation
             ?? Self.replanOperation(forClassification: classification, serverFeatures: attempt.serverFeatures)
         let stamp = attempt.stamp
-        if attempt.attemptCount >= Self.planAttemptLimit {
+        // A plan that failed on a proxy origin may be sound while the proxy
+        // isn't (unreachable from this device, or a URL Vivid won't use).
+        // Silo answers `sourceRefused` on such a plan with the same plan
+        // through its own origin, so the first failure of each proxy plan
+        // asks for that, leaving its key out of the excluded set. A second
+        // failure of the same key is an ordinary one. An output route change
+        // restarts the ladder even as `failure_recovery`, so it never retries.
+        let retriesOnAPIOrigin = operation == PlaybackProtocolV3.ReplanOperation.failureRecovery
+            && classification != "output_route_changed"
+            && Self.retriesProxyPlanOnAPIOrigin(
+                streamURL: attempt.plan.stream.url,
+                negotiatedAuthorizedMediaOrigins: attempt.negotiatedAuthorizedMediaOrigins,
+                classification: classification,
+                alreadyRetried: attempt.proxyOriginRetriedPlanKeys.contains(attempt.planAttemptKey)
+            )
+        // The same-plan retry costs no attempt, so the limit doesn't stop it;
+        // an answer with another plan is held to the limit below.
+        if attempt.attemptCount >= Self.planAttemptLimit, !retriesOnAPIOrigin {
             throw await endReplan(
                 attempt,
                 sessionId: liveSessionId,
@@ -869,20 +886,6 @@ actor PlaybackSessionBridge {
         // failure rules out every plan key tried so far, and a seek re-anchor
         // stays on the current plan.
         let restartsLadder = intentOperations.contains(operation) || outputChanged
-        // A plan that failed on a proxy origin may be sound while the proxy
-        // isn't (unreachable from this device, or a URL Vivid won't use).
-        // Silo answers `sourceRefused` on such a plan with the same plan
-        // through its own origin, so the first failure of each proxy plan
-        // asks for that, leaving its key out of the excluded set. A second
-        // failure of the same key is an ordinary one.
-        let retriesOnAPIOrigin = operation == PlaybackProtocolV3.ReplanOperation.failureRecovery
-            && !restartsLadder
-            && Self.retriesProxyPlanOnAPIOrigin(
-                streamURL: attempt.plan.stream.url,
-                negotiatedAuthorizedMediaOrigins: attempt.negotiatedAuthorizedMediaOrigins,
-                classification: classification,
-                alreadyRetried: attempt.proxyOriginRetriedPlanKeys.contains(attempt.planAttemptKey)
-            )
         let failedKey = attempt.planAttemptKey
         let excludedKeys = Self.excludedPlanKeys(
             tried: attempt.triedPlanKeys,
@@ -1087,8 +1090,22 @@ actor PlaybackSessionBridge {
             // then deserves its retry again.
             if Self.isAbsoluteHTTPStreamURL(nextPlan.stream.url) {
                 attempt.proxyOriginRetriedPlanKeys.remove(nextKey)
+                // Its first frame now comes from the proxy, so it says
+                // nothing against the proxy.
+                attempt.apiOriginRetryPlanKey = nil
             }
         } else {
+            if retriesOnAPIOrigin, nextKey != failedKey, attempt.attemptCount >= Self.planAttemptLimit {
+                // Only the same plan was free; another one is a new rung.
+                throw await endReplan(
+                    attempt,
+                    sessionId: liveSessionId,
+                    retiring: nextSessionId,
+                    retireReason: "attempt_limit_reached",
+                    reason: "attempt_limit_reached",
+                    message: "Playback recovery exhausted the protocol V3 route ladder."
+                )
+            }
             let ladder = Self.ladderAfterReplan(
                 excluded: excludedKeys,
                 failedKey: failedKey,
