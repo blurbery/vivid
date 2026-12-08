@@ -2083,12 +2083,18 @@ extension HTTPClient {
     /// has no access token, or its server answered that it doesn't speak
     /// v2; a discovery probe that gets no answer throws instead. `quietStatuses`
     /// are logged as expected rather than as errors.
+    ///
+    /// `refreshesSession` is for a route the server has already said it
+    /// serves, called because the person asked for it (such as a media
+    /// request search): its 401 then renews the session once, as an ordinary
+    /// request's does, and is sent again.
     func optionalSiloV2Request(
         method: String,
         path: String,
         query: [String: String] = [:],
         body: Data? = nil,
-        quietStatuses: Set<Int> = []
+        quietStatuses: Set<Int> = [],
+        refreshesSession: Bool = false
     ) async throws -> OptionalSiloV2Response? {
         guard path.hasPrefix("/api/v2/") else { throw HTTPError.invalidURL(path) }
         let dispatchRevision = try captureRequestDispatchRevision()
@@ -2124,6 +2130,9 @@ extension HTTPClient {
            let current = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: auth),
            current.accessToken != nil, current.accessToken != auth.accessToken {
             (data, response) = try await perform(request: try signed(current), dispatchRevision: dispatchRevision, reportReachability: false)
+        } else if response.statusCode == 401, refreshesSession,
+                  let renewed = await refreshTokens(expected: auth, dispatchRevision: dispatchRevision) {
+            (data, response) = try await perform(request: try signed(renewed), dispatchRevision: dispatchRevision, reportReachability: false)
         }
         try ensureSuccess(data, response, method: method, quietStatuses: quietStatuses)
         return OptionalSiloV2Response(data: data, serverURL: serverURL)

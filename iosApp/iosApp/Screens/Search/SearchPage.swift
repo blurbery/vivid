@@ -9,7 +9,6 @@ struct SearchView: View {
 
     @State private var model = SearchViewModel()
     @State private var requests = RequestSearchSectionViewModel()
-    @State private var seerr = TVSeerrConnectionStore.shared
     @State private var otherProfileSettings = OtherProfileSearchSettings.shared
     @State private var recents = RecentSearches.shared
     @State private var savedAccounts = TVSavedAccountStore.shared
@@ -43,7 +42,7 @@ struct SearchView: View {
                 updateRequests()
                 Task { await model.mediaTypeDidChange() }
             }
-            .onChange(of: seerr.identity) {
+            .onChange(of: MediaRequestsSource.identity) {
                 updateRequests()
             }
             .onChange(of: otherProfileSettings.isEnabled) {
@@ -218,7 +217,7 @@ struct SearchView: View {
                 }
                 content
                 otherProfileRows
-                if seerr.isConfigured {
+                if MediaRequestsSource.isAvailable {
                     RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
                 }
             }
@@ -407,7 +406,7 @@ struct SearchView: View {
                     .focusSection()
                 content
                 otherProfileRows
-                if seerr.isConfigured {
+                if MediaRequestsSource.isAvailable {
                     RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
                 }
             }

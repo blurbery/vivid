@@ -1,7 +1,7 @@
 import Foundation
 
-// Media request models, shared by Silo's `/api/v1/requests` feature probe and
-// the Seerr connection. This file must compile on its own with Foundation
+// Media request models, shared by Silo's own requests (`/api/v2/requests`)
+// and the Seerr connection. This file must compile on its own with Foundation
 // (`scripts/ci/check-seerr-client.sh` builds it next to the Seerr client).
 
 /// A string enum that reads any value it doesn't know as `unknown`, so a
@@ -69,9 +69,17 @@ enum RequestAvailability: String, Codable, Hashable, RequestWireEnum {
 
 // MARK: - Feature status
 
-/// `GET /api/v1/requests/status`.
-struct RequestsFeatureStatus: Codable {
+/// `GET /api/v2/requests/status`, for the signed-in account and profile.
+struct SiloRequestsStatus: Decodable {
     let requestsEnabled: Bool
+    /// False when this account or profile may not request, for example a
+    /// blocked user.
+    let allowed: Bool
+    /// `available`, `disabled`, `not_configured` or `unsupported`.
+    let state: String
+
+    /// Requests are on, set up on the server and allowed for this viewer.
+    var isUsable: Bool { requestsEnabled && allowed && state == "available" }
 }
 
 // MARK: - Results
