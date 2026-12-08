@@ -251,7 +251,7 @@ A server with only its main address is never checked, so it behaves exactly as b
 
 Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
 Artwork and subtitle links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
-Deleting a profile on Apple TV removes all of its cached artwork, whichever address it came from.
+Deleting a Silo profile on Apple TV removes all of its cached artwork, whichever address it came from.
 Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
 Top Shelf uses the address Vivid last used and doesn't check the others itself.
 A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.
