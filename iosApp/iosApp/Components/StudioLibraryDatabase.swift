@@ -6,8 +6,8 @@ import SQLite3
 ///
 /// A library can run to hundreds of thousands of titles, and holding every
 /// one in memory took about 8.6 KB each: enough on a large library for tvOS
-/// to close the app partway through the read. Here each page of titles goes
-/// straight to disk as it arrives, memory holds only what a query returns,
+/// to close the app partway through the read. Here each page of titles is
+/// added to the database as it arrives, memory holds only what a query returns,
 /// and the progress saved with the pages lets a read cut short carry on
 /// where it stopped instead of starting again.
 ///
@@ -139,8 +139,9 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     func close() {
         lock.lock()
         defer { lock.unlock() }
-        // A failed write has already ended its batch, so this commits only
-        // pages that were saved.
+        // A page undone on its own leaves its batch open with the pages saved
+        // before it, and a page that couldn't be has already dropped the batch,
+        // so this commits only pages that were saved.
         if connection != nil { try? commitBatch() }
         for statement in statements.values { sqlite3_finalize(statement) }
         statements = [:]
