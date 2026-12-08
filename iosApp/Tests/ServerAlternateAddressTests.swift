@@ -584,6 +584,44 @@ final class ServerAlternateAddressTests: XCTestCase {
         XCTAssertEqual(registry.rebasedOntoRoute(queued, serverID: id, checkingOtherServers: false), queued)
     }
 
+    func testAnEncodedEmbyBaseCountsAsEmby() throws {
+        let url = try XCTUnwrap(URL(string: "https://a.example.test/%65mby/Items/1/Images/Primary"))
+        let moved = ServerRegistry.rebase(url, serverID: "emby:x", from: ["https://a.example.test/%65mby", "https://b.example.test"],
+                                          onto: "https://b.example.test")
+        XCTAssertEqual(moved.absoluteString, "https://b.example.test/emby/Items/1/Images/Primary")
+    }
+
+    func testCachedArtworkIsFoundAtEveryAddress() throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local, vpn], remoteServerID: "abc"))
+        let saved = try XCTUnwrap(URL(string: main + "/Items/1/Images/Primary"))
+        let variants = Set(registry.addressVariants(of: saved).map(\.absoluteString))
+        XCTAssertEqual(variants, Set([main, local, vpn].map { $0 + "/Items/1/Images/Primary" }))
+        let elsewhere = try XCTUnwrap(URL(string: "https://cdn.example.test/poster.jpg"))
+        XCTAssertEqual(registry.addressVariants(of: elsewhere), [elsewhere])
+    }
+
+    func testALateAnswerDoesNotUndoANewerMove() async throws {
+        let (registry, _) = makeRegistry()
+        let id = ServerRegistry.serverId(for: main)
+        registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
+                                         alternateURLs: [local, vpn], remoteServerID: "abc"))
+        let switched = await registry.switchTo(serverId: id)
+        XCTAssertTrue(switched)
+        // Another check moved requests to the VPN address first.
+        let movedFirst = await registry.useAddress(vpn, forServerID: id)
+        XCTAssertTrue(movedFirst)
+        // The late answer was for a move away from the main address.
+        let late = await registry.useAddress(local, forServerID: id, replacing: main)
+        XCTAssertFalse(late)
+        XCTAssertEqual(registry.activeServerRoute, vpn)
+        let current = await registry.useAddress(local, forServerID: id, replacing: vpn)
+        XCTAssertTrue(current)
+        XCTAssertEqual(registry.activeServerRoute, local)
+    }
+
     // MARK: - Helpers
 
     /// Waits for `condition`, failing after two seconds rather than hanging.

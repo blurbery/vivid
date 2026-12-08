@@ -48,6 +48,7 @@ enum PosterImageCache {
         let budget = decodedBudget
         VividImagePipeline.shared = VividImagePipeline(costLimit: budget.cost, countLimit: budget.count)
         VividImageRequest.rebasedURL = { ServerRegistry.rebasedOntoRoute($0) }
+        VividImageRequest.addressVariants = { ServerRegistry.addressVariants(of: $0) }
         _ = memoryWarningObserver
     }
 

@@ -452,8 +452,9 @@ final class ServerRouteCoordinator {
                 await self.registry.useAddress(chosen, forServerID: id)
             } else if self.registry.activeServerRoute == startRoute, chosen != startRoute {
                 // The profile opened before the answer came. Requests move
-                // over unless something else has moved them meanwhile.
-                await self.registry.useAddress(chosen, forServerID: id)
+                // over unless something else has moved them meanwhile,
+                // checked again inside the transition.
+                await self.registry.useAddress(chosen, forServerID: id, replacing: startRoute)
             }
         }
         await Self.waitAtMost(Self.waitBeforeContinuing, for: check)

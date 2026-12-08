@@ -52,6 +52,10 @@ struct VividImageRequest: Hashable, Sendable {
     /// without the server list, so it keeps links as they are.
     nonisolated(unsafe) static var rebasedURL: (URL) -> URL = { $0 }
 
+    /// A link as it reads at each of its server's addresses, for removing
+    /// what was cached while any of them was in use. Set with `rebasedURL`.
+    nonisolated(unsafe) static var addressVariants: (URL) -> Set<URL> = { [$0] }
+
     init(url: URL, priority: Priority = .normal, cacheScope: String = VividCacheScope.artwork) {
         self.init(exactURL: Self.rebasedURL(url), priority: priority, cacheScope: cacheScope)
     }
@@ -388,9 +392,9 @@ final class VividImagePipeline: @unchecked Sendable {
     // MARK: Clearing
 
     func removeCachedArtwork(for urls: Set<URL>, scope: String = VividCacheScope.artwork) async {
-        // Both as given, which is how they were stored while that address
-        // was in use, and moved onto the address in use now.
-        let urls = urls.union(urls.map(VividImageRequest.rebasedURL))
+        // At every address of the server, since each was stored under the
+        // address in use when it was fetched.
+        let urls = urls.reduce(into: Set<URL>()) { $0.formUnion(VividImageRequest.addressVariants($1)) }
         cache.removeAll(caches: .memory)
         await flights.cancel(urls: urls, scope: scope)
         await dataFlights.cancel(urls: urls, scope: scope)

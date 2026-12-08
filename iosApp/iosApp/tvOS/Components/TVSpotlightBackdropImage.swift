@@ -37,7 +37,7 @@ struct TVSpotlightBackdropImage: View {
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
-        .task(id: "\(url)#\(size)#\(displayScale)#\(artworkBase?.absoluteString ?? "")") {
+        .task(id: "\(url)#\(size)#\(displayScale)#\(ServerRegistry.shared.activeServerRoute)") {
             guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: artworkBase) else {
                 onReady()
                 return

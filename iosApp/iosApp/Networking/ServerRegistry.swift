@@ -679,6 +679,26 @@ final class ServerRegistry {
         shared.rebasedOntoRoute(url, serverID: serverID ?? activeServerIDSnapshot, checkingOtherServers: serverID == nil)
     }
 
+    /// `url` as it reads at each address of the saved server it belongs to,
+    /// including addresses removed since launch, itself included. For
+    /// removing everything cached for a link, whichever address was in use
+    /// when it was fetched. Safe off the main actor.
+    static func addressVariants(of url: URL) -> Set<URL> {
+        shared.addressVariants(of: url)
+    }
+
+    func addressVariants(of url: URL) -> Set<URL> {
+        var best: (id: String, addresses: [String], length: Int)?
+        for (id, current) in addressesSnapshot.readAll() {
+            let addresses = current + addressesSnapshot.readFormer(id)
+            guard let length = Self.matchedBase(url, among: Self.requestBases(addresses, serverID: id))?.basePath.count,
+                  length > (best?.length ?? -1) else { continue }
+            best = (id, addresses, length)
+        }
+        guard let best, best.addresses.count > 1 else { return [url] }
+        return Set([url] + best.addresses.map { Self.rebase(url, serverID: best.id, from: best.addresses, onto: $0) })
+    }
+
     /// `rebasedOntoRoute(_:serverID:)` for this registry. Addresses removed
     /// since launch still count as the server's, so what was queued while
     /// one was in use still moves.
@@ -711,8 +731,11 @@ final class ServerRegistry {
         return addresses.map { address in
             let normalized = normalize(url: address)
             guard var components = URLComponents(string: normalized) else { return normalized }
+            // Decided on the decoded path, as `EmbyConnection.url` decides
+            // it, so `/%65mby` counts as `/emby` too.
+            let decoded = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard decoded.split(separator: "/").last?.lowercased() != "emby" else { return normalized }
             let path = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard path.split(separator: "/").last?.lowercased() != "emby" else { return normalized }
             components.percentEncodedPath = "/" + (path.isEmpty ? "emby" : path + "/emby")
             return components.string ?? normalized
         }
@@ -788,9 +811,17 @@ final class ServerRegistry {
     /// caches stay, because it's the same server. False when the address
     /// isn't the server's, the server stopped being active meanwhile or the
     /// transition couldn't be taken.
+    ///
+    /// With `replacing`, the change only happens while requests still go to
+    /// that address, checked again inside the transition, so a later answer
+    /// never undoes a move made meanwhile.
     @discardableResult
-    func useAddress(_ address: String, forServerID id: String) async -> Bool {
+    func useAddress(_ address: String, forServerID id: String, replacing expected: String? = nil) async -> Bool {
         guard let match = savedAddress(address, forServerID: id) else { return false }
+        let stillExpected = { [self] in
+            expected.map { Self.comparisonKey(for: $0) == Self.comparisonKey(for: self.route(forServerID: id) ?? "") } ?? true
+        }
+        guard stillExpected() else { return false }
         guard id == activeServerId else {
             storeRoute(match, for: id)
             return true
@@ -801,14 +832,14 @@ final class ServerRegistry {
         }
         guard let lease = await HTTPClient.shared.beginIdentityTransition() else { return false }
         // Checked again after waiting for the lease.
-        guard id == activeServerId, savedAddress(match, forServerID: id) == match else {
+        guard id == activeServerId, savedAddress(match, forServerID: id) == match, stillExpected() else {
             await HTTPClient.shared.endIdentityTransition(lease)
             return false
         }
         await HTTPClient.shared.cancelInFlightRequests()
         // And again after cancelling: another device may have removed the
-        // address meanwhile.
-        guard id == activeServerId, savedAddress(match, forServerID: id) == match else {
+        // address, or another check moved requests, meanwhile.
+        guard id == activeServerId, savedAddress(match, forServerID: id) == match, stillExpected() else {
             await HTTPClient.shared.endIdentityTransition(lease)
             return false
         }
