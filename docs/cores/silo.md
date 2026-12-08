@@ -58,7 +58,7 @@ The requests go to the user's own Silo server only.
 
 An approved session that Vivid then can't save, for example because the approval came from a different Silo account, isn't kept: Vivid asks the server to sign it out.
 If Sign In or Update Login saved it to the card but couldn't make it the active session, the card first gets its earlier session back, or loses the saved session if it had none.
-If that fails too, the card keeps the new session: it asks to sign in again once the sign-out has gone through, and otherwise goes on using it when chosen.
+If that fails too, the new session may stay saved on the card, and choosing a signed-in card that isn't the active one may then use it if the sign-out didn't go through.
 When an account switch is holding requests back at that moment, Vivid asks again in the background once requests go out, up to five tries in all, then gives up.
 Signing out is best effort: if the server can't be reached, the session stays valid on the server until it reaches the server's session lifetime (`auth.refresh_token_expiry`, 30 days by default).
 If the connection drops on the one poll that collects the session, the next poll finds the code already used, and Vivid says the approval was lost and offers a new code.
