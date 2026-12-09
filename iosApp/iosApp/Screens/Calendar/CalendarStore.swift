@@ -74,7 +74,7 @@ final class CalendarStore {
     /// Enough series for a busy Continue Watching and Watchlist.
     nonisolated static let maxSeries = 60
     /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
-    /// they leave at least 20 places for the other sources, as Home's two
+    /// they leave at least 20 places for the Watchlist, as Home's two
     /// 20-item rows did.
     nonisolated static let maxWatchingSeries = 40
     /// Keeps a daily show from flooding the list.

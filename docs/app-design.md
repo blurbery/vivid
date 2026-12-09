@@ -229,7 +229,7 @@ A streaming release with no set time keeps its listed day, and a series TVmaze d
 Ended series are skipped, a show in two libraries is listed once, and each series shows at most six episodes.
 On Emby and Jellyfin, the Calendar asks the server for up to 50 episodes in progress and 200 in Next Up itself, whether or not Home shows those rows, because Home loads only 20 of each.
 Next Up is ordered with the most recently added episode first, so a finished show whose new season has reached the server is found even when the server lists it far down Next Up.
-Up to 40 of these series are kept, leaving at least 20 of the Calendar's 60 places for its other sources.
+Up to 40 of these series are kept, leaving at least 20 of the Calendar's 60 places for the Watchlist.
 Silo's Continue Watching and Next Up come from Home.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
