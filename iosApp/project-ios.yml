@@ -1,12 +1,12 @@
 include: project-common.yml
 
 packages:
-  # Lucid Engine 0.1.0: the commit of tag v0.1.0 of Vivid's own package,
+  # Lucid Engine 0.2.0: the commit of tag v0.2.0 of Vivid's own package,
   # every library built from upstream source by Vivid's pipeline in engine/.
   # Its README and NOTICE list what the release contains.
   LucidEngine:
     url: https://github.com/blurbery/lucid-engine
-    revision: 53ebeac793f251df987a8d80b997e7fe8064d1b7
+    revision: ea151e923d70afd25b72785e4191c562d6b6430b
 
 targets:
   Vivid:
@@ -38,6 +38,9 @@ targets:
       base:
         PRODUCT_NAME: Vivid
         SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/CShims/VividStillC $(SRCROOT)/CShims/VividAudioClipC"
+        # Embeds VDC.framework (Silo direct connections) through the
+        # "Embed Silo direct engine (not linked)" phase below.
+        SILO_DIRECT_ENGINE: "YES"
         INFOPLIST_FILE: iosApp/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -53,10 +56,9 @@ targets:
     postBuildScripts:
       # Copies and signs Silo's direct-connection engine (VDC.framework from
       # Lucid Engine's SiloDirect product) into Frameworks without linking it;
-      # the app loads it on demand. It does nothing when the build has no such
-      # framework, which is the case until the package product is added to
-      # the dependencies below with `link: false` and `embed: false` and the
-      # target sets `SILO_DIRECT_ENGINE: YES`. The
+      # the app loads it on demand. The product is a dependency below with
+      # `link: false` and `embed: false`, and `SILO_DIRECT_ENGINE: YES` above
+      # turns this phase on; without that setting it embeds nothing. The
       # input orders this phase after the package has produced the framework.
       - name: Embed Silo direct engine (not linked)
         script: '"$SRCROOT/../scripts/xcode/embed-silo-direct-engine.sh"'
@@ -75,6 +77,13 @@ targets:
     dependencies:
       - package: LucidEngine
         product: LucidEngine
+      # Silo's direct-connection engine, a Go library: never linked, so its
+      # runtime doesn't start at launch, and embedded by the build phase above
+      # rather than by Xcode. scripts/ci/check-silo-direct.sh enforces both.
+      - package: LucidEngine
+        product: SiloDirect
+        link: false
+        embed: false
       - target: VividDownloadsActivity
         embed: true
 

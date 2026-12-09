@@ -55,7 +55,7 @@ Lucid Engine provides iOS and tvOS playback; the server cores are responsibility
 | [Player bridge specification](playback/player-bridge-spec.md) | The behaviour Vivid's Swift bridge between the adapter and libmpv must have, and its tests and device checks |
 | [Lucid Engine patch specification](playback/lucid-engine-patch-spec.md) | Vivid's engine patches (audio output, video output, decoder, Dolby Vision, libass and the other libraries), their tests and device checks |
 | [Silo server core](cores/silo.md) | Current Silo connection and its boundary with the player |
-| [Silo direct engine](cores/silo-direct-engine.md) | VDC, the engine for a Silo server's direct connections, which the pipeline builds and no released package carries yet: how it is loaded, its C API, status and event JSON, and error codes |
+| [Silo direct engine](cores/silo-direct-engine.md) | VDC, the engine for a Silo server's direct connections, which the pipeline builds and both apps embed from Lucid Engine 0.2.0: how it is loaded, its C API, status and event JSON, and error codes |
 | [Emby server core](cores/emby.md) | Emby implementation, provider boundaries and verification gaps |
 | [Jellyfin server core](cores/jellyfin.md) | Native connection and current verification limits |
 

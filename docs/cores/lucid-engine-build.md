@@ -8,7 +8,7 @@
 Vivid's own build pipeline for Lucid Engine's media libraries. It builds every library the engine links, from libmpv and FFmpeg down to FreeType and MoltenVK, from their upstream sources with Vivid's patch series, and checks every result against the recorded configuration of today's binaries. Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
 
 > [!IMPORTANT]
-> The app links these builds: both platform specs pin release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) of the Swift package, which serves them, every library built from its upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)). The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and on pull requests that do. Upstream mpv has no `avfoundation` video output. Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`). They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.
+> The app links these builds: both platform specs pin release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) of the Swift package, which serves them, every library built from its upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)). The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and on pull requests that do. Upstream mpv has no `avfoundation` video output. Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`). They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.
 
 ## What it builds
 
@@ -299,7 +299,7 @@ This section covers how it is pinned, built, checked and tested.
 > [!IMPORTANT]
 > `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
 > A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
-> No released package contains it, so no build of Vivid carries it yet.
+> Release `0.2.0` of the package is the first that contains it, and both apps embed it from that release without linking it.
 
 ### Source
 
@@ -406,7 +406,7 @@ To update the recorded file after a build with another Xcode, look at the symbol
 The provenance summary says whether the two are the same and lists the differences per slice.
 
 The recorded file was written from a build with Xcode 27.2.
-The workflow builds with Xcode 26.6, and no build with that version had been compared with the file when this was written.
+The workflow builds with Xcode 26.6, and in run 48240217850 every slice built with that version imported exactly the symbols the file records.
 
 ### Tests
 
@@ -497,7 +497,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library except 
 | Slices | arm64 plus arm64e (tvOS device) and x86_64 (simulators); also Catalyst, macOS and visionOS | arm64 only, iOS and tvOS | Vivid links only arm64 on iPhone, iPad and Apple TV |
 | mpv licence | `-Dgpl=true` | `-Dgpl=false` | Decided: LGPL-2.1-or-later libmpv |
 | mpv options | `-Dmoltenvk=enabled -Dvo-avfoundation=enabled` | `-Dvo-avfoundation=enabled` only | `moltenvk` exists only with a third-party mpv patch, and upstream meson rejects it; `vo-avfoundation` comes from Vivid's own patch `0025` |
-| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libbluray and libplacebo can still `dlopen` their own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its script options (`scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). It takes effect in the next engine release; release `0.1.0`, which the app pins, still has the loader, and the app keeps it unused with `config=no` and `load-scripts=no` |
+| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libbluray and libplacebo can still `dlopen` their own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its script options (`scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0`, which the app pins, is the first built this way; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
 | mpv features | include `cplugins`, `gpl`, `moltenvk` and `vo-avfoundation` | without `cplugins`, `gpl` and `moltenvk`; `libdl` stays | Follows from the rows above. mpv's meson reports `libdl` whenever it finds the `dl` dependency, which is part of Apple's libSystem, and has no option to turn it off; with `cplugins` off nothing in mpv's own code calls `dlopen` |
 | FFmpeg licence | `--enable-gpl --enable-version3` (GPL version 3 or later) | neither (LGPL version 2.1 or later) | Decided |
 | FFmpeg TLS | OpenSSL 3.3.5 | Secure Transport, with the patch above | Decided |
@@ -607,6 +607,18 @@ After publishing, download two assets back with `gh release download` and compar
 
 Release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) was published this way from run 38458337996 at `fcb6782`: package commit `53ebeac`, tag `v0.1.0`, 31 assets. `Libmpv` and `MoltenVK` downloaded back matched `SHA256SUMS` and `Package.swift`, and a consumer resolved version 0.1.0 at `53ebeac` and all 22 binary targets with their checksums.
 
+Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) was published this way on 9 December 2026 from run 48240217850 (a push to `main`, `macos-26`, Xcode 26.6) at `29b96e7`, the merge of pull request #365, with every job green: package commit `ea151e9`, tag `v0.2.0`, 42 assets.
+The source tag `lucid-engine-0.2.0-source` in `blurbery/vivid` marks that commit.
+The tool staged 34 of the assets: the 23 zips, `SHA256SUMS`, and the provenance reports of the four slices and of the Silo direct engine.
+The other eight are corresponding-source assets: the FFmpeg, mpv, FriBidi, libplacebo, libbluray and uchardet source archives, copied byte for byte from release `0.1.0`, `source-lucid-engine-0.2.0-pipeline.tar.gz` and `SOURCE-SHA256SUMS`.
+It is the first release with the `SiloDirect` product: `VDC` 1.0.0, built with Go 1.27.4, whose `VDC.xcframework.zip` has SHA-256 `5e31d87034cdfff26f91f556c1793c8f5c18801eda64c7270bc2a85530d81154`.
+The media libraries are the versions of release `0.1.0`, and 21 of the 22 media zips are byte-identical to that release's.
+`Libmpv` (SHA-256 `2073f2a14cbfc6f7c2a0c346f5e60d5660286319eb8c7a1391a5fab952ec781e`) differs only because mpv is now built with `-Dcplugins=disabled`: on all four slices exactly four archive members differ.
+`options_options.c.o` no longer has the `script`, `script-opt`, `script-opts`, `script-opts-append`, `scripts`, `scripts-append` and `load-scripts` options, and `player_scripting.c.o` no longer has the C plugin loader (`mp_scripting_cplugin` and its `dlopen` and `dlsym` use).
+`player_command.c.o` and `player_main.c.o` hold identical machine code; only their embedded configuration and feature-list strings changed.
+`VDC`, `Libmpv`, `MoltenVK` and the pipeline source archive downloaded back matched `SHA256SUMS` and `SOURCE-SHA256SUMS`, and a consumer that depends on both products resolved version 0.2.0 at `ea151e9` and all 23 binary targets with their checksums.
+Before publishing, an iOS simulator build of the app against a local copy of the same package embedded `VDC.framework` unlinked, and the complete iOS simulator suite passed against it: 2,360 tests, 4 skipped, with one hang in `KeyframeStillReaderTests` (a URL stub test that uses no engine code) that passed 10 times out of 10 when run again.
+
 ## Provenance and checks
 
 `lucid.py build-silodirect` writes its own report for `VDC`: the toolchain (Go, Xcode, clang), the SHA-256 of `go.mod`, `go.sum` and `vdc.h`, a digest of `engine/silodirect`, the Go modules the build links (from `go list -deps`, with each replacement), each slice's SDK, size, SHA-256 and whether its second build matched, and every check of [Checks](#checks).
@@ -693,10 +705,22 @@ Run 38458337996 (`macos-26`, Xcode 26.6) at `fcb6782`, with the libass cache-pre
 | libass host tests | 82 scenarios through the five builds, 10,062 frames each; 10,862 scenario checks and 4 of 4 test checks |
 | Packaging | 22 xcframework zips (the 21 frameworks and MoltenVK), identical when packaged twice |
 
+Run 48240217850 (`macos-26`, Xcode 26.6) at `29b96e7`, the run release `0.2.0` was published from, also passed every job.
+It packaged 23 zips, those 22 and `VDC.xcframework.zip`, identical when packaged twice; the Silo direct engine's results are below.
+
 ### Silo direct engine results
 
-No CI run has built `VDC` yet.
-These are local results on an Apple silicon Mac with Xcode 27.2, not the pinned 26.6, from the branch that adds `VDC` on top of `e7da888`, as of its review fixes:
+CI builds and tests `VDC` in the Silo direct engine job.
+In run 48240217850 (`macos-26`, Xcode 26.6) at `29b96e7`, the run release `0.2.0` was published from, the job and the packaging job passed:
+
+| Step | Result |
+| --- | --- |
+| `pipeline_tests.py` | 37 tests, all passed |
+| `lucid.py test-silodirect` | 64 of 64 checks, 51 of them end-to-end checks |
+| `lucid.py build-silodirect` | 102 of 102 checks; all four slices byte-identical when built twice; every slice imported exactly the recorded symbols; the device libraries are 12,285,200 bytes and the simulator ones 12,435,392 |
+| Packaging | `VDC.xcframework.zip` (SHA-256 `5e31d87034cdfff26f91f556c1793c8f5c18801eda64c7270bc2a85530d81154`) beside the 22 others, identical when packaged twice |
+
+These are the earlier local results on an Apple silicon Mac with Xcode 27.2, not the pinned 26.6, from the branch that adds `VDC` on top of `e7da888`, as of its review fixes:
 
 | Step | Result |
 | --- | --- |
@@ -726,12 +750,15 @@ Its binary linked neither `VDC` nor `SiloDirect` and held no `vdc_*` symbol; `VD
 Run on iPhone and Apple TV 4K simulators (iOS and tvOS 27.2), it called libmpv through `LucidEngine`, found no `VDC` image in the process before `dlopen`, loaded it, found all twelve functions and no test hook, and got `"build":"release"` and `"protocol_revisions":["1"]` from `vdc_version`.
 The device builds were not run on a device.
 
+Before release `0.2.0` was published, Vivid itself was built for the iOS simulator against a local copy of the package.
+`VDC.framework` was embedded and ad hoc signed, with its privacy manifest, and `scripts/ci/check-silo-direct.sh --app` found 27 binaries, none linking it.
+The app bundle's file list otherwise matched a build against release `0.1.0`.
+
 ## Still to do
 
-- `VDC` in CI: the first run of the Silo direct engine job, with Xcode 26.6, which also settles whether the recorded imports hold for that linker.
-- `VDC` on a device, against a real Silo server and through a real NAT, and the signed embedding in Vivid with an App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons.
+- `VDC` on a device, against a real Silo server and through a real NAT, and a signed archive of Vivid with the framework and its App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons and the `_execve` import.
   None of these has been done.
 
-- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`). All are in the series and pass the host tests, and the app links them through release `0.1.0`, but none has been checked on a device yet.
+- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`). All are in the series and pass the host tests, and the app links them through release `0.2.0`, but none has been checked on a device yet.
 - An end-to-end host test of mpv patch `0040`: a host libmpv needs host builds of libplacebo and libass (with FreeType, FriBidi and HarfBuzz). The pipeline builds all of them from source for iOS and tvOS, and `test-libass` builds libass, FreeType, FriBidi and HarfBuzz for the runner, but a runner build of libplacebo and libmpv is not written yet.
 - The libass series on a device: subtitle playback with signs, boxed lines and fallback fonts, checking that the video output stops re-rendering unchanged subtitles.

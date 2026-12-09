@@ -9,7 +9,7 @@ It extends [`lucid-engine-build-facts.md`](lucid-engine-build-facts.md), section
 > [!NOTE]
 > **Status, 14 October 2026:** all eleven libraries are now built from these upstream sources by Vivid's own pipeline (`experiment/lucid-engine-libs`), and the interim assets of 1.2 are no longer downloaded.
 > How each is built, and what still differs from today's binaries, is in [Lucid Engine build](lucid-engine-build.md#dependencies).
-> Release `0.1.0` of `blurbery/lucid-engine` serves those builds, and the app pins it.
+> Release `0.1.0` of `blurbery/lucid-engine` was the first to serve those builds, and the app now pins release `0.2.0`.
 > The facts below are unchanged: they describe the interim binaries ("today's binaries" below), which `lucid.py check` compares the new builds with.
 
 ## 0. Evidence and conventions

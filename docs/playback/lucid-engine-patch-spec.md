@@ -512,7 +512,7 @@ Notes:
   The pipeline compiles with a minimum OS of 14.0, although Vivid itself requires iOS 18 and tvOS 26. Every API newer than 14.0 therefore needs an availability check; 7.2 says what happens below the floors this document relies on.
 - **mpv meson options** (from `engine/config/mpv-meson.txt`, in alphabetical order): `-Daudiounit=enabled`, `-Davfoundation=enabled`, `-Dcplayer=false`, `-Dcplugins=disabled`, `-Dgl=enabled`, `-Dgpl=false`, `-Diconv=enabled`, `-Dios-gl=enabled`, `-Djavascript=disabled`, `-Djpeg=disabled`, `-Dlibbluray=enabled`, `-Dlibmpv=true`, `-Dlua=disabled`, `-Dplain-gl=enabled`, `-Drubberband=disabled`, `-Dswift-build=disabled`, `-Duchardet=enabled`, `-Dvapoursynth=disabled`, `-Dvideotoolbox-gl=disabled`, `-Dvideotoolbox-pl=enabled`, `-Dvulkan=enabled`, `-Dzimg=disabled`.
   `cocoa` and `coreaudio` are left to auto-detection.
-  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them.
+  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them, and release `0.2.0`, which the app pins, was built with it.
   The VO patch adds the meson option `vo-avfoundation`, and the build configuration then adds `-Dvo-avfoundation=enabled` (8.4).
 - **Feature truth in the shipped slices**, checked by the pipeline's feature list (`engine/config/expected-mpv-features.txt`):
   - `HAVE_COREAUDIO` is false: there is no `coreaudio` feature and no `audio_out_coreaudio` symbol.
@@ -2392,12 +2392,12 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.1.0` of `blurbery/lucid-engine`, which serves all 21 frameworks and MoltenVK's library.
+> **Status:** the app pins release `0.2.0` of `blurbery/lucid-engine`, which serves all 21 frameworks and MoltenVK's library.
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The requirements below are kept as written.
 
 - The pipeline's packaging job already publishes `<Name>.xcframework.zip` for each of the 21 frameworks and for MoltenVK's library (13.5) with a `SHA256SUMS` file (also the SwiftPM checksums) and each slice's provenance report; artefacts are kept for 3 days.
-- The Swift package that serves these builds is `blurbery/lucid-engine`, and Vivid's app links its release `0.1.0` (13.5).
+- The Swift package that serves these builds is `blurbery/lucid-engine`, and Vivid's app links its release `0.2.0` (13.5).
   It must serve every framework the pipeline builds, all 21 and MoltenVK's library, `Libass` and `Libdav1d` included.
   If the install script is kept rather than retired, it must be updated for the pipeline's slice names and artefacts, install the same set, and its `verify` must check each installed binary against `SHA256SUMS` and the provenance reports.
 - `scripts/release/use-patched-libmpv.sh` today expects the old artefact (`mpv-<platform>-audio-driver`, slices `ios-arm64` and `tvos-arm64_arm64e`) and searches the 30 newest successful runs of the old workflow.
@@ -2410,7 +2410,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app now links them through release `0.1.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.2.0`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -3203,7 +3203,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed: the app pins release `0.1.0` of `blurbery/lucid-engine`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.2.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -3812,7 +3812,7 @@ Device check 46 decides.
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.1.0`.
+  Vivid's app pins its release `0.2.0`.
 
 ### 13.6 Names
 

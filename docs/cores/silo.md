@@ -151,14 +151,14 @@ Turning it off stops the engine, withdraws this device's enrolment and leaves ev
 The switch is kept on the device and never synced through iCloud.
 
 > [!IMPORTANT]
-> The engine is not in a released build yet.
-> It comes from Lucid Engine's `SiloDirect` product, a framework named `VDC.framework`, which the pinned package does not publish yet, so the project specs carry only the build phase that embeds it.
-> A build without the framework has no engine: Vivid then sends no direct-connection request at all and plays exactly as before.
-> It also records nothing about direct connections, in the recent-events trail or in any report.
+> The engine is in builds of Vivid from the change that moved the app to Lucid Engine release `0.2.0`.
+> It comes from that release's `SiloDirect` product, a framework named `VDC.framework`; `0.2.0` is the first package release that publishes it.
+> It is turned on in three places: the package pin in both project specs and `Package.resolved` is at that release, the `Vivid` and `VividTV` targets depend on the `SiloDirect` product of the `LucidEngine` package with `link: false` and `embed: false`, and both targets set `SILO_DIRECT_ENGINE: YES` in their settings.
+> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift code names the framework at build time, because Vivid looks for it in its bundle at run time.
+> `THIRD_PARTY_NOTICES.md` and the in-app licences list the engine's components.
 >
-> Turning it on takes a Lucid Engine release that publishes `SiloDirect`, then one app change: move the package pin in both project specs and `Package.resolved` to that release, and add the `SiloDirect` product of the `LucidEngine` package to the `Vivid` and `VividTV` targets' dependencies with `link: false` and `embed: false`, and set `SILO_DIRECT_ENGINE: YES` in both targets' settings.
-> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift change is needed, because Vivid looks for the framework in its bundle at run time.
-> The same change adds the engine's components to `THIRD_PARTY_NOTICES.md` and the in-app licences.
+> A build without the framework, such as any build from before that change, has no engine: Vivid then sends no direct-connection request at all and plays exactly as before.
+> It also records nothing about direct connections, in the recent-events trail or in any report.
 
 ### When Vivid uses it
 
@@ -327,7 +327,8 @@ A failed start is read from `vdc_last_start_error` with the failed session's own
 The request, eligibility, enrolment, renewal, fallback, URL and redaction rules are covered by unit tests on the iOS and tvOS simulators, with a fake server and a fake engine.
 Vivid's reading of the engine's JSON is tested against the engine's own recorded output, kept under `iosApp/Tests/Fixtures/SiloDirect/`.
 A test build of the engine has been driven through Vivid's own loader in both simulators against the engine's stand-in server.
-Not yet verified: a real Silo server with direct connections on, real NAT traversal, a signed build with the framework embedded, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
+An iOS simulator build of Vivid against a local copy of the Lucid Engine `0.2.0` package, made before that release was published, had `VDC.framework` embedded and ad hoc signed with its privacy manifest, and `scripts/ci/check-silo-direct.sh --app` found 27 binaries, none linking it.
+Not yet verified: a real Silo server with direct connections on, real NAT traversal, any physical device, a signed build with the framework embedded, App Store Connect's acceptance of the framework's privacy manifest and its `_execve` import, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
 
 ## Current implementation
 
@@ -397,7 +398,7 @@ See [server connections](../server-connections.md) for the eight-account limit a
 
 A Silo server can serve media to a signed-in device straight over UDP, and asks a native client to run an engine for it.
 The Lucid Engine pipeline builds that engine as `VDC`, a separate framework that an app embeds without linking and loads on demand.
-No released Lucid Engine package contains it, so no build of Vivid carries it yet.
+Release `0.2.0` of the Lucid Engine package is the first that contains it, and both apps embed it from that release ([Direct connections](#direct-connections)).
 The [Silo direct engine guide](silo-direct-engine.md) documents its C API, status, events and error codes for the app side.
 
 [Documentation](../README.md)

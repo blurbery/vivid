@@ -11,10 +11,10 @@ This guide is the reference for the app side: how the framework is loaded, the C
 [`vdc.h`](../../engine/silodirect/vdc.h) is the authority; this guide explains it.
 
 > [!IMPORTANT]
-> No build of Vivid carries VDC yet.
-> The pipeline builds and tests it, and no released `blurbery/lucid-engine` package contains it, so the package the apps pin has no `SiloDirect` product.
-> Publishing a package release with it, and changing the app to embed it, each need blurbery's authorisation.
+> Both apps embed VDC without linking it, from release `0.2.0` of `blurbery/lucid-engine`, the first package release with the `SiloDirect` product ([how it is turned on](silo.md#direct-connections)).
+> Publishing a new package release and moving the app's pin each need blurbery's authorisation.
 > It has been tested on a Mac and loaded on the iOS and tvOS simulators, not on a device, against a real Silo server or through a real NAT.
+> No signed archive with it has been made, and none has been uploaded to App Store Connect.
 
 ## What it does
 

@@ -19,14 +19,16 @@ Where it and a specification differ, the specification wins.
 
 ## The engine the app links
 
-Both app targets pin release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `53ebeac`).
-It serves exactly what the pipeline built at `fcb6782` in run 38458337996, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
-Before it, the app pinned the prerelease `0.1.0-interim.1` (since deleted), which had only some of the libraries built here.
+Both app targets pin release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `ea151e9`).
+It serves exactly what the pipeline built at `29b96e7` in run 48240217850, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
+Its media libraries are the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before it: 21 of the 22 media zips are byte-identical to that release's, and `Libmpv` differs only because mpv is now built without its C plugin loader ([libmpv's core](#libmpvs-core)).
+Release `0.2.0` is also the first with the `SiloDirect` product, which holds `VDC`, the Silo direct engine; both app targets embed it without linking it ([The Silo direct engine](#the-silo-direct-engine)).
+Before `0.1.0`, the app pinned the prerelease `0.1.0-interim.1` (since deleted), which had only some of the libraries built here.
 Keep the two apart when you read earlier results, notices or device reports.
 
 <table width="100%">
   <thead>
-    <tr><th align="left"></th><th align="left">Release <code>0.1.0</code> (commit <code>53ebeac</code>), which the app pins, built at <code>fcb6782</code></th><th align="left" width="10000">Earlier prerelease <code>0.1.0-interim.1</code> (commit <code>11d60dc</code>), since deleted</th></tr>
+    <tr><th align="left"></th><th align="left">Release <code>0.1.0</code> (commit <code>53ebeac</code>), built at <code>fcb6782</code>; release <code>0.2.0</code>, which the app pins, has the same media libraries without mpv's C plugin loader</th><th align="left" width="10000">Earlier prerelease <code>0.1.0-interim.1</code> (commit <code>11d60dc</code>), since deleted</th></tr>
   </thead>
   <tbody>
     <tr><td>Built from upstream source by Vivid's pipeline</td><td>All 16 libraries: 21 static frameworks and MoltenVK's <code>libMoltenVK.a</code>, built in run 38458337996 (apart from the Rust standard library inside libdovi, from the pinned <code>rust-std</code> archives)</td><td>Eleven frameworks (<code>Libmpv</code>, the seven FFmpeg frameworks, <code>Libass</code>, <code>Libdav1d</code>, <code>Libdovi</code>), built at <code>10faa2a</code> in run 38400124717</td></tr>
@@ -160,7 +162,7 @@ It is split into a centre and outer parts (bridge 17.1), all in [`iosApp/iosApp/
 ### libmpv's core
 
 Upstream mpv 0.41.0, built as a library (`-Dlibmpv=true`, `-Dcplayer=false`, `-Dgpl=false`, Lua and JavaScript off; [`engine/config/mpv-meson.txt`](../../engine/config/mpv-meson.txt)).
-The pipeline also builds it with `-Dcplugins=disabled`, without the C plugin loader, from the next engine release, which hasn't been published; release `0.1.0` still has the loader, unused.
+The pipeline also builds it with `-Dcplugins=disabled`, without the C plugin loader: release `0.2.0`, which the app pins, has no loader and no script options, and release `0.1.0` still had the loader, unused.
 Vivid reaches it only through two of its public headers, `client.h` and `stream_cb.h` (the latter for the managed reader; bridge 2.1).
 The core demuxes and caches packets (up to 256 MiB ahead and 16 MiB behind, and on Apple TV at most 60 seconds ahead), decodes through FFmpeg, runs the audio filters and output chain, keeps video on the audio clock (mpv's default `video-sync=audio`), decodes subtitles and hands them to the video output as bitmaps, and drives the audio and video outputs.
 Anything the patch specification does not mention behaves as upstream (engine 1.2).
@@ -554,9 +556,9 @@ The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are t
     <tr><td><code>test</code></td><td><code>build</code></td><td>The decoder suites from the patched FFmpeg and libdovi trees: a scripted libdovi, the real libdovi, and FFmpeg's VideoToolbox glue against a fake VideoToolbox under AddressSanitizer, including engine 13.2's failed configuration record at initialisation and at a restart (<code>engine/tests/ffmpeg/</code>).</td><td>534, 199,060 and 5,937 checks (2,016 of them in engine 13.2's 12 runs), none failed</td></tr>
     <tr><td><code>test-libdovi</code></td><td><code>libdovi-test</code></td><td>The malformed RPU corpus through unpatched and patched libdovi built for the host (<code>engine/tests/libdovi/</code>).</td><td>19,381 cases; 14 of 14 checks</td></tr>
     <tr><td><code>test-libass</code></td><td><code>libass-test</code></td><td>The scenario corpus through five libass builds: upstream, each prefix of the series, and the whole series with and without AddressSanitizer, cache pressure included (<code>engine/tests/libass/</code>).</td><td>82 scenarios; 10,862 scenario checks and 4 test checks</td></tr>
-    <tr><td><code>test-silodirect</code></td><td><code>silodirect</code></td><td>The Silo direct engine's Go code (gofmt, and vet with and without the test build), race tests of the release build, and the end-to-end test of the test build through the C API against a stand-in Silo server; see the <a href="lucid-engine-build.md">build guide</a>.</td><td>Not yet run in CI</td></tr>
-    <tr><td><code>build-silodirect</code></td><td><code>silodirect</code></td><td><code>VDC.framework</code> for the four slices, each built twice and identical, with its exports, links, imports and privacy manifest checked.</td><td>Not yet run in CI</td></tr>
-    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>22 zips, identical (23 with <code>VDC.xcframework.zip</code> since the Silo direct engine was added; not yet run in CI)</td></tr>
+    <tr><td><code>test-silodirect</code></td><td><code>silodirect</code></td><td>The Silo direct engine's Go code (gofmt, and vet with and without the test build), race tests of the release build, and the end-to-end test of the test build through the C API against a stand-in Silo server; see the <a href="lucid-engine-build.md">build guide</a>.</td><td>64 of 64 checks, 51 of them end to end (run 48240217850)</td></tr>
+    <tr><td><code>build-silodirect</code></td><td><code>silodirect</code></td><td><code>VDC.framework</code> for the four slices, each built twice and identical, with its exports, links, imports and privacy manifest checked.</td><td>102 of 102 checks (run 48240217850)</td></tr>
+    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>22 zips, identical (23 with <code>VDC.xcframework.zip</code> since the Silo direct engine was added, identical in run 48240217850)</td></tr>
   </tbody>
 </table>
 
@@ -625,7 +627,7 @@ publish_package.py               -> the SiloDirect product, separate from LucidE
 
 It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
 An app must load it on demand with `dlopen` and never link it.
-No released package contains it, so no build of Vivid carries it yet.
+Release `0.2.0` of the package is the first that contains it, and both apps embed it from that release without linking it ([Silo direct connections](silo.md#direct-connections)).
 
 ### Packaging and release assets
 
@@ -635,14 +637,18 @@ The Lucid Engine build workflow does not publish anything, and the package repos
 [`engine/publish_package.py`](../../engine/publish_package.py) prepares each package release from one green run: it checks the run and its artefact, writes `Package.swift`, `README.md`, `NOTICE`, `LICENSE` and `LICENSES/` in a checkout of the package, stages the assets and prints the release command ([build guide](lucid-engine-build.md#publishing-the-package)).
 The earlier prerelease `v0.1.0-interim.1` (package commit [`11d60dc`](https://github.com/blurbery/lucid-engine/tree/11d60dc20a28e946677eb15ff832e7135603e92b)) was published separately from run 38400124717 at `10faa2a` and has since been deleted, with its tag, because it still named interim third-party binaries.
 Release [`v0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`) was prepared by the tool from run 38458337996 at `fcb6782`: its 31 assets are the 22 zips (the 21 frameworks and MoltenVK), `SHA256SUMS` and the four slices' provenance reports.
+Release [`v0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`) was prepared by the tool from run 48240217850 at `29b96e7`: the 34 assets it staged are the 23 zips (those 22 and `VDC`), `SHA256SUMS`, the four slices' provenance reports and the Silo direct engine's.
+The release also carries eight corresponding-source assets, 42 assets in all ([build guide](lucid-engine-build.md#publishing-the-package)).
 
 ### The package and the app's pin
 
-- **`Package.swift`** at release `0.1.0` (package commit `53ebeac`) declares 22 binary targets, the 21 frameworks and MoltenVK, each with its release asset's URL and checksum, and names no other URL; at `0.1.0-interim.1` (`11d60dc`) it declared eleven, plus the eleven interim binaries by URL and SHA-256.
-  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of [`engine/config/app-link.txt`](../../engine/config/app-link.txt), plus every binary target.
+- **`Package.swift`** at release `0.2.0` (package commit `ea151e9`) declares 23 binary targets, the 21 frameworks, MoltenVK and `VDC`, each with its release asset's URL and checksum, and names no other URL; at release `0.1.0` (`53ebeac`) it declared the first 22, and at `0.1.0-interim.1` (`11d60dc`) eleven, plus the eleven interim binaries by URL and SHA-256.
+  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of [`engine/config/app-link.txt`](../../engine/config/app-link.txt), plus the 22 binary targets of the media engine.
+  Its `SiloDirect` product is a dynamic library of the target `SiloDirectShim`, whose one dependency is the binary target `VDC`.
   Platforms are iOS 14 and tvOS 14. The package's `NOTICE` and `LICENSES` folder list every library with its version, upstream commit and licence text, and its `LICENSE` puts the package's own files under LGPL-2.1-or-later.
 - **The app's pin.**
   `iosApp/project-ios.yml` and `iosApp/project.yml` each declare the package `LucidEngine` with `url: https://github.com/blurbery/lucid-engine` and `revision:` the full commit, and their app targets depend on the `LucidEngine` product.
+  The `Vivid` and `VividTV` targets also depend on the `SiloDirect` product with `link: false` and `embed: false` and set `SILO_DIRECT_ENGINE: "YES"`, so the `Embed Silo direct engine (not linked)` build phase copies `VDC.framework` into the app's `Frameworks` folder and signs it.
   The tracked `Package.resolved` (under `iosApp/Vivid.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`) pins identity `lucid-engine` at the same revision.
   `check-engine-package-pin.py` enforces all of this, and the player regression workflow's `device-builds` job builds both apps whenever the pin changes.
 - **Authorisation.**

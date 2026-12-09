@@ -12,6 +12,7 @@ Their repositories and assets are no longer used by the pipeline.
 
 > [!NOTE]
 > **Status, 14 October 2026:** the app now links release `0.1.0` of `blurbery/lucid-engine`, which Vivid's pipeline built from upstream source ([Lucid Engine build](lucid-engine-build.md)); neither provider's package or binaries are used.
+> The app has since moved to release `0.2.0`, built by the same pipeline.
 > The facts below are unchanged: they describe the previous binaries ("today" below), which the pipeline's checks compare its builds with.
 
 ## 0. Evidence and conventions

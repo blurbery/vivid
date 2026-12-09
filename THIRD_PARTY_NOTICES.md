@@ -12,7 +12,7 @@ Vivid uses GPL-3.0-only with the [Apple distribution permission](LICENSE-APPLE-E
 
 | Component | Version / revision | Licence |
 | --- | --- | --- |
-| Lucid media engine package (`blurbery/lucid-engine`, product `LucidEngine`, release `0.1.0`) | `53ebeac793f251df987a8d80b997e7fe8064d1b7` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/53ebeac793f251df987a8d80b997e7fe8064d1b7/NOTICE) |
+| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.2.0`) | `ea151e923d70afd25b72785e4191c562d6b6430b` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/ea151e923d70afd25b72785e4191c562d6b6430b/NOTICE); the Silo direct engine's Go components below |
 | Silo Apple (portions of the app's source, `Silo-Server/silo-apple`), copyright 2026 Silo Media L.L.C. and contributors | `463c140b6a94b910752ddedf7353b28ad98db07a` | AGPL-3.0-or-later with the Silo Apple App Store exception ([text](iosApp/Resources/OpenSourceLicenses/Silo-Apple-AGPL-3.0-or-later.txt)) |
 | CollectionHStack (tvOS Home rows) | `15baaaa759a0e252addae08431c79a49a25e4afc` | MIT |
 | DifferenceKit (CollectionHStack dependency) | 1.3.0, `073b9671ce2b9b5b96398611427a1f929927e428` | Apache-2.0 |
@@ -60,8 +60,8 @@ The Jellyfin logo and icon are artwork by the [Jellyfin project](https://jellyfi
 ## Lucid Engine dependencies (iOS and tvOS)
 
 `iosApp/project-ios.yml` and `iosApp/project.yml` pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at
-`53ebeac793f251df987a8d80b997e7fe8064d1b7` (release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0), tag `v0.1.0`) and link its
-`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/53ebeac793f251df987a8d80b997e7fe8064d1b7/NOTICE)
+`ea151e923d70afd25b72785e4191c562d6b6430b` (release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0), tag `v0.2.0`) and link its
+`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/ea151e923d70afd25b72785e4191c562d6b6430b/NOTICE)
 and `LICENSES` folder list every library it contains, with version, upstream
 commit and licence text, its README describes the release, and its
 `Package.swift` records the URL and SHA-256 checksum of every binary. The
@@ -74,12 +74,13 @@ library linked into libdovi, which comes from the Rust project's prebuilt
 `rust-std` archive for each target, pinned by URL and SHA-256 in
 `engine/pins.ini`. The corresponding source is this repository's
 [`engine/`](engine) at
-[`fcb6782121e72c6ed755336be913c036f4679ddb`](https://github.com/blurbery/vivid/tree/fcb6782121e72c6ed755336be913c036f4679ddb/engine),
+[`29b96e75d5f6661d74a73018fa128014284d86ea`](https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine),
 the commit the release was built from: the pipeline (`engine/lucid.py`), the
 upstream sources pinned by URL, commit and SHA-256 (`engine/pins.ini`), the
 build configuration and every patch (`engine/patches`). The
 [Lucid Engine build guide](docs/cores/lucid-engine-build.md) explains how to
-run it. mpv is built with `-Dgpl=false` and FFmpeg without `--enable-gpl` or
+run it. mpv is built with `-Dgpl=false` and `-Dcplugins=disabled` (no C plugin
+loader) and FFmpeg without `--enable-gpl` or
 `--enable-version3`, so both are LGPL-2.1-or-later as built. FFmpeg uses
 Apple's Secure Transport for HTTPS, so there is no OpenSSL.
 
@@ -129,11 +130,11 @@ The retired package’s FFmpegBuild, standalone subtitle and Dolby Vision framew
 
 Source changes and successful device builds do not establish Apple distribution approval.
 
-## Silo direct engine (not in either app yet)
+## Silo direct engine (iOS and tvOS)
 
-Vivid's engine pipeline also builds `VDC`, the engine for a Silo server's direct connections, as a separate dynamic framework: the `SiloDirect` product of the Lucid Engine package.
-Neither app embeds it, no released package contains it, and it is not part of the `LucidEngine` product the apps link, so it adds nothing to the inventory above or to the in-app Open Source Licences today.
-When an app first embeds it, add its components to that inventory, to [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and to the licences page in the same change, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for the release the app pins.
+Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.2.0`.
+It is not part of the `LucidEngine` product and is never linked: each app copies `VDC.framework` into its `Frameworks` folder and loads it only when a Silo server offers direct connections.
+Its components are listed below, in [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and on the licences page, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for this release; the in-app notice holds every module's licence files.
 
 `VDC` is Vivid's own Go wrapper ([`engine/silodirect`](engine/silodirect), under Vivid's licence) around these components, at the versions its `go.mod` and `go.sum` pin.
 The wrapper holds no copy of their source: each is a pinned module dependency, linked into the framework unchanged.
