@@ -74,6 +74,10 @@ final class CalendarStore {
     nonisolated static let trendingDays = 60
     /// Enough series for a busy Continue Watching, Watchlist and history.
     nonisolated static let maxSeries = 60
+    /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
+    /// they leave at least 20 places for the other sources, as Home's two
+    /// 20-item rows did.
+    nonisolated static let maxWatchingSeries = 40
     /// Keeps a daily show from flooding the list.
     nonisolated static let maxEpisodesPerSeries = 6
     /// How long a series' air dates are kept before it's looked up again. It
@@ -335,9 +339,10 @@ final class CalendarStore {
     }
 
     /// Series with an episode in progress, in the server's order, then Next
-    /// Up with the most recently added episode first. A show still airing
-    /// keeps getting new episodes, so it comes before old shows waiting on an
-    /// unwatched episode, and stays within `maxSeries`.
+    /// Up with the most recently added episode first, up to
+    /// `maxWatchingSeries`. A show still airing keeps getting new episodes,
+    /// so it comes before old shows waiting on an unwatched episode and
+    /// stays within the limit.
     nonisolated static func watchingSeries(resume: [WatchingEntry], nextUp: [WatchingEntry]) -> [String] {
         let newest = nextUp.enumerated().sorted {
             switch ($0.element.addedAt, $1.element.addedAt) {
@@ -348,11 +353,12 @@ final class CalendarStore {
             }
         }.map(\.element)
         var seen = Set<String>()
-        return (resume + newest).compactMap { entry in
+        let series = (resume + newest).compactMap { entry -> String? in
             let id = VividMediaType.isSeries(entry.type) ? entry.contentId : entry.seriesId
             guard let id, !id.isEmpty, seen.insert(id).inserted else { return nil }
             return id
         }
+        return Array(series.prefix(maxWatchingSeries))
     }
 
     /// Most personal source first, keeping each source's own order, up to

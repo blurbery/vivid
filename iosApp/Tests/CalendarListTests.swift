@@ -110,6 +110,23 @@ final class CalendarListTests: XCTestCase {
         XCTAssertEqual(CalendarStore.watchingSeries(resume: [], nextUp: nextUp), ["show"])
     }
 
+    /// A long Next Up keeps only the newest shows, so the Watchlist still
+    /// has places within `maxSeries`.
+    func testLongNextUpLeavesRoomForTheWatchlist() {
+        let nextUp = (0..<200).map {
+            entry("e\($0)", series: "next-\($0)", added: String(format: "2026-01-01T00:00:%02d.0000000Z", $0 % 60))
+        }
+        let watching = CalendarStore.watchingSeries(resume: [], nextUp: nextUp)
+        XCTAssertEqual(watching.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(watching.first, "next-59")
+
+        let candidates = watching.map { candidate($0, .continueWatching) }
+            + (0..<30).map { candidate("watchlist-\($0)", .watchlist) }
+        let merged = CalendarStore.candidates(candidates, carryingOver: [], from: [.watchlist])
+        XCTAssertEqual(merged.count, CalendarStore.maxSeries)
+        XCTAssertEqual(merged.filter { $0.source == .watchlist }.count, CalendarStore.maxSeries - CalendarStore.maxWatchingSeries)
+    }
+
     func testNewAndDueSeriesAreLookedUpAndOthersAreNot() {
         let now = Date()
         let series = [
