@@ -617,7 +617,8 @@ The media libraries are the versions of release `0.1.0`, and 21 of the 22 media 
 `options_options.c.o` no longer has the `script`, `script-opt`, `script-opts`, `script-opts-append`, `scripts`, `scripts-append` and `load-scripts` options, and `player_scripting.c.o` no longer has the C plugin loader (`mp_scripting_cplugin` and its `dlopen` and `dlsym` use).
 `player_command.c.o` and `player_main.c.o` hold identical machine code; only their embedded configuration and feature-list strings changed.
 `VDC`, `Libmpv`, `MoltenVK` and the pipeline source archive downloaded back matched `SHA256SUMS` and `SOURCE-SHA256SUMS`, and a consumer that depends on both products resolved version 0.2.0 at `ea151e9` and all 23 binary targets with their checksums.
-Before publishing, an iOS simulator build of the app against a local copy of the same package embedded `VDC.framework` unlinked, and the complete iOS simulator suite passed against it: 2,360 tests, 4 skipped, with one hang in `KeyframeStillReaderTests` (a URL stub test that uses no engine code) that passed 10 times out of 10 when run again.
+Before publishing, an iOS simulator build of the app against a local copy of the same package embedded `VDC.framework` unlinked, and the complete iOS simulator suite ran against it: 2,360 tests passed and 4 were skipped.
+One more, in `KeyframeStillReaderTests` (a URL stub test that uses no engine code), timed out in that run and passed 10 times out of 10 when run on its own.
 
 ## Provenance and checks
 

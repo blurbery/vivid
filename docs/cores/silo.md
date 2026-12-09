@@ -188,7 +188,7 @@ Vivid never offers Silo's `direct_only` mode.
 The engine is a Go library and the app does not link it.
 It is embedded and loaded with `dlopen` the first time an eligible server is about to be used, at most once per process, and never unloaded.
 It is loaded only after Vivid's crash capture has installed its signal handlers, so the engine's own handlers forward to Vivid's.
-`scripts/ci/check-silo-direct.sh` fails a built app whose binary links the framework, and CI runs it on every app it builds (see [Versioning](../release/versioning.md)).
+`scripts/ci/check-silo-direct.sh` fails a built app whose binary links the framework, that lacks the framework its spec asks for, carries its headers or the package's own `SiloDirect` framework, or has it in an extension, and CI runs it on every app it builds (see [Versioning](../release/versioning.md)).
 
 A running engine exposes the server's direct listener as a loopback HTTP gateway at `http://127.0.0.1:<port>/<secret>`.
 A plan on the direct path has its relative stream URL resolved against that gateway instead of the server address, with the same headers, so the stream, an HLS playlist and its segments, subtitle files and font bundles all go through it.

@@ -292,10 +292,33 @@ final class SiloDirectEligibilityTests: XCTestCase {
         XCTAssertTrue(SiloDirectFeature.isEnabled)
     }
 
-    func testAppBuiltWithoutTheFrameworkHasNoEngineAndNeverLoadsOne() {
-        // The unit-test host is built from the committed project, which
-        // doesn't embed the framework.
-        guard !SiloDirectEngineLoader.isEmbedded else { return }
+    /// The committed project embeds the framework, so the unit-test host
+    /// carries it: carrying it must load nothing. The Go runtime starts only
+    /// when an eligible Silo server is about to be used, never at launch.
+    func testEmbeddedFrameworkIsCarriedButNotLoaded() throws {
+        try XCTSkipUnless(SiloDirectEngineLoader.isEmbedded, "This build doesn't embed the framework")
+        XCTAssertTrue(SiloDirectEngineProvider.bundled.isAvailable())
+        let framework = try XCTUnwrap(Bundle.main.privateFrameworksPath) + "/VDC.framework"
+        let files = try FileManager.default.contentsOfDirectory(atPath: framework)
+        XCTAssertFalse(files.contains("Headers"), "the build phase leaves the headers out")
+        XCTAssertFalse(files.contains("Modules"), "the build phase leaves the module map out")
+        XCTAssertTrue(files.contains("PrivacyInfo.xcprivacy"), "the engine's own privacy manifest ships with it")
+        // The engine smoke tests load it on purpose when they're given a
+        // stand-in server, so this holds only in a run without one.
+        let smokeConfig = ProcessInfo.processInfo.environment["VIVID_VDC_SMOKE_CONFIG"] ?? ""
+        try XCTSkipUnless(smokeConfig.isEmpty, "The engine smoke tests may have loaded the engine in this run")
+        XCTAssertFalse(SiloDirectEngineLoader.hasAttemptedLoad, "nothing in the tests or at launch opens the engine")
+        XCTAssertNil(SiloDirectEngineLoader.loadDurationMs)
+        let loaded = (0..<_dyld_image_count()).contains { index in
+            _dyld_get_image_name(index).map { String(cString: $0).hasSuffix("/VDC.framework/VDC") } ?? false
+        }
+        XCTAssertFalse(loaded, "the app doesn't link the engine, so its image isn't in the process")
+    }
+
+    func testAppBuiltWithoutTheFrameworkHasNoEngineAndNeverLoadsOne() throws {
+        // A build without the framework (one that doesn't set
+        // SILO_DIRECT_ENGINE) has no engine and never reaches dlopen.
+        try XCTSkipIf(SiloDirectEngineLoader.isEmbedded, "This build embeds the framework")
         XCTAssertFalse(SiloDirectEngineProvider.bundled.isAvailable())
         if case .failure(let refusal) = SiloDirectEngineLoader.load() {
             XCTAssertEqual(refusal.reason, .noEngine)

@@ -13,7 +13,10 @@ name: Player code checks
 #   or auto-embeds the Silo direct-connection engine, if anything but its
 #   loader opens it, or if code that must never use the direct path (downloads,
 #   Emby, Jellyfin, the AirPlay receiver, the subtitle probe, the extensions)
-#   mentions it. Player regression runs it again on each app it builds.
+#   mentions it, or if a spec sets SILO_DIRECT_ENGINE without the product
+#   (or the other way round). Player regression runs it again on each app it
+#   builds, where it also fails an app that doesn't carry the engine its spec
+#   asks for, or carries it where it shouldn't.
 on:
   pull_request:
   push:
