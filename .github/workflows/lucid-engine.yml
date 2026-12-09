@@ -8,7 +8,9 @@ name: Lucid Engine build
 # tests built on the runner from the patched trees, runs the malformed RPU
 # corpus against the patched and unpatched libdovi and the libass scenario
 # corpus against upstream, partly patched and patched libass built for the
-# runner, and packages static xcframeworks. See
+# runner, and packages static xcframeworks. It also tests the Silo direct
+# engine (engine/silodirect, Go) on the runner, builds it for every slice as
+# the dynamic VDC.framework and packages VDC.xcframework with the others. See
 # docs/cores/lucid-engine-build.md.
 
 # Builds when engine/ or this workflow changes: on pushes to main, to the
@@ -117,8 +119,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/lucid-downloads
           key: lucid-engine-downloads-${{ hashFiles('engine/pins.ini') }}
+      # Everything but Go and its modules, which only the Silo direct engine
+      # job uses.
       - name: Fetch and verify pinned inputs
-        run: python3 engine/lucid.py fetch --downloads "$RUNNER_TEMP/lucid-downloads"
+        run: |
+          python3 engine/lucid.py fetch --skip go:toolchain,silodirect \
+            --downloads "$RUNNER_TEMP/lucid-downloads"
       # Saved straight after fetching, so a failed build does not lose them.
       - name: Save pinned downloads
         if: steps.downloads.outputs.cache-hit != 'true'
@@ -323,9 +329,97 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # VDC, the Silo direct engine: Vivid's Go wrapper around the shunpike
+  # module. Tested on the runner, then built for all four slices by one job,
+  # because a slice takes seconds, not minutes.
+  silodirect:
+    name: Silo direct engine
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that every fetch is pinned and allowlisted
+        run: python3 engine/lucid.py check-allowlist
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.6'
+      # The Go module pins and hashes, the privacy manifest and what the
+      # publish tool adds to the Swift package. They need no downloads.
+      - name: Pipeline tests
+        run: python3 engine/tests/silodirect/pipeline_tests.py
+      - name: Restore pinned downloads
+        id: downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lucid-downloads
+          key: lucid-engine-silodirect-downloads-${{ hashFiles('engine/pins.ini', 'engine/silodirect/go.sum') }}
+      # The Go toolchain against its SHA-256 and every module file of go.sum
+      # against go.sum's hash. The go command never touches the network after
+      # this step.
+      - name: Fetch and verify the Go toolchain and the modules of go.sum
+        run: |
+          python3 engine/lucid.py fetch --only go:toolchain,silodirect \
+            --downloads "$RUNNER_TEMP/lucid-downloads"
+      - name: Save pinned downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lucid-downloads
+          key: lucid-engine-silodirect-downloads-${{ hashFiles('engine/pins.ini', 'engine/silodirect/go.sum') }}
+      # gofmt, go vet and the unit tests under the race detector, then the
+      # end-to-end test: the wrapper built for the runner with its test tag,
+      # driven through its C API against a local stand-in for a Silo server,
+      # which is killed mid-stream to time the gateway's answer. A test that
+      # fails nothing but a time limit is run once more, with a warning on
+      # the run; any other failure is final. The packaging job waits on this.
+      - name: Unit tests and the end-to-end test through the C API
+        id: test
+        run: |
+          python3 engine/lucid.py test-silodirect \
+            --work "$RUNNER_TEMP/lucid-silodirect-test" --downloads "$RUNNER_TEMP/lucid-downloads"
+      # All four slices, each built twice and compared, with the export,
+      # import, link, privacy manifest and reproducibility checks. Also built
+      # when the tests failed, so one run reports both.
+      - name: Build and check VDC.framework for every slice
+        if: success() || steps.test.outcome == 'failure'
+        run: |
+          python3 engine/lucid.py build-silodirect \
+            --work "$RUNNER_TEMP/lucid-silodirect" --downloads "$RUNNER_TEMP/lucid-downloads"
+      - name: Upload the frameworks and provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lucid-engine-silodirect
+          path: ${{ runner.temp }}/lucid-silodirect/out/silodirect
+          if-no-files-found: error
+          retention-days: 3
+      # What every slice imports, in the form of
+      # engine/config/expected-vdc-imports.txt, also when the build's checks
+      # failed: after a build with another Xcode this file replaces that one,
+      # once each symbol it adds has been looked at.
+      - name: Upload the imports of this build
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lucid-engine-silodirect-imports
+          path: ${{ runner.temp }}/lucid-silodirect/out/silodirect/observed-vdc-imports.txt
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lucid-engine-silodirect-test
+          path: ${{ runner.temp }}/lucid-silodirect-test/out/silodirect-test
+          if-no-files-found: ignore
+          retention-days: 3
+
   package:
     name: Package xcframeworks
-    needs: [build, libdovi-test, libass-test]
+    needs: [build, libdovi-test, libass-test, silodirect]
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -339,10 +433,15 @@ jobs:
         with:
           pattern: lucid-engine-slice-*
           path: ${{ runner.temp }}/lucid-slices
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lucid-engine-silodirect
+          path: ${{ runner.temp }}/lucid-silodirect
       - name: Create xcframeworks and checksums
         run: |
           python3 engine/lucid.py package \
-            --input "$RUNNER_TEMP/lucid-slices" --out "$RUNNER_TEMP/lucid-engine-release"
+            --input "$RUNNER_TEMP/lucid-slices" --silodirect "$RUNNER_TEMP/lucid-silodirect" \
+            --out "$RUNNER_TEMP/lucid-engine-release"
       - name: Upload xcframeworks
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -357,7 +456,7 @@ jobs:
   result:
     name: Lucid Engine result
     if: always()
-    needs: [changes, build, libdovi-test, libass-test, package]
+    needs: [changes, build, libdovi-test, libass-test, silodirect, package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

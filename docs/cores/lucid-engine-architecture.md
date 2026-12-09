@@ -608,6 +608,22 @@ A cached build is reused only when its key is equal.
 The workflow restores the slice's cache with `actions/cache` (an exact key, or else the slice's latest entry) and saves it whenever the run built a dependency, even when a later step fails; `lucid.py cache-key --slice <slice>` prints a slice's key.
 The checks run on reused builds exactly as on new ones.
 
+### The Silo direct engine
+
+The pipeline builds one framework that is not part of the media engine and that nothing in the player bridge calls: `VDC`, the engine for a Silo server's direct connections ([guide](silo-direct-engine.md)).
+It is Vivid's Go wrapper, [`engine/silodirect`](../../engine/silodirect), around the shunpike module, with its own job in the workflow, its own pins (`[go:toolchain]` and `[silodirect]`, with the committed `go.mod` and `go.sum`) and its own tests ([build guide](lucid-engine-build.md#silo-direct-engine-vdc)).
+
+```text
+engine/silodirect (Go)           -> lucid.py test-silodirect: unit tests, end-to-end test through the C API
+lucid.py build-silodirect        -> VDC.framework for all four slices, built twice, checked
+package job                      -> VDC.xcframework.zip beside the 22 others
+publish_package.py               -> the SiloDirect product, separate from LucidEngine
+```
+
+It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
+An app must load it on demand with `dlopen` and never link it.
+Neither app does so yet, and no released package contains it.
+
 ### Packaging and release assets
 
 The `package` job turns the four slices into `<Name>.xcframework.zip` for each of the 21 frameworks and for `libMoltenVK.a`, with fixed timestamps and ordering, packages them twice and fails unless both sets are identical, and uploads them with `SHA256SUMS` and the provenance reports as the artefact `lucid-engine-xcframeworks` (kept for three days).
