@@ -90,11 +90,14 @@ The config keys, all in [`vdc.h`](../../engine/silodirect/vdc.h); unknown keys a
 | `stun_servers` | The capability document's `stun_servers`. |
 | `upstream_host` | Optional. The authority sent over the direct path: a host name or IP address with an optional port, and nothing else. |
 | `base_path` | Optional. The saved base URL's path, removed from a request that still carries it (rule 4). |
-| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. A `receive_window_mib` of 0 keeps the module's default. |
+| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. A `receive_window_mib` of 0 keeps the module's default; it must be from 0 to 128, or `vdc_start` fails with `invalid_config`. |
 | `start_timeout_ms` | Optional, default 15000: the first registration and netmap. |
 | `static_network` | Optional. `true` means the app reports network changes. |
 | `debug_log` | Optional. Writes the engine's log, redacted, to standard error. |
 | `path_wait_ms`, `path_loss_grace_ms`, `response_header_timeout_ms`, `body_stall_timeout_ms` | Optional gateway limits, described below. 0 keeps the default and a negative value turns the limit off. |
+
+Every millisecond setting, `start_timeout_ms` included, may be at most 86,400,000 (a day); a larger value fails `vdc_start` with `invalid_config`.
+
 
 The result on success is `{"port", "token", "base_url", "node_key"}`.
 Play media from `base_url` followed by the request path with the saved base URL's path removed.

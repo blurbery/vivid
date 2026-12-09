@@ -73,12 +73,13 @@ typedef enum vdc_error_code {
 //                                         // name or IP address with an optional port, nothing else
 //     "base_path": "/silo",               // optional; saved base URL path, removed if a request still carries it
 //     "ack_decimation": true,
-//     "receive_window_mib": 128,          // 0 keeps the module default
+//     "receive_window_mib": 128,          // 0 keeps the module default; 0 to 128, else invalid_config
 //     "start_timeout_ms": 15000,          // optional; first registration + netmap
 //     "static_network": false,            // optional; true = no interface monitor: the app
 //                                         // calls vdc_network_changed (from NWPathMonitor)
 //     "debug_log": false,                 // optional; redacted engine log to stderr
 //     // Gateway limits, optional. 0 or absent keeps the default; a negative value turns the limit off.
+//     // Any millisecond limit here or above may be at most 86400000 (a day), else invalid_config.
 //     "path_wait_ms": 3000,               // how long a request waits for a direct path before 421
 //     "path_loss_grace_ms": 2000,         // a request waiting on the API host ends once the path
 //                                         // has been gone, and the wait has lasted, this long

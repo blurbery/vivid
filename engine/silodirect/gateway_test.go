@@ -157,9 +157,10 @@ func TestGatewayStreamsWithoutBuffering(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
-	// Registered before the fixture, so it runs before the fixture's own
-	// cleanup waits for the handler: a failed assertion doesn't hang the suite.
-	t.Cleanup(unblock)
+	// Deferred in the test body, which runs before any t.Cleanup, so the
+	// handler is released before the fixture's cleanup waits for it: a
+	// failed assertion doesn't hang the suite.
+	defer unblock()
 	f := newFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, "first\n")
 		w.(http.Flusher).Flush()
