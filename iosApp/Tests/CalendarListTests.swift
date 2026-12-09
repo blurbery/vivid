@@ -52,31 +52,50 @@ final class CalendarListTests: XCTestCase {
     /// A Watchlist read that fails keeps the Watchlist's series from the
     /// last list rather than dropping them.
     func testFailedSourceKeepsItsSeriesFromTheLastList() {
-        let previous = [candidate("cw", .continueWatching), candidate("w", .watchlist), candidate("h", .history)]
+        let previous = [candidate("cw", .continueWatching), candidate("w", .watchlist)]
         let merged = CalendarStore.candidates(
-            [candidate("cw", .continueWatching), candidate("h", .history)], carryingOver: previous, from: [.watchlist]
+            [candidate("cw", .continueWatching)], carryingOver: previous, from: [.watchlist]
         )
-        XCTAssertEqual(merged.map(\.contentId), ["cw", "w", "h"])
-        XCTAssertEqual(merged.map(\.source), [.continueWatching, .watchlist, .history])
+        XCTAssertEqual(merged.map(\.contentId), ["cw", "w"])
+        XCTAssertEqual(merged.map(\.source), [.continueWatching, .watchlist])
     }
 
     /// A series in a failed source that's also in one that loaded keeps the
     /// more personal source, and only the failed source's series come over.
     func testCarriedOverSeriesKeepsTheMorePersonalSource() {
-        let previous = [candidate("a", .watchlist), candidate("gone", .history)]
-        let merged = CalendarStore.candidates([candidate("a", .history)], carryingOver: previous, from: [.watchlist])
+        let previous = [candidate("a", .continueWatching), candidate("gone", .watchlist)]
+        let merged = CalendarStore.candidates([candidate("a", .watchlist)], carryingOver: previous, from: [.continueWatching])
+        XCTAssertEqual(merged.map(\.contentId), ["a"])
+        XCTAssertEqual(merged.first?.source, .continueWatching)
+    }
+
+    /// A series shown from Continue Watching last time that's also on the
+    /// Watchlist stays when the Watchlist fails, even after it leaves
+    /// Continue Watching.
+    func testFailedSourceKeepsSeriesShownFromAnotherList() {
+        let previous = [CalendarStore.Candidate(contentId: "a", sources: [.continueWatching, .watchlist])]
+        let merged = CalendarStore.candidates([], carryingOver: previous, from: [.watchlist])
         XCTAssertEqual(merged.map(\.contentId), ["a"])
         XCTAssertEqual(merged.first?.source, .watchlist)
     }
 
-    /// A series shown from Continue Watching last time that's also in
-    /// history stays when history fails, even after it leaves Continue
-    /// Watching.
-    func testFailedSourceKeepsSeriesShownFromAnotherList() {
-        let previous = [CalendarStore.Candidate(contentId: "a", sources: [.continueWatching, .history])]
-        let merged = CalendarStore.candidates([], carryingOver: previous, from: [.history])
-        XCTAssertEqual(merged.map(\.contentId), ["a"])
-        XCTAssertEqual(merged.first?.source, .history)
+    /// Files saved by earlier builds also list history, which Upcoming no
+    /// longer reads. They still load, without it, so a series that was only
+    /// in history has no source left and isn't shown.
+    func testSavedHistorySourceIsDropped() throws {
+        let json = Data(#"[{"contentId":"both","sources":[1,2]},{"contentId":"history","sources":[2]}]"#.utf8)
+        let decoded = try JSONDecoder().decode([CalendarStore.Candidate].self, from: json)
+        XCTAssertEqual(decoded.map(\.contentId), ["both", "history"])
+        XCTAssertEqual(decoded[0].sources, [.watchlist])
+        XCTAssertTrue(decoded[1].sources.isEmpty)
+    }
+
+    /// History never makes a series a candidate, so an old candidate with no
+    /// source isn't carried over when the Watchlist fails.
+    func testCandidateWithNoSourceIsNotCarriedOver() {
+        let previous = [CalendarStore.Candidate(contentId: "history", sources: [])]
+        let merged = CalendarStore.candidates([], carryingOver: previous, from: [.watchlist])
+        XCTAssertTrue(merged.isEmpty)
     }
 
     private func entry(_ id: String, series: String, added: String?) -> CalendarStore.WatchingEntry {
@@ -150,7 +169,7 @@ final class CalendarListTests: XCTestCase {
             "fresh": saved("fresh", days: [1], refreshAfter: now.addingTimeInterval(60)),
             "due": saved("due", days: [1], refreshAfter: now.addingTimeInterval(-60)),
         ]
-        let candidates = [candidate("fresh", .history), candidate("due", .history), candidate("new", .watchlist)]
+        let candidates = [candidate("fresh", .continueWatching), candidate("due", .continueWatching), candidate("new", .watchlist)]
 
         let due = CalendarStore.seriesToLookUp(candidates, saved: series, now: now, force: false)
         XCTAssertEqual(due.map(\.contentId), ["due", "new"])
@@ -161,13 +180,19 @@ final class CalendarListTests: XCTestCase {
     /// A series still shows from what's saved while it's looked up again.
     func testDueSeriesStillShows() {
         let series = ["a": saved("a", days: [3], refreshAfter: .distantPast)]
-        let list = CalendarStore.upcoming(for: [candidate("a", .history)], saved: series, window: window)
+        let list = CalendarStore.upcoming(for: [candidate("a", .watchlist)], saved: series, window: window)
         XCTAssertEqual(list.count, 1)
     }
 
-    /// A series added to the Watchlist from history shows as Watchlist.
+    /// A series that leaves Continue Watching but stays on the Watchlist
+    /// shows as Watchlist.
     func testSourceFollowsTheCurrentList() {
         let series = ["a": saved("a", days: [1])]
+        let before = CalendarStore.upcoming(
+            for: [CalendarStore.Candidate(contentId: "a", sources: [.continueWatching, .watchlist])],
+            saved: series, window: window
+        )
+        XCTAssertEqual(before.first?.source, .continueWatching)
         let list = CalendarStore.upcoming(for: [candidate("a", .watchlist)], saved: series, window: window)
         XCTAssertEqual(list.first?.source, .watchlist)
     }
@@ -188,7 +213,7 @@ final class CalendarListTests: XCTestCase {
             "tv-library": saved("tv-library", show: "tvdb:1", days: [1]),
         ]
         let list = CalendarStore.upcoming(
-            for: [candidate("tv-library", .continueWatching), candidate("movies-library", .history)],
+            for: [candidate("tv-library", .continueWatching), candidate("movies-library", .watchlist)],
             saved: series, window: window
         )
         XCTAssertEqual(list.map(\.seriesContentId), ["tv-library"])

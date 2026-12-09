@@ -31136,7 +31136,7 @@
       }
     },
     "History" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -39299,37 +39299,37 @@
         }
       }
     },
-    "New episodes of shows in your Continue Watching, Watchlist and history appear here." : {
+    "New episodes of shows in your Continue Watching and Watchlist appear here." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neue Folgen von Serien aus „Weiter ansehen“, deiner Watchlist und deinem Verlauf erscheinen hier."
+            "value" : "Neue Folgen von Serien aus „Weiter ansehen“ und deiner Watchlist erscheinen hier."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquí aparecen los episodios nuevos de las series de Seguir viendo, Mi lista y tu historial."
+            "value" : "Aquí aparecen los episodios nuevos de las series de Seguir viendo y Mi lista."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les nouveaux épisodes des séries de Continuer à regarder, de Ma liste et de votre historique apparaissent ici."
+            "value" : "Les nouveaux épisodes des séries de Continuer à regarder et de Ma liste apparaissent ici."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「視聴中」、ウォッチリスト、履歴にある番組の新しいエピソードがここに表示されます。"
+            "value" : "「視聴中」とウォッチリストにある番組の新しいエピソードがここに表示されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的“继续观看”、待播清单和观看历史中剧集的新分集会显示在这里。"
+            "value" : "你的“继续观看”和待播清单中剧集的新分集会显示在这里。"
           }
         }
       }
