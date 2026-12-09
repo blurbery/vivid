@@ -75,6 +75,8 @@ python3 engine/lucid.py package --input /path/to/work/out --silodirect /path/to/
 python3 engine/publish_package.py --run <run id> --version <version> --package /path/to/lucid-engine
 ```
 
+`build-silodirect` may share the slices' work folder: `package --input` then skips the Silo direct engine's own `provenance.json`, which it checks only through `--silodirect`.
+
 `fetch --skip go:toolchain,silodirect` leaves out what only the Silo direct engine needs, and `fetch --only go:toolchain,silodirect` fetches just that.
 The slice jobs use the first and the Silo direct engine job the second.
 
