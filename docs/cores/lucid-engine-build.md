@@ -694,14 +694,14 @@ Run 38458337996 (`macos-26`, Xcode 26.6) at `fcb6782`, with the libass cache-pre
 ### Silo direct engine results
 
 No CI run has built `VDC` yet.
-These are local results on an Apple silicon Mac with Xcode 27.2, not the pinned 26.6, from the working tree that adds `VDC` on top of `e7da888`:
+These are local results on an Apple silicon Mac with Xcode 27.2, not the pinned 26.6, from the branch that adds `VDC` on top of `e7da888`, as of its review fixes:
 
 | Step | Result |
 | --- | --- |
 | `lucid.py check-allowlist` | passed |
 | `lucid.py fetch --only go:toolchain,silodirect` | the Go archive matched its SHA-256 and all 201 module files matched `go.sum` |
-| `pipeline_tests.py` | 34 tests, all passed |
-| `lucid.py test-silodirect` | 64 of 64 checks: `gofmt`, no copied package, `go vet` twice, 39 unit tests under the race detector, the host library's form, and 51 end-to-end checks; nothing was run a second time |
+| `pipeline_tests.py` | 36 tests, all passed |
+| `lucid.py test-silodirect` | 107 of 107 checks: `gofmt`, no copied package, `go vet` twice, one check for the 42 unit tests under the race detector, 8 checks of the host library's form, and 94 end-to-end checks; nothing was run a second time |
 | `lucid.py build-silodirect` | 102 of 102 checks; all four slices byte-identical when built twice; each library about 12 MB |
 | `lucid.py package --silodirect` | `VDC.xcframework.zip`, about 19 MB, identical when packaged twice |
 | `publish_package.py --local-artefact` | a local package with `VDC` and release `0.1.0`'s 22 zips; `LucidEngine` and `SiloDirect` as described above |
