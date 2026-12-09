@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A Seerr title with a button to request it, opened from Search.
+/// A requestable title with a button to request it, opened from Search.
 struct RequestDetailView: View {
     @State private var model: RequestDetailModel
 

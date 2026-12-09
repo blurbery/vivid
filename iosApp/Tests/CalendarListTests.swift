@@ -79,6 +79,71 @@ final class CalendarListTests: XCTestCase {
         XCTAssertEqual(merged.first?.source, .history)
     }
 
+    private func entry(_ id: String, series: String, added: String?) -> CalendarStore.WatchingEntry {
+        CalendarStore.WatchingEntry(contentId: id, type: "episode", seriesId: series, addedAt: added)
+    }
+
+    /// On Emby and Jellyfin, a finished show whose new season just arrived
+    /// comes before shows waiting on an old episode, however far down Next
+    /// Up the server lists it. Shows in progress come first, each once.
+    func testNewSeasonComesFirstInNextUp() {
+        let resume = [entry("e1", series: "watching", added: "2026-01-01T00:00:00.0000000Z")]
+        let nextUp = [
+            entry("e2", series: "old", added: "2024-03-01T00:00:00.0000000Z"),
+            entry("e3", series: "unknown", added: nil),
+            entry("e4", series: "watching", added: "2026-12-01T00:00:00.0000000Z"),
+            entry("e5", series: "new-season", added: "2026-12-08T00:00:00.0000000Z"),
+        ]
+        XCTAssertEqual(
+            CalendarStore.watchingSeries(resume: resume, nextUp: nextUp),
+            ["watching", "new-season", "old", "unknown"]
+        )
+    }
+
+    /// Added dates are compared as times: Jellyfin trims trailing zeros
+    /// from the fraction, and Emby writes seven digits, so the text alone
+    /// doesn't sort. Equal times keep the server's order.
+    func testNextUpComparesAddedTimesNotText() {
+        let nextUp = [
+            entry("e1", series: "tenth", added: "2026-12-08T00:00:00.1Z"),
+            entry("e2", series: "later", added: "2026-12-08T00:00:00.12Z"),
+            entry("e3", series: "whole", added: "2026-12-08T00:00:01Z"),
+            entry("e4", series: "seven-digits", added: "2026-12-08T00:00:00.5000000Z"),
+            entry("e5", series: "same-as-tenth", added: "2026-12-08T00:00:00.100Z"),
+        ]
+        XCTAssertEqual(
+            CalendarStore.watchingSeries(resume: [], nextUp: nextUp),
+            ["whole", "seven-digits", "later", "tenth", "same-as-tenth"]
+        )
+    }
+
+    /// A series listed itself, rather than one of its episodes, counts too,
+    /// and an entry with no series is skipped.
+    func testNextUpSeriesAndMissingSeriesID() {
+        let nextUp = [
+            CalendarStore.WatchingEntry(contentId: "show", type: "series", seriesId: nil, addedAt: nil),
+            CalendarStore.WatchingEntry(contentId: "movie", type: "movie", seriesId: nil, addedAt: nil),
+        ]
+        XCTAssertEqual(CalendarStore.watchingSeries(resume: [], nextUp: nextUp), ["show"])
+    }
+
+    /// A long Next Up keeps only the newest shows, so the Watchlist still
+    /// has places within `maxSeries`.
+    func testLongNextUpLeavesRoomForTheWatchlist() {
+        let nextUp = (0..<200).map {
+            entry("e\($0)", series: "next-\($0)", added: String(format: "2026-01-01T00:00:%02d.0000000Z", $0 % 60))
+        }
+        let watching = CalendarStore.watchingSeries(resume: [], nextUp: nextUp)
+        XCTAssertEqual(watching.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(watching.first, "next-59")
+
+        let candidates = watching.map { candidate($0, .continueWatching) }
+            + (0..<30).map { candidate("watchlist-\($0)", .watchlist) }
+        let merged = CalendarStore.candidates(candidates, carryingOver: [], from: [.watchlist])
+        XCTAssertEqual(merged.count, CalendarStore.maxSeries)
+        XCTAssertEqual(merged.filter { $0.source == .watchlist }.count, CalendarStore.maxSeries - CalendarStore.maxWatchingSeries)
+    }
+
     func testNewAndDueSeriesAreLookedUpAndOthersAreNot() {
         let now = Date()
         let series = [

@@ -55,7 +55,6 @@ struct BrowseView: View {
                         isLoading: model.isLoading,
                         hasMore: model.hasMore,
                         forcesThreeColumnsOnPhone: libraryId != nil,
-                        onItemTap: { router.navigate(to: Route.itemDetail(browseItem: $0)) },
                         onLoadMore: { Task { await model.load(reset: false) } }
                     )
                     .padding(.horizontal, 16)

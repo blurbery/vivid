@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Seerr titles matching the Search page's query that aren't in the library yet.
+/// Requestable titles (from Silo's own requests or Seerr) matching the Search
+/// page's query that aren't in the library yet.
 @MainActor
 @Observable
 final class RequestSearchSectionViewModel {
@@ -17,8 +18,9 @@ final class RequestSearchSectionViewModel {
 
     init() {}
 
-    /// Clears the shown results and, after a short pause, searches Seerr for
-    /// the query. Only the latest call can change the results.
+    /// Clears the shown results and, after a short pause, searches the
+    /// account's request service for the query. Only the latest call can
+    /// change the results.
     func onQueryChanged(_ query: String, mediaType: RequestMediaType = .all) {
         search?.cancel()
         search = nil
@@ -26,7 +28,7 @@ final class RequestSearchSectionViewModel {
         resultsQuery = ""
 
         let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard TVSeerrConnectionStore.shared.isConfigured, trimmed.count >= Self.minimumQueryLength else { return }
+        guard MediaRequestsSource.isAvailable, trimmed.count >= Self.minimumQueryLength else { return }
 
         search = Task { [weak self] in
             do {
@@ -35,7 +37,7 @@ final class RequestSearchSectionViewModel {
                 return
             }
             guard !Task.isCancelled else { return }
-            guard let page = try? await TVSeerrConnectionStore.shared.search(trimmed) else { return }
+            guard let page = try? await MediaRequestsSource.search(trimmed, mediaType: mediaType) else { return }
             guard !Task.isCancelled, let self else { return }
             self.results = Self.shown(page.results, mediaType: mediaType)
             self.resultsQuery = trimmed

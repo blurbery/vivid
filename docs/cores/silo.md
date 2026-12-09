@@ -163,6 +163,8 @@ On iPhone and iPad the slide switches when the lookup lands; on Apple TV a spotl
 Movies already carry their own background.
 A Silo server that sends `series_backdrop_url` with these items would be used directly, resolved against the server like the other artwork fields.
 
+Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
+
 Theme music on detail pages needs a v2 Silo server; on a v1 server pages stay silent.
 [SiloThemeMusic](../../iosApp/iosApp/Networking/SiloThemeMusic.swift) reads `themes` from the page's own v2 item detail, where Silo has already applied inheritance (season, then series), and picks the first song.
 It plays only when the theme capabilities say `available` and don't refuse the profile, an answer kept for five minutes per account and profile.

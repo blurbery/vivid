@@ -41,7 +41,7 @@ struct RequestStatusRibbon: View {
     }
 }
 
-/// A Seerr search result as a poster card that opens its request page.
+/// A request search result as a poster card that opens its request page.
 struct RequestResultCard: View {
     let result: RequestMediaResult
     #if os(tvOS)
