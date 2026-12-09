@@ -126,7 +126,7 @@ class CompareTests(unittest.TestCase):
         lines = upstream.compare(ours(), upstream.parse_go_mod(silo_go_mod(shunpike="v0.3.0")), fake)
         self.assertIn("speaks `1`", lines[1])
         self.assertIn("declares `2`", lines[1])
-        self.assertIn("unknown_revision", lines[1])
+        self.assertIn("regular path", lines[1])
 
     def test_the_older_constant_name_is_read(self):
         fake = FakeGitHub({"v0.1.4": 'const ProtocolRevision = "1"\n'})
