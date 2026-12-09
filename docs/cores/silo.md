@@ -163,6 +163,8 @@ On iPhone and iPad the slide switches when the lookup lands; on Apple TV a spotl
 Movies already carry their own background.
 A Silo server that sends `series_backdrop_url` with these items would be used directly, resolved against the server like the other artwork fields.
 
+Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
+
 Theme music on detail pages needs a v2 Silo server; on a v1 server pages stay silent.
 [SiloThemeMusic](../../iosApp/iosApp/Networking/SiloThemeMusic.swift) reads `themes` from the page's own v2 item detail, where Silo has already applied inheritance (season, then series), and picks the first song.
 It plays only when the theme capabilities say `available` and don't refuse the profile, an answer kept for five minutes per account and profile.
@@ -201,5 +203,12 @@ Anything else shows static Vivid artwork.
 When Silo answers 401, the extension asks it for a fresh access token once, shares it with every request in that run and keeps it in memory only, leaving the app’s stored session untouched.
 Top Shelf resolves v2’s root-relative artwork URLs against the server too, because tvOS loads shelf images itself.
 See [server connections](../server-connections.md) for the eight-account limit and native-user isolation.
+
+## Direct connection engine
+
+A Silo server can serve media to a signed-in device straight over UDP, and asks a native client to run an engine for it.
+The Lucid Engine pipeline builds that engine as `VDC`, a separate framework that an app embeds without linking and loads on demand.
+No released Lucid Engine package contains it, so no build of Vivid carries it yet.
+The [Silo direct engine guide](silo-direct-engine.md) documents its C API, status, events and error codes for the app side.
 
 [Documentation](../README.md)

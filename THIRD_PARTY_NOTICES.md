@@ -128,3 +128,29 @@ Vivid's player bridge (`VividPlayerCoreBase`, `VividPlayerCore` and the componen
 The retired package’s FFmpegBuild, standalone subtitle and Dolby Vision frameworks are no longer part of the source tree or either app target. Keep the notices matched to the pinned package rather than to the retired package’s inventory.
 
 Source changes and successful device builds do not establish Apple distribution approval.
+
+## Silo direct engine (not in either app yet)
+
+Vivid's engine pipeline also builds `VDC`, the engine for a Silo server's direct connections, as a separate dynamic framework: the `SiloDirect` product of the Lucid Engine package.
+Neither app embeds it, no released package contains it, and it is not part of the `LucidEngine` product the apps link, so it adds nothing to the inventory above or to the in-app Open Source Licences today.
+When an app first embeds it, add its components to that inventory, to [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and to the licences page in the same change, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for the release the app pins.
+
+`VDC` is Vivid's own Go wrapper ([`engine/silodirect`](engine/silodirect), under Vivid's licence) around these components, at the versions its `go.mod` and `go.sum` pin.
+The wrapper holds no copy of their source: each is a pinned module dependency, linked into the framework unchanged.
+The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build guide](docs/cores/lucid-engine-build.md#silo-direct-engine-vdc) describe it.
+
+| Component | Version | Licence |
+| --- | --- | --- |
+| shunpike (`github.com/darthShadow/shunpike`) | v0.2.0 | BSD-3-Clause |
+| quic-go, the fork `github.com/darthShadow/quic-go` | v0.66.0-shunpike.1 | MIT |
+| Tailscale, the fork `github.com/darthShadow/tailscale` | v1.106.1-shunpike.1 | BSD-3-Clause |
+| Go standard library and runtime | 1.27.4 | BSD-3-Clause |
+| `golang.org/x/crypto`, `x/exp`, `x/net`, `x/sync`, `x/sys`, `x/text`, `x/time` | v0.59.0, 2026-09-08 snapshot, v0.62.0, v0.25.0, v0.50.0, v0.44.0, v0.16.0 | BSD-3-Clause |
+| `filippo.io/edwards25519`, `github.com/hdevalence/ed25519consensus`, `github.com/go-json-experiment/json`, `go4.org/netipx` | v1.2.0, v0.2.0, 2026-08-20 snapshot, 2026-08-23 snapshot | BSD-3-Clause |
+| `github.com/huin/goupnp` | v1.3.0 | BSD-2-Clause |
+| `github.com/coder/websocket` | v1.8.15 | ISC |
+| `github.com/quic-go/qpack`, `github.com/tailscale/wireguard-go`, `github.com/fxamacker/cbor/v2`, `github.com/x448/float16`, `github.com/gaissmai/bart` | v0.6.0, 2026-11-21 snapshot, v2.9.3, v0.8.4, v0.29.0 | MIT |
+| `gvisor.dev/gvisor`, `github.com/golang/groupcache`, `go4.org/mem` | 2026-11-17 snapshot, 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
+
+The shunpike version and the two forks are exactly the ones the Silo server pins.
+The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.

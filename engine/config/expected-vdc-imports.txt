@@ -1,0 +1,115 @@
+# The symbols VDC (the Silo direct engine, engine/silodirect) may import from
+# the system libraries, per slice, as `nm -u` lists them for the built
+# library. This copy was recorded from a build with Xcode 27.2.
+#
+# It is an allowlist. `lucid.py build-silodirect` fails when a slice imports
+# a symbol that is not here, unless it is one of the calls the C compiler
+# makes on its own (VDC_COMPILER_SYMBOLS in lucid.py: memcpy and the like,
+# and the stack checks), which vary with the version of clang and the SDK.
+# It does not fail when a slice imports fewer symbols than are here; it
+# reports them. A new symbol comes from a new Go toolchain or module and
+# must be looked at before it is recorded here: the privacy manifest
+# declares the required-reason APIs among the imports (the stat family and
+# mach_absolute_time), and the engine must have no way to start a process.
+# A few symbols are refused even when recorded (VDC_FORBIDDEN_IMPORTS).
+#
+# Every build writes what it imports, in this form, to
+# out/silodirect/observed-vdc-imports.txt (the workflow uploads it as
+# lucid-engine-silodirect-imports), so this file can be replaced by that
+# one after a build with another Xcode.
+#
+# dyld_stub_binder, which the linker adds to some slices, is not compared.
+# _execve is here because Go's syscall package references it in every Go
+# binary; nothing in the engine calls it.
+
+[ios-arm64]
+_CFArrayAppendValue _CFArrayCreateMutable _CFArrayGetCount _CFArrayGetValueAtIndex
+_CFBundleCopyBundleURL _CFBundleCopyResourceURL _CFBundleGetMainBundle
+_CFBundleGetValueForInfoDictionaryKey _CFDataCreate _CFDataGetBytePtr _CFDataGetLength
+_CFDateCreate _CFErrorCopyDescription _CFErrorGetCode _CFRelease
+_CFStringCreateExternalRepresentation _CFStringCreateWithBytes _CFStringCreateWithCString
+_CFStringGetCString _CFURLGetFileSystemRepresentation _SecCertificateCopyData
+_SecCertificateCreateWithData _SecPolicyCreateSSL _SecTrustCopyCertificateChain
+_SecTrustCreateWithCertificates _SecTrustEvaluateWithError _SecTrustSetVerifyDate ___error
+___stderrp __exit _abort _accept _arc4random_buf _bind _chdir _chmod _clock_gettime _close
+_closedir _connect _dup _dup2 _execve _fcntl _fdopendir _fprintf _fputc _free _freeaddrinfo
+_fstat _fstatat _fwrite _gai_strerror _getaddrinfo _getcwd _getpeername _getpid _getrlimit
+_getsockname _getsockopt _issetugid _kevent _kill _kqueue _listen _lstat _mach_absolute_time
+_mach_timebase_info _madvise _malloc _mmap _munmap _nanosleep _open _poll _pthread_attr_destroy
+_pthread_attr_getstacksize _pthread_attr_init _pthread_attr_setdetachstate
+_pthread_attr_setstacksize _pthread_cond_broadcast _pthread_cond_init _pthread_cond_signal
+_pthread_cond_timedwait_relative_np _pthread_cond_wait _pthread_create _pthread_get_stackaddr_np
+_pthread_get_stacksize_np _pthread_key_create _pthread_kill _pthread_mutex_init
+_pthread_mutex_lock _pthread_mutex_unlock _pthread_self _pthread_setspecific _pthread_sigmask
+_raise _read _readdir_r _readlink _recvfrom _recvmsg _rmdir _sendmsg _sendto _setenv _setrlimit
+_setsockopt _shutdown _sigaction _socket _stat _strerror _sysctl _sysctlbyname _unlink _unsetenv
+_usleep _vfprintf _write
+
+[ios-arm64-simulator]
+_CFArrayAppendValue _CFArrayCreateMutable _CFArrayGetCount _CFArrayGetValueAtIndex
+_CFBundleCopyBundleURL _CFBundleCopyResourceURL _CFBundleGetMainBundle
+_CFBundleGetValueForInfoDictionaryKey _CFDataCreate _CFDataGetBytePtr _CFDataGetLength
+_CFDateCreate _CFErrorCopyDescription _CFErrorGetCode _CFRelease
+_CFStringCreateExternalRepresentation _CFStringCreateWithBytes _CFStringCreateWithCString
+_CFStringGetCString _CFURLGetFileSystemRepresentation _SecCertificateCopyData
+_SecCertificateCreateWithData _SecPolicyCreateSSL _SecTrustCopyCertificateChain
+_SecTrustCreateWithCertificates _SecTrustEvaluateWithError _SecTrustSetVerifyDate ___error
+___stderrp __exit _abort _accept _arc4random_buf _bind _chdir _chmod _clock_gettime _close
+_closedir _connect _dup _dup2 _execve _fcntl _fdopendir _fprintf _fputc _free _freeaddrinfo
+_fstat _fstatat _fwrite _gai_strerror _getaddrinfo _getcwd _getpeername _getpid _getrlimit
+_getsockname _getsockopt _issetugid _kevent _kill _kqueue _listen _lstat _mach_absolute_time
+_mach_timebase_info _madvise _malloc _mmap _munmap _nanosleep _open _poll _pthread_attr_destroy
+_pthread_attr_getstacksize _pthread_attr_init _pthread_attr_setdetachstate
+_pthread_attr_setstacksize _pthread_cond_broadcast _pthread_cond_init _pthread_cond_signal
+_pthread_cond_timedwait_relative_np _pthread_cond_wait _pthread_create _pthread_get_stackaddr_np
+_pthread_get_stacksize_np _pthread_key_create _pthread_kill _pthread_mutex_init
+_pthread_mutex_lock _pthread_mutex_unlock _pthread_self _pthread_setspecific _pthread_sigmask
+_raise _read _readdir_r _readlink _recvfrom _recvmsg _rmdir _sendmsg _sendto _setenv _setrlimit
+_setsockopt _shutdown _sigaction _socket _stat _strerror _sysctl _sysctlbyname _unlink _unsetenv
+_usleep _vfprintf _write
+
+[tvos-arm64]
+_CFArrayAppendValue _CFArrayCreateMutable _CFArrayGetCount _CFArrayGetValueAtIndex
+_CFBundleCopyBundleURL _CFBundleCopyResourceURL _CFBundleGetMainBundle
+_CFBundleGetValueForInfoDictionaryKey _CFDataCreate _CFDataGetBytePtr _CFDataGetLength
+_CFDateCreate _CFErrorCopyDescription _CFErrorGetCode _CFRelease
+_CFStringCreateExternalRepresentation _CFStringCreateWithBytes _CFStringCreateWithCString
+_CFStringGetCString _CFURLGetFileSystemRepresentation _SecCertificateCopyData
+_SecCertificateCreateWithData _SecPolicyCreateSSL _SecTrustCopyCertificateChain
+_SecTrustCreateWithCertificates _SecTrustEvaluateWithError _SecTrustSetVerifyDate ___error
+___stderrp __exit _abort _accept _arc4random_buf _bind _chdir _chmod _clock_gettime _close
+_closedir _connect _dup _dup2 _execve _fcntl _fdopendir _fprintf _fputc _free _freeaddrinfo
+_fstat _fstatat _fwrite _gai_strerror _getaddrinfo _getcwd _getpeername _getpid _getrlimit
+_getsockname _getsockopt _issetugid _kevent _kill _kqueue _listen _lstat _mach_absolute_time
+_mach_timebase_info _madvise _malloc _mmap _munmap _nanosleep _open _poll _pthread_attr_destroy
+_pthread_attr_getstacksize _pthread_attr_init _pthread_attr_setdetachstate
+_pthread_attr_setstacksize _pthread_cond_broadcast _pthread_cond_init _pthread_cond_signal
+_pthread_cond_timedwait_relative_np _pthread_cond_wait _pthread_create _pthread_get_stackaddr_np
+_pthread_get_stacksize_np _pthread_key_create _pthread_kill _pthread_mutex_init
+_pthread_mutex_lock _pthread_mutex_unlock _pthread_self _pthread_setspecific _pthread_sigmask
+_raise _read _readdir_r _readlink _recvfrom _recvmsg _rmdir _sendmsg _sendto _setenv _setrlimit
+_setsockopt _shutdown _sigaction _socket _stat _strerror _sysctl _sysctlbyname _unlink _unsetenv
+_usleep _vfprintf _write
+
+[tvos-arm64-simulator]
+_CFArrayAppendValue _CFArrayCreateMutable _CFArrayGetCount _CFArrayGetValueAtIndex
+_CFBundleCopyBundleURL _CFBundleCopyResourceURL _CFBundleGetMainBundle
+_CFBundleGetValueForInfoDictionaryKey _CFDataCreate _CFDataGetBytePtr _CFDataGetLength
+_CFDateCreate _CFErrorCopyDescription _CFErrorGetCode _CFRelease
+_CFStringCreateExternalRepresentation _CFStringCreateWithBytes _CFStringCreateWithCString
+_CFStringGetCString _CFURLGetFileSystemRepresentation _SecCertificateCopyData
+_SecCertificateCreateWithData _SecPolicyCreateSSL _SecTrustCopyCertificateChain
+_SecTrustCreateWithCertificates _SecTrustEvaluateWithError _SecTrustSetVerifyDate ___error
+___stderrp __exit _abort _accept _arc4random_buf _bind _chdir _chmod _clock_gettime _close
+_closedir _connect _dup _dup2 _execve _fcntl _fdopendir _fprintf _fputc _free _freeaddrinfo
+_fstat _fstatat _fwrite _gai_strerror _getaddrinfo _getcwd _getpeername _getpid _getrlimit
+_getsockname _getsockopt _issetugid _kevent _kill _kqueue _listen _lstat _mach_absolute_time
+_mach_timebase_info _madvise _malloc _mmap _munmap _nanosleep _open _poll _pthread_attr_destroy
+_pthread_attr_getstacksize _pthread_attr_init _pthread_attr_setdetachstate
+_pthread_attr_setstacksize _pthread_cond_broadcast _pthread_cond_init _pthread_cond_signal
+_pthread_cond_timedwait_relative_np _pthread_cond_wait _pthread_create _pthread_get_stackaddr_np
+_pthread_get_stacksize_np _pthread_key_create _pthread_kill _pthread_mutex_init
+_pthread_mutex_lock _pthread_mutex_unlock _pthread_self _pthread_setspecific _pthread_sigmask
+_raise _read _readdir_r _readlink _recvfrom _recvmsg _rmdir _sendmsg _sendto _setenv _setrlimit
+_setsockopt _shutdown _sigaction _socket _stat _strerror _sysctl _sysctlbyname _unlink _unsetenv
+_usleep _vfprintf _write

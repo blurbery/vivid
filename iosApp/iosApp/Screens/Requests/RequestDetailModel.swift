@@ -8,7 +8,8 @@ enum RequestPrimaryAction: Equatable {
     case request
 }
 
-/// Loads one Seerr title for its request page and submits a request for it.
+/// Loads one title for its request page, from Silo's own requests or Seerr
+/// (see `MediaRequestsSource`), and submits a request for it.
 @MainActor
 @Observable
 final class RequestDetailModel {
@@ -20,7 +21,7 @@ final class RequestDetailModel {
     private(set) var isSubmitting = false
     private(set) var actionMessage: String?
 
-    /// The Seerr connection the shown detail was loaded through.
+    /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
     @ObservationIgnored private var broadcastReload: Task<Void, Never>?
 
@@ -41,9 +42,9 @@ final class RequestDetailModel {
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil
-        let identity = TVSeerrConnectionStore.shared.identity
+        let identity = MediaRequestsSource.identity
         do {
-            let loaded = try await TVSeerrConnectionStore.shared.detail(type: mediaType, id: tmdbId)
+            let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
             guard !Task.isCancelled else { return }
             detail = loaded
             loadedIdentity = identity
@@ -76,7 +77,7 @@ final class RequestDetailModel {
         actionMessage = nil
         defer { isSubmitting = false }
 
-        guard TVSeerrConnectionStore.shared.identity == loadedIdentity else {
+        guard MediaRequestsSource.identity == loadedIdentity else {
             actionMessage = Self.connectionChangedMessage
             return
         }
@@ -93,9 +94,12 @@ final class RequestDetailModel {
         )
         let record: MediaRequest
         do {
-            record = try await TVSeerrConnectionStore.shared.create(input)
+            record = try await MediaRequestsSource.create(input)
         } catch {
             actionMessage = Self.submitFailureMessage(for: error)
+            // A conflict (already requested or in the library, or requests
+            // turned off) or a used-up quota means the shown state is stale.
+            if case HTTPError.http(let status, _) = error, status == 409 || status == 429 { await load() }
             return
         }
         RequestsEventBus.shared.publish(record)
@@ -106,8 +110,9 @@ final class RequestDetailModel {
         String(localized: "This account's connection changed. Open the title again from Search.")
     }
 
-    /// A fetch that fails because the Seerr connection changed mid-call reads
-    /// as a connection change, never as the system's cancellation text.
+    /// A fetch that fails because the account or its request connection
+    /// changed mid-call reads as a connection change, never as the system's
+    /// cancellation text.
     static func loadFailureState(for error: Error) -> ErrorState {
         if isCancellation(error) {
             return ErrorState(TVSeerrError(message: connectionChangedMessage))
@@ -125,6 +130,8 @@ final class RequestDetailModel {
     private static func isCancellation(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        if case HTTPError.requestIdentityChanged = error { return true }
+        if case HTTPError.network(let underlying) = error, isCancellation(underlying) { return true }
         return false
     }
 }

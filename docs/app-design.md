@@ -102,7 +102,7 @@ Episodes substitute episode details for the year and keep them with Title Only, 
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
 While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
-Every Apple TV poster grid (Search and its Seerr results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
+Every Apple TV poster grid (Search and its Available to request results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
 
@@ -227,6 +227,10 @@ Each row shows the series poster from the server, the season, episode and title,
 Air times come from TVmaze through Vivid's relay (see [TMDb Relay](tmdb-relay.md)) as UTC times and are shown in the device's time zone and locale, so a 9 pm US episode appears the next day in Australia.
 A streaming release with no set time keeps its listed day, and a series TVmaze doesn't know, or can't answer for at the time, uses TMDb's next air date, also without a time.
 Ended series are skipped, a show in two libraries is listed once, and each series shows at most six episodes.
+On Emby and Jellyfin, the Calendar asks the server for up to 50 episodes in progress and 200 in Next Up itself, whether or not Home shows those rows, because Home loads only 20 of each.
+Next Up is ordered with the most recently added episode first, so a finished show whose new season has reached the server is found even when the server lists it far down Next Up.
+Up to 40 of these series are kept, leaving at least 20 of the Calendar's 60 places for its other sources.
+Silo's Continue Watching and Next Up come from Home.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
 If one of those reads fails, that source's series from the last visit stay rather than dropping out.
@@ -239,7 +243,7 @@ Trending shows TMDb's most popular series premiering and movies releasing in the
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the titles its filter shows and narrows Trending to the picked day, with Show all to go back.
-Calendar works the same on Silo, Emby and Jellyfin, because it only needs each series' TVDB, IMDb or TMDb ID.
+Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
@@ -428,6 +432,7 @@ Reset Playback Settings and account Sign Out are centred.
 Auto-Skip Intros & Recaps and Auto-Skip Credits explicitly describe automatic skipping.
 
 The mobile Home tab bar ignores keyboard insets from the player; search and settings utility pages retain keyboard avoidance.
+On the iPhone Duo the Search page itself doesn't move for the keyboard, and the pages inside it make room for it instead; see [iPhone Duo](#iphone-duo).
 
 Subtitles contains embedded-track language, backup language and behaviour preferences, the Show Subtitles on Skip Back switch, plus an appearance preview.
 The backup language is used when full subtitles would play but the title has none in the main language.
@@ -614,6 +619,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
   In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
   The field keeps that inset when widgets push the X further down.
+  Search's X sits above its navigation bar rather than in the page, because while the field is being edited the search bar takes every touch across its width; a page pushed from Search shows its back button there instead.
+  The Search page doesn't move for the keyboard (its pages make room for it themselves), so the X stays put on the cover screen while typing.
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.

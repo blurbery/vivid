@@ -1,6 +1,6 @@
 import Foundation
 
-/// Image URLs for the raw TMDb artwork paths Seerr returns.
+/// Image URLs for the raw TMDb artwork paths Silo and Seerr return.
 enum RequestArtworkURL {
     static func poster(_ path: String?) -> String? {
         url(for: path, size: "w342")

@@ -5,7 +5,9 @@ Builds every library of Vivid's media engine (libdovi, FreeType, FriBidi,
 HarfBuzz, libunibreak, Little CMS, shaderc, MoltenVK, libplacebo, uavs3d,
 libbluray, uchardet, dav1d, libass, FFmpeg and libmpv) from pinned upstream
 sources plus Vivid's patch series, packages them as static xcframeworks and
-writes a provenance report.
+writes a provenance report. It also builds the Silo direct-connection engine
+(engine/silodirect, Go) as the dynamic VDC.xcframework, which the Swift
+package serves as a separate product.
 
     python3 engine/lucid.py check-allowlist
     python3 engine/lucid.py fetch
@@ -18,6 +20,8 @@ writes a provenance report.
     python3 engine/lucid.py package --input DIR --out DIR
     python3 engine/lucid.py test-libdovi
     python3 engine/lucid.py test-libass
+    python3 engine/lucid.py test-silodirect
+    python3 engine/lucid.py build-silodirect
 
 Needs Python 3.9 or later (standard library only), the Xcode command-line
 tools and pkg-config. Building is meant for CI; see
@@ -27,6 +31,7 @@ docs/cores/lucid-engine-build.md.
 from __future__ import annotations
 
 import argparse
+import base64
 import configparser
 import datetime
 import hashlib
@@ -43,6 +48,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,13 +94,16 @@ FETCH_ALLOWED = (
     "https://www.freedesktop.org/software/uchardet/releases/",  # release tarball
     "https://static.rust-lang.org/dist/",  # Rust toolchain components
     "https://static.crates.io/crates/",  # crates in libdovi's Cargo.lock
+    "https://go.dev/dl/",  # Go toolchain, for the Silo direct engine
+    "https://proxy.golang.org/",  # Go modules in engine/silodirect/go.sum
 )
 # Hosts that may appear in references (upstream homes, patch descriptions,
 # the GNU licence address in the licence header of new source files, the
-# URL field of FreeType's pkg-config file, and Microsoft's typography
-# documentation, which upstream libass code cites).
+# URL field of FreeType's pkg-config file, Microsoft's typography
+# documentation, which upstream libass code cites, and the example and
+# loopback addresses in the Silo direct engine's header).
 REFERENCE_HOSTS = {"github.com", "code.videolan.org", "gitlab.freedesktop.org", "trac.ffmpeg.org",
-                   "www.gnu.org", "freetype.org", "learn.microsoft.com"}
+                   "www.gnu.org", "freetype.org", "learn.microsoft.com", "example.com", "127.0.0.1"}
 # Projects nothing here may reference: third-party build repositories and
 # their binaries. Split so this file does not match itself.
 DENIED = ("edde" "746", "mpv" "kit", "mpv-" "build", "ple" "zy")
@@ -762,7 +771,8 @@ def cmd_check_allowlist(args) -> None:
                 problems.append(f"{rel}:{n}: fetches outside lucid.py download(): {line.strip()}")
     pins = load_pins()
     for section in pins.sections():
-        if not section.startswith(("toolchain", "tool:", "rust:", "source:", "part:")):
+        if not section.startswith(("toolchain", "tool:", "rust:", "go:", "source:", "part:")) \
+                and section != "silodirect":
             problems.append(f"pins.ini [{section}]: not a known kind of pin")
         url = pins[section].get("url")
         if url and not url.startswith(FETCH_ALLOWED):
@@ -782,6 +792,7 @@ def cmd_check_allowlist(args) -> None:
         problems.append(f"pins.ini [{section}]: no source uses it")
     if set(pin_sections(pins, "source")) != {f"source:{lib}" for lib in BUILD_ORDER}:
         problems.append("pins.ini: the [source:*] sections differ from the build order")
+    problems += silodirect_pin_problems(pins)
     for n, line in enumerate(WORKFLOW.read_text().splitlines(), 1):
         m = re.search(r"uses:\s*(\S+)", line)
         if m and not re.fullmatch(r"[\w.-]+(/[\w.-]+)+@[0-9a-f]{40}", m.group(1)):
@@ -793,18 +804,20 @@ def cmd_check_allowlist(args) -> None:
 
 # -------------------------------------------------------------------- fetch
 
-def download(url: str, sha256: str, dest: Path) -> None:
-    """The only network access: curl over HTTPS, then a SHA-256 check."""
+def download(url: str, sha256: str, dest: Path, digest=sha256_file) -> None:
+    """The only network access: curl over HTTPS, then a SHA-256 check. For a
+    Go module the pinned value is go.sum's `h1:` hash, itself a SHA-256 over
+    the SHA-256 of every file, and `digest` computes it."""
     if not url.startswith(FETCH_ALLOWED):
         raise Failure(f"refusing to download from a project that is not allowlisted: {url}")
-    if dest.exists() and sha256_file(dest) == sha256:
+    if dest.exists() and digest(dest) == sha256:
         log(f"cached  {dest.name}")
         return
     part = dest.with_suffix(dest.suffix + ".part")
     run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
          "--retry-delay", "5", "--proto", "=https", "--proto-redir", "=https",
          "--output", part, url])
-    actual = sha256_file(part)
+    actual = digest(part)
     if actual != sha256:
         part.unlink()
         raise Failure(f"{url}: SHA-256 {actual}, pinned {sha256}")
@@ -816,9 +829,10 @@ def cmd_fetch(args) -> None:
     pins = load_pins()
     args.downloads.mkdir(parents=True, exist_ok=True)
     only = tuple(args.only.split(",")) if args.only else ()
+    skip = tuple(args.skip.split(",")) if args.skip else ()
     for section in pins.sections():
         pin = pins[section]
-        if "url" not in pin or (only and not section.startswith(only)):
+        if "url" not in pin or (only and not section.startswith(only)) or section.startswith(skip or "\0"):
             continue
         dest = args.downloads / download_name(section, pin["url"])
         download(pin["url"], pin["sha256"], dest)
@@ -827,12 +841,15 @@ def cmd_fetch(args) -> None:
             if commit != expected:
                 raise Failure(f"{dest.name}: archive commit {commit or 'none'}, "
                               f"expected {expected or 'none (release tarball)'}")
-    if not only or "source:libdovi".startswith(only):
+    if (not only or "source:libdovi".startswith(only)) and not "source:libdovi".startswith(skip or "\0"):
         crates = locked_crates(pins, args.downloads)
         (args.downloads / "crates").mkdir(exist_ok=True)
         for crate in crates:
             download(crate["url"], crate["checksum"], args.downloads / "crates" / crate["file"])
         log(f"{len(crates)} crates from libdovi's Cargo.lock present and verified.")
+    if (not only or "silodirect".startswith(only)) and not "silodirect".startswith(skip or "\0"):
+        modules = fetch_go_modules(pins, args.downloads)
+        log(f"{modules} Go module files from engine/silodirect/go.sum present and verified.")
     log("All pinned inputs present and verified.")
 
 
@@ -3123,9 +3140,22 @@ FRAMEWORK_PLIST_KEYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBu
 
 def verify_xcframework(xcf: Path, name: str, kind: str, info: dict) -> None:
     """Each slice has today's form: a framework with its module map and
-    Info.plist keys (Vivid's identifier), or MoltenVK's bare static library."""
+    Info.plist keys (Vivid's identifier), or MoltenVK's bare static library.
+    VDC is the one dynamic framework, with its own form."""
     for lib in info["AvailableLibraries"]:
         root = xcf / lib["LibraryIdentifier"]
+        if kind == "dynamic":
+            fw = root / f"{name}.framework"
+            plist = plistlib.loads((fw / "Info.plist").read_bytes())
+            if lib["LibraryPath"] != fw.name or lib["BinaryPath"] != f"{fw.name}/{name}" \
+                    or (fw / "Modules" / "module.modulemap").read_text() != VDC_MODULE_MAP \
+                    or set(plist) != VDC_PLIST_KEYS \
+                    or plist["CFBundleIdentifier"] != PLIST_ID_PREFIX + name \
+                    or not (fw / "PrivacyInfo.xcprivacy").is_file() \
+                    or " DYLIB " not in run(["otool", "-hv", fw / name], capture=True):
+                raise Failure(f"{name}: {lib['LibraryIdentifier']} is not the dynamic framework "
+                              f"build-silodirect makes")
+            continue
         if kind == "library":
             library = DEPS[dep_of(name)].library
             if (lib["LibraryPath"], lib["BinaryPath"], "HeadersPath" in lib) != (library, library,
@@ -3147,15 +3177,18 @@ def verify_xcframework(xcf: Path, name: str, kind: str, info: dict) -> None:
 
 
 def package_xcframeworks(inputs: dict[str, Path], names: list[tuple[str, str]],
-                         out: Path) -> list[str]:
-    """Create each xcframework and its zip in out; returns SHA256SUMS lines."""
+                         out: Path, silodirect: Path | None = None) -> list[str]:
+    """Create each xcframework and its zip in out; returns SHA256SUMS lines.
+    silodirect is the output folder of build-silodirect, for VDC."""
     staging = out / "xcframeworks"
     sums = []
     for name, kind in names:
         xcf = staging / f"{name}.xcframework"
         cmd = ["xcodebuild", "-create-xcframework"]
         for slice_name in sorted(inputs):
-            if kind == "library":
+            if kind == "dynamic":
+                cmd += ["-framework", silodirect / "frameworks" / slice_name / f"{name}.framework"]
+            elif kind == "library":
                 cmd += ["-library", inputs[slice_name] / "libraries" / name /
                         DEPS[dep_of(name)].library]
             else:
@@ -3182,9 +3215,15 @@ def package_xcframeworks(inputs: dict[str, Path], names: list[tuple[str, str]],
 
 
 def cmd_package(args) -> None:
+    if not args.input:
+        return package_silodirect_only(args)
     inputs = {}
     for prov in sorted(args.input.rglob("provenance.json")):
         report = json.loads(prov.read_text())
+        if report.get("component") == "silodirect":
+            # The Silo direct engine's own report, when build-silodirect
+            # shared the work folder: it is checked through --silodirect.
+            continue
         if report["slice"] in inputs:
             raise Failure(f"slice {report['slice']} appears twice in {args.input}")
         if not all(r["ok"] for r in report.get("checks", [{"ok": False}])):
@@ -3199,14 +3238,27 @@ def cmd_package(args) -> None:
                        [(p.name, "library") for p in (path / "libraries").iterdir()])
         if found != names:
             raise Failure(f"{slice_name} has {found}, expected {names}")
+    silodirect = args.silodirect
+    if silodirect:
+        # VDC, the Silo direct engine: every slice built and checked by one
+        # build-silodirect run at the same commit as the slices.
+        if sorted(inputs) != sorted(SLICES):
+            raise Failure(f"packaging the Silo direct engine needs all four slices, got {sorted(inputs)}")
+        report = silodirect_report(silodirect, sorted(inputs))
+        commits = {json.loads((p / "provenance.json").read_text())["repository_commit"]
+                   for p in inputs.values()} | {report["repository_commit"]}
+        if len(commits) != 1:
+            raise Failure(f"the slices and the Silo direct engine come from different commits: "
+                          f"{sorted(commits)}")
+        names = sorted(names + [(VDC, "dynamic")])
     out = args.out
     if out.exists():
         shutil.rmtree(out)
     (out / "provenance").mkdir(parents=True)
-    sums = package_xcframeworks(inputs, names, out)
+    sums = package_xcframeworks(inputs, names, out, silodirect)
     # Reproducibility: packaging the same inputs again must give the same zips.
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-        again = package_xcframeworks(inputs, names, Path(tmp))
+        again = package_xcframeworks(inputs, names, Path(tmp), silodirect)
     if again != sums:
         raise Failure("packaging the same slices twice gave different zips:\n  "
                       + "\n  ".join(sorted(set(sums) ^ set(again))))
@@ -3214,6 +3266,9 @@ def cmd_package(args) -> None:
     for slice_name, path in inputs.items():
         shutil.copy2(path / "provenance.json", out / "provenance" / f"{slice_name}.json")
         shutil.copy2(path / "provenance.md", out / "provenance" / f"{slice_name}.md")
+    if silodirect:
+        shutil.copy2(silodirect / "provenance.json", out / "provenance" / "silodirect.json")
+        shutil.copy2(silodirect / "provenance.md", out / "provenance" / "silodirect.md")
     summary = ["## Lucid Engine xcframeworks", "",
                f"Slices: {', '.join(sorted(inputs))}", "",
                "Packaged twice from the same slices: identical zips.", "",
@@ -3222,6 +3277,45 @@ def cmd_package(args) -> None:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write("\n".join(summary))
     log("\n".join(summary))
+
+
+def silodirect_report(silodirect: Path, slices: list[str]) -> dict:
+    """The provenance report of a build-silodirect output folder, after
+    checking that it passed and that its frameworks are the ones it records."""
+    prov = silodirect / "provenance.json"
+    if not prov.is_file():
+        raise Failure(f"no provenance.json in {silodirect}; run build-silodirect first")
+    report = json.loads(prov.read_text())
+    if report.get("component") != "silodirect" or sorted(report.get("slices", {})) != slices:
+        raise Failure(f"{prov}: not a Silo direct engine build of {slices}")
+    if not report.get("checks") or not all(r["ok"] for r in report["checks"]):
+        raise Failure(f"{prov}: the Silo direct engine has not passed its checks")
+    for slice_name, info in report["slices"].items():
+        binary = silodirect / "frameworks" / slice_name / f"{VDC}.framework" / VDC
+        if not binary.is_file() or sha256_file(binary) != info["binary_sha256"]:
+            raise Failure(f"{binary} is not the library {prov.name} records")
+    return report
+
+
+def package_silodirect_only(args) -> None:
+    """`package --silodirect DIR` without --input: VDC.xcframework alone, for
+    trying it with an earlier build's libraries. A release needs both."""
+    if not args.silodirect:
+        raise Failure("package needs --input, --silodirect or both")
+    silodirect_report(args.silodirect, sorted(SLICES))
+    inputs = {name: None for name in SLICES}
+    out = args.out
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "provenance").mkdir(parents=True)
+    sums = package_xcframeworks(inputs, [(VDC, "dynamic")], out, args.silodirect)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        if package_xcframeworks(inputs, [(VDC, "dynamic")], Path(tmp), args.silodirect) != sums:
+            raise Failure("packaging VDC twice gave different zips")
+    (out / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    shutil.copy2(args.silodirect / "provenance.json", out / "provenance" / "silodirect.json")
+    shutil.copy2(args.silodirect / "provenance.md", out / "provenance" / "silodirect.md")
+    log("\n".join(["## VDC.xcframework alone", "", "Packaged twice: identical zips.", "", "```", *sums, "```"]))
 
 
 # ------------------------------------------------------------- libdovi test
@@ -3593,6 +3687,806 @@ def cmd_test_libass(args) -> None:
     log(f"All {len(c.results)} libass test checks passed ({verdict['checks']} scenario checks).")
 
 
+# ------------------------------------------------------ Silo direct engine
+#
+# VDC.xcframework is Vivid's wrapper (engine/silodirect, Go) around the
+# shunpike module, the engine a Silo server uses for direct connections. It
+# is not part of the LucidEngine product: the Swift package serves it as the
+# separate, dynamic SiloDirect product, and the app loads it only on demand.
+# A Go archive starts the Go runtime and installs signal handlers when it is
+# loaded, so it must never be linked into the app itself.
+#
+# Its inputs are pinned like the others: the Go toolchain by URL and SHA-256
+# ([go:toolchain]) and every module by the committed go.sum, whose own SHA-256 is
+# in [silodirect]. `fetch` downloads each module file go.sum lists from Go's
+# module mirror through download() and checks it against go.sum's hash; the
+# build then runs offline from those files (GOPROXY=file://, GOFLAGS
+# -mod=readonly, GOSUMDB off, GOTOOLCHAIN local), as libdovi's does from its
+# vendored crates.
+
+SILODIRECT = ENGINE / "silodirect"
+SILODIRECT_TESTS = ENGINE / "tests" / "silodirect"
+GO_PROXY = "https://proxy.golang.org/"
+VDC = "VDC"
+VDC_INSTALL_NAME = f"@rpath/{VDC}.framework/{VDC}"
+# The C API of engine/silodirect/vdc.h: the only symbols the framework exports.
+VDC_API = ("vdc_events", "vdc_free", "vdc_last_start_error", "vdc_network_changed", "vdc_path",
+           "vdc_public_key", "vdc_ready", "vdc_set_ticket", "vdc_start", "vdc_status", "vdc_stop",
+           "vdc_version")
+# What only a build with the vdctest tag has: its extra export and a text of
+# the code that trusts a test certificate authority. No release may have them.
+VDC_TEST_API = ("vdc_test_panic", "vdc_test_close_gateway")
+VDC_TEST_MARKER = b"test_ca_pem holds no certificate"
+VDC_LINK = ("-framework", "CoreFoundation", "-framework", "Security", "-lresolv")
+VDC_SYSTEM_LIBRARIES = {
+    "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+    "/System/Library/Frameworks/Security.framework/Security",
+    "/usr/lib/libresolv.9.dylib",
+    "/usr/lib/libSystem.B.dylib",
+}
+VDC_EXPECTED_IMPORTS = CONFIG / "expected-vdc-imports.txt"
+# Go's syscall package references execve in its start-up tables, so every Go
+# binary imports it; nothing in the engine calls it. Without any of these the
+# binary cannot start another process.
+VDC_PROCESS_SYMBOLS = ("_fork", "_vfork", "_posix_spawn", "_posix_spawnp", "_system", "_popen",
+                       "_execv", "_execvp", "_execl", "_execlp")
+# What VDC must never import, whatever the recorded file says: a way to start
+# a process, to inspect or control another one, to look a symbol up by name
+# (which would reach any function without importing it, private ones
+# included) or to make a system call by number. A name here is forbidden
+# itself and so is any import that starts with it and a "$" (a variant
+# symbol such as _fork$UNIX2003).
+VDC_FORBIDDEN_IMPORTS = VDC_PROCESS_SYMBOLS + (
+    "_execle", "_execvP", "_fexecve", "_posix_spawn_file_actions_init", "_posix_spawnattr_init",
+    "_ptrace", "_task_for_pid", "_task_name_for_pid", "_pid_for_task", "_processor_set_tasks",
+    "_dlopen", "_dlopen_preflight", "_dlsym", "_NSAddImage", "_NSLookupSymbolInImage",
+    "_syscall", "___syscall", "_csops", "_sandbox_init")
+# Calls the C compiler makes on its own when it compiles the few C files of
+# the Go runtime's cgo support: copying and clearing memory, and the stack
+# checks. Which of them a library ends up importing depends on the version of
+# clang and of the SDK, not on the source, so a slice may import any of them
+# without the recorded file naming it. None reaches anything outside the
+# process, and none is a required-reason API.
+VDC_COMPILER_SYMBOLS = (
+    "_memcpy", "_memmove", "_memset", "_memcmp", "_bzero", "___bzero",
+    "_memset_pattern4", "_memset_pattern8", "_memset_pattern16",
+    "___memcpy_chk", "___memmove_chk", "___memset_chk",
+    "___stack_chk_fail", "___stack_chk_guard", "___chkstk_darwin")
+# Apple's required-reason API categories, with the C symbols of each. A
+# binary that imports one must declare its category in PrivacyInfo.xcprivacy.
+REQUIRED_REASON_SYMBOLS = {
+    "NSPrivacyAccessedAPICategoryFileTimestamp": (
+        "_stat", "_fstat", "_fstatat", "_lstat", "_getattrlist", "_getattrlistbulk",
+        "_fgetattrlist", "_getattrlistat"),
+    "NSPrivacyAccessedAPICategorySystemBootTime": ("_mach_absolute_time",),
+    "NSPrivacyAccessedAPICategoryDiskSpace": ("_statfs", "_statvfs", "_fstatfs", "_fstatvfs"),
+}
+# The reasons VDC declares. C617.1: the Go runtime and standard library read
+# the metadata of files inside the app's own container (the working folder,
+# the bundle's resources) and of no other. 35F9.1: the Go runtime's monotonic
+# clock (timers and elapsed time inside the process) reads
+# mach_absolute_time; the value never leaves the device.
+VDC_PRIVACY_REASONS = {
+    "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"],
+    "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"],
+}
+VDC_PLIST_KEYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
+                  "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType",
+                  "CFBundleShortVersionString", "CFBundleSignature", "CFBundleSupportedPlatforms",
+                  "CFBundleVersion", "MinimumOSVersion"}
+VDC_MODULE_MAP = f'framework module {VDC} {{\n    header "vdc.h"\n    export *\n}}\n'
+
+
+def go_escape(text: str) -> str:
+    """A module path or version as Go's module mirror spells it: each capital
+    letter becomes `!` and its lower-case form."""
+    return re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), text)
+
+
+def go_sum_entries(path: Path) -> list[dict]:
+    """Every line of a go.sum: a module's zip or its go.mod, with the `h1:`
+    hash it must have."""
+    return go_sum_entries_of(path.read_text())
+
+
+def go_sum_entries_of(text: str) -> list[dict]:
+    entries = []
+    for n, line in enumerate(text.splitlines(), 1):
+        fields = line.split()
+        if not fields:
+            continue
+        if len(fields) != 3 or not re.fullmatch(r"h1:[A-Za-z0-9+/]{43}=", fields[2]):
+            raise Failure(f"go.sum:{n}: not a go.sum line: {line!r}")
+        module, version, kind = fields[0], fields[1], "zip"
+        if version.endswith("/go.mod"):
+            version, kind = version[: -len("/go.mod")], "mod"
+        if not re.fullmatch(r"[A-Za-z0-9._~/-]+", module) or not re.fullmatch(r"v[A-Za-z0-9.+-]+", version) \
+                or ".." in module.split("/"):
+            raise Failure(f"go.sum:{n}: unexpected module or version in {line!r}")
+        entries.append({"module": module, "version": version, "kind": kind, "h1": fields[2]})
+    return entries
+
+
+def go_h1(lines: list[tuple[str, bytes]]) -> str:
+    """Go's `h1:` hash of named files: the SHA-256 of one line per file, in
+    name order, each holding the file's SHA-256 and its name."""
+    summary = hashlib.sha256()
+    for name, digest in sorted(lines):
+        if "\n" in name:
+            raise Failure(f"module file name with a line break: {name!r}")
+        summary.update(f"{digest.hex()}  {name}\n".encode())
+    return "h1:" + base64.b64encode(summary.digest()).decode()
+
+
+def go_h1_mod(path: Path) -> str:
+    return go_h1([("go.mod", hashlib.sha256(path.read_bytes()).digest())])
+
+
+def go_h1_zip(path: Path) -> str:
+    try:
+        with zipfile.ZipFile(path) as z:
+            # Every entry, directories included, as Go's dirhash.HashZip
+            # does; a directory hashes as empty content.
+            return go_h1([(info.filename, hashlib.sha256(z.read(info)).digest())
+                          for info in z.infolist()])
+    except zipfile.BadZipFile:
+        return "not a zip"
+
+
+def go_module_file(downloads: Path, module: str, version: str, kind: str) -> Path:
+    return downloads / "gomod" / go_escape(module) / "@v" / f"{go_escape(version)}.{kind}"
+
+
+def go_module_url(module: str, version: str, kind: str) -> str:
+    return f"{GO_PROXY}{go_escape(module)}/@v/{go_escape(version)}.{kind}"
+
+
+def fetch_go_modules(pins, downloads: Path) -> int:
+    """Download every module file go.sum lists into a folder laid out as a
+    module mirror, each checked against go.sum's hash."""
+    problems = silodirect_pin_problems(pins)
+    if problems:
+        raise Failure("Silo direct engine pins:\n  " + "\n  ".join(problems))
+    entries = go_sum_entries(SILODIRECT / "go.sum")
+    for e in entries:
+        dest = go_module_file(downloads, e["module"], e["version"], e["kind"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        download(go_module_url(e["module"], e["version"], e["kind"]), e["h1"], dest,
+                 digest=go_h1_zip if e["kind"] == "zip" else go_h1_mod)
+        # The go command also asks a mirror for this file, which only repeats
+        # the version; it is written here, not downloaded.
+        dest.with_suffix(".info").write_text(json.dumps({"Version": e["version"]}) + "\n")
+    return len(entries)
+
+
+def silodirect_version() -> str:
+    """The wrapper's version, from its source."""
+    m = re.search(r'^\twrapperVersion = "(\d+\.\d+\.\d+)"$', (SILODIRECT / "api.go").read_text(), re.M)
+    if not m:
+        raise Failure("engine/silodirect/api.go has no wrapperVersion")
+    return m.group(1)
+
+
+def silodirect_pin_problems(pins) -> list[str]:
+    """What check-allowlist requires of the Silo direct engine's pins: the Go
+    toolchain go.mod names, the committed go.mod and go.sum, the forks the
+    Silo server pins, and every module on Go's mirror."""
+    problems = []
+    if "silodirect" not in pins or "go:toolchain" not in pins:
+        return ["pins.ini: no [silodirect] or [go:toolchain]"]
+    pin = pins["silodirect"]
+    go_mod = (SILODIRECT / "go.mod").read_text()
+    m = re.search(r"^go (\S+)$", go_mod, re.M)
+    if not m or m.group(1) != pins["go:toolchain"]["version"]:
+        problems.append(f"engine/silodirect/go.mod asks for Go {m.group(1) if m else 'nothing'}, "
+                        f"[go:toolchain] pins {pins['go:toolchain']['version']}")
+    if re.search(r"^toolchain ", go_mod, re.M):
+        problems.append("engine/silodirect/go.mod has a toolchain line; [go:toolchain] is the toolchain")
+    for name in ("go.mod", "go.sum"):
+        actual = sha256_file(SILODIRECT / name)
+        key = name.replace(".", "_") + "_sha256"
+        if pin.get(key) != actual:
+            problems.append(f"pins.ini [silodirect] {key}: engine/silodirect/{name} is {actual}")
+    for key in ("shunpike", "quic_go", "tailscale"):
+        if key not in pin:
+            problems.append(f"pins.ini [silodirect]: no {key}")
+    wanted = (rf"^\s*github\.com/darthShadow/shunpike {re.escape(pin.get('shunpike', '?'))}$",
+              rf"^replace github\.com/quic-go/quic-go => {re.escape(pin.get('quic_go', '?'))}$",
+              rf"^replace tailscale\.com => {re.escape(pin.get('tailscale', '?'))}$")
+    for pattern in wanted:
+        if not re.search(pattern, go_mod, re.M):
+            problems.append(f"engine/silodirect/go.mod does not match pins.ini [silodirect]: {pattern}")
+    if len(re.findall(r"^replace ", go_mod, re.M)) != 2 or re.search(r"=>\s*(\.|/)", go_mod):
+        problems.append("engine/silodirect/go.mod: only the two pinned replacements are allowed")
+    if pin.get("version") != silodirect_version():
+        problems.append(f"pins.ini [silodirect] version {pin.get('version')}, api.go says "
+                        f"{silodirect_version()}")
+    try:
+        for e in go_sum_entries(SILODIRECT / "go.sum"):
+            if not go_module_url(e["module"], e["version"], e["kind"]).startswith(FETCH_ALLOWED):
+                problems.append(f"go.sum: {e['module']} is not fetched from an allowlisted host")
+    except Failure as e:
+        problems.append(str(e))
+    return problems
+
+
+def install_go(pins, downloads: Path, prefix: Path) -> dict:
+    """Unpack the pinned Go toolchain and check it is the pinned version."""
+    pin = pins["go:toolchain"]
+    archive = downloads / download_name("go:toolchain", pin["url"])
+    if not archive.is_file() or sha256_file(archive) != pin["sha256"]:
+        raise Failure(f"{archive.name} is missing or does not match pins.ini; run fetch first")
+    extract_tar(archive, prefix)
+    version = run([prefix / "bin" / "go", "version"], capture=True,
+                  env={"GOROOT": str(prefix), "GOTOOLCHAIN": "local", "GOENV": "off",
+                       "HOME": os.environ.get("HOME", "/"), "PATH": "/usr/bin:/bin"}).split()
+    if version[:3] != ["go", "version", "go" + pin["version"]]:
+        raise Failure(f"pinned Go {pin['version']}, found {' '.join(version)}")
+    return {"go": " ".join(version), "archive": archive.name, "sha256": pin["sha256"]}
+
+
+def go_env(go: Path, root: Path, downloads: Path, epoch: str) -> dict:
+    """The environment of every go command: the pinned toolchain only, the
+    verified module files only and no network."""
+    env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "TMPDIR", "DEVELOPER_DIR")
+           if k in os.environ}
+    env.update({
+        "PATH": os.pathsep.join([str(go / "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
+        "LC_ALL": "C", "ZERO_AR_DATE": "1", "SOURCE_DATE_EPOCH": epoch,
+        "GOROOT": str(go), "GOTOOLCHAIN": "local", "GOENV": "off", "GOWORK": "off",
+        "GOFLAGS": "-mod=readonly -trimpath -buildvcs=false",
+        # An encoded file URI, so a folder name with `#` or `%` stays a path.
+        "GOPROXY": (downloads / "gomod").resolve().as_uri(), "GOSUMDB": "off", "GONOSUMDB": "",
+        "GOPRIVATE": "", "GONOPROXY": "", "GOINSECURE": "", "GOTELEMETRY": "off",
+        "GOPATH": str(root / "go" / "path"), "GOMODCACHE": str(root / "go" / "mod"),
+        "GOCACHE": str(root / "go" / "cache"), "CGO_ENABLED": "1",
+    })
+    return env
+
+
+def go_cross_env(env: dict, sl: Slice | None, flags: list[str]) -> dict:
+    """Go has no tvOS port: every slice is GOOS=ios, and the SDK, target and
+    minimum OS come from the C compiler's flags, which the Go linker copies
+    into its own object."""
+    return {**env, "GOOS": "ios" if sl else "darwin", "GOARCH": "arm64",
+            "CC": " ".join(["/usr/bin/clang"] + flags), "CGO_CFLAGS": "-O2", "CGO_LDFLAGS": ""}
+
+
+def go_linked_modules(go: Path, env: dict, tags: str) -> list[dict]:
+    """The modules whose packages the build links, from `go list -deps`."""
+    out = run([go / "bin" / "go", "list", "-deps", "-tags", tags, "-f",
+               "{{with .Module}}{{.Path}}\t{{.Version}}\t{{with .Replace}}{{.Path}}\t{{.Version}}"
+               "{{end}}{{end}}", "."], cwd=SILODIRECT, env=env, capture=True)
+    modules = {}
+    for line in out.splitlines():
+        fields = line.split("\t")
+        if len(fields) < 2 or not fields[1]:
+            continue  # the standard library, or the wrapper's own module
+        record = {"module": fields[0], "version": fields[1]}
+        if len(fields) >= 4 and fields[2]:
+            record["replaced_by"] = {"module": fields[2], "version": fields[3]}
+        modules[fields[0]] = record
+    return [modules[name] for name in sorted(modules)]
+
+
+def build_vdc_binary(go: Path, env: dict, flags: list[str], tags: str, dest: Path,
+                     logfile: Path | None) -> Path:
+    """Build the wrapper as a Go C archive and link it into one dynamic
+    library that exports only the C API. Go cannot build a shared library for
+    iOS itself (-buildmode=c-shared is not supported there)."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    archive, binary, exports = dest / "libvdc.a", dest / VDC, dest / "exports.txt"
+    run([go / "bin" / "go", "build", "-buildmode=c-archive", "-ldflags=-s -w -buildid=",
+         "-tags", tags, "-o", archive, "."], cwd=SILODIRECT, env=env, logfile=logfile)
+    exports.write_text("_vdc_*\n")
+    # -x and -S strip local and debugging symbols while linking, so the
+    # simulator slices keep the linker's valid ad hoc signature.
+    run(["/usr/bin/clang", *flags, "-dynamiclib", "-o", binary, "-install_name", VDC_INSTALL_NAME,
+         f"-Wl,-force_load,{archive}", f"-Wl,-exported_symbols_list,{exports}", "-Wl,-dead_strip",
+         "-Wl,-x", "-Wl,-S", *VDC_LINK], env=env, logfile=logfile)
+    return binary
+
+
+def privacy_manifest() -> dict:
+    return {
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+            {"NSPrivacyAccessedAPIType": category, "NSPrivacyAccessedAPITypeReasons": reasons}
+            for category, reasons in sorted(VDC_PRIVACY_REASONS.items())],
+    }
+
+
+def make_vdc_framework(fw: Path, binary: Path, sl: Slice, minimum_os: str, version: str) -> None:
+    """A dynamic framework: the library, its header and module map, an
+    Info.plist with the real minimum OS (it is embedded and loaded, unlike the
+    static frameworks) and the privacy manifest."""
+    if fw.exists():
+        shutil.rmtree(fw)
+    (fw / "Headers").mkdir(parents=True)
+    (fw / "Modules").mkdir()
+    shutil.copyfile(binary, fw / VDC)
+    (fw / VDC).chmod(0o755)
+    shutil.copyfile(SILODIRECT / "vdc.h", fw / "Headers" / "vdc.h")
+    (fw / "Modules" / "module.modulemap").write_text(VDC_MODULE_MAP)
+    plist = {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": VDC,
+        "CFBundleIdentifier": PLIST_ID_PREFIX + VDC,
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": VDC,
+        "CFBundlePackageType": "FMWK",
+        "CFBundleShortVersionString": version,
+        "CFBundleSignature": "????",
+        "CFBundleSupportedPlatforms": [sl.plist_platform],
+        "CFBundleVersion": version,
+        "MinimumOSVersion": minimum_os,
+    }
+    with open(fw / "Info.plist", "wb") as f:
+        plistlib.dump(plist, f, sort_keys=True)
+    with open(fw / "PrivacyInfo.xcprivacy", "wb") as f:
+        plistlib.dump(privacy_manifest(), f, sort_keys=True)
+
+
+def required_reason_categories(imports: set[str]) -> dict[str, list[str]]:
+    """The required-reason categories a binary's imports fall in."""
+    found = {}
+    for category, symbols in REQUIRED_REASON_SYMBOLS.items():
+        used = sorted(set(symbols) & imports)
+        if used:
+            found[category] = used
+    return found
+
+
+def forbidden_vdc_imports(imports: set[str]) -> list[str]:
+    """The imports VDC may never have (VDC_FORBIDDEN_IMPORTS)."""
+    return sorted(s for s in imports if s.split("$", 1)[0] in VDC_FORBIDDEN_IMPORTS)
+
+
+def compare_vdc_imports(imports: set[str], recorded: set[str]) -> dict[str, list[str]]:
+    """A slice's imports against the recorded ones.
+
+    The recorded list is an allowlist, not a fingerprint: the same source
+    built with another Xcode can import fewer symbols, or other calls of the
+    C compiler's own, and neither says anything about what the engine does.
+    So only "new" fails the build: an import that is neither recorded nor
+    one of the compiler's. "gone" (recorded, not imported now) and "compiler"
+    (the compiler's own, not recorded) are reported, so the recorded file
+    can be brought up to date from a build's own output."""
+    return {"new": sorted(imports - recorded - set(VDC_COMPILER_SYMBOLS)),
+            "compiler": sorted((imports & set(VDC_COMPILER_SYMBOLS)) - recorded),
+            "gone": sorted(recorded - imports)}
+
+
+def format_vdc_imports(sections: dict[str, set[str] | list[str]], header: str | None = None) -> str:
+    """Imports per slice in the form of expected-vdc-imports.txt, under that
+    file's own comment unless another header is given."""
+    if header is None:
+        header = "".join(line + "\n" for line in VDC_EXPECTED_IMPORTS.read_text().splitlines()
+                         if line.startswith("#"))
+    parts = [header.rstrip("\n") + "\n"]
+    for name in sorted(sections):
+        parts.append(f"\n[{name}]\n" + "\n".join(textwrap.wrap(
+            " ".join(sorted(sections[name])), width=96, break_long_words=False, break_on_hyphens=False)) + "\n")
+    return "".join(parts)
+
+
+def macho_exports(binary: Path) -> set[str]:
+    out = run(["nm", "-arch", "arm64", "-g", "-U", "-j", binary], capture=True)
+    return {s.strip() for s in out.splitlines() if s.strip()}
+
+
+def macho_imports(binary: Path) -> set[str]:
+    """What the library imports. dyld_stub_binder is left out: the linker
+    adds it to some slices and not others, depending on its version."""
+    out = run(["nm", "-arch", "arm64", "-u", "-j", binary], capture=True)
+    return {s.strip() for s in out.splitlines() if s.strip()} - {"dyld_stub_binder"}
+
+
+def check_vdc_binary(c: Checks, label: str, binary: Path, sl: Slice | None, minimum_os: str,
+                     test: bool, private: list[str]) -> dict:
+    """The form of a built VDC library: what it is, what it exports, what it
+    links and imports, and that it holds no test code and no build path."""
+    c.equal(f"{label}: architectures", run(["lipo", "-archs", binary], capture=True).split(), ["arm64"])
+    header = run(["otool", "-hv", binary], capture=True)
+    c.expect(f"{label}: a dynamic library", " DYLIB " in header, header.strip().splitlines()[-1])
+    load = run(["otool", "-l", binary], capture=True)
+    if sl:
+        c.equal(f"{label}: LC_BUILD_VERSION platform",
+                set(re.findall(r"^\s*platform (\S+)$", load, re.M)), {str(sl.macho_platform)})
+        c.equal(f"{label}: minimum OS", set(re.findall(r"^\s*minos (\S+)$", load, re.M)), {minimum_os})
+        c.equal(f"{label}: install name",
+                run(["otool", "-D", binary], capture=True).strip().splitlines()[-1], VDC_INSTALL_NAME)
+        signed = "LC_CODE_SIGNATURE" in load
+        c.equal(f"{label}: ad hoc signature only on a simulator slice", signed, sl.simulator)
+    # macOS, for the host test build, spells a framework's path with its version.
+    linked = {line.split(" (")[0].strip().replace("/Versions/A/", "/") for line in
+              run(["otool", "-L", binary], capture=True).splitlines()[1:]}
+    linked.discard(VDC_INSTALL_NAME)
+    c.sets(f"{label}: links only these system libraries", linked, VDC_SYSTEM_LIBRARIES)
+    api = set(VDC_API) | (set(VDC_TEST_API) if test else set())
+    exports = macho_exports(binary)
+    c.sets(f"{label}: exports exactly the C API", exports, {"_" + n for n in api})
+    header_api = set(re.findall(r"^[A-Za-z_][A-Za-z0-9_ \*]*?\b(vdc_[a-z_]+)\(",
+                                (SILODIRECT / "vdc.h").read_text(), re.M))
+    c.sets(f"{label}: vdc.h declares the C API", header_api, set(VDC_API))
+    imports = macho_imports(binary)
+    forbidden = forbidden_vdc_imports(imports)
+    c.expect(f"{label}: imports nothing that starts a process, controls another one, looks a symbol "
+             "up by name or makes a system call by number", not forbidden, str(forbidden))
+    difference = {}
+    if sl:
+        recorded = set(read_sections(VDC_EXPECTED_IMPORTS).get(sl.name, []))
+        difference = compare_vdc_imports(imports, recorded)
+        c.expect(f"{label}: every import is a recorded one or a call of the C compiler's own",
+                 not difference["new"],
+                 f"not in {VDC_EXPECTED_IMPORTS.name}: {difference['new']}; look at each before recording "
+                 "it (observed-vdc-imports.txt in the build's output is the whole list)")
+        for kind, what in (("gone", "recorded but not imported by this build"),
+                           ("compiler", "the C compiler's own, not recorded")):
+            if difference[kind]:
+                log(f"NOTE  {label}: imports {what}: {' '.join(difference[kind])}")
+        c.sets(f"{label}: required-reason API categories are the declared ones",
+               set(required_reason_categories(imports)), set(VDC_PRIVACY_REASONS))
+    data = binary.read_bytes()
+    c.equal(f"{label}: test certificate code present", VDC_TEST_MARKER in data, test)
+    leaked = [p for p in private if p and p.encode() in data]
+    c.expect(f"{label}: no build path in the binary", not leaked, str(leaked))
+    return {"binary_sha256": sha256_file(binary), "size": binary.stat().st_size,
+            "imports": len(imports), "imports_list": sorted(imports),
+            "imports_not_recorded": difference.get("new", []),
+            "imports_compiler_only": difference.get("compiler", []),
+            "imports_recorded_not_seen": difference.get("gone", []), "exports": sorted(exports)}
+
+
+def check_vdc_framework(c: Checks, sl: Slice, fw: Path, minimum_os: str, version: str) -> None:
+    c.equal(f"{sl.name}: framework contents", sorted(p.relative_to(fw).as_posix() for p in fw.rglob("*")),
+            ["Headers", "Headers/vdc.h", "Info.plist", "Modules", "Modules/module.modulemap",
+             "PrivacyInfo.xcprivacy", VDC])
+    plist = plistlib.loads((fw / "Info.plist").read_bytes())
+    c.equal(f"{sl.name}: Info.plist keys", set(plist), VDC_PLIST_KEYS)
+    c.equal(f"{sl.name}: Info.plist identifier", plist.get("CFBundleIdentifier"), PLIST_ID_PREFIX + VDC)
+    c.equal(f"{sl.name}: Info.plist platform", plist.get("CFBundleSupportedPlatforms"), [sl.plist_platform])
+    c.equal(f"{sl.name}: Info.plist MinimumOSVersion equals the binary's", plist.get("MinimumOSVersion"),
+            minimum_os)
+    c.equal(f"{sl.name}: Info.plist version", (plist.get("CFBundleShortVersionString"),
+                                               plist.get("CFBundleVersion")), (version, version))
+    c.equal(f"{sl.name}: module map", (fw / "Modules" / "module.modulemap").read_text(), VDC_MODULE_MAP)
+    c.equal(f"{sl.name}: header is engine/silodirect/vdc.h", sha256_file(fw / "Headers" / "vdc.h"),
+            sha256_file(SILODIRECT / "vdc.h"))
+    privacy = plistlib.loads((fw / "PrivacyInfo.xcprivacy").read_bytes())
+    c.equal(f"{sl.name}: privacy manifest", privacy, privacy_manifest())
+    res = subprocess.run(["plutil", "-lint", str(fw / "PrivacyInfo.xcprivacy"), str(fw / "Info.plist")],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    c.expect(f"{sl.name}: plutil accepts both property lists", res.returncode == 0, res.stdout.strip())
+
+
+def silodirect_toolchain(go: Path, env: dict, installed: dict, pins) -> dict:
+    return {
+        "xcode": " ".join(run(["xcodebuild", "-version"], capture=True).split()),
+        "clang": run(["/usr/bin/clang", "--version"], capture=True).splitlines()[0],
+        "go": installed["go"], "go_archive": installed["archive"], "go_archive_sha256": installed["sha256"],
+        "goflags": env["GOFLAGS"], "minimum_os": pins["toolchain"]["minimum_os"],
+        "source_date_epoch": env["SOURCE_DATE_EPOCH"],
+    }
+
+
+def silodirect_source() -> dict:
+    """The wrapper's own source, as built: every file but the tests' data."""
+    files = {k: v for k, v in tree_files(SILODIRECT).items()}
+    return {"files": len(files), "tree": tree_digest(files),
+            "go_mod_sha256": sha256_file(SILODIRECT / "go.mod"),
+            "go_sum_sha256": sha256_file(SILODIRECT / "go.sum"),
+            "header_sha256": sha256_file(SILODIRECT / "vdc.h")}
+
+
+def summarise_silodirect(report: dict) -> str:
+    ok = sum(r["ok"] for r in report["checks"])
+    lines = ["## Lucid Engine provenance: Silo direct engine (VDC)", "",
+             f"- Repository commit: `{report['repository_commit']}`",
+             f"- pins.ini SHA-256: `{report['pins_sha256']}`",
+             f"- VDC {report['version']}, {report['toolchain']['go']}, {report['toolchain']['xcode']}, "
+             f"{report['toolchain']['clang']}",
+             f"- go.sum SHA-256: `{report['source']['go_sum_sha256']}`; source tree "
+             f"`{report['source']['tree'][:16]}...`",
+             f"- Checks: {ok} of {len(report['checks'])} passed", "",
+             "| Slice | SDK | Minimum OS | Size | Binary SHA-256 | Built twice |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for name, info in report["slices"].items():
+        lines.append(f"| {name} | {info['sdk']} {info['sdk_version']} | {info['minimum_os']} | "
+                     f"{info['size']} | `{info['binary_sha256'][:16]}...` | "
+                     f"{'identical' if info['reproduced'] else 'DIFFERENT'} |")
+    lines += ["", "| Linked Go module | Version | Replaced by |", "| --- | --- | --- |"]
+    for m in report["modules"]:
+        r = m.get("replaced_by")
+        lines.append(f"| {m['module']} | {m['version']} | "
+                     f"{r['module'] + ' ' + r['version'] if r else ''} |")
+    lines += ["", "### Imports", ""]
+    if report.get("imports_match_recorded"):
+        lines.append("Every slice imports exactly the symbols recorded in `expected-vdc-imports.txt`.")
+    else:
+        lines.append("The imports differ from `expected-vdc-imports.txt`; `observed-vdc-imports.txt` in the "
+                     "build's output (the `lucid-engine-silodirect-imports` artefact) is this build's list "
+                     "in the same form.")
+        lines += ["", "| Slice | Not recorded (fails the build) | The C compiler's own, not recorded | "
+                      "Recorded, not imported |", "| --- | --- | --- | --- |"]
+        for name, info in report["slices"].items():
+            cells = [" ".join(f"`{s}`" for s in info.get(key, [])) or "none"
+                     for key in ("imports_not_recorded", "imports_compiler_only", "imports_recorded_not_seen")]
+            lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    failed = [r for r in report["checks"] if not r["ok"]]
+    if failed:
+        lines += ["", "### Failed checks", ""] + [f"- {r['check']}: {r['detail']}" for r in failed]
+    return "\n".join(lines) + "\n"
+
+
+def prepare_go(args, pins) -> tuple[Path, dict, dict, Path]:
+    """Unpack the pinned Go toolchain into the work folder and check that
+    every module file go.sum lists is present and verified."""
+    root = args.work.resolve()
+    if " " in str(root):
+        raise Failure(f"work directory {root} contains a space, which the C compiler flags "
+                      "handed to Go cannot")
+    problems = silodirect_pin_problems(pins)
+    if problems:
+        raise Failure("Silo direct engine pins:\n  " + "\n  ".join(problems))
+    downloads = args.downloads.resolve()
+    for e in go_sum_entries(SILODIRECT / "go.sum"):
+        path = go_module_file(downloads, e["module"], e["version"], e["kind"])
+        digest = go_h1_zip if e["kind"] == "zip" else go_h1_mod
+        if not path.is_file() or digest(path) != e["h1"]:
+            raise Failure(f"{path.relative_to(downloads)} is missing or does not match go.sum; "
+                          "run fetch first")
+    work = root / "silodirect"
+    if work.exists():
+        # The module cache is read-only, as Go leaves it.
+        run(["chmod", "-R", "u+w", work])
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    go = work / "tools" / "go"
+    installed = install_go(pins, downloads, go)
+    env = go_env(go, work, downloads, pins["toolchain"]["source_date_epoch"])
+    return work, env, installed, go
+
+
+def cmd_build_silodirect(args) -> None:
+    """Build VDC.framework for every slice, twice, check each and write the
+    provenance report `lucid.py package --silodirect` requires."""
+    pins = load_pins()
+    work, env, installed, go = prepare_go(args, pins)
+    out = args.work.resolve() / "out" / "silodirect"
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "logs").mkdir(parents=True)
+    minimum_os, version = pins["toolchain"]["minimum_os"], silodirect_version()
+    before = silodirect_source()
+    c = Checks()
+    report = {"component": "silodirect", "version": version, "started": now(),
+              "repository_commit": repo_commit(), "pins_sha256": sha256_file(ENGINE / "pins.ini"),
+              "toolchain": silodirect_toolchain(go, env, installed, pins), "source": before,
+              "slices": {}}
+    private = [str(args.work.resolve()), str(Path.home()), str(REPO)]
+    slices = [SLICES[name] for name in (args.slice or sorted(SLICES))]
+    for sl in slices:
+        log(f"\n==== VDC ({sl.name})")
+        sdk = sdk_path(sl.sdk)
+        flags = compile_flags(sl, sdk, minimum_os)
+        cross = go_cross_env(env, sl, flags)
+        logfile = out / "logs" / f"{sl.name}.log"
+        binary = build_vdc_binary(go, cross, flags, "", work / "build" / sl.name, logfile)
+        if sl is slices[0]:
+            report["modules"] = go_linked_modules(go, cross, "")
+        fw = out / "frameworks" / sl.name / f"{VDC}.framework"
+        make_vdc_framework(fw, binary, sl, minimum_os, version)
+        record = check_vdc_binary(c, sl.name, fw / VDC, sl, minimum_os, False, private)
+        check_vdc_framework(c, sl, fw, minimum_os, version)
+        # Reproducibility: the same slice again, from an empty build cache of
+        # its own, so no package is reused from another slice's second build.
+        again_cache = work / "go" / f"cache-again-{sl.name}"
+        if again_cache.exists():
+            shutil.rmtree(again_cache)
+        again_env = {**cross, "GOCACHE": str(again_cache)}
+        again = build_vdc_binary(go, again_env, flags, "", work / "build-again" / sl.name, logfile)
+        record["reproduced"] = sha256_file(again) == record["binary_sha256"]
+        c.expect(f"{sl.name}: a second build from an empty cache is byte-identical",
+                 record["reproduced"], f"{sha256_file(again)} against {record['binary_sha256']}")
+        record.update({"sdk": sl.sdk, "minimum_os": minimum_os, "sdk_version": run(
+            ["xcrun", "--sdk", sl.sdk, "--show-sdk-version"], capture=True).strip()})
+        report["slices"][sl.name] = record
+    # What each slice imports, in the recorded file's own form: when a build
+    # with another Xcode differs, this file is the new expected-vdc-imports.txt,
+    # once every symbol it adds has been looked at.
+    observed = format_vdc_imports({name: info["imports_list"] for name, info in report["slices"].items()})
+    (out / "observed-vdc-imports.txt").write_text(observed)
+    report["imports_match_recorded"] = observed == VDC_EXPECTED_IMPORTS.read_text()
+    log(f"\n==== imports of this build ({out / 'observed-vdc-imports.txt'})\n{observed}")
+    c.equal("the build left engine/silodirect unchanged (go.mod and go.sum included)",
+            silodirect_source(), before)
+    resolved = {m["module"]: "{module} {version}".format(**(m.get("replaced_by") or m))
+                for m in report["modules"]}
+    pin = pins["silodirect"]
+    c.equal("the build links the pinned shunpike, quic-go and Tailscale forks",
+            [resolved.get(name) for name in ("github.com/darthShadow/shunpike",
+                                             "github.com/quic-go/quic-go", "tailscale.com")],
+            ["github.com/darthShadow/shunpike " + pin["shunpike"], pin["quic_go"], pin["tailscale"]])
+    report["checks"] = c.results
+    report["finished"] = now()
+    write_json(out / "provenance.json", report)
+    summary = summarise_silodirect(report)
+    (out / "provenance.md").write_text(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write(summary)
+    log("\n" + summary)
+    failed = [r for r in c.results if not r["ok"]]
+    if failed:
+        raise Failure(f"{len(failed)} of {len(c.results)} VDC checks failed")
+    log(f"All {len(c.results)} VDC checks passed; frameworks in {out / 'frameworks'}")
+
+
+def timing_only_failures(output: str) -> list[str]:
+    """The failed tests of a `go test` run, when a busy host is the only
+    thing its output blames: every line each failed test printed starts with
+    "[timing]" (a time limit overrun) or "[time]" (a duration, for the log),
+    and at least one with "[timing]". Otherwise an empty list: a failed test
+    that printed anything else, a data race, a panic or a build failure is
+    never run again."""
+    failed: dict[str, list[str]] = {}
+    current = None
+    for line in output.splitlines():
+        m = re.match(r"--- FAIL: (\S+)", line)
+        if m:
+            current = failed.setdefault(m.group(1), [])
+        elif line.startswith((" ", "\t")):
+            if current is None:
+                return []  # indented output outside a failed test: a panic's trace
+            current.append(line.strip())  # a failed subtest's header lands here too, untagged
+        else:
+            current = None
+            if line and not re.match(r"(FAIL|ok|PASS|\?)(\s|$)|(---|===) ", line):
+                return []  # a race report, a panic, a build error
+    if not failed:
+        return []
+    for lines in failed.values():
+        messages = [re.sub(r"^\S+\.go:\d+: ", "", text) for text in lines]
+        if not any(text.startswith("[timing] ") for text in messages) \
+                or not all(text.startswith(("[timing] ", "[time] ")) for text in messages):
+            return []
+    return sorted(failed)
+
+
+def load_silodirect_test():
+    return load_test_module_at(SILODIRECT_TESTS / "e2e.py", "silodirect_e2e")
+
+
+def load_test_module_at(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def cmd_test_silodirect(args) -> None:
+    """Vet and test the wrapper on the host with the race detector, then run
+    the end-to-end test: the wrapper built for the host through the same
+    build function as the slices, with the vdctest tag, driven through its C
+    API against a local stand-in for a Silo server."""
+    pins = load_pins()
+    work, env, installed, go = prepare_go(args, pins)
+    out = args.work.resolve() / "out" / "silodirect-test"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    gobin = go / "bin" / "go"
+    sdk = sdk_path("macosx")
+    flags = ["-arch", "arm64", "-isysroot", str(sdk)]
+    host = go_cross_env(env, None, flags)
+    c = Checks()
+    report = {"started": now(), "repository_commit": repo_commit(),
+              "pins_sha256": sha256_file(ENGINE / "pins.ini"),
+              "toolchain": silodirect_toolchain(go, env, installed, pins)}
+    unformatted = run([go / "bin" / "gofmt", "-l", "."], cwd=SILODIRECT, env=host, capture=True).split()
+    c.equal("gofmt leaves the wrapper's files unchanged", unformatted, [])
+    c.equal("the wrapper holds no copy of the module's packages (it imports them)",
+            sorted(p.name for p in SILODIRECT.iterdir() if p.is_dir()), ["smoke"])
+    for tags in ("", "vdctest"):
+        label = f"go vet ({tags or 'release'})"
+        try:
+            run([gobin, "vet", "-tags", tags, "./..."], cwd=SILODIRECT, env=host, logfile=out / "vet.log")
+            c.expect(label, True)
+        except Failure as e:
+            c.expect(label, False, str(e))
+    retried: list[str] = []  # what was run a second time, for the summary and the report
+    try:
+        run([gobin, "test", "-race", "-count=1", "./..."], cwd=SILODIRECT, env=host,
+            logfile=out / "unit-tests.log")
+        c.expect("go test -race ./...", True)
+    except Failure as e:
+        # A busy host can make a test overrun a time limit. Those tests, and
+        # only those, are run once more; anything else fails at once.
+        slow = timing_only_failures((out / "unit-tests.log").read_text()
+                                    if (out / "unit-tests.log").exists() else "")
+        if not slow:
+            c.expect("go test -race ./...", False, str(e))
+        else:
+            retried.append("unit tests that overran a time limit and were run once more: " + ", ".join(slow))
+            log("RETRY " + retried[-1])
+            try:
+                run([gobin, "test", "-race", "-count=1", "-run", "^(" + "|".join(slow) + ")$", "."],
+                    cwd=SILODIRECT, env=host, logfile=out / "unit-tests-retry.log")
+                c.expect("go test -race ./... (time limits overrun once, passed when run again)", True)
+            except Failure as again:
+                c.expect("go test -race ./...", False,
+                         f"{', '.join(slow)} overran a time limit and failed again when run alone: {again}")
+    passed = re.findall(r"^ok\s+(\S+)", (out / "unit-tests.log").read_text(), re.M) \
+        if (out / "unit-tests.log").exists() else []
+    report["unit_test_packages"] = passed
+
+    log("\n==== end-to-end test through the C API")
+    private = [str(args.work.resolve()), str(Path.home()), str(REPO)]
+    binary = build_vdc_binary(go, host, flags, "vdctest", work / "build" / "host-test", out / "build.log")
+    report["host_library"] = check_vdc_binary(c, "host test build", binary, None, "", True, private)
+    smoke = work / "build" / "smoke"
+    run([gobin, "build", "-o", smoke, "./smoke"], cwd=SILODIRECT, env=host, logfile=out / "build.log")
+    harness = work / "build" / "harness"
+    run(["/usr/bin/clang", *flags, "-O1", "-Wall", "-Werror", "-I", SILODIRECT, "-o", harness,
+         SILODIRECT_TESTS / "harness.c"], env=host, logfile=out / "build.log")
+    t = load_silodirect_test()
+    expect = {"vdc": silodirect_version(), "shunpike": pins["silodirect"]["shunpike"],
+              "quic_go": pins["silodirect"]["quic_go"].split()[-1],
+              "tailscale": pins["silodirect"]["tailscale"].split()[-1],
+              "go": "go" + pins["go:toolchain"]["version"]}
+    verdict = t.run(harness=harness, library=binary, smoke=smoke, work=work / "e2e", out=out,
+                    fixtures=args.fixtures, expect=expect, log=log)
+    if t.only_timing_failed(verdict):
+        # Every Lucid Engine package waits on this job, so a run that failed
+        # nothing but time limits is repeated once, and both runs are
+        # reported. A failed check of any other kind is never repeated.
+        first = [f"{ch['check']}: {ch['detail']}" for ch in verdict["checks"] if not ch["ok"]]
+        retried.append("the end-to-end test failed only time limits and was run once more; "
+                       "the first run failed: " + "; ".join(first))
+        log("RETRY " + retried[-1])
+        report["end_to_end_first_attempt"] = {"failed": first, "measured": verdict["measured"],
+                                              "notes": verdict.get("notes", []), "logs": "first-attempt/"}
+        (out / "first-attempt").mkdir()
+        for name in ("smoke.log", "harness.log"):
+            if (out / name).exists():
+                (out / name).rename(out / "first-attempt" / name)
+        verdict = t.run(harness=harness, library=binary, smoke=smoke, work=work / "e2e-again", out=out,
+                        fixtures=args.fixtures, expect=expect, log=log)
+    for check in verdict["checks"]:
+        c.expect(f"end to end: {check['check']}", check["ok"], check.get("detail", ""))
+    report["end_to_end"] = {k: v for k, v in verdict.items() if k != "checks"}
+    report["retried"] = retried
+    for line in retried:
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning title=Silo direct engine tests::{line}", flush=True)
+    report["checks"] = c.results
+    report["finished"] = now()
+    write_json(out / "silodirect-test.json", report)
+    ok = sum(r["ok"] for r in c.results)
+    summary = "\n".join(
+        ["## Silo direct engine tests", "",
+         f"- {report['toolchain']['go']}; unit tests with the race detector in "
+         f"{len(passed)} packages; {ok} of {len(c.results)} checks passed", ""]
+        + t.summary_markdown(verdict)
+        + [""] + [f"- RETRIED: {line}" for line in retried]
+        + [f"- FAIL: {r['check']}: {r['detail']}" for r in c.results if not r["ok"]]) + "\n"
+    (out / "silodirect-test.md").write_text(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write(summary)
+    log("\n" + summary)
+    failed = [r for r in c.results if not r["ok"]]
+    if failed:
+        raise Failure(f"{len(failed)} of {len(c.results)} Silo direct engine test checks failed")
+    log(f"All {len(c.results)} Silo direct engine test checks passed.")
+
+
 # --------------------------------------------------------------------- main
 
 def main(argv=None) -> int:
@@ -3610,6 +4504,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("fetch", help="download and verify every pinned input")
     common(p)
     p.add_argument("--only", help="comma-separated pins.ini section prefixes to fetch")
+    p.add_argument("--skip", help="comma-separated pins.ini section prefixes to leave out")
     p = sub.add_parser("test-libdovi", help="run the malformed RPU corpus against patched and "
                        "unpatched libdovi on the host")
     p.add_argument("--work", type=Path,
@@ -3648,14 +4543,29 @@ def main(argv=None) -> int:
     common(p)
     p.add_argument("--slice", required=True, choices=sorted(SLICES))
     p = sub.add_parser("package", help="assemble xcframeworks from built slices")
-    p.add_argument("--input", type=Path, required=True)
+    p.add_argument("--input", type=Path, help="folder holding the built slices")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--silodirect", type=Path,
+                   help="output folder of build-silodirect, to package VDC.xcframework too; "
+                        "without --input, VDC.xcframework alone")
+    p = sub.add_parser("build-silodirect", help="build and check the Silo direct engine "
+                       "(VDC.framework) for every slice")
+    common(p)
+    p.add_argument("--slice", action="append", choices=sorted(SLICES),
+                   help="build only this slice (repeatable); packaging needs all four")
+    p = sub.add_parser("test-silodirect", help="vet and test the Silo direct engine on the host, "
+                       "then run its end-to-end test through the C API")
+    common(p)
+    p.add_argument("--fixtures", type=Path,
+                   help="also save the JSON the engine returned in each state of the end-to-end "
+                        "test to this folder, as fixtures for an app's own tests")
     args = parser.parse_args(argv)
     handlers = {"check-allowlist": cmd_check_allowlist, "fetch": cmd_fetch, "build": cmd_build,
                 "cache-key": lambda a: print(deps_key(load_pins(), SLICES[a.slice])),
                 "test-audio": cmd_test_audio, "check": cmd_check, "test": cmd_test,
                 "test-vo": cmd_test_vo, "package": cmd_package,
-                "test-libdovi": cmd_test_libdovi, "test-libass": cmd_test_libass}
+                "test-libdovi": cmd_test_libdovi, "test-libass": cmd_test_libass,
+                "build-silodirect": cmd_build_silodirect, "test-silodirect": cmd_test_silodirect}
     try:
         handlers[args.command](args)
     except Failure as e:

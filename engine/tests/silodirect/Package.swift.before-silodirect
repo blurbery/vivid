@@ -1,0 +1,50 @@
+// swift-tools-version:5.9
+//
+// Lucid Engine 9.8.7: libmpv, FFmpeg and every library they use, built
+// from upstream source by Vivid's pipeline at blurbery/vivid
+// cccccccccccccccccccccccccccccccccccccccc. See README.md.
+
+import PackageDescription
+
+/// Release assets of this repository, built by Vivid's pipeline.
+let release = "https://github.com/blurbery/lucid-engine/releases/download/v9.8.7"
+
+/// A framework (or MoltenVK's static library) Vivid's pipeline builds. The
+/// checksum is the SHA-256 of the zip, as listed in the release's
+/// `SHA256SUMS`.
+func built(_ name: String, _ checksum: String) -> Target {
+    .binaryTarget(name: name, url: "\(release)/\(name).xcframework.zip", checksum: checksum)
+}
+
+let binaries: [Target] = [
+    built("Libass", "0000000000000000000000000000000000000000000000000000000000000001"),
+    built("Libmpv", "0000000000000000000000000000000000000000000000000000000000000002"),
+    built("MoltenVK", "0000000000000000000000000000000000000000000000000000000000000003"),
+]
+
+let binaryNames = binaries.map(\.name)
+
+let package = Package(
+    name: "LucidEngine",
+    platforms: [.iOS(.v14), .tvOS(.v14)],
+    products: [
+        // Every framework, plus the wrapper that links the system frameworks
+        // and libraries they need. Import the frameworks by name, for example
+        // `import Libmpv`.
+        .library(name: "LucidEngine", targets: ["LucidEngine"] + binaryNames),
+    ],
+    targets: [
+        .target(
+            name: "LucidEngine",
+            dependencies: binaryNames.map { .target(name: $0) },
+            // Exactly the system frameworks and libraries of Vivid's
+            // engine/config/app-link.txt, which the pipeline's link test uses.
+            linkerSettings: [
+                .linkedFramework("Foundation"),
+                .linkedFramework("AVFoundation"),
+                .linkedLibrary("z"),
+                .linkedLibrary("c++"),
+            ]
+        ),
+    ] + binaries
+)

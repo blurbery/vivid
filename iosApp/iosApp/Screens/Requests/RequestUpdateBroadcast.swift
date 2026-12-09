@@ -1,6 +1,6 @@
 import Foundation
 
-/// Carries the most recent request Seerr accepted in this process, so open
+/// Carries the most recent request Silo or Seerr accepted in this process, so open
 /// request screens can catch up with it.
 @MainActor
 @Observable
