@@ -807,6 +807,8 @@ The wrapper itself is Vivid's own code, under Vivid's licence (GPL-3.0-only with
 
 
 def readme(version: str, run: dict, run_id: int, pins, sums: dict[str, str], vdc: dict) -> str:
+    # A local package reads Vivid's licence texts from the working tree.
+    vivid_source = "the working tree it was prepared from" if LOCAL_TREE else "Vivid's repository at the build commit"
     sha, short = run["headSha"], run["headSha"][:7]
     tree = f"https://github.com/blurbery/vivid/tree/{sha}"
     blob = f"https://github.com/blurbery/vivid/blob/{sha}"
@@ -855,7 +857,7 @@ The build runs in Vivid's [Lucid Engine build workflow]({blob}/.github/workflows
 
 ## Licences
 
-Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from Vivid's repository at the build commit. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
+Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from {vivid_source}. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
 
 Maintainer: blurbery.
 """

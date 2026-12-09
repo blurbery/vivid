@@ -2403,7 +2403,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 - `scripts/release/use-patched-libmpv.sh` today expects the old artefact (`mpv-<platform>-audio-driver`, slices `ios-arm64` and `tvos-arm64_arm64e`) and searches the 30 newest successful runs of the old workflow.
   On `main` and `experiment/vivid-player-bridge` it replaces Libmpv alone; on `fix/lgpl-media-engine`, Libmpv and the seven FFmpeg frameworks (eight in all).
   It never replaces Libass or Libdav1d, so an install that followed its pattern would leave the app linking the third-party threaded libass and its dav1d, with no visible error.
-- Wherever the app does not yet link the package (on `main`, for example), simulator builds, the player-regression tests and the experiment tests run the old engine, which rejects `ao-avfoundation-manage-audio-session` on every load (a console line only) and manages the audio session itself.
+- Wherever the app did not yet link the package (builds made before it moved to release `0.1.0`), simulator builds, the player-regression tests and the experiment tests run the old engine, which rejects `ao-avfoundation-manage-audio-session` on every load (a console line only) and manages the audio session itself.
   Simulator checks prove nothing about the rewrite there.
 - The old audio-driver workflow and its harness are retired when the new AO lands, and `mpv-experiment.yml`'s checks move to the new package (its SwiftPM pin check then compares against the new package instead of the third-party one).
 
