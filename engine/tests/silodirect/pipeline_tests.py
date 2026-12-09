@@ -405,6 +405,18 @@ class ArtefactTests(unittest.TestCase):
 
 
 class PackageTests(unittest.TestCase):
+    def test_the_engine_report_in_a_shared_work_folder_is_not_a_slice(self):
+        import argparse
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder) / "out"
+            (work / "silodirect").mkdir(parents=True)
+            (work / "silodirect" / "provenance.json").write_text(
+                json.dumps({"component": "silodirect", "slices": {}, "checks": [{"ok": True}]}))
+            args = argparse.Namespace(input=work, silodirect=None, out=Path(folder) / "package")
+            # No slice outputs: a clear refusal, not a KeyError on the engine's report.
+            with self.assertRaises(L.Failure):
+                L.cmd_package(args)
+
     NAMES = ["Libass", "Libmpv", "MoltenVK"]
     LINK = {"frameworks": ["Foundation", "AVFoundation"], "libraries": ["z", "c++"]}
     RELEASE = "https://github.com/blurbery/lucid-engine/releases/download/v9.8.7"

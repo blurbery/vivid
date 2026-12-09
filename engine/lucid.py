@@ -3220,6 +3220,10 @@ def cmd_package(args) -> None:
     inputs = {}
     for prov in sorted(args.input.rglob("provenance.json")):
         report = json.loads(prov.read_text())
+        if report.get("component") == "silodirect":
+            # The Silo direct engine's own report, when build-silodirect
+            # shared the work folder: it is checked through --silodirect.
+            continue
         if report["slice"] in inputs:
             raise Failure(f"slice {report['slice']} appears twice in {args.input}")
         if not all(r["ok"] for r in report.get("checks", [{"ok": False}])):
