@@ -841,7 +841,7 @@ Add the `LucidEngine` product to the app target and import the frameworks by nam
 
 ## Release {version}
 
-Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series; no prebuilt third-party binary is used. The release assets are the {len(sums)} xcframework zips (21 static frameworks, MoltenVK's static library and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
+Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series. The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives. The release assets are the {len(sums)} xcframework zips (21 static frameworks, MoltenVK's static library and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
 
 | Frameworks | Library | Version | Upstream source | Licence as built | Patches |
 | --- | --- | --- | --- | --- | --- |
@@ -973,8 +973,9 @@ def release_notes(version: str, run: dict, run_id: int, pins, vdc: dict) -> str:
         "xcframeworks (21 frameworks and MoltenVK's static library) for iOS and tvOS, on arm64 "
         "devices and arm64 simulators.",
         f"- Every library is built from its upstream source by Vivid's pipeline at blurbery/vivid "
-        f"`{sha}` (GitHub Actions run {run_id}), with Vivid's patch series. No prebuilt "
-        "third-party binary is used, and `Package.swift` points only at this release's assets.",
+        f"`{sha}` (GitHub Actions run {run_id}), with Vivid's patch series. The one prebuilt "
+        "part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` "
+        "archives, and `Package.swift` points only at this release's assets.",
         f"- Contains {', '.join(versions[:-1])} and {versions[-1]}.",
         "- mpv and FFmpeg are LGPL-2.1-or-later; FFmpeg uses Apple's Secure Transport for TLS "
         "and there is no OpenSSL. `NOTICE` and `LICENSES` give every library's licence.",
