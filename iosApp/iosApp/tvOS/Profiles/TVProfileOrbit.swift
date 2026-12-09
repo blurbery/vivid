@@ -877,11 +877,15 @@ private struct TVProfileOrbitAvatar: View {
                     .padding(-metrics.ringGap)
                     .opacity(showsFocus ? 1 : 0)
             }
-            .offset(y: floats ? (isRising ? -metrics.float : metrics.float) : 0)
+            // Only the float rides the repeating animation. Applied to the
+            // whole avatar, a size change (the iPhone page measuring itself,
+            // turning or folding) would repeat forever too, and the ring
+            // would keep shrinking and growing.
             .animation(
-                floats ? .easeInOut(duration: 2.4).repeatForever(autoreverses: true) : .easeOut(duration: 0.3),
-                value: isRising
-            )
+                floats ? .easeInOut(duration: 2.4).repeatForever(autoreverses: true) : .easeOut(duration: 0.3)
+            ) { content in
+                content.offset(y: floats ? (isRising ? -metrics.float : metrics.float) : 0)
+            }
             .modifier(ProfileArrangeWobble(active: isArranging && !isCentre))
             // The name hangs under the avatar without taking room, so the
             // centre avatar's caption can sit right beneath it.
