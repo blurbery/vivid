@@ -156,6 +156,16 @@ final class PlayerOrientationCoordinator {
         return overlap.isEmpty ? permitted : overlap
     }
 
+    /// Whether a change to the browsing orientations, from Search or Settings
+    /// opening or closing or from the player closing, also asks the scene to
+    /// turn. Not on the iPhone Duo: iOS keeps the last request and replays it
+    /// after the next unfold, which pins the inner screen in portrait. There
+    /// the orientations are only queried again, and iOS holds the cover
+    /// screen in portrait by itself.
+    static func browsingChangeRequestsGeometry(isDuo: Bool) -> Bool {
+        !isDuo
+    }
+
     /// The orientation gravity says the device is held in, or `nil` when it's
     /// lying flat, upside down or somewhere in between.
     static func physicalOrientation(gravityX x: Double, y: Double, z: Double) -> UIInterfaceOrientationMask? {
@@ -258,7 +268,7 @@ final class PlayerOrientationCoordinator {
         // The iPhone Duo replays a geometry request after its next unfold, so
         // there the orientations are only queried again: the cover screen
         // goes back to portrait and the inner screen keeps the video's way up.
-        if PhoneDuo.isDuo {
+        if !Self.browsingChangeRequestsGeometry(isDuo: PhoneDuo.isDuo) {
             UIView.performWithoutAnimation { invalidateAllScenes() }
             return
         }
@@ -277,10 +287,19 @@ final class PlayerOrientationCoordinator {
     /// `!rotatesBrowsing`, so the pages stay portrait on iPhone and turn on
     /// iPad and the Duo's inner screen. An active player takes priority;
     /// closing it puts this policy back before the page shows again.
+    ///
+    /// On the Duo the orientations are only queried again. A portrait
+    /// request made for a page on the cover screen would be replayed after
+    /// the next unfold and pin the inner screen in portrait, even once the
+    /// page has closed.
     func setPortraitPagePresented(_ isPresented: Bool) {
         guard isPresented != isPortraitPagePresented else { return }
         isPortraitPagePresented = isPresented
         if isPlayerActive { return }
+        if !Self.browsingChangeRequestsGeometry(isDuo: PhoneDuo.isDuo) {
+            invalidateAllScenes()
+            return
+        }
         applyPolicy(preferring: isPresented ? .portrait : currentBrowsingOrientations)
     }
 
