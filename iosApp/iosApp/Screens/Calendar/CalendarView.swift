@@ -187,7 +187,7 @@ struct CalendarView: View {
                 EmptyStateView(
                     icon: "calendar",
                     title: "Nothing airing soon",
-                    subtitle: "New episodes of shows in your Continue Watching, Watchlist and history appear here."
+                    subtitle: "New episodes of shows in your Continue Watching and Watchlist appear here."
                 )
                 .frame(minHeight: 320)
             }
