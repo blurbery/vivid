@@ -139,7 +139,7 @@ struct TVCalendarView: View {
                 EmptyStateView(
                     icon: store.upcomingFailed ? "wifi.exclamationmark" : "calendar",
                     title: Text(store.upcomingFailed ? "Couldn't load your calendar" : "Nothing airing soon"),
-                    subtitle: Text(store.upcomingFailed ? "Try again in a moment." : "New episodes of shows in your Continue Watching, Watchlist and history appear here.")
+                    subtitle: Text(store.upcomingFailed ? "Try again in a moment." : "New episodes of shows in your Continue Watching and Watchlist appear here.")
                 )
                 .frame(maxWidth: .infinity, minHeight: 360)
                 .focusable()

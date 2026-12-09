@@ -2,18 +2,17 @@ import CryptoKit
 import Foundation
 import Observation
 
-/// An episode of a series from the profile's Continue Watching, Watchlist or
-/// history that airs soon.
+/// An episode of a series from the profile's Continue Watching or Watchlist
+/// that airs soon.
 struct UpcomingEpisode: Identifiable, Hashable, Sendable {
     /// Where the series came from, most personal first.
     enum Source: Int, Codable, Comparable, Hashable, Sendable {
-        case continueWatching, watchlist, history
+        case continueWatching, watchlist
 
         var label: String {
             switch self {
             case .continueWatching: String(localized: "Continue Watching")
             case .watchlist: String(localized: "Watchlist")
-            case .history: String(localized: "History")
             }
         }
 
@@ -72,10 +71,10 @@ final class CalendarStore {
     /// How far ahead Upcoming and Trending look.
     nonisolated static let upcomingDays = 90
     nonisolated static let trendingDays = 60
-    /// Enough series for a busy Continue Watching, Watchlist and history.
+    /// Enough series for a busy Continue Watching and Watchlist.
     nonisolated static let maxSeries = 60
     /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
-    /// they leave at least 20 places for the other sources, as Home's two
+    /// they leave at least 20 places for the Watchlist, as Home's two
     /// 20-item rows did.
     nonisolated static let maxWatchingSeries = 40
     /// Keeps a daily show from flooding the list.
@@ -215,15 +214,22 @@ final class CalendarStore {
             self.init(contentId: contentId, sources: [source])
         }
 
+        /// Skips sources Upcoming no longer reads, such as history in files
+        /// saved by earlier builds, so their saved air dates still load.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            contentId = try container.decode(String.self, forKey: .contentId)
+            let raw = try container.decode([Int].self, forKey: .sources)
+            sources = Set(raw.compactMap(UpcomingEpisode.Source.init(rawValue:)))
+        }
+
         /// The most personal list, shown on its rows.
-        var source: UpcomingEpisode.Source { sources.min() ?? .history }
+        var source: UpcomingEpisode.Source { sources.min() ?? .watchlist }
     }
 
-    /// A catalogue item with the series link `BrowseItem` leaves out.
+    /// A Watchlist series.
     private struct CatalogEntry: Decodable, Sendable {
         let contentId: String
-        let type: String
-        let seriesId: String?
     }
 
     private struct CatalogPage: Decodable, Sendable {
@@ -268,22 +274,12 @@ final class CalendarStore {
         async let watchlist = try? VividAPI.shared.catalog(query: [
             "source": "watchlist", "type": "series", "offset": "0", "limit": "200", "include_total": "false",
         ], as: CatalogPage.self)
-        async let history = try? VividAPI.shared.catalog(query: [
-            "source": "history", "offset": "0", "limit": "150", "include_total": "false",
-        ], as: CatalogPage.self)
         if let watchlist = await watchlist {
             for item in watchlist.items { add(item.contentId, .watchlist) }
         } else {
             failed.insert(.watchlist)
         }
-        if let history = await history {
-            for item in history.items {
-                add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .history)
-            }
-        } else {
-            failed.insert(.history)
-        }
-        guard failed.count < 3 else { throw URLError(.cannotLoadFromNetwork) }
+        guard failed.count < 2 else { throw URLError(.cannotLoadFromNetwork) }
         return (ranked(order.map { Candidate(contentId: $0, sources: sources[$0]!) }), failed)
     }
 
@@ -380,11 +376,10 @@ final class CalendarStore {
     }
 
     /// The profile's series, with every series the last list had in a source
-    /// that didn't load carried over, so a busy Watchlist or history read
-    /// doesn't drop its series. Only the failed sources come over: the ones
-    /// that loaded say where each series is now. With every source loaded,
-    /// it's the list as it is now, so a series taken off the Watchlist goes at
-    /// once.
+    /// that didn't load carried over, so a busy Watchlist read doesn't drop
+    /// its series. Only the failed sources come over: the ones that loaded
+    /// say where each series is now. With every source loaded, it's the list
+    /// as it is now, so a series taken off the Watchlist goes at once.
     nonisolated static func candidates(
         _ current: [Candidate], carryingOver previous: [Candidate], from failed: Set<UpcomingEpisode.Source>
     ) -> [Candidate] {
@@ -429,8 +424,8 @@ final class CalendarStore {
     }
 
     /// The list from the profile's series as they are now and what's saved
-    /// for them. A series no longer in Continue Watching, the Watchlist or
-    /// history drops out even though its air dates are kept, and each one
+    /// for them. A series no longer in Continue Watching or the Watchlist
+    /// drops out even though its air dates are kept, and each one
     /// shows where it comes from now. A show in two libraries is listed once,
     /// from its most personal source.
     nonisolated static func upcoming(
@@ -737,9 +732,8 @@ final class CalendarStore {
     // MARK: Saved on the device
 
     /// One profile's Calendar, in the Caches folder, so the system can clear
-    /// it when space runs low: which series are in its Continue Watching,
-    /// Watchlist and history, their titles, posters and air dates, and
-    /// Trending.
+    /// it when space runs low: which series are in its Continue Watching and
+    /// Watchlist, their titles, posters and air dates, and Trending.
     private struct Saved: Codable {
         /// Saved days are local, so another time zone starts again.
         var timeZone = TimeZone.current.identifier
@@ -774,9 +768,11 @@ final class CalendarStore {
     nonisolated private static func read(_ url: URL?) -> Saved {
         guard let url else { return Saved() }
         let data = files.sync { try? Data(contentsOf: url) }
-        guard let data, let saved = try? JSONDecoder().decode(Saved.self, from: data),
+        guard let data, var saved = try? JSONDecoder().decode(Saved.self, from: data),
               saved.timeZone == TimeZone.current.identifier,
               saved.language == VividAppLanguage.tmdbLanguage else { return Saved() }
+        // A series saved by an earlier build only for being in history.
+        saved.candidates.removeAll { $0.sources.isEmpty }
         return saved
     }
 
