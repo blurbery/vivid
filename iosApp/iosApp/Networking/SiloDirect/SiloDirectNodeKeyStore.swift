@@ -147,6 +147,10 @@ enum SiloDirectKeyIndex {
     struct Entry: Codable, Equatable, Sendable {
         let serverTag: String
         let accountTag: String
+        /// Set when signing out couldn't delete the key. It is tried again at
+        /// every prune, whether or not the account's card still exists, and
+        /// before the key could be used again.
+        var pendingRemoval: Bool? = nil
     }
 
     /// What still exists, as tags, for finding keys that have no account.
@@ -195,7 +199,8 @@ enum SiloDirectKeyIndex {
     /// neither a saved profile nor the server's current sign-in.
     static func orphans(in entries: [String: Entry], live: LiveAccounts) -> [String] {
         entries.filter { entry in
-            !live.serverTags.contains(entry.value.serverTag) || !live.accountTags.contains(entry.value.accountTag)
+            entry.value.pendingRemoval == true
+                || !live.serverTags.contains(entry.value.serverTag) || !live.accountTags.contains(entry.value.accountTag)
         }.keys.sorted()
     }
 }

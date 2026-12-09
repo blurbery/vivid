@@ -247,6 +247,8 @@ Otherwise the start goes out with no `media_transport` at all, byte for byte as 
 A plan is played through the gateway only when the start asked and Silo's plan says `direct`.
 Only the player's own session bridge may ask.
 An AirPlay receiver's attempt, the embedded-subtitle probe for OpenSubtitles, downloads, and Emby and Jellyfin never do.
+Bringing the engine up has a 20 second budget: the capability read and the enrolment each give up when it runs out, however slowly the server answers, and the engine's own start and its wait for a path get what is left.
+A path that only comes up after the budget is kept, since nothing was waiting for it.
 
 What a failure on a direct plan does depends on what failed.
 

@@ -781,11 +781,17 @@ actor SiloDirectConnection {
             state = .ineligible(failure.reason)
             return
         }
+        // A stop still under way (the switch turned off, sign-out) finishes
+        // first, so its withdrawal can't hit an engine started now.
+        await waitForTeardowns()
         // Another call may have started or stopped things while the context
         // was read, so everything is looked at afresh from here.
         if running != nil || startTask != nil {
             if (running?.context ?? startingContext) == context { return }
             await stop(reason: .identityChanged, withdraw: false)
+            // Another intent may have started an engine while the old one
+            // stopped: that start owns things now.
+            if running != nil || startTask != nil { return }
         }
         if case .disabledForRun = state { return }
         // The switch or the scene may have changed while the context was
@@ -880,6 +886,17 @@ actor SiloDirectConnection {
             return
         }
         let owner = keyOwner.owner
+        if environment.keyIndex.read()[owner]?.pendingRemoval == true {
+            // Signing out couldn't delete this account's old key: it goes
+            // before a new one is made, or nothing starts.
+            guard environment.keys.remove(owner) else {
+                finishStart(.retryLater(.keyUnavailable, after: nil), context: context)
+                return
+            }
+            var index = environment.keyIndex.read()
+            index[owner] = nil
+            environment.keyIndex.write(index)
+        }
         guard var key = environment.keys.key(owner), var publicKey = engine.publicNodeKey(privateKey: key.privateKey) else {
             finishStart(.retryLater(.keyUnavailable, after: nil), context: context)
             return
@@ -892,7 +909,7 @@ actor SiloDirectConnection {
             var tries = 0
             while true {
                 tries += 1
-                let answer = await enroll(publicKey: publicKey, context: context, renewal: false)
+                let answer = await enroll(publicKey: publicKey, context: context, renewal: false, timeLimit: remaining())
                 guard isCurrent() else { return nil }
                 switch answer {
                 case .enrolled(let value):
@@ -1230,7 +1247,11 @@ actor SiloDirectConnection {
             tries += 1
             let answer: HTTPRawResponse?
             do {
-                answer = try await environment.capability(cached?.etag, context)
+                // Bounded by what is left of the start's budget in total,
+                // not only by the client's quiet-gap timeout.
+                let capability = environment.capability
+                let etag = cached?.etag
+                answer = try await Self.withinTimeLimit(max(1, remaining())) { try await capability(etag, context) }
             } catch HTTPError.requestIdentityChanged {
                 return .failure(.identityChanged)
             } catch {
@@ -1297,10 +1318,36 @@ actor SiloDirectConnection {
         case stop(StartOutcome)
     }
 
-    private func enroll(publicKey: String, context: SiloDirectContext, renewal: Bool) async -> EnrollAnswer {
+    /// `timeLimit` bounds the whole request; a start passes what is left of
+    /// its budget, a renewal nothing.
+    /// Runs `operation`, and gives up with `SiloDirectTimeLimit` (cancelling
+    /// it) once `seconds` have passed in real time.
+    static func withinTimeLimit<T: Sendable>(
+        _ seconds: TimeInterval, _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw SiloDirectTimeLimit()
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw SiloDirectTimeLimit() }
+            return first
+        }
+    }
+
+    private func enroll(
+        publicKey: String, context: SiloDirectContext, renewal: Bool, timeLimit: TimeInterval? = nil
+    ) async -> EnrollAnswer {
         let answer: HTTPRawResponse?
         do {
-            answer = try await environment.enroll(publicKey, context)
+            let request = environment.enroll
+            if let timeLimit {
+                answer = try await Self.withinTimeLimit(max(1, timeLimit)) { try await request(publicKey, context) }
+            } else {
+                answer = try await request(publicKey, context)
+            }
         } catch HTTPError.requestIdentityChanged {
             return .stop(.identityChanged)
         } catch {
@@ -1772,14 +1819,20 @@ actor SiloDirectConnection {
     /// when a node key for the signed-in account exists from an earlier run,
     /// since that enrollment may still be live. A device that never enrolled
     /// sends nothing.
-    func stop(reason: SiloDirectReason, withdraw: Bool) async {
+    func stop(reason: SiloDirectReason, withdraw: Bool, signingOut: RefreshAccountIdentity? = nil) async {
+        beginTeardown()
+        defer { endTeardown() }
         restartTask?.cancel()
         restartTask = nil
         let hadActivity = running != nil || startTask != nil
         var withdrawContext = withdraw ? enrolledContext : nil
         var signedOutOwners: Set<String> = []
         var cleanupContext: SiloDirectContext?
-        if withdraw || reason == .signOut, environment.isSiloActive() {
+        if reason == .signOut, let account = signingOut {
+            // The account sign-out authorised, whatever is current by now:
+            // its keys go, and no other account's.
+            cleanupContext = SiloDirectContext(identity: account, profileId: "", route: account.serverURL)
+        } else if withdraw || reason == .signOut, environment.isSiloActive() {
             switch await environment.currentContext() {
             case .success(let context):
                 cleanupContext = context
@@ -1812,14 +1865,19 @@ actor SiloDirectConnection {
             }
             if reason == .signOut { signedOutOwners = owners }
         }
-        await stopEngine()
+        let stillOwner = await stopEngine()
         if !signedOutOwners.isEmpty {
             // Signing out removes the account's node keys from this device.
             var index = environment.keyIndex.read()
-            for owner in signedOutOwners where environment.keys.remove(owner) {
-                // A key the Keychain wouldn't delete keeps its index entry,
-                // so the next prune tries again.
-                index[owner] = nil
+            for owner in signedOutOwners {
+                if environment.keys.remove(owner) {
+                    index[owner] = nil
+                } else {
+                    // The Keychain wouldn't delete it: the entry stays,
+                    // marked, so every prune and the next start try again,
+                    // even while the signed-out account's card is listed.
+                    index[owner]?.pendingRemoval = true
+                }
             }
             environment.keyIndex.write(index)
         }
@@ -1853,6 +1911,9 @@ actor SiloDirectConnection {
         // a build without the engine) stays, and so does a pause.
         // The switch's own state is set by whoever turned it off.
         guard hadActivity, reason != .rowOff else { return }
+        // A start that began while this stopped (or withdrew) owns the
+        // state now: it is left as that start set it.
+        guard stillOwner, running == nil, startTask == nil else { return }
         switch state {
         case .coolingDown, .disabledForRun:
             break
@@ -1874,15 +1935,41 @@ actor SiloDirectConnection {
     /// device, such as a saved profile deleted without signing out.
     private func pruneOrphanedKeys() async {
         let index = environment.keyIndex.read()
-        guard !index.isEmpty, let live = await environment.liveAccounts() else { return }
+        guard !index.isEmpty else { return }
         let inUse = running?.keyOwner
-        let orphans = SiloDirectKeyIndex.orphans(in: index, live: live).filter { $0 != inUse }
+        // A key signing out couldn't delete is tried again whatever the
+        // registry says; the rest wait for a registry that can be trusted.
+        let pending = index.filter { $0.value.pendingRemoval == true }.keys
+        let live = await environment.liveAccounts()
+        let candidates = live.map { SiloDirectKeyIndex.orphans(in: index, live: $0) } ?? Array(pending)
+        let orphans = Set(candidates).filter { $0 != inUse }.sorted()
         guard !orphans.isEmpty else { return }
         var remaining = environment.keyIndex.read()
         for owner in orphans where environment.keys.remove(owner) {
             remaining[owner] = nil
         }
         environment.keyIndex.write(remaining)
+    }
+
+    /// Stops in progress. A start waits for them, so a stop and its
+    /// withdrawal can't land on an engine started while they ran.
+    private var teardownsInFlight = 0
+    private var teardownWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private func beginTeardown() { teardownsInFlight += 1 }
+
+    private func endTeardown() {
+        teardownsInFlight -= 1
+        guard teardownsInFlight == 0 else { return }
+        let waiters = teardownWaiters
+        teardownWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func waitForTeardowns() async {
+        while teardownsInFlight > 0 {
+            await withCheckedContinuation { teardownWaiters.append($0) }
+        }
     }
 
     /// Returns whether nothing newer took over while the native stop ran: a
@@ -1963,3 +2050,6 @@ actor SiloDirectConnection {
     /// `noteIntentToPlay` without its check of the active server.
     nonisolated func noteIntentForTesting() { Task { await self.intent() } }
 }
+
+/// A request that ran past the time it was given.
+struct SiloDirectTimeLimit: Error {}

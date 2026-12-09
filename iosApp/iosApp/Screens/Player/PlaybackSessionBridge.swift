@@ -1108,7 +1108,10 @@ actor PlaybackSessionBridge {
             // direct path again even if this replan is interrupted.
             activeProtocolV3?.direct = .left
             attempt.direct = .left
+            // Both the file asked for and the one Silo chose: a renewal asks
+            // for the file that was playing.
             if let fileId = attempt.requestedFileId { regularOnlyFileIds.insert(fileId) }
+            regularOnlyFileIds.insert(attempt.plan.effectiveMediaFileId)
             if directDecision == .leave(countsAgainstPath: true) || directDecision == .leaveInsteadOfReanchor {
                 // The path failed: the engine stops rather than serve it
                 // again, and the failure counts.

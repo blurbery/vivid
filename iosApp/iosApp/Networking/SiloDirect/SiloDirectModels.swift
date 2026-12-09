@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 // Silo's direct connections, as Vivid reads them: the capability document,
 // the enrollment answer, the reasons a server or address can't use the
@@ -243,13 +244,13 @@ enum SiloDirectEligibility {
         var host = rawHost.lowercased()
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         while host.hasSuffix(".") { host.removeLast() }
-        for prefix in ["::ffff:", "0:0:0:0:0:ffff:"] where host.hasPrefix(prefix) {
-            let rest = String(host.dropFirst(prefix.count))
-            if rest.split(separator: ".").count == 4 { return rest }
-            // The hexadecimal form, ::ffff:c0a8:010a.
-            let groups = rest.split(separator: ":")
-            if groups.count == 2, let high = UInt16(groups[0], radix: 16), let low = UInt16(groups[1], radix: 16) {
-                return "\(high >> 8).\(high & 0xff).\(low >> 8).\(low & 0xff)"
+        // Any spelling of an IPv4-mapped IPv6 address (::ffff:a.b.c.d,
+        // 0:0::ffff:c0a8:10a, ...) is read as the IPv4 address it carries.
+        let unscoped = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
+        if unscoped.contains(":"), let v6 = IPv6Address(unscoped) {
+            let bytes = [UInt8](v6.rawValue)
+            if bytes.count == 16, bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
+                return "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
             }
         }
         return host
@@ -353,10 +354,10 @@ enum SiloDirectEligibility {
     /// nor let the lease lapse unnoticed.
     static func renewalDelay(expiresAt: Date, now: Date) -> TimeInterval {
         // Half of what is left, at most five minutes, and never past the
-        // lease's end: a lease with ten seconds left is renewed in five, and
-        // one already past is renewed at once. A renewal that fails backs off
-        // on its own schedule.
-        min(max(expiresAt.timeIntervalSince(now) / 2, 1), 300)
+        // lease's end: a lease with ten seconds left is renewed in five, one
+        // with half a second left in a quarter, and one already past at once.
+        // A renewal that fails backs off on its own schedule.
+        min(max(expiresAt.timeIntervalSince(now) / 2, 0), 300)
     }
 
     /// A `Retry-After` in seconds, kept between 1 and 60. Nil without a

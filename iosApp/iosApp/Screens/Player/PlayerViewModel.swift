@@ -1196,6 +1196,9 @@ class PlayerViewModel {
         MainActor.assumeIsolated {
             Self.logger.info("PlayerViewModel.deinit")
             isDisposed = true
+            // A player that missed cleanup() mustn't keep the direct
+            // connection's engine alive; closing twice is harmless.
+            SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
             playbackStatsRefreshTask?.cancel()
             transientRecoveryBudget.cancel()
             removeSystemObservers()

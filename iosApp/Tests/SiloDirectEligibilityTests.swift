@@ -59,6 +59,8 @@ final class SiloDirectEligibilityTests: XCTestCase {
             ("https://nas.local.", .localRoute),
             ("https://[::ffff:192.168.1.10]", .localRoute),
             ("https://[::ffff:c0a8:010a]", .localRoute),
+            ("https://[0:0::ffff:c0a8:10a]", .localRoute),
+            ("https://[0:0:0:0:0:ffff:192.168.1.10]", .localRoute),
             ("https://[::ffff:100.64.1.2]", .overlayAddress),
             ("https://[::ffff:203.0.113.7]", nil),
             ("https://media.example.com.", nil),
@@ -210,7 +212,8 @@ final class SiloDirectEligibilityTests: XCTestCase {
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(200), now: now), 100)
         // Never spinning, never sleeping through a lease.
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(10), now: now), 5)
-        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(-50), now: now), 1)
+        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(0.5), now: now), 0.25)
+        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(-50), now: now), 0)
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(86_400), now: now), 300)
 
         XCTAssertEqual(SiloDirectEligibility.retryAfter("5"), 5)
@@ -384,7 +387,7 @@ final class SiloDirectEligibilityTests: XCTestCase {
             XCTAssertFalse(scrubbed.contains(forbidden), "\(forbidden) survived in: \(scrubbed)")
         }
         // Compressed, scoped and IPv4-tailed IPv6 addresses leave nothing.
-        for address in ["2a02::1234", "[fe80::1%en0]:3478", "fe80::1%en0", "::ffff:192.0.2.1", "[2001:db8::7%utun3]"] {
+        for address in ["2a02::1234", "2001:db8:1:2:3:4:5::", "[fe80::1%en0]:3478", "fe80::1%en0", "::ffff:192.0.2.1", "[2001:db8::7%utun3]"] {
             let line = SiloDirectRedactor.scrub("peer \(address) unreachable")
             XCTAssertEqual(line, "peer [ip6] unreachable", address)
         }
