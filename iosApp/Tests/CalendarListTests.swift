@@ -79,6 +79,37 @@ final class CalendarListTests: XCTestCase {
         XCTAssertEqual(merged.first?.source, .history)
     }
 
+    private func entry(_ id: String, series: String, added: String?) -> CalendarStore.WatchingEntry {
+        CalendarStore.WatchingEntry(contentId: id, type: "episode", seriesId: series, addedAt: added)
+    }
+
+    /// On Emby and Jellyfin, a finished show whose new season just arrived
+    /// comes before shows waiting on an old episode, however far down Next
+    /// Up the server lists it. Shows in progress come first, each once.
+    func testNewSeasonComesFirstInNextUp() {
+        let resume = [entry("e1", series: "watching", added: "2026-01-01T00:00:00.0000000Z")]
+        let nextUp = [
+            entry("e2", series: "old", added: "2024-03-01T00:00:00.0000000Z"),
+            entry("e3", series: "unknown", added: nil),
+            entry("e4", series: "watching", added: "2026-12-01T00:00:00.0000000Z"),
+            entry("e5", series: "new-season", added: "2026-12-08T00:00:00.0000000Z"),
+        ]
+        XCTAssertEqual(
+            CalendarStore.watchingSeries(resume: resume, nextUp: nextUp),
+            ["watching", "new-season", "old", "unknown"]
+        )
+    }
+
+    /// A series listed itself, rather than one of its episodes, counts too,
+    /// and an entry with no series is skipped.
+    func testNextUpSeriesAndMissingSeriesID() {
+        let nextUp = [
+            CalendarStore.WatchingEntry(contentId: "show", type: "series", seriesId: nil, addedAt: nil),
+            CalendarStore.WatchingEntry(contentId: "movie", type: "movie", seriesId: nil, addedAt: nil),
+        ]
+        XCTAssertEqual(CalendarStore.watchingSeries(resume: [], nextUp: nextUp), ["show"])
+    }
+
     func testNewAndDueSeriesAreLookedUpAndOthersAreNot() {
         let now = Date()
         let series = [

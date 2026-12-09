@@ -238,16 +238,26 @@ final class CalendarStore {
             sources[id, default: []].insert(source)
         }
 
-        // Continue Watching and Next Up, from Home's cache when it has one.
-        // Building Home again is slow on Emby, so a miss goes through Home's
-        // own fetch, which fills that cache for the next visit and joins a
-        // fetch already running.
-        var home: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
-        if home == nil { home = try? await StartupContentPrefetcher.fetchHomeSections() }
-        var failed: Set<UpcomingEpisode.Source> = home == nil ? [.continueWatching] : []
-        for section in home?.sections ?? [] where ["continue_watching", "next_up"].contains(section.sectionType) {
-            for item in section.items {
-                add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .continueWatching)
+        // Continue Watching and Next Up. Emby and Jellyfin are asked here,
+        // so a show whose new season just arrived is found however far down
+        // Next Up it is. Silo's come from Home's cache when it has one, and a
+        // miss goes through Home's own fetch, which fills that cache for the
+        // next visit and joins a fetch already running.
+        var failed: Set<UpcomingEpisode.Source> = []
+        if MediaServerProvider.active.usesNativeUser {
+            if let series = try? await nativeWatchingSeries() {
+                for id in series { add(id, .continueWatching) }
+            } else {
+                failed.insert(.continueWatching)
+            }
+        } else {
+            var home: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
+            if home == nil { home = try? await StartupContentPrefetcher.fetchHomeSections() }
+            if home == nil { failed.insert(.continueWatching) }
+            for section in home?.sections ?? [] where ["continue_watching", "next_up"].contains(section.sectionType) {
+                for item in section.items {
+                    add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .continueWatching)
+                }
             }
         }
 
@@ -271,6 +281,78 @@ final class CalendarStore {
         }
         guard failed.count < 3 else { throw URLError(.cannotLoadFromNetwork) }
         return (ranked(order.map { Candidate(contentId: $0, sources: sources[$0]!) }), failed)
+    }
+
+    /// An in-progress or next episode on Emby or Jellyfin.
+    struct WatchingEntry: Decodable, Hashable, Sendable {
+        let contentId: String
+        let type: String
+        let seriesId: String?
+        /// When the episode was added to the server, as the server writes it.
+        let addedAt: String?
+    }
+
+    private struct WatchingPage: Decodable, Sendable {
+        let items: [WatchingEntry]
+    }
+
+    /// Emby's or Jellyfin's Continue Watching and Next Up series, asked for
+    /// directly rather than read from Home. Home loads 20 of each, Emby skips
+    /// a row hidden on Home, and both servers list Next Up by when each show
+    /// was last watched, so a finished show whose new season just arrived is
+    /// often past the 20th.
+    private static func nativeWatchingSeries() async throws -> [String] {
+        let resumeQuery = [
+            "Limit": "50", "IncludeItemTypes": "Episode", "MediaTypes": "Video",
+            "Fields": "DateCreated", "EnableImages": "false",
+        ]
+        let nextUpQuery = ["Limit": "200", "Fields": "DateCreated", "EnableImages": "false"]
+        let resume: [WatchingEntry]
+        let nextUp: [WatchingEntry]
+        switch MediaServerProvider.active {
+        case .jellyfin:
+            let connection = try await JellyfinConnection.current()
+            let adapter = JellyfinAdapter(connection: connection)
+            resume = try JellyfinAdapter.decode(await adapter.items("/UserItems/Resume", query: resumeQuery), as: WatchingPage.self).items
+            nextUp = try JellyfinAdapter.decode(await adapter.items(
+                "/Shows/NextUp", query: nextUpQuery.merging(["EnableResumable": "false"]) { _, new in new }
+            ), as: WatchingPage.self).items
+            try await connection.validate()
+        case .emby:
+            let connection = try await EmbyConnection.current()
+            let adapter = EmbyAdapter(connection: connection)
+            resume = try EmbyAdapter.decode(
+                await adapter.items("/Users/\(adapter.userID)/Items/Resume", query: resumeQuery), as: WatchingPage.self
+            ).items
+            nextUp = try EmbyAdapter.decode(await adapter.items(
+                "/Shows/NextUp", query: nextUpQuery.merging(["LegacyNextUp": "true"]) { _, new in new }
+            ), as: WatchingPage.self).items
+            try await connection.validate()
+        case .silo:
+            return []
+        }
+        return watchingSeries(resume: resume, nextUp: nextUp)
+    }
+
+    /// Series with an episode in progress, in the server's order, then Next
+    /// Up with the most recently added episode first. A show still airing
+    /// keeps getting new episodes, so it comes before old shows waiting on an
+    /// unwatched episode, and stays within `maxSeries`.
+    nonisolated static func watchingSeries(resume: [WatchingEntry], nextUp: [WatchingEntry]) -> [String] {
+        let newest = nextUp.enumerated().sorted {
+            switch ($0.element.addedAt, $1.element.addedAt) {
+            case let (lhs?, rhs?) where lhs != rhs: return lhs > rhs
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.offset < $1.offset
+            }
+        }.map(\.element)
+        var seen = Set<String>()
+        return (resume + newest).compactMap { entry in
+            let id = VividMediaType.isSeries(entry.type) ? entry.contentId : entry.seriesId
+            guard let id, !id.isEmpty, seen.insert(id).inserted else { return nil }
+            return id
+        }
     }
 
     /// Most personal source first, keeping each source's own order, up to

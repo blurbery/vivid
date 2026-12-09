@@ -227,6 +227,9 @@ Each row shows the series poster from the server, the season, episode and title,
 Air times come from TVmaze through Vivid's relay (see [TMDb Relay](tmdb-relay.md)) as UTC times and are shown in the device's time zone and locale, so a 9 pm US episode appears the next day in Australia.
 A streaming release with no set time keeps its listed day, and a series TVmaze doesn't know, or can't answer for at the time, uses TMDb's next air date, also without a time.
 Ended series are skipped, a show in two libraries is listed once, and each series shows at most six episodes.
+On Emby and Jellyfin, the Calendar asks the server for up to 50 episodes in progress and 200 in Next Up itself, whether or not Home shows those rows, because Home loads only 20 of each.
+Next Up is ordered with the most recently added episode first, so a finished show whose new season has reached the server is found even when the server lists it far down Next Up.
+Silo's Continue Watching and Next Up come from Home.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up, Watchlist and history and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
 If one of those reads fails, that source's series from the last visit stay rather than dropping out.
