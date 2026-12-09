@@ -635,6 +635,10 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
 - **Detail pages:** the inner screen keeps the iPhone portrait design in both orientations, with its parallax and artwork glass, and no glass bar or title fading in while scrolling.
   Play shares a row with Favourite, Watchlist, Watched, Shuffle and Download (Shuffle on series only), whose circles match Play's height with even gaps; the row, synopsis, credits and playback selectors sit in one 560-point column centred under the logo, and the season chips are centred.
   In landscape a Studios & Networks logo is centred on the whole screen.
+- **Artwork across a fold:** folding or unfolding redraws artwork at the new screen's size.
+  On iPhone and iPad, artwork that is already showing stays up while the new size loads and is swapped in once it is ready, so Home's spotlight stays sharp instead of dropping back to its blurred preview.
+  If the new size fails to load, the earlier picture stays.
+  The same holds when an iPad turns or its window is resized; Apple TV is unchanged.
 - **Settings:** beside the side status bar the overview shows the profiles as a glass bar of avatars in the strip under the X, with the same taps as the profile cards.
   The Profiles section then holds just a Profiles row when there's more than one profile, which opens Settings > Profiles to switch, sign in or rearrange them; with one profile the section is hidden.
 - **Half folded:** folded like a laptop with the inner screen in portrait, Search focuses its field so the keyboard opens on the lower half (not while a detail page, the player or a pushed page covers it), and the player moves the video above the crease with a control deck below it (see the [playback guide](playback/README.md#iphone-and-ipad-controls)).
@@ -647,6 +651,7 @@ No physical iPhone Duo has been tested.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 Edge swipe back, the player's motion-based rotation on the inner screen, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.
+Artwork across a fold was checked by folding and unfolding with Home showing; an iPad turning or resizing its window and a new size failing to load are described from the code and haven't been run, and the blurred spotlight never showed in the simulator before the change.
 
 ## Diagnostics reports
 

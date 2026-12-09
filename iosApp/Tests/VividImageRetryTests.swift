@@ -35,6 +35,29 @@ final class VividImageRetryTests: XCTestCase {
         window.isHidden = true
     }
 
+    /// A view may keep its bitmap up while another size of the same artwork
+    /// loads, but never for other artwork, another account or another
+    /// treatment, such as a spoiler-softened still.
+    func testOnlyAnotherSizeOfTheSameArtworkCanStandIn() {
+        let url = URL(string: "https://artwork.example/backdrop")!
+        func request(_ url: URL, width: CGFloat, scope: String = "owner") -> VividImageRequest {
+            PosterImageCache.displayRequest(url: url, pixelSize: CGSize(width: width, height: 600), cacheScope: scope)
+        }
+        let cover = request(url, width: 1398)
+        let inner = request(url, width: 2007)
+        XCTAssertNotEqual(cover, inner)
+        XCTAssertTrue(inner.isSameArtwork(as: cover))
+        XCTAssertFalse(inner.isSameArtwork(as: request(URL(string: "https://artwork.example/other")!, width: 1398)))
+        XCTAssertFalse(inner.isSameArtwork(as: request(url, width: 1398, scope: "another-account")))
+        var softened = cover
+        softened.softening = 0.05
+        XCTAssertFalse(inner.isSameArtwork(as: softened))
+        XCTAssertFalse(softened.isSameArtwork(as: inner))
+        var trimmed = cover
+        trimmed.trimsTransparentEdges = true
+        XCTAssertFalse(inner.isSameArtwork(as: trimmed))
+    }
+
     func testCacheOwnershipSeparatesServerAccountAndProfile() {
         let owner = VividCacheScope.key(serverID: "s", accountID: "a", profileID: "p")
         XCTAssertEqual(owner, VividCacheScope.key(serverID: "s", accountID: "a", profileID: "p"))

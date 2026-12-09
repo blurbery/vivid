@@ -93,6 +93,16 @@ struct VividImageRequest: Hashable, Sendable {
         hasher.combine(trimsTransparentEdges)
     }
 
+    /// True when `other` is the same artwork with the same treatment, and
+    /// differs at most in decoded size, so its bitmap can stand in for this
+    /// one while this size loads.
+    func isSameArtwork(as other: Self) -> Bool {
+        url == other.url
+            && cacheScope == other.cacheScope
+            && softening == other.softening
+            && trimsTransparentEdges == other.trimsTransparentEdges
+    }
+
     /// The memory cache key.
     var key: NSString {
         let size = "\(thumbnail?.width ?? 0)x\(thumbnail?.height ?? 0)"
@@ -962,6 +972,11 @@ struct VividLazyImage<Content: View>: View {
     let request: VividImageRequest?
     let transaction: Transaction
     var isLoadingEnabled = true
+    /// When the request changes only in decoded size (a fold, a rotation or
+    /// a resized window), keeps drawing the bitmap already shown until the
+    /// new size is ready, instead of going back to the placeholder. If the
+    /// new size fails to load, the earlier bitmap stays.
+    var keepsImageAcrossSizes = false
     @ViewBuilder let content: (VividImageState) -> Content
 
     private struct LoadedImage {
@@ -991,7 +1006,9 @@ struct VividLazyImage<Content: View>: View {
             canPresentOrLoad: isLoadingEnabled || available != nil,
             retryGeneration: retryGeneration
         )
-        content(VividImageState(image: available.map(Image.init(uiImage:)), error: failure))
+        // Never counted as available: the new size still has to load.
+        let shown = available ?? request.flatMap(standIn(for:))
+        content(VividImageState(image: shown.map(Image.init(uiImage:)), error: failure))
             .task(id: key) {
                 diagnostics.count(request == nil ? "lazy.nilTask" : "lazy.taskStarted")
                 failure = nil
@@ -1005,7 +1022,7 @@ struct VividLazyImage<Content: View>: View {
                     }
                     return
                 }
-                loaded = nil
+                if standIn(for: request) == nil { loaded = nil }
                 // Checked here rather than inferred from an earlier cache hit,
                 // so a disabled row can never start a cache-miss load.
                 guard isLoadingEnabled else {
@@ -1035,5 +1052,13 @@ struct VividLazyImage<Content: View>: View {
                 if failure != nil, isLoadingEnabled { retryGeneration &+= 1 }
             }
             .onDisappear { diagnostics.count("lazy.disappear") }
+    }
+
+    /// The bitmap held for another size of `request`, if this view keeps one.
+    private func standIn(for request: VividImageRequest) -> UIImage? {
+        guard keepsImageAcrossSizes, let loaded, loaded.request != request,
+              loaded.request.isSameArtwork(as: request)
+        else { return nil }
+        return loaded.image
     }
 }
