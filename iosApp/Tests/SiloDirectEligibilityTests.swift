@@ -1,3 +1,4 @@
+import MachO
 import XCTest
 #if os(tvOS)
 @testable import VividTV
