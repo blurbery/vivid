@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// Small copies of library posters, kept on this device so Who's watching
 /// can draw its wall before anyone is signed in and without asking a server.
 /// They come from the rows the signed-in profile shows on Home, never from
-/// its Continue Watching or Next Up rows, so the wall says nothing about what anyone
-/// watched. They stay out of the saved account record and the iCloud vault.
+/// its Continue Watching, In Progress or Next Up rows, so the wall says
+/// nothing about what anyone watched. They stay out of the saved account record and the iCloud vault.
 enum TVPosterWallStore {
     private static let writer = Writer()
 

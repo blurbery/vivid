@@ -466,14 +466,14 @@ On Apple TV the whole arc is one focus target: centre opens the profile in the m
 Behind it a wall of library posters, tilted nine degrees, drifts slowly with alternate columns moving in opposite directions, darkened towards the edges.
 A soft glow sits behind the chosen profile's picture in its main colour, or in a steady colour of the profile's own when it has an emoji or initial, and fades out on Add Profile.
 The posters are small copies Vivid saves on the device, up to 40 per profile, each time the signed-in profile's Home loads, so the page needs no sign-in or server request; they stay out of the saved profile record and never go to iCloud.
-They come from the rows the profile shows on Home, other than Continue Watching and Next Up, so the wall shows nothing about what anyone watched.
+They come from the rows the profile shows on Home, other than Continue Watching, In Progress and Next Up, so the wall shows nothing about what anyone watched.
 Once the arc settles on a profile, the wall shows only that profile's own posters, so a child's profile never shows posters from a grown-up's library; the outgoing profile's posters stay until the new ones shuffle in tile by tile, and Add Profile keeps the wall it finds.
 A profile with a Vivid PIN or a Silo profile PIN adds no posters, and deleting a profile, on this device or on another through iCloud, removes its posters.
 Plain tiles stand in for a profile with a PIN, and for one whose Home hasn't loaded on that device yet.
 With Reduce Motion the wall holds still and cross-fades between profiles' posters, the arc turns and rearranges without animation, the caption changes without a fade and the chosen profile doesn't float.
 On iPhone and iPad the arc is Apple TV's scaled to the page, with the white ring always around the centre profile.
 The centre picture takes about a third of the page's width, or three tenths of its height when that is less, between 96 and 180 points, and the ring, names, caption and title scale with it.
-Where the page is wide enough the places keep Apple TV's spacing and the arc shows as many to each side as fit whole with their names: two on a large iPad in landscape, otherwise one.
+Where the page is wide enough the places keep Apple TV's spacing and the arc shows as many to each side as fit whole with their names in half the page's width, so a wide, short page such as a large iPhone in landscape can show two and a smaller iPad one.
 On a narrow page, such as an iPhone in portrait or either iPhone Duo screen in portrait, the first profile to each side is drawn in to the screen's edge and the rest wait off screen until the arc turns.
 The title and the “© 2026 Vivid™” footer keep Apple TV's places, and move closer to the edges on a short page, such as an iPhone in landscape, so they never meet the arc.
 The poster wall keeps its tiles near the size of a poster card, so it has four columns on an iPhone in portrait and up to nine on a wide screen, with more posters in each column on a tall screen.
