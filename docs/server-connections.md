@@ -121,6 +121,7 @@ A profile saves its role whenever its session is saved, so one Vivid hasn't sign
 The iPhone/iPad Who’s watching screen keeps one or two accounts and Add Profile on the original horizontal row.
 With three or more accounts it uses the fitted layout: three saved accounts across, with Add Profile centred underneath; four saved accounts use two rows of two.
 Five to eight use rows of three with the last row centred and Add Profile in the next place, under a smaller logo; the screen scrolls only when it's too short for them all.
+On the iPhone Duo the accounts and Add Profile share one centred row, which wraps when it can't hold them all; see [App Design](app-design.md#iphone-duo).
 Apple TV keeps one centred row.
 A ring highlights the signed-in account on Who’s watching, and Settings > Profiles ticks it.
 Selecting an inactive saved account switches sessions, while selecting the active one opens its account settings.

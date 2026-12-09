@@ -10,13 +10,15 @@ struct PhoneSavedProfilesScreen: View {
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                if store.accounts.count > 4 {
+                if PhoneDuo.isDuo {
+                    duoPage(proxy)
+                } else if store.accounts.count > 4 {
                     ScrollView {
-                        content.frame(minHeight: proxy.size.height)
+                        content().frame(minHeight: proxy.size.height)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else {
-                    content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    content().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .background(VividAppBackdrop())
@@ -26,13 +28,31 @@ struct PhoneSavedProfilesScreen: View {
         }
     }
 
-    private var content: some View {
+    /// The iPhone Duo's page: the profiles and Add Profile in one centred
+    /// row, as on Apple TV, wrapped into more rows when one can't hold them.
+    /// It sits on the middle of the whole screen, which the side status bar
+    /// strip would otherwise push sideways, and scrolls whenever the screen
+    /// is too short, so Add Profile is always within reach.
+    private func duoPage(_ proxy: GeometryProxy) -> some View {
+        let strip = PhoneDuo.sideStrip(proxy)
+        let rowWidth = AccountCards.duoRowWidth(pageWidth: proxy.size.width, stripWidth: strip?.width)
+        let places = store.accounts.count + (store.canAddAccount ? 1 : 0)
+        let oneRow = AccountCards.duoColumns(places: places, rowWidth: rowWidth) >= places
+        return ScrollView {
+            content(logoSize: oneRow ? 140 : 100, duoRowWidth: rowWidth)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .offset(x: strip.map { $0.edge == .trailing ? $0.width / 2 : -$0.width / 2 } ?? 0)
+    }
+
+    private func content(logoSize: CGFloat? = nil, duoRowWidth: CGFloat? = nil) -> some View {
         VStack(spacing: 28) {
             Spacer()
-            VividLogoView(size: store.accounts.count > 4 ? 100 : 140)
+            VividLogoView(size: logoSize ?? (store.accounts.count > 4 ? 100 : 140))
             Text("Who’s watching?")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
-            AccountCards(layout: .whosWatching) { editor = EditorTarget(accountID: $0) }
+            AccountCards(layout: .whosWatching, duoRowWidth: duoRowWidth) { editor = EditorTarget(accountID: $0) }
             Spacer()
             VividCopyrightFooter()
                 .padding(.bottom, 24)
@@ -57,7 +77,33 @@ extension PhoneSavedProfilesScreen {
         }
 
         let layout: Layout
+        /// On the iPhone Duo's Who's watching, the width its rows may use.
+        var duoRowWidth: CGFloat?
         let openEditor: (String?) -> Void
+
+        /// The Duo's rows: 112-point places 22 points apart, the spacing of
+        /// the one-row layout, which puts neighbours about one and a half
+        /// avatars apart centre to centre, as on the Apple TV arc.
+        static let duoPlaceWidth: CGFloat = 112
+        static let duoPlaceSpacing: CGFloat = 22
+
+        /// Rows stay clear of the side status bar strip on both sides of
+        /// the centred page when that leaves room for three places.
+        static func duoRowWidth(pageWidth: CGFloat, stripWidth: CGFloat?) -> CGFloat {
+            guard let stripWidth else { return pageWidth }
+            let three = 3 * duoPlaceWidth + 2 * duoPlaceSpacing
+            return min(pageWidth, max(pageWidth - stripWidth, three))
+        }
+
+        /// How many places each row holds: all of them when they fit, and
+        /// otherwise as few rows as fit, filled evenly.
+        static func duoColumns(places: Int, rowWidth: CGFloat) -> Int {
+            let pitch = duoPlaceWidth + duoPlaceSpacing
+            let fitting = max(1, Int((rowWidth + duoPlaceSpacing + 0.5) / pitch))
+            guard places > fitting else { return max(1, places) }
+            let rows = (places + fitting - 1) / fitting
+            return (places + rows - 1) / rows
+        }
 
         @State private var store = TVSavedAccountStore.shared
         @State private var drag: CardDrag?
@@ -150,6 +196,8 @@ extension PhoneSavedProfilesScreen {
                     ForEach(accounts) { card($0) }
                     if store.canAddAccount { addTile }
                 }
+            case .whosWatching where duoRowWidth != nil:
+                duoRows(width: duoRowWidth ?? 0)
             case .whosWatching where accounts.count < 3:
                 GeometryReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -215,6 +263,26 @@ extension PhoneSavedProfilesScreen {
             }
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsRowWidth = $0 }
+        }
+
+        private func duoRows(width: CGFloat) -> some View {
+            let columns = Self.duoColumns(places: entries.count, rowWidth: width)
+            return VStack(spacing: 24) {
+                ForEach(Array(entries.profileRows(of: columns).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: Self.duoPlaceSpacing) {
+                        ForEach(row) { entry in
+                            Group {
+                                switch entry {
+                                case .account(let account): card(account)
+                                case .add: addTile
+                                }
+                            }
+                            .frame(width: Self.duoPlaceWidth)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
 
         private enum Entry: Identifiable {

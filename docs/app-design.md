@@ -471,6 +471,7 @@ Plain tiles stand in for a profile with a PIN, and for one whose Home hasn't loa
 With Reduce Motion the wall holds still and cross-fades between profiles' posters, the arc turns and rearranges without animation, the caption changes without a fade and the chosen profile doesn't float.
 On iPhone and iPad, Who’s watching keeps the original row for one or two accounts, places Add Profile beneath three accounts, and uses a two-by-two layout for four.
 Five to eight use rows of three with the last row centred and Add Profile in the next place, under a smaller logo, and scroll only on a screen too short for them all.
+The iPhone Duo has its own Who’s watching layout; see [iPhone Duo](#iphone-duo).
 Each account keeps separate local metadata caches and playback/subtitle preferences.
 Saved account cards, login sessions and optional Vivid PIN records share a private iCloud vault across the three platforms.
 Sign Out clears the saved session while retaining its card.
@@ -639,9 +640,16 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Next Up keeps the video filling the top half there, with its panel below the crease, rather than shrinking it into a mini player.
   This reads the hinge and the crease with iOS 27.1 APIs, which only build with the iOS 27.1 SDK; CI builds with Xcode 26 and leaves the half-fold behaviour out.
 - **Launch:** the starting logo is centred on the whole screen rather than beside the strip.
+- **Who’s watching:** the profiles sit in one centred row with Add Profile as the last place, as on the Apple TV arc, instead of the iPhone grid.
+  Places are 112 points wide and 22 points apart, the spacing of the iPhone row for one or two accounts, which puts neighbours about one and a half avatars apart centre to centre, as they are on the arc.
+  A row that can't hold every place wraps into as few rows as fit, filled evenly and each centred, under a smaller logo: the inner screen holds five places across in portrait and six in landscape, and the cover three.
+  The page is centred on the whole screen rather than beside the strip, and rows keep out of the strip where that leaves room for three places; on the cover a row of three runs under the lower part of the strip.
+  It scrolls whenever the screen is too short for it, so Add Profile is always within reach.
+  Tapping, holding and dragging work as on other iPhones.
 
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
 No physical iPhone Duo has been tested.
+The Who’s watching layout has been built but not yet checked in the simulator.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 Edge swipe back, the player's motion-based rotation on the inner screen, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.
