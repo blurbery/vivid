@@ -23,7 +23,7 @@ struct DuoStripButton: View {
                 .vividGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DuoPressButtonStyle())
         .accessibilityLabel(accessibilityLabel)
         .frame(width: 2 * fromEdge)
         .padding(.top, corner.top)
@@ -36,7 +36,30 @@ struct DuoStripButton: View {
     }
 }
 
+/// Press feedback for a button on the Duo's platter glass. The UIKit glass
+/// can't react to a touch itself, so the button shrinks and dims a little
+/// while it's held.
+struct DuoPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
 extension View {
+    /// The plain button style, or on the iPhone Duo `DuoPressButtonStyle`,
+    /// for buttons drawn on glass.
+    @ViewBuilder
+    func plainOrDuoPressButtonStyle() -> some View {
+        if PhoneDuo.isDuo {
+            buttonStyle(DuoPressButtonStyle())
+        } else {
+            buttonStyle(.plain)
+        }
+    }
+
     /// On the iPhone Duo, when the tab bar sits in the strip beside the
     /// screen, a page's tabs move to the bottom, ending as far above the
     /// bottom of the screen as the side tab bar does.

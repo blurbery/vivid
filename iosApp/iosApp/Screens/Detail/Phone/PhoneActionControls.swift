@@ -119,7 +119,7 @@ struct PhonePrimaryPillButton: View {
                     }
                     .contentShape(shape)
             }
-            .buttonStyle(.plain)
+            .plainOrDuoPressButtonStyle()
         }
     }
 

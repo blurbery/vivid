@@ -189,7 +189,6 @@ struct MainTabView: View {
         let columnWidth: CGFloat = 2 * 36
         return glassTabBar(isVertical: true, isCompact: true)
             .frame(width: columnWidth)
-            .frame(maxHeight: 420 - growth, alignment: .bottom)
             .padding(.top, 150 + growth)
             .padding(.bottom, PhoneDuo.statusPlatterInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
