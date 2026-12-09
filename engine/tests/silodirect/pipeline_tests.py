@@ -105,6 +105,30 @@ class GoModuleTests(unittest.TestCase):
                 L.download("https://example.com/float16.mod", FLOAT16_MOD_H1, path, digest=L.go_h1_mod)
 
 
+class GoModuleHashEntryTests(unittest.TestCase):
+    def test_directory_entries_count_as_go_counts_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plain, with_dir = Path(folder) / "plain.zip", Path(folder) / "dir.zip"
+            with zipfile.ZipFile(plain, "w") as z:
+                z.writestr("m@v1/a.go", "package a\n")
+            with zipfile.ZipFile(with_dir, "w") as z:
+                z.writestr("m@v1/", "")
+                z.writestr("m@v1/a.go", "package a\n")
+            file_hash = hashlib.sha256(b"package a\n").digest()
+            # A zip without directory entries keeps the digest it always had.
+            self.assertEqual(L.go_h1_zip(plain), L.go_h1([("m@v1/a.go", file_hash)]))
+            # A directory entry is hashed as empty content, as dirhash.HashZip does.
+            self.assertEqual(L.go_h1_zip(with_dir),
+                             L.go_h1([("m@v1/", hashlib.sha256(b"").digest()), ("m@v1/a.go", file_hash)]))
+
+    def test_the_module_mirror_is_an_encoded_file_uri(self):
+        with tempfile.TemporaryDirectory() as folder:
+            downloads = Path(folder) / "downloads#vdc 1"
+            env = L.go_env(Path(folder) / "go", Path(folder) / "root", downloads, "0")
+            self.assertEqual(env["GOPROXY"], (downloads / "gomod").resolve().as_uri())
+            self.assertNotIn("#", env["GOPROXY"])
+
+
 class PinTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -177,10 +201,13 @@ class FrameworkTests(unittest.TestCase):
             self.assertIn("_execve", imports)  # Go's syscall tables; recorded, never called
             self.assertNotIn("dyld_stub_binder", imports)
             self.assertEqual(L.forbidden_vdc_imports(set(imports)), [], name)
-            self.assertFalse(set(imports) & set(L.VDC_COMPILER_SYMBOLS), name)
 
     def test_the_recorded_imports_are_an_allowlist(self):
-        recorded = set(L.read_sections(L.VDC_EXPECTED_IMPORTS)["tvos-arm64"])
+        # A fixed baseline, not the recorded file: a refresh from another
+        # Xcode may add the compiler's own calls to the file, which must
+        # still pass, and these cases need them absent.
+        recorded = (set(L.read_sections(L.VDC_EXPECTED_IMPORTS)["tvos-arm64"]) - set(L.VDC_COMPILER_SYMBOLS)) \
+            | {"_fputc", "_usleep"}
         same = L.compare_vdc_imports(set(recorded), recorded)
         self.assertEqual(same, {"new": [], "compiler": [], "gone": []})
         # Another linker or compiler: fewer imports and calls of the compiler's own pass, and are reported.

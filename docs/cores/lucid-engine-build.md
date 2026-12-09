@@ -417,6 +417,7 @@ The workflow builds with Xcode 26.6, and no build with that version had been com
    [`harness.c`](../../engine/tests/silodirect/harness.c) loads it with `dlopen` and calls the C API, as an app does, and [`e2e.py`](../../engine/tests/silodirect/e2e.py) drives it against `smoke`: an HTTPS coordination service, a STUN server and an API-host engine serving test media over the direct HTTP/3 listener, all on the loopback interface.
 
 With `--fixtures <folder>` it also saves the exact JSON the engine returned in each state of the end-to-end test, with a `README.txt`, as fixtures for an app's own tests.
+The folder must be empty or one an earlier export wrote: the export lists its files in `.vdc-fixtures` and replaces only those, and a text that would hold a secret is never written.
 
 The end-to-end test starts a session and waits for the direct path, reads byte ranges, a whole 8 MiB file and a slowly streamed manifest through the gateway, and checks the rewritten request at the API host.
 Before that it tries a start with a ticket the server refuses, and closes the gateway underneath a ready session.
@@ -597,6 +598,8 @@ It runs the same artefact checks, reads the pins, link list and patch series fro
 A test app can then depend on that folder.
 Such a package cannot be published, and the tool prints no command that would.
 `--allow-mixed-commits` accepts provenance reports from different commits, to try a new `VDC` with an earlier build's libraries.
+It only relaxes that check: `lucid.py package` refuses to combine slices and a `VDC` from different commits, so that folder is put together by hand.
+Start from an earlier `lucid.py package` output (its 22 zips, `SHA256SUMS` and `provenance` folder), add `VDC.xcframework.zip` and the Silo direct engine's provenance reports from the output of `lucid.py package --silodirect` run on its own, and add the new zip's line, as `shasum -a 256` prints it, to `SHA256SUMS`.
 
 After publishing, download two assets back with `gh release download` and compare them with `SHA256SUMS`, and resolve the package once from a small consumer, which proves every URL and checksum. Pass `--disable-keychain` (and `--disable-netrc`) to `swift package` there: the release assets are public, and otherwise SwiftPM looks up GitHub credentials in the keychain and waits for its permission.
 

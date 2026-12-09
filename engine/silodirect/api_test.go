@@ -109,6 +109,10 @@ func TestStartRefusesBadConfig(t *testing.T) {
 		"zero api key":               {"api_node_key": "nodekey:" + strings.Repeat("00", 32)},
 		"bad pin":                    {"tls_pin": "bm90IGEgcGlu"},
 		"huge window":                {"receive_window_mib": 4096},
+		"window that wraps":          {"receive_window_mib": 17592186044544},
+		"negative window":            {"receive_window_mib": -1},
+		"stall limit that wraps":     {"body_stall_timeout_ms": 9223372036855},
+		"path wait past a day":       {"path_wait_ms": 86400001},
 		"upstream host with path":    {"upstream_host": "media.invalid/x"},
 		"upstream host with space":   {"upstream_host": "media.invalid evil"},
 		"upstream host with newline": {"upstream_host": "media.invalid\r\nX-Injected: 1"},
@@ -838,7 +842,7 @@ func TestRedactor(t *testing.T) {
 		t.Logf("oldest ticket: %q", got)
 	}
 	long := r.clean(strings.Repeat("word ", 200))
-	if len(long) > maxDetail+3 || !strings.HasSuffix(long, "...") {
+	if len(long) > maxDetail || !strings.HasSuffix(long, "...") {
 		t.Errorf("a long text was kept at %d bytes", len(long))
 	}
 	if got := r.scrub(strings.Repeat("word ", 200), 0); len(got) != 999 {
@@ -875,5 +879,39 @@ func TestCopiedEventsKeepTheirOwnTimes(t *testing.T) {
 	c := got[1]
 	if c.TimeMS != src[0].TimeMS || c.LastTimeMS != src[0].LastTimeMS || c.Count != 3 || c.Seq != 2 {
 		t.Errorf("copy %+v, want time %d, last %d, count 3, seq 2", c, src[0].TimeMS, src[0].LastTimeMS)
+	}
+}
+
+func TestStripEscapedPrefixKeepsTheRestAsEscaped(t *testing.T) {
+	cases := []struct{ raw, prefix, want string }{
+		{"", "/silo", ""},
+		{"/%73ilo/a%2Fb", "/silo", "/a%2Fb"},
+		{"/silo/a%2Fb", "/silo", "/a%2Fb"},
+		{"/0123/a%2Fb", "/0123", "/a%2Fb"},
+		{"/silo", "/silo", ""},
+		{"/other/a%2Fb", "/silo", ""},
+		{"/media/silo/a", "/media/silo", "/a"},
+	}
+	for _, c := range cases {
+		if got := stripEscapedPrefix(c.raw, c.prefix); got != c.want {
+			t.Errorf("stripEscapedPrefix(%q, %q) = %q, want %q", c.raw, c.prefix, got, c.want)
+		}
+	}
+}
+
+func TestEventOpIsRedacted(t *testing.T) {
+	d := newDiag()
+	d.red.add("0123456789abcdef0123456789abcdef")
+	d.emit(event{Type: evGateway421, Op: "0123456789abcdef0123456789abcdef"})
+	d.emit(event{Type: evGateway421, Op: "GET"})
+	page := d.events.since(0)
+	if len(page.Events) != 2 {
+		t.Fatalf("events %+v", page.Events)
+	}
+	if strings.Contains(page.Events[0].Op, "0123456789abcdef") {
+		t.Errorf("the token survived as an op: %q", page.Events[0].Op)
+	}
+	if page.Events[1].Op != "GET" {
+		t.Errorf("an ordinary method became %q", page.Events[1].Op)
 	}
 }

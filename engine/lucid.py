@@ -841,7 +841,7 @@ def cmd_fetch(args) -> None:
             if commit != expected:
                 raise Failure(f"{dest.name}: archive commit {commit or 'none'}, "
                               f"expected {expected or 'none (release tarball)'}")
-    if not only or "source:libdovi".startswith(only):
+    if (not only or "source:libdovi".startswith(only)) and not "source:libdovi".startswith(skip or "\0"):
         crates = locked_crates(pins, args.downloads)
         (args.downloads / "crates").mkdir(exist_ok=True)
         for crate in crates:
@@ -3238,6 +3238,8 @@ def cmd_package(args) -> None:
     if silodirect:
         # VDC, the Silo direct engine: every slice built and checked by one
         # build-silodirect run at the same commit as the slices.
+        if sorted(inputs) != sorted(SLICES):
+            raise Failure(f"packaging the Silo direct engine needs all four slices, got {sorted(inputs)}")
         report = silodirect_report(silodirect, sorted(inputs))
         commits = {json.loads((p / "provenance.json").read_text())["repository_commit"]
                    for p in inputs.values()} | {report["repository_commit"]}
@@ -3819,8 +3821,10 @@ def go_h1_mod(path: Path) -> str:
 def go_h1_zip(path: Path) -> str:
     try:
         with zipfile.ZipFile(path) as z:
+            # Every entry, directories included, as Go's dirhash.HashZip
+            # does; a directory hashes as empty content.
             return go_h1([(info.filename, hashlib.sha256(z.read(info)).digest())
-                          for info in z.infolist() if not info.is_dir()])
+                          for info in z.infolist()])
     except zipfile.BadZipFile:
         return "not a zip"
 
@@ -3927,7 +3931,8 @@ def go_env(go: Path, root: Path, downloads: Path, epoch: str) -> dict:
         "LC_ALL": "C", "ZERO_AR_DATE": "1", "SOURCE_DATE_EPOCH": epoch,
         "GOROOT": str(go), "GOTOOLCHAIN": "local", "GOENV": "off", "GOWORK": "off",
         "GOFLAGS": "-mod=readonly -trimpath -buildvcs=false",
-        "GOPROXY": "file://" + str(downloads / "gomod"), "GOSUMDB": "off", "GONOSUMDB": "",
+        # An encoded file URI, so a folder name with `#` or `%` stays a path.
+        "GOPROXY": (downloads / "gomod").resolve().as_uri(), "GOSUMDB": "off", "GONOSUMDB": "",
         "GOPRIVATE": "", "GONOPROXY": "", "GOINSECURE": "", "GOTELEMETRY": "off",
         "GOPATH": str(root / "go" / "path"), "GOMODCACHE": str(root / "go" / "mod"),
         "GOCACHE": str(root / "go" / "cache"), "CGO_ENABLED": "1",
@@ -4274,8 +4279,12 @@ def cmd_build_silodirect(args) -> None:
         make_vdc_framework(fw, binary, sl, minimum_os, version)
         record = check_vdc_binary(c, sl.name, fw / VDC, sl, minimum_os, False, private)
         check_vdc_framework(c, sl, fw, minimum_os, version)
-        # Reproducibility: the same slice again, from an empty build cache.
-        again_env = {**cross, "GOCACHE": str(work / "go" / "cache-again")}
+        # Reproducibility: the same slice again, from an empty build cache of
+        # its own, so no package is reused from another slice's second build.
+        again_cache = work / "go" / f"cache-again-{sl.name}"
+        if again_cache.exists():
+            shutil.rmtree(again_cache)
+        again_env = {**cross, "GOCACHE": str(again_cache)}
         again = build_vdc_binary(go, again_env, flags, "", work / "build-again" / sl.name, logfile)
         record["reproduced"] = sha256_file(again) == record["binary_sha256"]
         c.expect(f"{sl.name}: a second build from an empty cache is byte-identical",

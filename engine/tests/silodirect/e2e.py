@@ -24,8 +24,10 @@ import hashlib
 import http.client
 import json
 import os
+import queue
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -79,16 +81,46 @@ def media(start: int, end: int) -> bytes:
     return bytes(i % 251 for i in range(start, end))
 
 
+# How long a child process has to answer one line. The longest harness
+# command waits up to 30 s for a path; a reply that takes longer than this
+# means the child hangs, and the run stops rather than waiting for ever.
+REPLY_TIMEOUT = 120.0
+
+
+class LineReader:
+    """Reads a child's output lines on a thread of its own, so a reply can be
+    waited for with a deadline."""
+
+    def __init__(self, stream):
+        self.lines: queue.Queue = queue.Queue()
+        threading.Thread(target=self._pump, args=(stream,), daemon=True).start()
+
+    def _pump(self, stream) -> None:
+        for line in stream:
+            self.lines.put(line)
+        self.lines.put(None)  # end of output
+
+    def readline(self, timeout: float = REPLY_TIMEOUT) -> str:
+        try:
+            line = self.lines.get(timeout=timeout)
+        except queue.Empty:
+            raise RuntimeError(f"no answer within {timeout:g} s") from None
+        if line is None:
+            raise RuntimeError("the process ended without answering")
+        return line
+
+
 class Harness:
     def __init__(self, binary: Path, library: Path, stderr):
         self.proc = subprocess.Popen([str(binary), str(library)], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1)
+        self.reader = LineReader(self.proc.stdout)
 
     def command(self, line: str) -> str:
         name = line.split()[0]
         self.proc.stdin.write(line + "\n")
         self.proc.stdin.flush()
-        answer = self.proc.stdout.readline().rstrip("\n")
+        answer = self.reader.readline().rstrip("\n")
         if not answer.startswith(name):
             raise RuntimeError(f"harness answered {answer!r} to {line!r} "
                                f"(exit status {self.proc.poll()})")
@@ -115,14 +147,19 @@ class Smoke:
         self.proc = subprocess.Popen([str(binary), "-config", str(config), "-size", str(MEDIA_SIZE)],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                                      text=True, bufsize=1)
-        line = self.proc.stdout.readline().strip()
-        if line != "ready":
-            raise RuntimeError(f"the stand-in server did not start: {line!r}")
+        self.reader = LineReader(self.proc.stdout)
+        try:
+            line = self.reader.readline(timeout=60).strip()
+            if line != "ready":
+                raise RuntimeError(f"the stand-in server did not start: {line!r}")
+        except Exception:
+            self.kill()  # nothing else owns the process yet
+            raise
 
     def command(self, line: str) -> None:
         self.proc.stdin.write(line + "\n")
         self.proc.stdin.flush()
-        if self.proc.stdout.readline().strip() != "ok":
+        if self.reader.readline().strip() != "ok":
             raise RuntimeError(f"the stand-in server did not accept {line!r}")
 
     def kill(self) -> None:
@@ -161,6 +198,8 @@ class Gateway:
         return res, data, time.monotonic() - began
 
 
+FIXTURES_MARKER = ".vdc-fixtures"
+
 FIXTURES_README = """\
 Fixtures from the Silo direct engine (VDC)
 =========================================
@@ -193,10 +232,21 @@ def run(harness: Path, library: Path, smoke: Path, work: Path, out: Path, expect
     measured: dict = {}
     saved: list[tuple[str, str, list[str]]] = []
     if fixtures:
+        # Only an earlier export's files are replaced, as its marker lists
+        # them; a folder holding anything else is refused untouched.
         fixtures.mkdir(parents=True, exist_ok=True)
-        for old in fixtures.iterdir():
-            if old.is_file():
-                old.unlink()
+        marker = fixtures / FIXTURES_MARKER
+        present = [p for p in fixtures.iterdir() if p.name != FIXTURES_MARKER]
+        if marker.is_file():
+            owned = set(marker.read_text().split())
+            strangers = [p.name for p in present if p.name not in owned]
+            if strangers:
+                raise RuntimeError(f"{fixtures} holds files this export didn't write: {sorted(strangers)[:5]}")
+            for p in present:
+                p.unlink()
+            marker.unlink()
+        elif present:
+            raise RuntimeError(f"{fixtures} is not empty and wasn't written by this export; choose an empty folder")
 
     notes: list[str] = []
 
@@ -225,7 +275,11 @@ def run(harness: Path, library: Path, smoke: Path, work: Path, out: Path, expect
     smoke_log = open(out / "smoke.log", "w")
     harness_log = open(out / "harness.log", "w")
     server = Smoke(smoke, config_path, smoke_log)
-    h = Harness(harness, library, harness_log)
+    try:
+        h = Harness(harness, library, harness_log)
+    except Exception:
+        server.kill()
+        raise
     seen: list[str] = []  # every status and events text, for the secrets scan
 
     def status(handle: str = "") -> dict:
@@ -253,8 +307,12 @@ def run(harness: Path, library: Path, smoke: Path, work: Path, out: Path, expect
         names = []
         for suffix, text in sorted(files.items()):
             name = f"{state}.{suffix.replace('_json', '.json').replace('_txt', '.txt')}"
-            (fixtures / name).write_text(text + "\n")
             seen.append(text)
+            # Checked before it is written: a leak must never reach the folder.
+            leaked = [what for what, secret in secrets.items() if secret in text]
+            if not check(f"fixture {name} holds no secret", not leaked, leaked):
+                continue
+            (fixtures / name).write_text(text + "\n")
             names.append(name)
         saved.append((state, what, names))
 
@@ -501,7 +559,11 @@ def run(harness: Path, library: Path, smoke: Path, work: Path, out: Path, expect
         conn, res = gw.open("/api/v2/stream/paced.bin")
         got = 0
         while got < 256 * 1024:
-            got += len(res.read(65536))
+            block = res.read(65536)
+            if not block:
+                raise RuntimeError(f"the paced stream ended after {got} bytes, before the kill point "
+                                   f"(HTTP {res.status})")
+            got += len(block)
         server.kill()
         killed = time.monotonic()
         more, early = drain(res)
@@ -588,6 +650,9 @@ def run(harness: Path, library: Path, smoke: Path, work: Path, out: Path, expect
             for state, what, names in saved:
                 lines.append(f"{state}\n    {what}\n" + "".join(f"      {n}\n" for n in names))
             (fixtures / "README.txt").write_text("\n".join(lines))
+        if fixtures:
+            written = sorted(p.name for p in fixtures.iterdir() if p.name != FIXTURES_MARKER)
+            (fixtures / FIXTURES_MARKER).write_text("\n".join(written) + "\n")
         h.close()
         server.kill()
         smoke_log.close()

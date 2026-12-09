@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -168,7 +169,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case subtle.ConstantTimeCompare([]byte(segment), []byte(g.cfg.secret)) == 1:
 		path = rest
-		rawPath = strings.TrimPrefix(rawPath, "/"+g.cfg.secret)
+		rawPath = stripEscapedPrefix(rawPath, "/"+g.cfg.secret)
 	case subtle.ConstantTimeCompare([]byte(r.Header.Get(tokenHeader)), []byte(g.cfg.secret)) == 1:
 	default:
 		g.forbid(w, "missing or wrong token")
@@ -180,7 +181,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.cfg.basePath != "" {
 		if rest, found := strings.CutPrefix(path, g.cfg.basePath); found && (rest == "" || rest[0] == '/') {
 			path = rest
-			rawPath = strings.TrimPrefix(rawPath, g.cfg.basePath)
+			rawPath = stripEscapedPrefix(rawPath, g.cfg.basePath)
 		}
 	}
 	if path == "" {
@@ -188,6 +189,33 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.URL.Path, r.URL.RawPath = path, rawPath
 	g.proxy.ServeHTTP(w, r)
+}
+
+// stripEscapedPrefix removes from rawPath, the escaped form of a path, the
+// segments that decode to prefix, keeping the rest exactly as it was escaped
+// (`/%73ilo/a%2Fb` less `/silo` is `/a%2Fb`). An empty rawPath means the path
+// needs no escaping and stays empty. When the segments don't match, the
+// escaped form is dropped, so Go escapes the decoded path afresh.
+func stripEscapedPrefix(rawPath, prefix string) string {
+	if rawPath == "" {
+		return ""
+	}
+	want := strings.Split(strings.TrimPrefix(prefix, "/"), "/")
+	have := strings.Split(strings.TrimPrefix(rawPath, "/"), "/")
+	if !strings.HasPrefix(rawPath, "/") || len(have) < len(want) {
+		return ""
+	}
+	for i, segment := range want {
+		decoded, err := url.PathUnescape(have[i])
+		if err != nil || decoded != segment {
+			return ""
+		}
+	}
+	rest := have[len(want):]
+	if len(rest) == 0 {
+		return ""
+	}
+	return "/" + strings.Join(rest, "/")
 }
 
 // fail answers a request whose round trip failed. Every transport failure is
@@ -225,15 +253,20 @@ func (g *gateway) waitPath(ctx context.Context) error {
 	if direct, _ := g.pathState(); direct {
 		return nil
 	}
-	deadline := time.NewTimer(g.cfg.pathWait)
-	defer deadline.Stop()
+	// A limit turned off (0 here) waits for as long as the request lasts.
+	var expired <-chan time.Time
+	if g.cfg.pathWait > 0 {
+		deadline := time.NewTimer(g.cfg.pathWait)
+		defer deadline.Stop()
+		expired = deadline.C
+	}
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return coded(codeClientAborted, ctx.Err())
-		case <-deadline.C:
+		case <-expired:
 			return codedf(codePathNotReady, "no direct path after %s", g.cfg.pathWait)
 		case <-tick.C:
 			if direct, _ := g.pathState(); direct {
@@ -255,7 +288,7 @@ func (g *gateway) roundTrip(req *http.Request) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		ctx, cancel := context.WithCancelCause(req.Context())
 		w := g.watch(cancel)
-		res, err := g.upstream.RoundTrip(req.WithContext(ctx))
+		res, err := g.sendWatched(req.WithContext(ctx), w, cancel)
 		if err == nil {
 			w.headersArrived()
 			res.Body = &watchedBody{rc: res.Body, w: w, g: g, ctx: ctx, cancel: cancel, method: req.Method}
@@ -280,6 +313,20 @@ func (g *gateway) roundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, coded(codeUpstreamTransport, err)
 	}
+}
+
+// sendWatched sends req and, if the transport panics, stops its watcher and
+// cancels its context before the panic goes on to ServeHTTP's recovery, so
+// no watcher outlives a request that never got a response body.
+func (g *gateway) sendWatched(req *http.Request, w *watcher, cancel context.CancelCauseFunc) (res *http.Response, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			w.stop()
+			cancel(nil)
+			panic(v)
+		}
+	}()
+	return g.upstream.RoundTrip(req)
 }
 
 // watcher ends one round trip by cancelling its context with a coded cause.
@@ -332,8 +379,11 @@ func (w *watcher) run() {
 			// began, until its headers arrive, and afterwards since the read
 			// that is pending began. Without a pending read the wait is the
 			// player's, not the host's, and no limit applies.
+			// The phase is read once, so the wait measured and the limit
+			// applied to it belong to the same phase.
+			body := w.body.Load()
 			waitingSince := w.progress.Load()
-			if w.body.Load() {
+			if body {
 				if waitingSince = w.reading.Load(); waitingSince == 0 {
 					continue
 				}
@@ -343,11 +393,11 @@ func (w *watcher) run() {
 				w.cancel(codedf(codePathLost, "no direct path for %s and no data for %s", now.Sub(since).Round(time.Millisecond), idle.Round(time.Millisecond)))
 				return
 			}
-			if !w.body.Load() && cfg.headerTimeout > 0 && idle >= cfg.headerTimeout {
+			if !body && cfg.headerTimeout > 0 && idle >= cfg.headerTimeout {
 				w.cancel(codedf(codeUpstreamHeaderTimeout, "no response headers after %s", idle.Round(time.Millisecond)))
 				return
 			}
-			if w.body.Load() && cfg.stallTimeout > 0 && idle >= cfg.stallTimeout {
+			if body && cfg.stallTimeout > 0 && idle >= cfg.stallTimeout {
 				w.cancel(codedf(codeUpstreamStall, "no response data for %s", idle.Round(time.Millisecond)))
 				return
 			}

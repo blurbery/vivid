@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -154,6 +155,11 @@ func TestGatewayPassesRangesThrough(t *testing.T) {
 
 func TestGatewayStreamsWithoutBuffering(t *testing.T) {
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	// Registered before the fixture, so it runs before the fixture's own
+	// cleanup waits for the handler: a failed assertion doesn't hang the suite.
+	t.Cleanup(unblock)
 	f := newFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, "first\n")
 		w.(http.Flusher).Flush()
@@ -170,7 +176,7 @@ func TestGatewayStreamsWithoutBuffering(t *testing.T) {
 	if _, err := io.ReadFull(res.Body, line); err != nil || string(line) != "first\n" {
 		t.Fatalf("first chunk %q %v: the gateway buffered the body", line, err)
 	}
-	close(release)
+	unblock()
 	rest, err := io.ReadAll(res.Body)
 	if err != nil || string(rest) != "second\n" {
 		t.Fatalf("rest %q %v", rest, err)
@@ -593,7 +599,10 @@ func TestGatewayClosedUnderneathIsReported(t *testing.T) {
 	// What the system does to a suspended app's sockets.
 	_ = f.s.listener.Close()
 	deadline := time.Now().Add(3 * time.Second)
-	for f.status()["state"] != "gateway_closed" {
+	// The flag is set before the error and the event are recorded, so wait
+	// for all three.
+	for f.status()["state"] != "gateway_closed" || !f.hasEvent(evGatewayClosed, codeGatewayClosed) ||
+		f.status()["error"] == nil {
 		if time.Now().After(deadline) {
 			t.Fatalf("a dead listener went unreported: %v", f.status())
 		}
