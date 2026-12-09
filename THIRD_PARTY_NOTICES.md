@@ -156,3 +156,4 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 
 The shunpike version and the two forks are exactly the ones the Silo server pins.
 The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.
+shunpike's own `NOTICE`, which the in-app notice reproduces unchanged, also lists nine modules of shunpike's Linux build (godbus, rtnetlink, netlink, socket, go-ps, intmap, hyperloglog, go-metro and hashtriemap) that are not compiled into `VDC`.

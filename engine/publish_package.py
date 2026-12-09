@@ -881,7 +881,9 @@ def silo_direct_notice(vdc: dict, pins, sha: str) -> list[str]:
              f"  https://github.com/blurbery/vivid/tree/{sha}",
              "",
              "Go modules linked into VDC, at the versions engine/silodirect/go.mod and go.sum",
-             "pin, each with its texts under LICENSES/SiloDirect/<module>/:", ""]
+             "pin, each with its texts under LICENSES/SiloDirect/<module>/. shunpike's own NOTICE,",
+             "kept unchanged, also lists modules of shunpike's Linux build; those not named",
+             "here are not linked into VDC.", ""]
     for m in go_modules(vdc):
         lines.append(f"{m['module']} {m['version']}")
         if m["replaced"]:

@@ -609,7 +609,7 @@ Release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) 
 
 Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) was published this way on 9 December 2026 from run 48240217850 (a push to `main`, `macos-26`, Xcode 26.6) at `29b96e7`, the merge of pull request #365, with every job green: package commit `ea151e9`, tag `v0.2.0`, 42 assets.
 The source tag `lucid-engine-0.2.0-source` in `blurbery/vivid` marks that commit.
-The tool staged 34 of the assets: the 23 zips, `SHA256SUMS`, and the provenance reports of the four slices and of the Silo direct engine.
+The tool staged 34 of the assets: the 23 zips, `SHA256SUMS`, and the provenance reports of the four slices and of the Silo direct engine, each as `.json` and `.md`.
 The other eight are corresponding-source assets: the FFmpeg, mpv, FriBidi, libplacebo, libbluray and uchardet source archives, copied byte for byte from release `0.1.0`, `source-lucid-engine-0.2.0-pipeline.tar.gz` and `SOURCE-SHA256SUMS`.
 It is the first release with the `SiloDirect` product: `VDC` 1.0.0, built with Go 1.27.4, whose `VDC.xcframework.zip` has SHA-256 `5e31d87034cdfff26f91f556c1793c8f5c18801eda64c7270bc2a85530d81154`.
 The media libraries are the versions of release `0.1.0`, and 21 of the 22 media zips are byte-identical to that release's.
@@ -757,8 +757,8 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
 
 ## Still to do
 
-- `VDC` on a device, against a real Silo server and through a real NAT, and a signed archive of Vivid with the framework and its App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons and the `_execve` import.
-  None of these has been done.
+- `VDC` on a device and through other NATs, and a signed archive of Vivid with the framework and its App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons and the `_execve` import.
+  None of these has been done; streaming from a real Silo server over the direct path has been checked on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`). All are in the series and pass the host tests, and the app links them through release `0.2.0`, but none has been checked on a device yet.
 - An end-to-end host test of mpv patch `0040`: a host libmpv needs host builds of libplacebo and libass (with FreeType, FriBidi and HarfBuzz). The pipeline builds all of them from source for iOS and tvOS, and `test-libass` builds libass, FreeType, FriBidi and HarfBuzz for the runner, but a runner build of libplacebo and libmpv is not written yet.

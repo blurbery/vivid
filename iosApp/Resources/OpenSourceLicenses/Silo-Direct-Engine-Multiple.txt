@@ -4,6 +4,7 @@ Source: https://github.com/darthShadow/shunpike (the engine behind Vivid's C API
 SPDX: Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT
 Note: VDC.framework is a dynamic framework that Vivid embeds and loads only when a Silo server offers direct connections; it is never linked into the app. Vivid's wrapper is Vivid's own code, under Vivid's licence (GPL 3.0 with the Apple distribution permission), and holds no copy of any module's source.
 Note: github.com/quic-go/quic-go and tailscale.com are built from the forks the Silo server pins (github.com/darthShadow/quic-go and github.com/darthShadow/tailscale). Each text is taken from the module's zip on Go's module mirror, checked against go.sum, and Go's from the pinned toolchain archive.
+Note: shunpike's own NOTICE file, reproduced unchanged under its module below, lists the modules of shunpike's Linux build. Nine of them (github.com/axiomhq/hyperloglog, github.com/dgryski/go-metro, github.com/go4org/hashtriemap, github.com/godbus/dbus/v5, github.com/jsimonetti/rtnetlink, github.com/kamstrup/intmap, github.com/mdlayher/netlink, github.com/mdlayher/socket and github.com/mitchellh/go-ps) are not compiled into VDC for iOS and tvOS; the modules VDC links are exactly the ones under the Module headings.
 ================================================================================
 
 --------------------------------------------------------------------------------

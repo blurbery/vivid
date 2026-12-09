@@ -328,7 +328,11 @@ The request, eligibility, enrolment, renewal, fallback, URL and redaction rules 
 Vivid's reading of the engine's JSON is tested against the engine's own recorded output, kept under `iosApp/Tests/Fixtures/SiloDirect/`.
 A test build of the engine has been driven through Vivid's own loader in both simulators against the engine's stand-in server.
 An iOS simulator build of Vivid against a local copy of the Lucid Engine `0.2.0` package, made before that release was published, had `VDC.framework` embedded and ad hoc signed with its privacy manifest, and `scripts/ci/check-silo-direct.sh --app` found 27 binaries, none linking it.
-Not yet verified: a real Silo server with direct connections on, real NAT traversal, any physical device, a signed build with the framework embedded, App Store Connect's acceptance of the framework's privacy manifest and its `_execve` import, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
+On 9 December 2026 Vivid with Lucid Engine `0.2.0` streamed over the direct path from a real Silo server (build 248, direct connections on, its UDP port forwarded) on the iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2).
+The engine loaded, enrolment was accepted, Silo's plans came back `direct` and played (a server remux on iPhone, the original file on Apple TV), a seek on iPhone stayed on the direct path, and Silo's Network Access page listed each simulator under Connected devices.
+Turning the switch off withdrew the enrolment, the next title played over the regular path, and Silo then listed no device.
+An Emby account on the same simulator made no direct-connection request and recorded nothing.
+Not yet verified: any physical device, other NAT types and other Silo servers, a signed build with the framework embedded, App Store Connect's acceptance of the framework's privacy manifest and its `_execve` import, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
 
 ## Current implementation
 
