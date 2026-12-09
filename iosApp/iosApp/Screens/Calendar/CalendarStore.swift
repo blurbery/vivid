@@ -344,14 +344,23 @@ final class CalendarStore {
     /// so it comes before old shows waiting on an unwatched episode and
     /// stays within the limit.
     nonisolated static func watchingSeries(resume: [WatchingEntry], nextUp: [WatchingEntry]) -> [String] {
-        let newest = nextUp.enumerated().sorted {
-            switch ($0.element.addedAt, $1.element.addedAt) {
+        // Parsed rather than compared as text: Jellyfin drops trailing zeros
+        // from the fraction, so ".1Z" and ".12Z" don't sort as strings.
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        func added(_ text: String?) -> Date? {
+            guard let text else { return nil }
+            return fractional.date(from: text) ?? whole.date(from: text)
+        }
+        let newest = nextUp.enumerated().map { ($0.offset, $0.element, added($0.element.addedAt)) }.sorted {
+            switch ($0.2, $1.2) {
             case let (lhs?, rhs?) where lhs != rhs: return lhs > rhs
             case (_?, nil): return true
             case (nil, _?): return false
-            default: return $0.offset < $1.offset
+            default: return $0.0 < $1.0
             }
-        }.map(\.element)
+        }.map(\.1)
         var seen = Set<String>()
         let series = (resume + newest).compactMap { entry -> String? in
             let id = VividMediaType.isSeries(entry.type) ? entry.contentId : entry.seriesId

@@ -100,6 +100,23 @@ final class CalendarListTests: XCTestCase {
         )
     }
 
+    /// Added dates are compared as times: Jellyfin trims trailing zeros
+    /// from the fraction, and Emby writes seven digits, so the text alone
+    /// doesn't sort. Equal times keep the server's order.
+    func testNextUpComparesAddedTimesNotText() {
+        let nextUp = [
+            entry("e1", series: "tenth", added: "2026-12-08T00:00:00.1Z"),
+            entry("e2", series: "later", added: "2026-12-08T00:00:00.12Z"),
+            entry("e3", series: "whole", added: "2026-12-08T00:00:01Z"),
+            entry("e4", series: "seven-digits", added: "2026-12-08T00:00:00.5000000Z"),
+            entry("e5", series: "same-as-tenth", added: "2026-12-08T00:00:00.100Z"),
+        ]
+        XCTAssertEqual(
+            CalendarStore.watchingSeries(resume: [], nextUp: nextUp),
+            ["whole", "seven-digits", "later", "tenth", "same-as-tenth"]
+        )
+    }
+
     /// A series listed itself, rather than one of its episodes, counts too,
     /// and an entry with no series is skipped.
     func testNextUpSeriesAndMissingSeriesID() {
