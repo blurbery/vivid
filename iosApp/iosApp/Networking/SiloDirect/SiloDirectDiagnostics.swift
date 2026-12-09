@@ -245,6 +245,15 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
         if !renewal { trace("direct enrollment accepted", outcome: "enrolled", status: 200) }
     }
 
+    /// A renewal answered with a lease that is already over by this device's
+    /// clock. It is still taken, so the record stays "enrolled" and keeps
+    /// the code until the next answer.
+    func renewalLeaseAlreadyOver() {
+        let code = "lease_already_over"
+        update { state in state.enrollment.lastErrorCode = code }
+        trace("direct renewal lease already over", outcome: "enrolled", errorCode: code, status: 200)
+    }
+
     /// An enrollment or renewal that failed. `status` is nil for a request
     /// that got no answer.
     func enrollmentFailed(renewal: Bool, status: Int?, code: String?) {

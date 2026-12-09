@@ -837,6 +837,12 @@ actor PlaybackSessionBridge {
             )
         }
 
+        // A replacement session for a title on the regular path keeps it for
+        // the file Silo chose this time too, so a later renewal of that file
+        // stays regular.
+        regularOnlyFileIds = Self.regularOnlyFiles(
+            regularOnlyFileIds, leaving: false, requested: fileId, playing: plan.effectiveMediaFileId)
+
         // The server owns plan keys; the client only repeats them back.
         let key = plan.planAttemptKey
         let directUse = Self.directUse(asked: directGateway, plan: storedPlan, current: .notAsked)

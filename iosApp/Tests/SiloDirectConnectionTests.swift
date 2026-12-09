@@ -475,6 +475,33 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
     }
 
+    /// A renewal whose lease is already over by this device's clock is taken,
+    /// recorded, and renewed again in two minutes rather than at once.
+    func testARenewalWithALeaseAlreadyOverIsTakenAndRetriedInTwoMinutes() async {
+        let connection = harness.makeConnection()
+        await connection.intent()
+        await connection.waitForStartForTesting()
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
+
+        // Over at the moment it is answered: five minutes in, a lease that
+        // ended then.
+        harness.server.enrollReplies = [harness.enrolled("ticket-2", lease: 300)]
+        harness.clock.advance(by: 300)
+        guard await eventually(5, { self.harness.engine.sessions.first?.tickets == ["ticket-2"] }) else { return }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(120) }) else { return }
+        XCTAssertEqual(harness.server.enrollKeys.count, 2, "no request at once")
+        let state = await connection.state
+        XCTAssertEqual(state, .ready)
+        guard case .object(let enrollment)? = harness.diagnostics.snapshot()?["enrollment"] else { return XCTFail("No record") }
+        XCTAssertEqual(enrollment["state"], .string("enrolled"))
+        XCTAssertEqual(enrollment["last_error_code"], .string("lease_already_over"))
+
+        harness.server.enrollReplies = [harness.enrolled("ticket-3", lease: 600, from: 420)]
+        harness.clock.advance(by: 120)
+        guard await eventually(5, { self.harness.engine.sessions.first?.tickets == ["ticket-2", "ticket-3"] }) else { return }
+        XCTAssertEqual(harness.server.enrollKeys.count, 3)
+    }
+
     func testRenewalWaitsOutA503AndGivesUpWhenTheLeaseLapses() async {
         let connection = harness.makeConnection()
         // Something is playing, so the idle limit doesn't end this first.
@@ -2598,6 +2625,26 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(harness.index.all["owner-new"]?.accountTag, "account-tag-new")
     }
 
+    /// A key the Keychain can't read at sign-out is deleted anyway, and when
+    /// that fails too it is indexed for another try.
+    func testSignOutDeletesAKeyTheKeychainCannotRead() async {
+        harness.keyOwner = SiloDirectKeyOwner(owner: "owner-new", serverTag: "server-tag-a", accountTag: "account-tag-new")
+        harness.index.all = [:]
+        harness.keys.seed("owner-new")
+        harness.keys.unreadable = ["owner-new"]
+        var connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false)
+        XCTAssertEqual(harness.keys.current("owner-new").count, 0, "the unreadable key is deleted")
+        XCTAssertNil(harness.index.all["owner-new"])
+
+        harness.keys.seed("owner-new")
+        harness.keys.undeletable = ["owner-new"]
+        connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false)
+        XCTAssertEqual(harness.index.all["owner-new"]?.pendingRemoval, true)
+        XCTAssertEqual(harness.index.all["owner-new"]?.accountTag, "account-tag-new")
+    }
+
     /// Signing out account A while account B takes over on the same server
     /// removes none of B's keys.
     func testSignOutOfAnAccountThatIsNoLongerCurrentRemovesNoKeys() async {
@@ -3067,6 +3114,8 @@ private final class FakeKeys: @unchecked Sendable {
 
     /// Owners whose key the fake Keychain refuses to delete.
     var undeletable: Set<String> = []
+    /// Owners whose key the fake Keychain can't read, so `has` says no.
+    var unreadable: Set<String> = []
 
     /// A key left by an earlier run of the app.
     func seed(_ owner: String) { lock.withLock { keys[owner] = Data(repeating: 0xEE, count: 32) } }
@@ -3103,7 +3152,7 @@ private final class FakeKeys: @unchecked Sendable {
             has: { [self] owner in
                 lock.lock()
                 defer { lock.unlock() }
-                return keys[owner] != nil
+                return keys[owner] != nil && !unreadable.contains(owner)
             }
         )
     }

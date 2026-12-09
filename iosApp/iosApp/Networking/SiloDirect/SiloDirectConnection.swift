@@ -1465,7 +1465,8 @@ actor SiloDirectConnection {
         guard epoch == renewalEpoch, running != nil, !Task.isCancelled else { return false }
         switch answer {
         case .enrolled(let enrollment):
-            if enrollment.expiresAt.timeIntervalSince(environment.now()) <= 1 {
+            let leaseAlreadyOver = enrollment.expiresAt.timeIntervalSince(environment.now()) <= 1
+            if leaseAlreadyOver {
                 // The server's lease is already over by this device's clock,
                 // which runs ahead of the server's. The ticket is still good
                 // to the server, so the engine takes it, and the next renewal
@@ -1474,7 +1475,6 @@ actor SiloDirectConnection {
                 // request every few seconds.
                 running?.expiresAt = environment.now().addingTimeInterval(240)
                 renewalRetryDelay = 120
-                diagnostics.enrollmentFailed(renewal: true, status: 200, code: "lease_already_over")
             } else {
                 running?.expiresAt = enrollment.expiresAt
             }
@@ -1485,6 +1485,8 @@ actor SiloDirectConnection {
                 renewal: true,
                 leaseSeconds: max(0, Int(enrollment.expiresAt.timeIntervalSince(environment.now()))),
                 publicNodeKey: current.publicKey, keyStored: current.keyStored)
+            // After the renewal is recorded, so the record keeps the code.
+            if leaseAlreadyOver { diagnostics.renewalLeaseAlreadyOver() }
             return epoch == renewalEpoch
         case .nodeKeyConflict:
             // Another device took this key. The engine can't change keys
@@ -1888,6 +1890,11 @@ actor SiloDirectConnection {
                     signedOutOwners = []
                 } else {
                     signedOutOwners = owners
+                    // The current owner's key is deleted even when the
+                    // Keychain couldn't confirm it exists: a key it can't
+                    // read now may be readable at the next sign-in. Deleting
+                    // a key that isn't there succeeds.
+                    if let current = currentKeyOwner?.owner { signedOutOwners.insert(current) }
                 }
             }
         }

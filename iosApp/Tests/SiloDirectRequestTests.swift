@@ -347,6 +347,9 @@ final class SiloDirectRequestTests: XCTestCase {
         XCTAssertEqual(replanned, [1, 2, 3])
         // And so on through a later replan from C to D.
         XCTAssertEqual(files(replanned, requested: 1, playing: 3, next: 4), [1, 2, 3, 4])
+        // A replacement start that asks for regular-only B and is given C
+        // adds C, so the renewal after it stays regular too.
+        XCTAssertEqual(files([1, 2], requested: 2, playing: 3), [1, 2, 3])
         // Known only by the playing file (no requested file recorded).
         XCTAssertEqual(files([2], requested: nil, playing: 2, next: 3), [2, 3])
         // A title that never left the direct path adds nothing on a replan.

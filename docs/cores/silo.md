@@ -208,6 +208,7 @@ The engine starts in the background when a detail page opens or playback starts,
 It stops when the app goes to the background with nothing playing, after ten minutes with no player open, on sign-out, when the account, profile, server or address in use changes, and when the switch is turned off.
 While something plays in the background or in picture in picture it keeps running.
 Enrolment is renewed at half of what is left of its lease, at most five minutes after the last answer and never after the lease ends (a lease that has already ended is renewed at once, and a failed renewal backs off on its own), each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
+A renewal answered with a lease that is already over by this device's clock (a clock ahead of the server's) is still taken, recorded as `lease_already_over`, and renewed again two minutes later instead of at once.
 Turning the switch off withdraws the enrolment (`DELETE /api/v2/direct-connections/enrollment`) when this run enrolled the device for the account in use, and also when a node key for that account exists from an earlier run, since that enrolment may still be live.
 A device that never enrolled sends nothing.
 Sign-out sends no withdrawal of its own and never waits for one: its logout ends the login session, and Silo then withdraws every enrolment that session made or last renewed.
