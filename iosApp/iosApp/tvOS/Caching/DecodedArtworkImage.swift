@@ -19,7 +19,8 @@ extension EnvironmentValues {
 
 /// Server artwork decoded at the size it is drawn, through the shared
 /// pipeline. A card-size decode warmed earlier stands in until the exact
-/// size is ready.
+/// size is ready. On iPhone and iPad, artwork already shown stays up while
+/// a new size of it loads.
 struct CachedAsyncImage: View {
     let url: String
     var targetSize: CGSize?
@@ -132,7 +133,20 @@ struct CachedAsyncImage: View {
                 softening: softening
             )
         }
-        return VividLazyImage(request: request, transaction: source.transaction, isLoadingEnabled: source.mayLoad) { state in
+        // iPhone and iPad redraw the same artwork at a new size when the Duo
+        // folds, the device turns or the window is resized. Apple TV keeps
+        // its row memory budget: nothing there outlives its request.
+        #if os(tvOS)
+        let keepsImageAcrossSizes = false
+        #else
+        let keepsImageAcrossSizes = true
+        #endif
+        return VividLazyImage(
+            request: request,
+            transaction: source.transaction,
+            isLoadingEnabled: source.mayLoad,
+            keepsImageAcrossSizes: keepsImageAcrossSizes
+        ) { state in
             if let image = state.image ?? source.cardImage.map({ Image(platformImage: $0) }) {
                 image
                     .resizable()

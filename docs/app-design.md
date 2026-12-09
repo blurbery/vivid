@@ -639,6 +639,10 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Next Up keeps the video filling the top half there, with its panel below the crease, rather than shrinking it into a mini player.
   This reads the hinge and the crease with iOS 27.1 APIs, which only build with the iOS 27.1 SDK; CI builds with Xcode 26 and leaves the half-fold behaviour out.
 - **Launch:** the starting logo is centred on the whole screen rather than beside the strip.
+- **Artwork across a fold:** folding or unfolding redraws artwork at the new screen's size.
+  On iPhone and iPad, artwork that is already showing stays up while the new size loads and is swapped in once it is ready, so Home's spotlight stays sharp instead of dropping back to its blurred preview.
+  If the new size fails to load, the earlier picture stays.
+  The same holds when an iPad turns or its window is resized; Apple TV is unchanged.
 
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
 No physical iPhone Duo has been tested.
