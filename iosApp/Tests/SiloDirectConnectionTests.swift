@@ -252,7 +252,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.engine.holdsReady = true
         let connection = harness.makeConnection()
         await connection.intent()
-        await eventually { self.harness.engine.sessions.first?.isWaitingForReady == true }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isWaitingForReady == true }) else { return }
 
         let began = Date()
         XCTAssertNil(connection.readyGateway(for: harness.context))
@@ -279,7 +279,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         ]
         let connection = harness.makeConnection()
         await connection.intent()
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         XCTAssertEqual(harness.server.capabilityCalls, 1)
         harness.clock.advance(by: 5)
         await connection.waitForStartForTesting()
@@ -439,7 +439,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         ]
         let connection = harness.makeConnection()
         await connection.intent()
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 1, "no second attempt before the server's wait is over")
         var state = await connection.state
         XCTAssertEqual(state, .starting)
@@ -459,20 +459,20 @@ final class SiloDirectConnectionTests: XCTestCase {
         await connection.intent()
         await connection.waitForStartForTesting()
         // A ten-minute lease renews after five.
-        await eventually { self.harness.clock.pendingSleeps.contains(300) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
 
         harness.server.enrollReplies = [harness.enrolled("ticket-2", lease: 600, from: 300)]
         harness.clock.advance(by: 299)
         XCTAssertEqual(harness.server.enrollKeys.count, 1)
         harness.clock.advance(by: 1)
-        await eventually { self.harness.engine.sessions.first?.tickets == ["ticket-2"] }
+        guard await eventually(5, { self.harness.engine.sessions.first?.tickets == ["ticket-2"] }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 2)
         XCTAssertEqual(harness.server.enrollKeys[0], harness.server.enrollKeys[1], "a renewal keeps its node key")
         XCTAssertEqual(harness.server.enrollContexts, [harness.context, harness.context])
         let state = await connection.state
         XCTAssertEqual(state, .ready)
         // And it is scheduled again from the new lease.
-        await eventually { self.harness.clock.pendingSleeps.contains(300) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
     }
 
     func testRenewalWaitsOutA503AndGivesUpWhenTheLeaseLapses() async {
@@ -480,17 +480,17 @@ final class SiloDirectConnectionTests: XCTestCase {
         // Something is playing, so the idle limit doesn't end this first.
         connection.playerOpened(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
-        await eventually { self.harness.clock.pendingSleeps.contains(300) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
 
         harness.server.enrollReplies = [
             Harness.problem(503, "dependency_unavailable", headers: ["Retry-After": "20"]),
             harness.enrolled("ticket-2", lease: 600, from: 320),
         ]
         harness.clock.advance(by: 300)
-        await eventually { self.harness.clock.pendingSleeps.contains(20) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(20) }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 2)
         harness.clock.advance(by: 20)
-        await eventually { self.harness.engine.sessions.first?.tickets == ["ticket-2"] }
+        guard await eventually(5, { self.harness.engine.sessions.first?.tickets == ["ticket-2"] }) else { return }
         var state = await connection.state
         XCTAssertEqual(state, .ready)
 
@@ -519,7 +519,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let connection = harness.makeConnection()
         connection.playerOpened(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
 
         // Registration and netmap both report it, within the same read:
         // that is one rejection, and one new enrollment.
@@ -533,7 +533,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             error: SiloDirectEngineErrorInfo(code: 31, name: "path_not_ready", message: "no direct path after 3s"))
         harness.server.enrollReplies = [harness.enrolled("ticket-re-enrolled", lease: 600, from: 5)]
         harness.clock.advance(by: 5)
-        await eventually { session.tickets == ["ticket-re-enrolled"] }
+        guard await eventually(5, { session.tickets == ["ticket-re-enrolled"] }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 2)
         XCTAssertEqual(harness.server.enrollKeys[0], harness.server.enrollKeys[1])
         XCTAssertNil(connection.readyGateway(for: harness.context), "not handed out while the path is gone")
@@ -541,7 +541,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         // The same events are never read twice, and the sticky last error
         // starts nothing: later reads enroll no more.
         for _ in 0..<3 {
-            await eventually { self.harness.clock.pendingSleeps.contains(5) }
+            guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
             harness.clock.advance(by: 5)
             await settle()
         }
@@ -549,9 +549,9 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         // The path comes back with the new ticket.
         session.reportedStatus = SiloDirectEngineStatus(path: "direct")
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 5)
-        await eventually { connection.readyGateway(for: self.harness.context) != nil }
+        guard await eventually(5, { connection.readyGateway(for: self.harness.context) != nil }) else { return }
         var state = await connection.state
         XCTAssertEqual(state, .ready)
         XCTAssertEqual(harness.engine.sessions.count, 1, "no restart was needed")
@@ -559,9 +559,9 @@ final class SiloDirectConnectionTests: XCTestCase {
         // A new rejection later is a new event, and is acted on.
         harness.server.enrollReplies = [harness.enrolled("ticket-third", lease: 600, from: 60)]
         session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 403, op: "signal")
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 10)
-        await eventually { session.tickets == ["ticket-re-enrolled", "ticket-third"] }
+        guard await eventually(5, { session.tickets == ["ticket-re-enrolled", "ticket-third"] }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .ready)
         let failures = await connection.failureCountForTesting
@@ -609,15 +609,15 @@ final class SiloDirectConnectionTests: XCTestCase {
         connection.playerOpened(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let first = try XCTUnwrap(connection.readyGateway(for: harness.context))
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
 
         harness.engine.sessions[0].reportedStatus = SiloDirectEngineStatus(
             state: "gateway_closed", ready: false, path: "none", gatewayListening: false,
             error: SiloDirectEngineErrorInfo(code: 12, name: "gateway_closed"))
         harness.clock.advance(by: 5)
-        await eventually { self.harness.engine.sessions[0].isStopped }
+        guard await eventually(5, { self.harness.engine.sessions[0].isStopped }) else { return }
         // The session stops before the connection publishes why.
-        await eventually { await connection.state == .ineligible(.gatewayClosed) }
+        guard await eventually(5, { await connection.state == .ineligible(.gatewayClosed) }) else { return }
         XCTAssertNil(connection.readyGateway(for: harness.context))
         XCTAssertFalse(connection.isLive(first))
         var state = await connection.state
@@ -626,7 +626,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(failures, 0)
 
         // Started again after a short wait, by itself, since something plays.
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 5)
         guard await eventually(5, { await connection.state == .ready }) else { return }
         XCTAssertEqual(harness.engine.sessions.count, 2)
@@ -637,8 +637,8 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.engine.sessions[1].emit("gateway_closed", code: 12, error: "gateway_closed")
         harness.clock.advance(by: 5)
-        await eventually { self.harness.engine.sessions[1].isStopped }
-        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .gatewayClosed) }
+        guard await eventually(5, { self.harness.engine.sessions[1].isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .gatewayClosed) }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .gatewayClosed))
         failures = await connection.failureCountForTesting
@@ -672,13 +672,13 @@ final class SiloDirectConnectionTests: XCTestCase {
             let connection = harness.makeConnection()
             await connection.intent()
             await connection.waitForStartForTesting()
-            await eventually { harness.clock.pendingSleeps.contains(300) }
+            guard await eventually(5, { harness.clock.pendingSleeps.contains(300) }) else { return }
             let original = harness.context
 
             harness.context = change(harness)
             harness.clock.advance(by: 300)
-            await eventually { harness.engine.sessions.first?.isStopped == true }
-            await eventually { await connection.state == .off }
+            guard await eventually(5, { harness.engine.sessions.first?.isStopped == true }) else { return }
+            guard await eventually(5, { await connection.state == .off }) else { return }
             XCTAssertEqual(harness.server.enrollContexts, [original], name)
             XCTAssertEqual(harness.server.enrollKeys.count, 1, name)
             XCTAssertNil(connection.readyGateway(for: original), name)
@@ -693,12 +693,12 @@ final class SiloDirectConnectionTests: XCTestCase {
         let connection = harness.makeConnection()
         await connection.intent()
         await connection.waitForStartForTesting()
-        await eventually { self.harness.clock.pendingSleeps.contains(300) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
 
         harness.server.enrollError = HTTPError.requestIdentityChanged
         harness.clock.advance(by: 300)
-        await eventually { self.harness.engine.sessions.first?.isStopped == true }
-        await eventually { await connection.state == .off }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isStopped == true }) else { return }
+        guard await eventually(5, { await connection.state == .off }) else { return }
         let state = await connection.state
         XCTAssertEqual(state, .off)
         XCTAssertEqual(harness.engine.sessions.first?.tickets, [])
@@ -717,9 +717,44 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         harness.context = harness.makeContext(profile: "profile-b")
         connection.identityTransitionEnded()
-        await eventually { self.harness.engine.sessions.first?.isStopped == true }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isStopped == true }) else { return }
         XCTAssertNil(connection.readyGateway(for: original))
         XCTAssertEqual(harness.server.withdrawCalls, 0)
+    }
+
+    /// Intents that arrive while an identity change's stop is held: once it
+    /// finishes, exactly one engine runs for the new identity, and it is the
+    /// one the connection hands out.
+    func testCompetingIntentsDuringAnIdentityChangeStopLeaveOneEngine() async throws {
+        // Only the first engine's stop is held.
+        harness.engine.holdsStop = true
+        let connection = harness.makeConnection()
+        await connection.intent()
+        await connection.waitForStartForTesting()
+        let first = harness.engine.sessions[0]
+        harness.engine.holdsStop = false
+        harness.context = harness.makeContext(profile: "profile-b")
+
+        let stopping = Task { await connection.intent() }
+        guard await eventually(5, { first.isStopRequested }) else {
+            first.releaseStop()
+            return
+        }
+        let competing = (0..<3).map { _ in Task { await connection.intent() } }
+        await settle()
+        first.releaseStop()
+        await stopping.value
+        for task in competing { await task.value }
+        await connection.waitForStartForTesting()
+        guard await eventually(5, { first.isStopped }) else { return }
+        await settle()
+
+        XCTAssertEqual(harness.engine.sessions.count, 2, "one new engine for the new identity")
+        let running = harness.engine.sessions.filter { !$0.isStopRequested }
+        XCTAssertEqual(running.count, 1)
+        let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
+        XCTAssertTrue(connection.isLive(gateway))
+        XCTAssertNil(connection.readyGateway(for: harness.makeContext(profile: "profile-a")))
     }
 
     // MARK: - Failures
@@ -733,8 +768,8 @@ final class SiloDirectConnectionTests: XCTestCase {
         // First failure: the engine stops and nothing asks for a minute.
         XCTAssertEqual(harness.index.all, ["owner-a": .init(serverTag: "server-tag-a", accountTag: "account-tag-a")])
         connection.noteDirectFailure(gateway, reason: .playbackFailed)
-        await eventually { self.harness.engine.sessions[0].isStopped }
-        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }
+        guard await eventually(5, { self.harness.engine.sessions[0].isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }) else { return }
         var state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .playbackFailed))
         XCTAssertNil(connection.readyGateway(for: harness.context))
@@ -759,8 +794,8 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         // Second failure: ten minutes.
         connection.noteDirectFailure(gateway, reason: .stalled)
-        await eventually { self.harness.engine.sessions[1].isStopped }
-        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(600), reason: .stalled) }
+        guard await eventually(5, { self.harness.engine.sessions[1].isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(600), reason: .stalled) }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(600), reason: .stalled))
         harness.clock.advance(by: 600)
@@ -771,8 +806,8 @@ final class SiloDirectConnectionTests: XCTestCase {
         // Third and later: an hour each, never "until relaunch".
         for round in 3...5 {
             connection.noteDirectFailure(gateway, reason: .startStalled)
-            await eventually { self.harness.engine.sessions[round - 1].isStopped }
-            await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(3_600), reason: .startStalled) }
+            guard await eventually(5, { self.harness.engine.sessions[round - 1].isStopped }) else { return }
+            guard await eventually(5, { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(3_600), reason: .startStalled) }) else { return }
             state = await connection.state
             XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(3_600), reason: .startStalled))
             harness.clock.advance(by: 3_599)
@@ -797,7 +832,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             await connection.waitForStartForTesting()
             let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
             connection.noteDirectFailure(gateway, reason: .pathLost)
-            await eventually { await connection.state != .ready }
+            guard await eventually(5, { await connection.state != .ready }) else { return }
             harness.clock.advance(by: pause)
         }
         var failures = await connection.failureCountForTesting
@@ -818,7 +853,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(failures, 0)
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         connection.noteDirectFailure(gateway, reason: .pathLost)
-        await eventually { await connection.state != .ready }
+        guard await eventually(5, { await connection.state != .ready }) else { return }
         let state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .pathLost))
     }
@@ -840,7 +875,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             harness.clock.advance(by: 20)
             await settle()
             connection.noteDirectFailure(gateway, reason: .playbackFailed)
-            await eventually { await connection.state != .ready }
+            guard await eventually(5, { await connection.state != .ready }) else { return }
             let state = await connection.state
             guard case .coolingDown(let until, _) = state else { return XCTFail("Expected a pause, got \(state)") }
             XCTAssertEqual(until.timeIntervalSince(harness.clock.now), expected, accuracy: 0.5)
@@ -860,9 +895,9 @@ final class SiloDirectConnectionTests: XCTestCase {
         await settle()
         failures = await connection.failureCountForTesting
         XCTAssertEqual(failures, 2)
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 6)
-        await eventually { await connection.failureCountForTesting == 0 }
+        guard await eventually(5, { await connection.failureCountForTesting == 0 }) else { return }
         failures = await connection.failureCountForTesting
         XCTAssertEqual(failures, 0)
     }
@@ -873,13 +908,13 @@ final class SiloDirectConnectionTests: XCTestCase {
         await connection.waitForStartForTesting()
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
 
         // The path drops: no new title is handed the gateway, but a moment's
         // loss doesn't stop the engine.
         session.reportedStatus = SiloDirectEngineStatus(path: "relayed")
         harness.clock.advance(by: 5)
-        await eventually { connection.readyGateway(for: self.harness.context) == nil }
+        guard await eventually(5, { connection.readyGateway(for: self.harness.context) == nil }) else { return }
         XCTAssertTrue(connection.isLive(gateway))
         XCTAssertFalse(connection.canContinue(on: gateway))
         XCTAssertFalse(session.isStopped)
@@ -888,20 +923,21 @@ final class SiloDirectConnectionTests: XCTestCase {
         // dropped and gives it back only when asked again.
         session.reportedStatus = SiloDirectEngineStatus(ready: false, path: "direct")
         session.statusOnceConfirmed = SiloDirectEngineStatus(path: "direct")
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 5)
-        await eventually { connection.readyGateway(for: self.harness.context) != nil }
+        guard await eventually(5, { connection.readyGateway(for: self.harness.context) != nil }) else { return }
 
         // And goes for good.
         session.reportedStatus = SiloDirectEngineStatus(path: "none")
         for _ in 0..<20 where !session.isStopped {
-            await eventually(0.5) { self.harness.clock.pendingSleeps.contains(5) }
+            guard await eventually(0.5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
             harness.clock.advance(by: 5)
             await settle()
         }
         // The engine is stopped and started afresh after a short wait. That
         // costs nothing the first time.
         XCTAssertTrue(session.isStopped)
+        guard await eventually(5, { await connection.state == .ineligible(.pathLost) }) else { return }
         var state = await connection.state
         XCTAssertEqual(state, .ineligible(.pathLost))
         var failures = await connection.failureCountForTesting
@@ -915,7 +951,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let second = harness.engine.sessions[1]
         second.reportedStatus = SiloDirectEngineStatus(path: "none")
         for _ in 0..<20 where !second.isStopped {
-            await eventually(0.5) { self.harness.clock.pendingSleeps.contains(5) }
+            guard await eventually(0.5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
             harness.clock.advance(by: 5)
             await settle()
         }
@@ -1004,8 +1040,8 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         SiloDirectFeature.defaults.set(false, forKey: SiloDirectFeature.defaultsKey)
         connection.featureChanged()
-        await eventually { self.harness.server.withdrawCalls == 1 }
-        await eventually { await connection.state == .ineligible(.rowOff) }
+        guard await eventually(5, { self.harness.server.withdrawCalls == 1 }) else { return }
+        guard await eventually(5, { await connection.state == .ineligible(.rowOff) }) else { return }
         XCTAssertEqual(harness.engine.sessions.first?.isStopped, true)
         XCTAssertNil(connection.readyGateway(for: harness.context))
         XCTAssertEqual(harness.diagnostics.snapshot()?["row"], .string("off"))
@@ -1046,8 +1082,8 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         // Playback ends while still in the background.
         connection.playerClosed(player)
-        await eventually { self.harness.engine.sessions.first?.isStopped == true }
-        await eventually { await connection.state == .off }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isStopped == true }) else { return }
+        guard await eventually(5, { await connection.state == .off }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .off)
         XCTAssertEqual(harness.server.withdrawCalls, 0, "the lease lapses by itself")
@@ -1060,7 +1096,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         await connection.waitForStartForTesting()
         XCTAssertEqual(harness.engine.sessions.count, 2)
         connection.sceneEnteredBackground()
-        await eventually { self.harness.engine.sessions[1].isStopped }
+        guard await eventually(5, { self.harness.engine.sessions[1].isStopped }) else { return }
     }
 
     /// A2. The scene becomes active after Control Centre, Notification
@@ -1100,7 +1136,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         connection.sceneEnteredBackground()
         await settle()
         connection.sceneBecameActive()
-        await eventually { self.harness.server.capabilityCalls == calls + 1 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == calls + 1 }) else { return }
         await settle()
         XCTAssertEqual(harness.engine.sessions[0].networkChanges, 0)
         XCTAssertEqual(harness.server.enrollKeys.count, 1)
@@ -1129,7 +1165,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.server.enrollReplies = [harness.enrolled("ticket-after-sleep", lease: 600, from: 900)]
         session.order = []
         connection.sceneBecameActive()
-        await eventually { self.harness.server.capabilityCalls == calls + 1 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == calls + 1 }) else { return }
         XCTAssertEqual(session.tickets, ["ticket-after-sleep"])
         XCTAssertEqual(session.networkChanges, 1)
         XCTAssertEqual(Array(session.order.prefix(4)), ["status", "events", "ticket", "network_changed"],
@@ -1143,7 +1179,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         session.reportedStatus = SiloDirectEngineStatus(ready: false, path: "direct")
         session.statusOnceConfirmed = SiloDirectEngineStatus(path: "direct")
         harness.clock.advance(by: 1)
-        await eventually { connection.readyGateway(for: self.harness.context) != nil }
+        guard await eventually(5, { connection.readyGateway(for: self.harness.context) != nil }) else { return }
         XCTAssertNotNil(connection.readyGateway(for: harness.context))
     }
 
@@ -1163,8 +1199,8 @@ final class SiloDirectConnectionTests: XCTestCase {
             state: "gateway_closed", ready: false, path: "none", gatewayListening: false,
             error: SiloDirectEngineErrorInfo(code: 12, name: "gateway_closed"))
         connection.sceneBecameActive()
-        await eventually { session.isStopped }
-        await eventually { await connection.state == .ineligible(.gatewayClosed) }
+        guard await eventually(5, { session.isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .ineligible(.gatewayClosed) }) else { return }
         XCTAssertFalse(connection.isLive(gateway))
         XCTAssertEqual(session.networkChanges, 0)
         let state = await connection.state
@@ -1195,7 +1231,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.server.enrollReplies = [harness.enrolled("ticket-after-sleep", lease: 600, from: 900)]
         session.order = []
         harness.clock.advance(by: 900)
-        await eventually { self.harness.server.enrollGate.waiting == 1 }
+        guard await eventually(5, { self.harness.server.enrollGate.waiting == 1 }) else { return }
         connection.sceneBecameActive()
         await settle()
         XCTAssertFalse(session.isStopped, "the engine was stopped as if the lease had run out")
@@ -1203,7 +1239,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertFalse(connection.canContinue(on: gateway), "not asked for again until the lease is renewed")
 
         harness.server.enrollGate.release()
-        await eventually { session.networkChanges == 1 }
+        guard await eventually(5, { session.networkChanges == 1 }) else { return }
         XCTAssertEqual(session.tickets, ["ticket-after-sleep"])
         XCTAssertEqual(harness.server.enrollKeys.count, 2)
         let order = session.order
@@ -1222,7 +1258,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         session.reportedStatus = SiloDirectEngineStatus(ready: false, path: "direct")
         session.statusOnceConfirmed = SiloDirectEngineStatus(path: "direct")
         await run(300)
-        await eventually { session.tickets.count == 2 }
+        guard await eventually(5, { session.tickets.count == 2 }) else { return }
         XCTAssertEqual(session.tickets, ["ticket-after-sleep", "ticket-next"])
         XCTAssertNotNil(connection.readyGateway(for: harness.context))
         state = await connection.state
@@ -1240,7 +1276,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         connection.sceneEnteredBackground()
         await settle()
 
@@ -1248,14 +1284,14 @@ final class SiloDirectConnectionTests: XCTestCase {
         // status that still says "direct".
         let polls = session.order.filter { $0 == "status" }.count
         harness.clock.advance(by: 120)
-        await eventually { session.order.filter { $0 == "status" }.count > polls }
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { session.order.filter { $0 == "status" }.count > polls }) else { return }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         XCTAssertNil(connection.readyGateway(for: harness.context), "a status read moments after resuming was believed")
         XCTAssertFalse(connection.canContinue(on: gateway))
         XCTAssertEqual(session.networkChanges, 0)
 
         connection.sceneBecameActive()
-        await eventually { session.networkChanges == 1 }
+        guard await eventually(5, { session.networkChanges == 1 }) else { return }
         XCTAssertNil(connection.readyGateway(for: harness.context), "handed out while the engine was rebinding")
         XCTAssertTrue(connection.isLive(gateway))
         XCTAssertEqual(harness.server.enrollKeys.count, 1, "the lease had not lapsed")
@@ -1280,11 +1316,11 @@ final class SiloDirectConnectionTests: XCTestCase {
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         connection.sceneEnteredBackground()
         await settle()
         harness.clock.advance(by: 120)
-        await eventually { connection.readyGateway(for: self.harness.context) == nil }
+        guard await eventually(5, { connection.readyGateway(for: self.harness.context) == nil }) else { return }
 
         await run(10)
         XCTAssertEqual(connection.readyGateway(for: harness.context), gateway)
@@ -1312,7 +1348,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         // for twenty seconds.
         harness.server.capabilityGate.isHolding = true
         await run(60)
-        await eventually { self.harness.server.capabilityGate.waiting == 1 }
+        guard await eventually(5, { self.harness.server.capabilityGate.waiting == 1 }) else { return }
         harness.clock.advance(by: 20)
         await settle()
 
@@ -1379,8 +1415,8 @@ final class SiloDirectConnectionTests: XCTestCase {
             ready: false, path: "none", error: SiloDirectEngineErrorInfo(code: 30, name: "ready_timeout"),
             counters: ["coordination.signal.opens": 1])
         session.releaseReady(false)
-        await eventually { session.isStopped }
-        await eventually { await connection.state == .ineligible(.startInterrupted) }
+        guard await eventually(5, { session.isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .ineligible(.startInterrupted) }) else { return }
         var state = await connection.state
         XCTAssertEqual(state, .ineligible(.startInterrupted))
         let failures = await connection.failureCountForTesting
@@ -1403,14 +1439,14 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         connection.sceneEnteredBackground()
         await settle()
 
         session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 401, op: "netmap")
         harness.server.enrollReplies = [harness.enrolled("ticket-on-return", lease: 600)]
         connection.sceneBecameActive()
-        await eventually { session.tickets == ["ticket-on-return"] }
+        guard await eventually(5, { session.tickets == ["ticket-on-return"] }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 2)
 
         // The poll reads nothing it hasn't seen, and enrolls no more.
@@ -1429,7 +1465,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         connection.sceneEnteredBackground()
         await settle()
 
@@ -1442,7 +1478,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         connection.sceneBecameActive()
         guard await eventually(5, { session.waitingEventReaders == 2 }) else { session.releaseEvents(); return }
         session.releaseEvents()
-        await eventually { session.tickets == ["ticket-once"] }
+        guard await eventually(5, { session.tickets == ["ticket-once"] }) else { return }
         await run(10)
 
         let lines = engineEvents(harness)
@@ -1484,7 +1520,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             connection.sceneEnteredBackground()
             connection.sceneBecameActive()
             connection.noteIntentForTesting()
-            await eventually { self.harness.engine.sessions.count == round + 1 }
+            guard await eventually(5, { self.harness.engine.sessions.count == round + 1 }) else { return }
             guard await eventually(5, { await connection.state == .ready }) else { return }
             await settle()
             state = await connection.state
@@ -1531,7 +1567,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             ready: false, path: "none", error: SiloDirectEngineErrorInfo(code: 32, name: "path_lost"),
             counters: ["gateway.gateway_421": 1, "gateway.streams_aborted": 1])
         connection.noteDirectFailure(gateway, reason: .playbackFailed)
-        await eventually { session.isStopped }
+        guard await eventually(5, { session.isStopped }) else { return }
         await settle()
         XCTAssertEqual(Array(session.order.suffix(3)), ["status", "events", "stop"])
 
@@ -1554,11 +1590,11 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness = Harness()
         let second = harness.makeConnection()
         second.playerOpened(ObjectIdentifier(self))
-        await eventually { await second.state == .ready }
+        guard await eventually(5, { await second.state == .ready }) else { return }
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.engine.sessions[0].emit("path_change")
         harness.clock.advance(by: 5)
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         await second.stop(reason: .idle, withdraw: false)
         guard case .array(let again)? = harness.diagnostics.snapshot()?["engine_events"] else { return XCTFail("No events") }
         XCTAssertEqual(again.count, 1)
@@ -1686,7 +1722,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         var rounds = 0
         while !session.isStopped, rounds < 12 {
             rounds += 1
-            await eventually { self.harness.clock.pendingSleeps.contains(5) }
+            guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
             // The engine tries its coordination again every thirty seconds
             // at most, and reports each refusal as a new event.
             session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 401, op: "netmap")
@@ -1694,6 +1730,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             await settle()
         }
         XCTAssertTrue(session.isStopped)
+        guard await eventually(5, { await connection.state == .ineligible(.ticketRejectedRepeatedly) }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 4, "the first enrollment and three more")
         let state = await connection.state
         XCTAssertEqual(state, .ineligible(.ticketRejectedRepeatedly))
@@ -1733,6 +1770,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             await run(5)
         }
         XCTAssertTrue(session.isStopped)
+        guard await eventually(5, { await connection.state == .ineligible(.ticketRejectedRepeatedly) }) else { return }
         XCTAssertEqual(harness.server.enrollKeys.count, 4, "the first enrollment and three more")
         let state = await connection.state
         XCTAssertEqual(state, .ineligible(.ticketRejectedRepeatedly))
@@ -1749,11 +1787,16 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.enrollReplies = [harness.enrolled("ticket-again", lease: 60_000)]
-        for round in 1...5 {
+        for _ in 1...5 {
+            // Each refusal is answered by an enrollment of its own, or by
+            // the lease renewal it shares a request with: the renewal loop
+            // runs every five minutes too, so a round can add one or two.
+            let before = harness.server.enrollKeys.count
+            let ticketsBefore = session.tickets.count
             session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 401, op: "netmap")
             await run(300)
-            await eventually { self.harness.server.enrollKeys.count == 1 + round }
-            XCTAssertEqual(harness.server.enrollKeys.count, 1 + round)
+            guard await eventually(5, { self.harness.server.enrollKeys.count > before }) else { return }
+            guard await eventually(5, { session.tickets.count > ticketsBefore }) else { return }
         }
         XCTAssertFalse(session.isStopped)
         let state = await connection.state
@@ -1930,14 +1973,14 @@ final class SiloDirectConnectionTests: XCTestCase {
         await connection.waitForStartForTesting()
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         connection.noteDirectFailure(gateway, reason: .stalled)
-        await eventually { self.harness.engine.sessions[0].isStopped }
+        guard await eventually(5, { self.harness.engine.sessions[0].isStopped }) else { return }
         XCTAssertEqual(harness.diagnostics.snapshot()?["state"], .string("cooling_down"))
 
         harness.clock.advance(by: 59)
         await settle()
         XCTAssertEqual(harness.diagnostics.snapshot()?["state"], .string("cooling_down"))
         harness.clock.advance(by: 1)
-        await eventually { await connection.state == .off }
+        guard await eventually(5, { await connection.state == .off }) else { return }
         let section = try XCTUnwrap(harness.diagnostics.snapshot())
         XCTAssertEqual(section["state"], .string("off"))
         XCTAssertEqual(section["reason"], .string("stalled"))
@@ -1962,14 +2005,14 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(state, .ready, "playing keeps it up however long")
 
         connection.playerClosed(player)
-        await eventually { self.harness.clock.pendingSleeps.contains(600) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(600) }) else { return }
         harness.clock.advance(by: 599)
         await settle()
         state = await connection.state
         XCTAssertEqual(state, .ready)
         harness.clock.advance(by: 1)
-        await eventually { self.harness.engine.sessions.first?.isStopped == true }
-        await eventually { await connection.state == .off }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isStopped == true }) else { return }
+        guard await eventually(5, { await connection.state == .off }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .off)
         XCTAssertEqual(harness.diagnostics.snapshot()?["reason"], .string("idle"))
@@ -2189,23 +2232,23 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.clock.advance(by: 59)
         await settle()
         XCTAssertEqual(harness.server.capabilityCalls, 1, "not before the minute is up")
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 5)
-        await eventually { self.harness.server.capabilityCalls == 2 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == 2 }) else { return }
         XCTAssertEqual(harness.server.capabilityETags.last ?? nil, "\"v1\"")
         var state = await connection.state
         XCTAssertEqual(state, .ready)
 
         // Foregrounding asks at once.
         await returnFromBackground(connection)
-        await eventually { self.harness.server.capabilityCalls == 3 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == 3 }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .ready)
 
         // A read that fails changes nothing.
         harness.server.capabilityError = URLError(.timedOut)
         await returnFromBackground(connection)
-        await eventually { self.harness.server.capabilityCalls == 4 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == 4 }) else { return }
         await settle()
         state = await connection.state
         XCTAssertEqual(state, .ready)
@@ -2216,8 +2259,8 @@ final class SiloDirectConnectionTests: XCTestCase {
             Harness.reply(200, Harness.capabilityJSON(["state": "disabled", "hosts": [[String: Any]]()]), headers: ["ETag": "\"v2\""]),
         ]
         await returnFromBackground(connection)
-        await eventually { self.harness.engine.sessions.first?.isStopped == true }
-        await eventually { await connection.state == .ineligible(.serverDisabled) }
+        guard await eventually(5, { self.harness.engine.sessions.first?.isStopped == true }) else { return }
+        guard await eventually(5, { await connection.state == .ineligible(.serverDisabled) }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .ineligible(.serverDisabled))
         XCTAssertNil(connection.readyGateway(for: harness.context))
@@ -2241,10 +2284,10 @@ final class SiloDirectConnectionTests: XCTestCase {
             connection.playerOpened(ObjectIdentifier(self))
             guard await eventually(5, { await connection.state == .ready }) else { return }
             harness.server.capabilityReplies = [reply]
-            await eventually { harness.clock.pendingSleeps.contains(5) }
+            guard await eventually(5, { harness.clock.pendingSleeps.contains(5) }) else { return }
             harness.clock.advance(by: 60)
-            await eventually { harness.engine.sessions.first?.isStopped == true }
-            await eventually { await connection.state == .ineligible(reason) }
+            guard await eventually(5, { harness.engine.sessions.first?.isStopped == true }) else { return }
+            guard await eventually(5, { await connection.state == .ineligible(reason) }) else { return }
             let state = await connection.state
             XCTAssertEqual(state, .ineligible(reason), "\(reason)")
             let failures = await connection.failureCountForTesting
@@ -2262,15 +2305,15 @@ final class SiloDirectConnectionTests: XCTestCase {
         guard await eventually(5, { await connection.state == .ready }) else { return }
         harness.server.capabilityReplies = [Harness.reply(200, Harness.capabilityJSON(["receive_window_mib": 8]))]
         await returnFromBackground(connection)
-        await eventually { self.harness.server.capabilityCalls == 2 }
+        guard await eventually(5, { self.harness.server.capabilityCalls == 2 }) else { return }
         await settle()
         XCTAssertEqual(harness.engine.sessions.count, 1)
         XCTAssertEqual(harness.engine.sessions.first?.isStopped, false)
 
         connection.playerClosed(player)
-        await eventually { self.harness.clock.pendingSleeps.contains(5) }
+        guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.clock.advance(by: 60)
-        await eventually { self.harness.engine.sessions.count == 2 }
+        guard await eventually(5, { self.harness.engine.sessions.count == 2 }) else { return }
         guard await eventually(5, { await connection.state == .ready }) else { return }
         XCTAssertEqual(harness.engine.sessions.first?.isStopped, true)
         XCTAssertEqual(harness.engine.configs.last?.plan.receiveWindowMiB, 8)
@@ -2354,7 +2397,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let session = harness.engine.sessions[0]
 
         connection.noteDirectFailure(gateway, reason: .playbackFailed)
-        await eventually { session.isStopRequested }
+        guard await eventually(5, { session.isStopRequested }) else { return }
         XCTAssertFalse(session.isStopped, "the engine is still stopping")
         var state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .playbackFailed))
@@ -2365,8 +2408,8 @@ final class SiloDirectConnectionTests: XCTestCase {
         await connection.waitForStartForTesting()
         XCTAssertEqual(harness.engine.sessions.count, 1)
         session.releaseStop()
-        await eventually { session.isStopped }
-        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }
+        guard await eventually(5, { session.isStopped }) else { return }
+        guard await eventually(5, { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }) else { return }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .playbackFailed))
     }
@@ -2455,7 +2498,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         var connection = harness.makeConnection()
         SiloDirectFeature.defaults.set(false, forKey: SiloDirectFeature.defaultsKey)
         connection.featureChanged()
-        await eventually { self.harness.server.withdrawCalls == 1 }
+        guard await eventually(5, { self.harness.server.withdrawCalls == 1 }) else { return }
         XCTAssertEqual(harness.server.withdrawContexts, [harness.context])
         XCTAssertEqual(harness.keys.current("owner-a").count, 32, "the key stays for when the switch comes back on")
         XCTAssertEqual(harness.server.capabilityCalls, 0)
@@ -2466,7 +2509,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         connection = harness.makeConnection()
         connection.featureChanged()
         await settle()
-        await eventually { await connection.state == .ineligible(.rowOff) }
+        guard await eventually(5, { await connection.state == .ineligible(.rowOff) }) else { return }
         XCTAssertEqual(harness.server.withdrawCalls, 0)
 
         // A key that belongs to another account on this device isn't this
@@ -2476,7 +2519,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.index.all = ["owner-other": .init(serverTag: "server-tag-a", accountTag: "account-tag-other")]
         connection = harness.makeConnection()
         connection.featureChanged()
-        await eventually { await connection.state == .ineligible(.rowOff) }
+        guard await eventually(5, { await connection.state == .ineligible(.rowOff) }) else { return }
         await settle()
         XCTAssertEqual(harness.server.withdrawCalls, 0)
         SiloDirectFeature.defaults.removeObject(forKey: SiloDirectFeature.defaultsKey)
@@ -2541,6 +2584,35 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertNil(harness.index.all["owner-epoch"])
     }
 
+    /// A key that never reached the index and that the Keychain won't
+    /// delete at sign-out gets an entry marked for removal.
+    func testAnUnindexedKeyTheKeychainKeepsIsIndexedForRetry() async {
+        harness.keyOwner = SiloDirectKeyOwner(owner: "owner-new", serverTag: "server-tag-a", accountTag: "account-tag-new")
+        harness.keys.seed("owner-new")
+        harness.keys.undeletable = ["owner-new"]
+        harness.index.all = [:]
+        let connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false)
+
+        XCTAssertEqual(harness.index.all["owner-new"]?.pendingRemoval, true)
+        XCTAssertEqual(harness.index.all["owner-new"]?.accountTag, "account-tag-new")
+    }
+
+    /// Signing out account A while account B takes over on the same server
+    /// removes none of B's keys.
+    func testSignOutOfAnAccountThatIsNoLongerCurrentRemovesNoKeys() async {
+        harness.keys.seed("owner-epoch")
+        harness.index.all = ["owner-epoch": .init(serverTag: "server-tag-a", accountTag: "account-tag-epoch")]
+        harness.accountTags = ["account-tag-epoch"]
+        let current = harness.context.identity
+        let signedOut = RefreshAccountIdentity(serverId: current.serverId, serverURL: current.serverURL, credentialGenerationID: UUID())
+        let connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false, signingOut: signedOut)
+
+        XCTAssertEqual(harness.keys.current("owner-epoch").count, 32, "the current account's key stays")
+        XCTAssertNotNil(harness.index.all["owner-epoch"])
+    }
+
     /// A saved profile deleted without signing out, or a removed server,
     /// leaves no key behind.
     func testKeysOfAccountsThatNoLongerExistAreRemoved() async {
@@ -2570,7 +2642,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.index.all["owner-later"] = .init(serverTag: "server-tag-a", accountTag: "account-tag-later")
         await connection.stop(reason: .background, withdraw: false)
         connection.identityTransitionEnded()
-        await eventually { self.harness.keys.current("owner-later") == Data() }
+        guard await eventually(5, { self.harness.keys.current("owner-later") == Data() }) else { return }
         XCTAssertEqual(Array(harness.index.all.keys), ["owner-a"])
     }
 
@@ -2631,7 +2703,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let harness = harness ?? self.harness!
         var left = seconds
         while left > 0 {
-            await eventually { harness.clock.pendingSleeps.contains { $0 > 0 && $0 <= 5 } }
+            guard await eventually(5, { harness.clock.pendingSleeps.contains { $0 > 0 && $0 <= 5 } }) else { return }
             let step = min(5, left)
             harness.clock.advance(by: step)
             left -= step

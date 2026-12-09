@@ -349,9 +349,9 @@ enum SiloDirectEligibility {
 
     // MARK: Timing
 
-    /// Half of what is left of the lease, kept between 30 seconds and five
-    /// minutes so a clock that disagrees with the server can neither spin
-    /// nor let the lease lapse unnoticed.
+    /// Half of what is left of the lease, at most five minutes and never past
+    /// its end. A lease that is already over by this device's clock is
+    /// handled where it is received, so this never spins.
     static func renewalDelay(expiresAt: Date, now: Date) -> TimeInterval {
         // Half of what is left, at most five minutes, and never past the
         // lease's end: a lease with ten seconds left is renewed in five, one

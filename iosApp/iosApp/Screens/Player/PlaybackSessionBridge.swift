@@ -175,10 +175,11 @@ actor PlaybackSessionBridge {
     private var emittedOrphanedSessionWarning = false
 
     private var activeProtocolV3: SiloAttempt?
-    /// Files that left the direct path in this player. A replacement session
-    /// for the same file (a renewal after the server lost the session)
-    /// stays on the regular path; a different file, or a new player, asks
-    /// again.
+    /// Files of titles that left the direct path in this player: the file
+    /// asked for, the one Silo chose, and any a later replan chose. A
+    /// replacement session for one of them (a renewal after the server lost
+    /// the session) stays on the regular path; another title, or a new
+    /// player, asks again.
     private var regularOnlyFileIds: Set<Int> = []
     private var protocolV3FirstFramePlanIds: Set<String> = []
     private var pendingProtocolV3Transition: PendingDecision?
@@ -1110,8 +1111,9 @@ actor PlaybackSessionBridge {
             attempt.direct = .left
             // Both the file asked for and the one Silo chose: a renewal asks
             // for the file that was playing.
-            if let fileId = attempt.requestedFileId { regularOnlyFileIds.insert(fileId) }
-            regularOnlyFileIds.insert(attempt.plan.effectiveMediaFileId)
+            regularOnlyFileIds = Self.regularOnlyFiles(
+                regularOnlyFileIds, leaving: true,
+                requested: attempt.requestedFileId, playing: attempt.plan.effectiveMediaFileId)
             if directDecision == .leave(countsAgainstPath: true) || directDecision == .leaveInsteadOfReanchor {
                 // The path failed: the engine stops rather than serve it
                 // again, and the failure counts.
@@ -1264,6 +1266,12 @@ actor PlaybackSessionBridge {
                 : nil
         }
         attempt.serverFeatures = response.serverFeatures
+        // A title on the regular path keeps it through a replan that picks
+        // another file, so a renewal of that file stays regular too.
+        regularOnlyFileIds = Self.regularOnlyFiles(
+            regularOnlyFileIds, leaving: false,
+            requested: attempt.requestedFileId, playing: attempt.plan.effectiveMediaFileId,
+            next: nextPlan.effectiveMediaFileId)
         attempt.plan = nextPlan
         let previousDirect = attempt.direct
         attempt.direct = Self.directUse(
@@ -1273,7 +1281,11 @@ actor PlaybackSessionBridge {
                 SiloDirectDiagnostics.shared.playbackStayedDirect()
             } else {
                 // Silo answered regular to a replan that asked to stay, or
-                // the gateway was gone for an intent.
+                // the gateway was gone for an intent. The title stays
+                // regular from here, renewals included.
+                regularOnlyFileIds = Self.regularOnlyFiles(
+                    regularOnlyFileIds, leaving: true,
+                    requested: attempt.requestedFileId, playing: nextPlan.effectiveMediaFileId)
                 SiloDirectDiagnostics.shared.playbackLeftDirect(
                     reason: directDecision.asksForDirect ? .notReady : .engineStopped, classification: classification)
             }
@@ -2492,6 +2504,27 @@ extension PlaybackSessionBridge {
         // this title stays on the regular path from here.
         if gateway != nil || current != .notAsked { return .left }
         return .notAsked
+    }
+
+    /// The files that stay on the regular path in this player. A title that
+    /// is leaving the direct path, or already left it (its requested or
+    /// playing file is listed), adds the file it asked for, the one playing
+    /// and the one a replan chose next, so a renewal of any of them stays
+    /// regular. Any other title leaves the set as it is.
+    static func regularOnlyFiles(
+        _ files: Set<Int>,
+        leaving: Bool,
+        requested: Int?,
+        playing: Int,
+        next: Int? = nil
+    ) -> Set<Int> {
+        let titleIsRegular = leaving || files.contains(playing) || requested.map(files.contains) == true
+        guard titleIsRegular else { return files }
+        var files = files
+        if let requested { files.insert(requested) }
+        files.insert(playing)
+        if let next { files.insert(next) }
+        return files
     }
 
     /// What a failure on a direct plan is a failure of, as far as its

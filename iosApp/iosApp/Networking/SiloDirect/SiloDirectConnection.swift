@@ -789,6 +789,9 @@ actor SiloDirectConnection {
         if running != nil || startTask != nil {
             if (running?.context ?? startingContext) == context { return }
             await stop(reason: .identityChanged, withdraw: false)
+            // A stop or withdrawal that began while the old engine stopped
+            // (the switch turned off and on) finishes first too.
+            await waitForTeardowns()
             // Another intent may have started an engine while the old one
             // stopped: that start owns things now.
             if running != nil || startTask != nil { return }
@@ -1462,7 +1465,19 @@ actor SiloDirectConnection {
         guard epoch == renewalEpoch, running != nil, !Task.isCancelled else { return false }
         switch answer {
         case .enrolled(let enrollment):
-            running?.expiresAt = enrollment.expiresAt
+            if enrollment.expiresAt.timeIntervalSince(environment.now()) <= 1 {
+                // The server's lease is already over by this device's clock,
+                // which runs ahead of the server's. The ticket is still good
+                // to the server, so the engine takes it, and the next renewal
+                // waits two minutes instead of going at once.
+                // Two minutes keeps the ten-minute lease alive without a
+                // request every few seconds.
+                running?.expiresAt = environment.now().addingTimeInterval(240)
+                renewalRetryDelay = 120
+                diagnostics.enrollmentFailed(renewal: true, status: 200, code: "lease_already_over")
+            } else {
+                running?.expiresAt = enrollment.expiresAt
+            }
             let session = current.session
             let ticket = enrollment.ticket
             _ = await Self.blocking { session.setTicket(ticket) }
@@ -1827,6 +1842,7 @@ actor SiloDirectConnection {
         let hadActivity = running != nil || startTask != nil
         var withdrawContext = withdraw ? enrolledContext : nil
         var signedOutOwners: Set<String> = []
+        var currentKeyOwner: SiloDirectKeyOwner?
         var cleanupContext: SiloDirectContext?
         if reason == .signOut, let account = signingOut {
             // The account sign-out authorised, whatever is current by now:
@@ -1855,7 +1871,8 @@ actor SiloDirectConnection {
             // they were made.
             let tags = await environment.accountTags(context)
             var owners = Set(SiloDirectKeyIndex.owners(in: environment.keyIndex.read(), accountTags: tags))
-            if let current = await environment.keyOwner(context)?.owner, environment.keys.has(current) {
+            currentKeyOwner = await environment.keyOwner(context)
+            if let current = currentKeyOwner?.owner, environment.keys.has(current) {
                 owners.insert(current)
             }
             if let running, running.context == context { owners.insert(running.keyOwner) }
@@ -1863,7 +1880,16 @@ actor SiloDirectConnection {
                SiloDirectEligibility.addressRefusal(route: context.route) == nil {
                 withdrawContext = context
             }
-            if reason == .signOut { signedOutOwners = owners }
+            if reason == .signOut {
+                // The keys found must be the signed-out account's: if another
+                // account took over on this server while they were looked up,
+                // none are removed now (they stay indexed for the prune).
+                if let account = signingOut, await environment.accountContext()?.identity != account {
+                    signedOutOwners = []
+                } else {
+                    signedOutOwners = owners
+                }
+            }
         }
         let stillOwner = await stopEngine()
         if !signedOutOwners.isEmpty {
@@ -1872,11 +1898,15 @@ actor SiloDirectConnection {
             for owner in signedOutOwners {
                 if environment.keys.remove(owner) {
                     index[owner] = nil
-                } else {
+                } else if index[owner] != nil {
                     // The Keychain wouldn't delete it: the entry stays,
                     // marked, so every prune and the next start try again,
                     // even while the signed-out account's card is listed.
                     index[owner]?.pendingRemoval = true
+                } else if let tagged = currentKeyOwner, tagged.owner == owner {
+                    // A key that never made it into the index gets an entry
+                    // now, so it can be found and tried again.
+                    index[owner] = .init(serverTag: tagged.serverTag, accountTag: tagged.accountTag, pendingRemoval: true)
                 }
             }
             environment.keyIndex.write(index)
@@ -2016,8 +2046,12 @@ actor SiloDirectConnection {
             session.stop()
             return last
         }
-        diagnostics.engineStatus(status)
+        // Its events always go to the record. Its status and "stopped" only
+        // when no newer engine has started meanwhile, so they never describe
+        // that one.
         diagnostics.engineEvents(page.events)
+        if let current = running, current.session !== session { return }
+        diagnostics.engineStatus(status)
         diagnostics.engineStopped()
     }
 

@@ -334,6 +334,26 @@ final class SiloDirectRequestTests: XCTestCase {
         XCTAssertEqual(use(asked: nil, try plan(transport: "direct"), current: .left), .left)
     }
 
+    func testATitleOnTheRegularPathKeepsItThroughReplansToOtherFiles() {
+        func files(_ current: Set<Int>, leaving: Bool = false, requested: Int?, playing: Int, next: Int? = nil) -> Set<Int> {
+            PlaybackSessionBridge.regularOnlyFiles(current, leaving: leaving, requested: requested, playing: playing, next: next)
+        }
+        // Leaving: the file asked for (A) and the one Silo chose (B).
+        let left = files([], leaving: true, requested: 1, playing: 2)
+        XCTAssertEqual(left, [1, 2])
+        // A regular replan to file C for the same viewing adds C, so a
+        // renewal of C stays regular.
+        let replanned = files(left, requested: 1, playing: 2, next: 3)
+        XCTAssertEqual(replanned, [1, 2, 3])
+        // And so on through a later replan from C to D.
+        XCTAssertEqual(files(replanned, requested: 1, playing: 3, next: 4), [1, 2, 3, 4])
+        // Known only by the playing file (no requested file recorded).
+        XCTAssertEqual(files([2], requested: nil, playing: 2, next: 3), [2, 3])
+        // A title that never left the direct path adds nothing on a replan.
+        XCTAssertEqual(files([], requested: 5, playing: 5, next: 6), [])
+        XCTAssertEqual(files([1, 2], requested: 5, playing: 6, next: 7), [1, 2])
+    }
+
     func testIntentsAndSeeksKeepTheDirectPathWhileItsGatewayIsUsable() {
         typealias Operation = PlaybackProtocolV3.ReplanOperation
         func decide(direct: Bool, _ operation: String, classification: String = "playback_error",
