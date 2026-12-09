@@ -612,6 +612,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
 - **Orientation:** the cover screen browses in portrait like other iPhones.
   The inner screen rotates while browsing, Search and Settings included.
   Folding or unfolding only asks iOS to re-check the supported orientations; Vivid sends no rotation request, because iOS replays one after the next unfold and pins the inner screen in portrait.
+  Opening or closing Search or Settings follows the same rule on the Duo, so a page opened on the cover screen leaves the inner screen free to rotate after an unfold, and it comes up the way the device is held.
+  Other iPhones still get a portrait request when one of these pages opens.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
   The tab bar stands vertically in that strip, below the status icons and on their line; on the cover it ends where the page tabs begin.
   Library, Search and Calendar move their page tabs to the bottom, keeping their portrait width; Library's row of libraries stays at the top.

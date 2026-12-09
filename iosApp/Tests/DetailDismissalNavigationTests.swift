@@ -637,6 +637,14 @@ final class DetailDismissalNavigationTests: XCTestCase {
         ), .landscape)
     }
 
+    /// A portrait request made for Search or Settings on the iPhone Duo's
+    /// cover screen is replayed after the next unfold and pins the inner
+    /// screen in portrait, so the Duo only queries the orientations again.
+    func testOnlyTheDuoSkipsTheGeometryRequestForBrowsingChanges() {
+        XCTAssertFalse(PlayerOrientationCoordinator.browsingChangeRequestsGeometry(isDuo: true))
+        XCTAssertTrue(PlayerOrientationCoordinator.browsingChangeRequestsGeometry(isDuo: false))
+    }
+
     func testManualRotationDoesNotImplicitlyEnableTheLock() {
         var state = PlayerRotationState()
         state.activate()
