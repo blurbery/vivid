@@ -1,0 +1,64 @@
+name: Silo direct upstream
+
+# Checks every week that the Silo direct engine's pins in engine/pins.ini still
+# match the shunpike, quic-go fork and Tailscale fork versions the Silo server
+# pins in its go.mod, and keeps one issue open while they differ. See
+# docs/cores/silo-direct-engine.md#keeping-up-with-silo.
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - engine/pins.ini
+      - engine/silodirect/go.mod
+      - scripts/ci/check-silo-direct-upstream.py
+      - .github/workflows/silo-direct-upstream.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vivid-silo-direct-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'blurbery/vivid'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the pins with the Silo server's go.mod
+        id: compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/tests/check-silo-direct-upstream-tests.py
+          python3 scripts/ci/check-silo-direct-upstream.py --report "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIFFERS: ${{ steps.compare.outputs.differs }}
+          TITLE: Silo direct engine is behind the Silo server
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
+          if [ "$DIFFERS" = true ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/report.md"
+            else
+              gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "The Silo direct engine's pins match the Silo server's go.mod again."
+          fi
