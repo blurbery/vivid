@@ -472,6 +472,11 @@ func TestGatewayCountsStatusClasses(t *testing.T) {
 			t.Fatalf("%d: %v %v", code, res, err)
 		}
 	}
+	// A handler counts itself out after the client has read its whole
+	// response, so the last request can still be in flight for a moment.
+	eventually(t, "the last request leaving the gateway", 2*time.Second, func() bool {
+		return number(t, f.status(), "gateway", "active") == 0
+	})
 	st := f.status()
 	for key, want := range map[string]float64{"requests": 7, "status_2xx": 2, "status_3xx": 1, "status_4xx": 2, "status_5xx": 2, "status_421": 0, "active": 0} {
 		if number(t, st, "gateway", key) != want {
