@@ -83,6 +83,10 @@ Generate and review the archive’s privacy report.
 The app and Top Shelf have privacy manifests; the downloads Live Activity uses no required-reason API.
 Check every embedded executable, including Top Shelf, which compiles `iosApp/iosApp/Shared` and so can pick up required-reason APIs such as `systemUptime`.
 Verify the final embedded dependencies and required-reason API declarations too.
+No build has carried the Silo direct-connection engine yet (see [Silo direct connections](../cores/silo.md#direct-connections)).
+For the first archive that does, also check that `VDC.framework` is in each app's `Frameworks` folder, signed with the app's identity and without headers, that `scripts/ci/check-silo-direct.sh --app <app>` finds no binary linking it, and that the privacy report includes the framework's own manifest.
+Both apps already declare `NSLocalNetworkUsageDescription`; whether the engine's probes of a server's LAN addresses bring up the Local Network prompt hasn't been checked on a device.
+Apple hasn't processed a build with this framework yet, so read every validation email that upload produces.
 Review App Store Connect’s privacy answers for the server, account, profile and session data Vivid stores through CloudKit, and for diagnostics reports people choose to send from Settings > Diagnostics, through the [diagnostics relay](../diagnostics-relay.md) or by email (crash, performance and other diagnostic data, a short log of recent app events and any note the person writes).
 Keep the data types and linked-to-identity answers in the privacy manifest, App Store Connect and the privacy policy the same, as listed in [App Privacy answers](#app-privacy-answers); Apple’s [App Privacy guidance](https://developer.apple.com/app-store/app-privacy-details/) distinguishes data collected by the app through Apple frameworks from data Apple collects itself.
 Both app Info.plists currently declare `ITSAppUsesNonExemptEncryption = NO`.

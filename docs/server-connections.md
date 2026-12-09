@@ -268,7 +268,7 @@ An older Vivid build that syncs a profile on that server sends it without the li
 ### Silo direct connections
 
 A Silo server that offers [direct connections](cores/silo.md#direct-connections) is played over them, and the address in use decides whether Vivid may ask.
-Only an `https` address that is neither on the viewer's own network nor a private overlay (a `*.ts.net` name or an address in 100.64.0.0/10) is eligible, and the check is made against the address in use, not the server's main address.
+Only an `https` address that is neither on the viewer's own network nor a private overlay (a `*.ts.net` name or an address in 100.64.0.0/10 or `fd7a:115c:a1e0::/48`) is eligible, and the check is made against the address in use, not the server's main address.
 So an Apple TV using the server's `.local` address at home never uses the direct path, while an iPhone on the server's public HTTPS address can.
 
 The direct connection belongs to the account, viewing profile and address it was started for.

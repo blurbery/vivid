@@ -155,6 +155,10 @@ The switch is kept on the device and never synced through iCloud.
 > It comes from Lucid Engine's `SiloDirect` product, a framework named `VDC.framework`, which the pinned package does not publish yet, so the project specs carry only the build phase that embeds it.
 > A build without the framework has no engine: Vivid then sends no direct-connection request at all and plays exactly as before.
 > It also records nothing about direct connections, in the recent-events trail or in any report.
+>
+> Turning it on takes a Lucid Engine release that publishes `SiloDirect`, then one app change: move the package pin in both project specs and `Package.resolved` to that release, and add the `SiloDirect` product of the `LucidEngine` package to the `Vivid` and `VividTV` targets' dependencies with `link: false` and `embed: false`.
+> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; no Swift change is needed, because Vivid looks for the framework in its bundle at run time.
+> The same change adds the engine's components to `THIRD_PARTY_NOTICES.md` and the in-app licences.
 
 ### When Vivid uses it
 
@@ -163,10 +167,10 @@ Nothing below happens unless every earlier line holds, and the reason it stopped
 1. The active server is Silo and the build carries the engine.
    A build without the engine stops here and keeps no record of it: no line in the recent-events trail, no value in the exit marker and no `direct_connection` section in any report.
 2. The switch is on (`row_off` otherwise) and an account and viewing profile are signed in.
-3. The address in use is `https` (`http_address`), is not on the viewer's own network (`local_route`) and is not a private overlay such as a tailnet: a `*.ts.net` name or an address in 100.64.0.0/10 (`overlay_address`).
+3. The address in use is `https` (`http_address`), is not on the viewer's own network (`local_route`) and is not a private overlay such as a tailnet: a `*.ts.net` name or an address in 100.64.0.0/10 or `fd7a:115c:a1e0::/48` (`overlay_address`).
    An address on the viewer's own network is what Silo's contract calls an active local route, and Vivid treats an overlay the same way.
 4. The server's capability document (`GET /api/v2/capabilities/direct-connections`) says `state` `available`, `allowed` `true`, the `api` host `available`, and a `protocol_revision` Vivid knows, compared for exact equality (`server_disabled`, `not_configured`, `unknown_state`, `not_allowed`, `host_unavailable`, `unknown_revision`).
-   A server without the route answers `404` (`server_unsupported`).
+   A server without the route answers `404`, `405` or `501` (`server_unsupported`), a `403` is `not_allowed`, and a Silo server that only has the older v1 API is never asked (`v1_server`).
    A refusal is trusted for five minutes (thirty for a server without the route) and asked for again after the app returns from the background.
    The state becomes `starting` only once the document qualifies, so a server that keeps saying no writes one line to diagnostics, however often it is asked again.
 
@@ -203,7 +207,7 @@ It does send UDP probes to every address the server lists for itself, its LAN ad
 The engine starts in the background when a detail page opens or playback starts, so a first Play usually finds it ready.
 It stops when the app goes to the background with nothing playing, after ten minutes with no player open, on sign-out, when the account, profile, server or address in use changes, and when the switch is turned off.
 While something plays in the background or in picture in picture it keeps running.
-Enrolment is renewed at half of what is left of its lease, each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
+Enrolment is renewed at half of what is left of its lease, never sooner than thirty seconds or later than five minutes after the last answer, each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
 Turning the switch off withdraws the enrolment (`DELETE /api/v2/direct-connections/enrollment`) when this run enrolled the device for the account in use, and also when a node key for that account exists from an earlier run, since that enrolment may still be live.
 A device that never enrolled sends nothing.
 Sign-out sends no withdrawal of its own and never waits for one: its logout ends the login session, and Silo then withdraws every enrolment that session made or last renewed.
@@ -273,7 +277,7 @@ Leaving the path works like this:
   The engine itself fails a request on a dead path within about 3.5 seconds and allows thirty for response headers.
 
 Only the path and the engine add to the count.
-A capability read that answers `401` (these requests never renew the session, so the next intent asks again after an ordinary request has), no network, a `503` or `429` without `Retry-After`, a first enrolment answered `401`, a lease that lapsed while the server couldn't be reached and a start that couldn't reach the coordination service all wait and try again without counting: fifteen seconds after a `401`, the server's own `Retry-After` when it names one, and otherwise from thirty seconds doubling to five minutes.
+A capability read that answers `401` (these requests never renew the session, so the next intent asks again after an ordinary request has), no network, a `503` or `429` without `Retry-After`, a first enrolment answered `401`, a lease that lapsed while the server couldn't be reached and a start that couldn't reach the coordination service all wait and try again without counting: fifteen seconds after a `401`, the server's own `Retry-After` when it names one (kept between one second and a minute), and otherwise from thirty seconds doubling to five minutes.
 A coordination service that keeps failing (`coordination_failed`) costs an enrolment and an engine start each time it is tried, not one small read, so its wait keeps doubling past five minutes, to an hour.
 An engine that becomes ready clears this back-off.
 The same holds for an engine that started but never confirmed a path because its coordination failed afterwards.
