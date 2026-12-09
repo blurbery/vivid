@@ -87,7 +87,6 @@ struct LibraryCollectionDetailView: View {
             isLoading: isLoading,
             hasMore: hasMore,
             forcesThreeColumnsOnPhone: true,
-            onItemTap: open,
             onLoadMore: loadNextPage
         )
         #else
