@@ -101,7 +101,7 @@ extension SettingsView {
         if let strip = duoSideStrip {
             PhoneSavedProfilesScreen.AccountCards(layout: .strip, openEditor: openEditor)
                 .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
-                .padding(.top, strip.controlsTop + 44 + 14)
+                .padding(.top, strip.controlsTop + PhoneDuo.stripControlWidth + 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: strip.edge == .trailing ? .topTrailing : .topLeading)
                 .ignoresSafeArea()

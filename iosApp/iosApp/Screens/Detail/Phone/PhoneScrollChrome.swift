@@ -127,7 +127,7 @@ struct PhoneDetailTopChrome: View {
             .padding(.trailing, 18)
             .padding(.top, 9)
             if let corner = controlCorner, let leadingSystemName {
-                control(systemName: leadingSystemName, glassShown: glassShown)
+                control(systemName: leadingSystemName, glassShown: glassShown, size: PhoneDuo.stripControlWidth)
                     .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
                     .padding(.top, corner.top)
                     .frame(
@@ -171,9 +171,10 @@ struct PhoneDetailTopChrome: View {
             .padding(.top, 9)
     }
 
-    private func control(systemName: String, glassShown: Bool) -> some View {
-        let size = VividTheme.topBarIconHitSize
-        return Button(action: onLeadingTap) {
+    /// The close or back button. On the Duo, where it stands under the
+    /// status icons, it is the strip controls' 50-point circle.
+    private func control(systemName: String, glassShown: Bool, size: CGFloat = VividTheme.topBarIconHitSize) -> some View {
+        Button(action: onLeadingTap) {
             ZStack {
                 // The glass fades out as the bar fades in, and only then.
                 MobileScrollFade(scrollState: scrollState, curve: glassShown ? .controlGlass : nil) {
@@ -187,7 +188,7 @@ struct PhoneDetailTopChrome: View {
             .frame(width: size, height: size)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .plainOrDuoPressButtonStyle()
         .accessibilityLabel(leadingAccessibilityLabel ?? String(localized: "Back"))
     }
 }

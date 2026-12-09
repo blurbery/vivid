@@ -18,19 +18,29 @@ struct MobileGlassNavigationBar: View {
     let onSearch: () -> Void
     let onProfile: () -> Void
     let isVertical: Bool
+    /// The Duo's side strip: a vertical bar only as tall as its tabs, with
+    /// a round highlight on the selected one. Other vertical bars stretch
+    /// their tabs to fill the height they're given.
+    let isCompact: Bool
+
+    /// The compact bar's tab rows and its round highlight.
+    private static let compactRowHeight: CGFloat = 44
+    private static let compactHighlightSize: CGFloat = 36
 
     @AppStorage private var swapsUtilities: Bool
     @State private var currentProfile = CurrentProfileStore.shared
     @State private var accounts = TVSavedAccountStore.shared
 
     init(items: [Item], selectedID: String?, onSelect: @escaping (String) -> Void,
-         onSearch: @escaping () -> Void = {}, onProfile: @escaping () -> Void = {}, isVertical: Bool = false) {
+         onSearch: @escaping () -> Void = {}, onProfile: @escaping () -> Void = {}, isVertical: Bool = false,
+         isCompact: Bool = false) {
         self.items = items
         self.selectedID = selectedID
         self.onSelect = onSelect
         self.onSearch = onSearch
         self.onProfile = onProfile
         self.isVertical = isVertical
+        self.isCompact = isCompact
         _swapsUtilities = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.swapMenuUtilities"))
     }
 
@@ -43,9 +53,8 @@ struct MobileGlassNavigationBar: View {
             .buttonStyle(.plain)
             .padding(.vertical, 7)
             .frame(width: 50)
-            .vividGlass(in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1).allowsHitTesting(false))
-            .frame(maxHeight: 420)
+            .modifier(VerticalBarSurface(isCompact: isCompact))
+            .frame(maxHeight: isCompact ? nil : 420)
         } else {
             ViewThatFits(in: .horizontal) {
                 horizontalArrangement(spacing: 4)
@@ -83,11 +92,15 @@ struct MobileGlassNavigationBar: View {
             divider(width: 24, height: 1)
             VStack(spacing: spacing) {
                 ForEach(items) { item in
-                    itemButton(item, vertical: true)
-                        .frame(maxHeight: .infinity)
+                    if isCompact {
+                        compactItemButton(item)
+                    } else {
+                        itemButton(item, vertical: true)
+                            .frame(maxHeight: .infinity)
+                    }
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxHeight: isCompact ? nil : .infinity)
             .frame(width: 44)
             divider(width: 24, height: 1)
             trailingUtility
@@ -110,6 +123,25 @@ struct MobileGlassNavigationBar: View {
                 .frame(width: vertical ? 34 : nil, height: vertical ? nil : 34)
                 .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.7))
                 .background(isSelected ? Color.white : Color.clear, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// A row up to 44 points tall, shrinking if widgets leave the strip
+    /// short, with the selected tab in a circle.
+    private func compactItemButton(_ item: Item) -> some View {
+        let isSelected = item.id == selectedID
+        let icon = isSelected ? (item.selectedIcon ?? item.icon) : item.icon
+        let highlight = Self.compactHighlightSize
+        return Button { onSelect(item.id) } label: {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.7))
+                .frame(width: highlight, height: highlight)
+                .background(isSelected ? Color.white : Color.clear, in: Circle())
+                .frame(maxWidth: .infinity, maxHeight: Self.compactRowHeight)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(item.title)
@@ -146,6 +178,18 @@ struct MobileGlassNavigationBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Profile settings")
+    }
+}
+
+/// The vertical bar's surface: glass, with a rim except on the Duo's
+/// compact bar, which matches the rimless platter behind the status icons.
+private struct VerticalBarSurface: ViewModifier {
+    let isCompact: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .vividGlass(in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(isCompact ? 0 : 0.22), lineWidth: 1).allowsHitTesting(false))
     }
 }
 #endif

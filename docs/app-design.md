@@ -334,7 +334,7 @@ On the iPhone Duo, closing the player only re-checks the supported orientations,
 
 Next Up uses a top-right preview and bottom-left episode information and actions.
 On iPad and the iPhone Duo the preview grows with the screen, and half folded on the Duo the video keeps the top half, with the panel below the crease; see [iPhone Duo](#iphone-duo).
-Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, the same tinted glass capsule with its bright rim on iPhone and iPad) with the countdown beside it, followed by a round glass X that closes the player.
+Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, the same tinted glass capsule with its bright rim on iPhone and iPad, and the untinted platter glass without the rim on the iPhone Duo) with the countdown beside it, followed by a round glass X that closes the player.
 There are no Keep Watching or Back buttons: tapping the preview returns to the episode full screen, or closes the player when there is no playback left to return to (an autoplay failure can end it).
 The series logo (the movie's logo for a movie) takes the place of the name, falling back to the name as text when there's no logo or it hasn't loaded; on Apple TV an episode keeps its heading above the logo (Up Next, or Playing Next once the episode has ended) and its details below, while iPhone and iPad have no heading and show the episode line under the logo.
 A movie shows the logo alone.
@@ -615,11 +615,18 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Opening or closing Search or Settings follows the same rule on the Duo, so a page opened on the cover screen leaves the inner screen free to rotate after an unfold, and it comes up the way the device is held.
   Other iPhones still get a portrait request when one of these pages opens.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
-  The tab bar stands vertically in that strip, below the status icons and on their line; on the cover it ends where the page tabs begin.
+  The tab bar stands vertically in that strip on the status icons' line, only as tall as its tabs, with a round highlight on the selected tab.
+  It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
   Library, Search and Calendar move their page tabs to the bottom, keeping their portrait width; Library's row of libraries stays at the top.
+  There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
-- **X and back:** whenever the tab bar is hidden, a page's X or back button stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
+- **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass, untinted, the glass of the platter behind the camera and status icons, so it matches that platter over any artwork.
+  SwiftUI's glass looks clearer and darker beside it.
+  `vividGlass` and Vivid's glass button styles switch to it on the Duo.
+  The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off; the bottom tab bar the inner screen shows in portrait keeps its rim.
+  UIKit's glass can't react to a touch, so the X, back and Play buttons shrink and dim a little while they're held.
+- **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
   In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
   The field keeps that inset when widgets push the X further down.
@@ -628,7 +635,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
-  When widgets make it longer, the X and back buttons and the Settings avatar bar move down by the same amount, and so does the top of the tab bar, which gets shorter so its bottom stays put.
+  When widgets make it longer, the X and back buttons and the Settings avatar bar move down by the same amount.
+  The tab bar stays put until the band comes down to about its top, and then its tab rows get shorter so its bottom stays put.
   Builds without the iOS 27.1 SDK keep the usual positions.
 - **Grids:** Library-page, Search, Watchlist, Favourites and collection grids fit posters to the inner screen: six across in landscape and four in portrait.
   The cover keeps three.
