@@ -69,6 +69,10 @@ extension PlayerViewModel {
         #if os(tvOS)
         PlaybackTrialTrace.requestPlay()
         #endif
+        // Playback is the clearest intent to play there is. This only starts
+        // the engine in the background for a later title: this start goes out
+        // now, with whatever is ready.
+        SiloDirectConnection.shared.playerOpened(ObjectIdentifier(self))
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerOpened()
         if refreshHomeAfterPlaybackWrite == nil {
@@ -957,12 +961,20 @@ extension PlayerViewModel {
     /// current server with the account's credentials, plus the profile
     /// headers on Silo's v2 API (refused when the signed-in account belongs to
     /// another server). A download's `file://` URL passes straight through.
+    ///
+    /// With `directGateway`, for a Silo plan on the direct path, the same
+    /// plan URL and headers are resolved against the engine's loopback
+    /// gateway instead of the server address, which also drops the saved
+    /// address's path as the direct path requires. Nil when that gateway is
+    /// no longer the running engine's, which the caller treats as a failed
+    /// load and so as a replan onto the regular path.
     func makeStreamRequest(
         session: PlaybackSessionResponse,
         additionalHeaders: [String: String] = [:],
         requiresHeaderAuthenticatedMedia: Bool = false,
         allowsAuthorizedMediaOrigins: Bool = false,
-        nativeApiMajor: Int? = nil
+        nativeApiMajor: Int? = nil,
+        directGateway: SiloDirectGateway? = nil
     ) async -> StreamRequest? {
         if MediaServerProvider.active == .jellyfin, !session.streamUrl.hasPrefix("file://") {
             return await sessionBridge.jellyfinStreamRequest(sessionID: session.sessionId)
@@ -981,6 +993,16 @@ extension PlayerViewModel {
             headers["X-Profile-Id"] = auth?.profileId
             headers["X-Profile-Token"] = auth?.profileToken
         }
+        if let directGateway {
+            return Self.directStreamRequest(
+                rawURL: session.streamUrl,
+                gateway: directGateway,
+                isLive: SiloDirectConnection.shared.isLive(directGateway),
+                headers: headers,
+                accessToken: auth?.accessToken,
+                nativeApiMajor: nativeApiMajor
+            )
+        }
         return StreamRequest.resolve(
             rawURL: session.streamUrl,
             serverURL: serverUrl,
@@ -991,6 +1013,33 @@ extension PlayerViewModel {
             // another one is refused rather than trusted.
             authorizedMediaOriginSessionId: allowsAuthorizedMediaOrigins ? session.sessionId : nil,
             nativeApiMajor: nativeApiMajor
+        )
+    }
+
+    /// A direct plan's stream through the gateway: the plan's relative
+    /// native v2 URL under `http://127.0.0.1:<port>/<secret>`, with the same
+    /// headers the server address would get. Its `serverUrl` is the gateway
+    /// base, so the plan's subtitle files and font bundles resolve under it
+    /// too. Nil for a gateway that has stopped, a plan that isn't native v2,
+    /// or anything but a relative `/api/v2/` media path: a proxy's absolute
+    /// URL is never sent through the gateway.
+    static func directStreamRequest(
+        rawURL: String,
+        gateway: SiloDirectGateway,
+        isLive: Bool,
+        headers: [String: String],
+        accessToken: String?,
+        nativeApiMajor: Int?
+    ) -> StreamRequest? {
+        guard isLive, nativeApiMajor == 2 else { return nil }
+        return StreamRequest.resolve(
+            rawURL: rawURL,
+            serverURL: gateway.baseURL,
+            additionalHeaders: headers,
+            accessToken: accessToken,
+            requiresHeaderAuthenticatedMedia: true,
+            authorizedMediaOriginSessionId: nil,
+            nativeApiMajor: 2
         )
     }
 
@@ -1005,7 +1054,8 @@ extension PlayerViewModel {
                 PlaybackProtocolV3.headerAuthenticatedMediaFeature
             ) == true,
             allowsAuthorizedMediaOrigins: protocolV3?.negotiatedAuthorizedMediaOrigins == true,
-            nativeApiMajor: protocolV3?.plan.nativeApiMajor
+            nativeApiMajor: protocolV3?.plan.nativeApiMajor,
+            directGateway: protocolV3?.directGateway
         )
     }
 

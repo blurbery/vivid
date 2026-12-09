@@ -9,6 +9,11 @@ name: Player code checks
 #   the previous third-party player bridge or engine package.
 # - check-engine-package-pin.py fails unless both platform specs and every
 #   tracked Package.resolved pin blurbery/lucid-engine at the same commit.
+# - check-silo-direct.sh, without a built app, fails if a project spec links
+#   or auto-embeds the Silo direct-connection engine, if anything but its
+#   loader opens it, or if code that must never use the direct path (downloads,
+#   Emby, Jellyfin, the AirPlay receiver, the subtitle probe, the extensions)
+#   mentions it. Player regression runs it again on each app it builds.
 on:
   pull_request:
   push:
@@ -34,3 +39,5 @@ jobs:
         run: python3 scripts/ci/check-no-previous-player-code.py
       - name: Verify the Lucid Engine package pin
         run: python3 scripts/ci/check-engine-package-pin.py
+      - name: Check the boundaries of Silo direct connections
+        run: scripts/ci/check-silo-direct.sh

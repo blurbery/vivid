@@ -233,6 +233,7 @@ The media server still owns the saved watch state and determines when Continue W
   Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+TrackSelection` and `+NextUp`.
 
 Silo uses its existing playback protocol.
+A Silo server that offers direct connections is played over them when the address in use allows it, with Settings → Playback → Direct Connections as the one switch, on by default; see [Silo direct connections](../cores/silo.md#direct-connections) and the [direct path in the player](architecture.md#silo-direct-path).
 The [Emby core](../cores/emby.md) and [Jellyfin core](../cores/jellyfin.md) each map their own authentication, PlaybackInfo and session reports into Vivid’s shared player on mobile and Apple TV.
 Jellyfin does not use Emby’s adapter or Silo Protocol V3.
 The media engine and shared controls retain their existing behaviour; provider-specific features and verification limits are listed in each core guide.

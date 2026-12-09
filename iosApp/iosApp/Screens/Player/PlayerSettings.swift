@@ -473,6 +473,7 @@ final class PlayerSettings {
         themeMusicEnabled = true
         themeMusicVolumePercent = Self.defaultThemeMusicVolumePercent
         subtitleMatchesSystemAppearance = false
+        SiloDirectFeature.reset()
         writeResetValues(scopeID: Self.currentScopeIdentifier)
         loadSavedSettings()
         preferredSubtitleLanguage = PlaybackPrefSentinel.none

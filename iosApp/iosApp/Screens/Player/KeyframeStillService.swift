@@ -206,7 +206,9 @@ final class KeyframeStillService {
         sourceURL = spec.sourceURL
         timeline = spec.timeline
         isLocalFile = spec.sourceURL.isFileURL
-        isLocalNetwork = Self.isLocalHost(spec.sourceURL.host)
+        // Silo's direct path is read through a loopback gateway: a local
+        // address in front of a remote server, which keeps the remote budget.
+        isLocalNetwork = !spec.usesDirectTransport && Self.isLocalHost(spec.sourceURL.host)
         carryKey = Self.carryKey(for: spec.sourceURL)
         if let carried, carried.key == carryKey {
             spend = carried.spend

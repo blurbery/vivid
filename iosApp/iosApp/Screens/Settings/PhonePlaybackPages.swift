@@ -81,6 +81,13 @@ extension SettingsView {
                     .foregroundStyle(Color.vividSecondaryText)
                 Toggle("Background Playback", isOn: live(\.backgroundPlaybackEnabled, model.setBackgroundPlaybackEnabled))
                     .foregroundStyle(Color.vividOnSurface)
+                if model.offersDirectConnections {
+                    Toggle(isOn: live(\.directConnectionsEnabled, model.setDirectConnectionsEnabled)) {
+                        described("Direct Connections",
+                                  "Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection.")
+                    }
+                    .foregroundStyle(Color.vividOnSurface)
+                }
             } header: { PhoneSettingsSectionHeader("Streaming") }
         }
 

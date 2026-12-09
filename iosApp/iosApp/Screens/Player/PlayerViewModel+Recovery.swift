@@ -99,7 +99,8 @@ extension PlayerViewModel {
                   additionalHeaders: prepared.plan.stream.headers,
                   requiresHeaderAuthenticatedMedia: true,
                   allowsAuthorizedMediaOrigins: prepared.negotiatedAuthorizedMediaOrigins,
-                  nativeApiMajor: prepared.plan.nativeApiMajor
+                  nativeApiMajor: prepared.plan.nativeApiMajor,
+                  directGateway: prepared.directGateway
               ) else { return }
 
         // Both waits above can outlast a replan or a new load, so everything
@@ -501,7 +502,8 @@ extension PlayerViewModel {
             additionalHeaders: prepared.plan.stream.headers,
             requiresHeaderAuthenticatedMedia: true,
             allowsAuthorizedMediaOrigins: prepared.negotiatedAuthorizedMediaOrigins,
-            nativeApiMajor: prepared.plan.nativeApiMajor
+            nativeApiMajor: prepared.plan.nativeApiMajor,
+            directGateway: prepared.directGateway
         )
     }
 

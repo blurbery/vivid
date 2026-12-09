@@ -47,11 +47,35 @@ actor PlaybackSessionBridge {
         /// The plan the server kept for an API-origin retry, until its first
         /// frame shows the API origin plays what the proxy didn't.
         var apiOriginRetryPlanKey: String?
+        /// Where this attempt stands with Silo's direct path.
+        var direct: DirectUse = .notAsked
+        /// Failures on a direct plan that nothing tied to the path, since a
+        /// direct plan last reached its first frame. The first stays on the
+        /// direct path; a second in a row leaves it.
+        var directUnprovenFailures = 0
 
         /// Enough to tell whether a replan that suspended has since been
         /// overtaken by a newer load or a stop.
         var stamp: AttemptStamp {
             AttemptStamp(playback: playbackAttemptId, plan: planAttemptId, key: planAttemptKey)
+        }
+    }
+
+    /// One attempt's use of Silo's direct path. A title only ever moves one
+    /// way: from the direct path to the regular one.
+    enum DirectUse: Equatable {
+        /// The start found no ready gateway, or this bridge may not ask. The
+        /// attempt never asks.
+        case notAsked
+        /// The current plan plays through this gateway.
+        case playing(SiloDirectGateway)
+        /// The title left the direct path, or the server declined it. It
+        /// isn't asked for again in this attempt.
+        case left
+
+        var gateway: SiloDirectGateway? {
+            if case .playing(let gateway) = self { return gateway }
+            return nil
         }
     }
 
@@ -121,6 +145,17 @@ actor PlaybackSessionBridge {
         category: "Playback"
     )
     private let logger = PlaybackSessionBridge.playbackLog
+
+    /// Whether this bridge's Silo starts may ask for the direct path. Only
+    /// the player's own bridge does: the embedded-subtitle probe, and any
+    /// other bridge made for a side task, always plays the regular path.
+    nonisolated let allowsDirectTransport: Bool
+    private let directConnection: SiloDirectConnection
+
+    init(allowsDirectTransport: Bool = false, directConnection: SiloDirectConnection = .shared) {
+        self.allowsDirectTransport = allowsDirectTransport
+        self.directConnection = directConnection
+    }
 
     private var sessionId: String?
     private var currentSession: PlaybackSessionResponse?
@@ -652,6 +687,15 @@ actor PlaybackSessionBridge {
         let clientFeatures = ApplePlaybackV3Capabilities.startFeatures(authorizedMediaOrigins: asksForMediaOrigins)
         #endif
         cmpLog("[CMP-OUTPUT] phase=start \(snapshot.outputDiagnosticsLogFields)")
+        // Settled once, before the request is built, so the network retry
+        // below repeats the same body. An AirPlay receiver fetches its own
+        // stream and can't reach this device's gateway, so it never asks.
+        let mayAsk = Self.mayAskForDirectPath(
+            bridgeAllows: allowsDirectTransport,
+            isAirPlayReceiver: receiverServerURL != nil,
+            provider: MediaServerProvider.active
+        )
+        let directGateway = mayAsk ? await readyDirectGateway(profileId: profileId) : nil
         let playbackAttemptId = "apple:\(UUID().uuidString.lowercased())"
         let fileId = version.fileId
         let audio = audioIndex.flatMap { $0 < 0 ? nil : $0 }
@@ -675,7 +719,8 @@ actor PlaybackSessionBridge {
             bandwidthEstimateKbps: nil,
             bandwidthCapKbps: bandwidthCapKbps,
             clientCapabilities: snapshot.capabilities,
-            clientPlaybackContext: snapshot.context
+            clientPlaybackContext: snapshot.context,
+            mediaTransport: Self.requestedMediaTransport(direct: directGateway != nil)
         )
 
         logger.info("Starting protocol V3 attempt=\(playbackAttemptId, privacy: .public) fileId=\(fileId, privacy: .public)")
@@ -784,6 +829,10 @@ actor PlaybackSessionBridge {
 
         // The server owns plan keys; the client only repeats them back.
         let key = plan.planAttemptKey
+        let directUse = Self.directUse(asked: directGateway, plan: storedPlan, current: .notAsked)
+        if receiverServerURL == nil, allowsDirectTransport {
+            SiloDirectDiagnostics.shared.playbackStarted(requested: directGateway != nil, plan: plan.mediaTransport)
+        }
         let attempt = SiloAttempt(
             playbackAttemptId: playbackAttemptId,
             planAttemptId: Self.newPlanAttemptId(),
@@ -800,7 +849,8 @@ actor PlaybackSessionBridge {
             // API, and are checked that way.
             negotiatedAuthorizedMediaOrigins: asksForMediaOrigins
                 && response.serverFeatures.contains(PlaybackProtocolV3.authorizedMediaOriginsFeature),
-            plan: storedPlan
+            plan: storedPlan,
+            direct: directUse
         )
         let session = ApplePlaybackV3PlanAdapter.playbackSession(
             plan: storedPlan,
@@ -838,9 +888,53 @@ actor PlaybackSessionBridge {
         guard var attempt = activeProtocolV3, let liveSessionId = sessionId else { return nil }
         // Settled only now, because the operation depends on what the server
         // advertised for this attempt.
-        let operation = operation
+        var operation = operation
             ?? Self.replanOperation(forClassification: classification, serverFeatures: attempt.serverFeatures)
+        var classification = classification
+        var message = message
         let stamp = attempt.stamp
+        // A plan on Silo's direct path. What a failure of it does depends on
+        // what failed (see `directReplanDecision`): a failure of the path
+        // leaves the path, and a failure of the media or the device takes the
+        // ordinary ladder, still on the direct path. An intent (a track,
+        // quality or output change) and a seek re-anchor keep the path while
+        // the gateway that carries it is still up, because Silo reads each
+        // replan's own field.
+        let directGateway = attempt.direct.gateway
+        let isSeek = operation == PlaybackProtocolV3.ReplanOperation.seekReanchor
+        // A seek stays on the session's path as far as Silo is concerned, so
+        // it only needs the engine still up. Anything planned afresh asks
+        // again only while the path is confirmed right now.
+        let gatewayIsUsable = directGateway.map { gateway in
+            isSeek ? directConnection.isLive(gateway) : directConnection.canContinue(on: gateway)
+        } ?? false
+        let failureClass = Self.directFailureClass(classification: classification, message: message)
+        // Only a failure nothing classifies needs the engine's word on its
+        // path, and only then is the engine asked.
+        var evidence: SiloDirectPathEvidence?
+        if let directGateway, failureClass == .unknown,
+           Self.isFailureReplan(operation: operation, classification: classification) {
+            evidence = await directConnection.pathEvidence(for: directGateway)
+            guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
+        }
+        let directDecision = Self.directReplanDecision(
+            currentPlanIsDirect: directGateway != nil,
+            operation: operation,
+            classification: classification,
+            gatewayIsUsable: gatewayIsUsable,
+            failureClass: failureClass,
+            evidence: evidence,
+            unprovenFailures: attempt.directUnprovenFailures
+        )
+        if directDecision == .leaveInsteadOfReanchor {
+            // The gateway went away under a plan Silo would keep on the
+            // direct path through a re-anchor. Ask for the same position as
+            // a path failure instead, which moves it to the regular path.
+            operation = PlaybackProtocolV3.ReplanOperation.failureRecovery
+            classification = Self.directPathUnavailableClassification
+            message = "The direct connection was no longer available."
+        }
+        let leavesDirect = directDecision.leavesDirect
         // A plan that failed on a proxy origin may be sound while the proxy
         // isn't (unreachable from this device, or a URL Vivid won't use).
         // Silo answers `sourceRefused` on such a plan with the same plan
@@ -856,9 +950,12 @@ actor PlaybackSessionBridge {
                 classification: classification,
                 alreadyRetried: attempt.proxyOriginRetriedPlanKeys.contains(attempt.planAttemptKey)
             )
+        // Leaving the direct path asks for the same plan too, so both are a
+        // same-plan retry as far as the ladder goes.
+        let retriesSamePlan = retriesOnAPIOrigin || leavesDirect
         // The same-plan retry costs no attempt, so the limit doesn't stop it;
         // an answer with another plan is held to the limit below.
-        if attempt.attemptCount >= Self.planAttemptLimit, !retriesOnAPIOrigin {
+        if attempt.attemptCount >= Self.planAttemptLimit, !retriesSamePlan {
             throw await endReplan(
                 attempt,
                 sessionId: liveSessionId,
@@ -892,7 +989,7 @@ actor PlaybackSessionBridge {
             current: failedKey,
             isSeekReanchor: isSeekReanchor,
             restartsLadder: restartsLadder,
-            retriesOnAPIOrigin: retriesOnAPIOrigin
+            retriesOnAPIOrigin: retriesSamePlan
         )
         if restartsLadder {
             // A new intent starts a new ladder, and its proxy plans get their
@@ -988,8 +1085,29 @@ actor PlaybackSessionBridge {
             // change to fold into the server's next attempt key.
             localMutations: [],
             clientCapabilities: attempt.snapshot.capabilities,
-            clientPlaybackContext: attempt.snapshot.context
+            clientPlaybackContext: attempt.snapshot.context,
+            mediaTransport: Self.requestedMediaTransport(direct: directDecision.asksForDirect)
         )
+        if leavesDirect, let directGateway {
+            // Recorded before the request, so the title never asks for the
+            // direct path again even if this replan is interrupted.
+            activeProtocolV3?.direct = .left
+            attempt.direct = .left
+            if directDecision == .leave(countsAgainstPath: true) || directDecision == .leaveInsteadOfReanchor {
+                // The path failed: the engine stops rather than serve it
+                // again, and the failure counts.
+                let reason = Self.directFailureReason(classification: classification)
+                SiloDirectDiagnostics.shared.playbackLeftDirect(reason: reason, classification: classification)
+                directConnection.noteDirectFailure(directGateway, reason: reason)
+            } else {
+                // Nothing says the path failed. The title moves to the
+                // regular path and the engine is left alone.
+                SiloDirectDiagnostics.shared.playbackLeftDirect(reason: .leftAfterFailure, classification: classification)
+            }
+        } else if directDecision == .keepAfterFailure, failureClass == .unknown {
+            activeProtocolV3?.directUnprovenFailures += 1
+            attempt.directUnprovenFailures += 1
+        }
         let response = try await VividAPI.shared.replanPlaybackV3(sessionId: liveSessionId, request: request)
         let decision = response.validatedForApple()
         guard isStillCurrent(stamp, sessionId: liveSessionId) else {
@@ -1095,7 +1213,7 @@ actor PlaybackSessionBridge {
                 attempt.apiOriginRetryPlanKey = nil
             }
         } else {
-            if retriesOnAPIOrigin, nextKey != failedKey, attempt.attemptCount >= Self.planAttemptLimit {
+            if retriesSamePlan, nextKey != failedKey, attempt.attemptCount >= Self.planAttemptLimit {
                 // Only the same plan was free; another one is a new rung.
                 throw await endReplan(
                     attempt,
@@ -1112,18 +1230,35 @@ actor PlaybackSessionBridge {
                 nextKey: nextKey,
                 attemptCount: attempt.attemptCount,
                 restartsLadder: restartsLadder,
-                retriesOnAPIOrigin: retriesOnAPIOrigin
+                retriesOnAPIOrigin: retriesSamePlan
             )
             attempt.planAttemptId = Self.newPlanAttemptId()
             attempt.planAttemptKey = nextKey
             attempt.triedPlanKeys = ladder.tried
             attempt.attemptCount = ladder.attemptCount
-            attempt.apiOriginRetryPlanKey = ladder.keptPlanOnRetry && !Self.isAbsoluteHTTPStreamURL(nextPlan.stream.url)
+            // Only a proxy plan that came back through the API origin says
+            // anything about the proxy; a plan that left the direct path
+            // doesn't.
+            attempt.apiOriginRetryPlanKey = retriesOnAPIOrigin && ladder.keptPlanOnRetry
+                && !Self.isAbsoluteHTTPStreamURL(nextPlan.stream.url)
                 ? nextKey
                 : nil
         }
         attempt.serverFeatures = response.serverFeatures
         attempt.plan = nextPlan
+        let previousDirect = attempt.direct
+        attempt.direct = Self.directUse(
+            asked: directDecision.asksForDirect ? directGateway : nil, plan: nextPlan, current: previousDirect)
+        if previousDirect.gateway != nil {
+            if attempt.direct.gateway != nil {
+                SiloDirectDiagnostics.shared.playbackStayedDirect()
+            } else {
+                // Silo answered regular to a replan that asked to stay, or
+                // the gateway was gone for an intent.
+                SiloDirectDiagnostics.shared.playbackLeftDirect(
+                    reason: directDecision.asksForDirect ? .notReady : .engineStopped, classification: classification)
+            }
+        }
         attempt.clientQualityId = clientQualityId
         attempt.qualityIsServerOwned = serverOwnsQuality
         attempt.bandwidthCapKbps = bandwidthCap
@@ -1399,6 +1534,12 @@ actor PlaybackSessionBridge {
             // `PlaybackV3CapabilityGate.noteProxyOriginFailed`).
             activeProtocolV3?.apiOriginRetryPlanKey = nil
             await PlaybackV3CapabilityGate.shared.noteProxyOriginFailed()
+        }
+        if let gateway = attempt.direct.gateway {
+            // A direct plan that plays is the path working: the connection
+            // clears its earlier failures once this has lasted a while.
+            activeProtocolV3?.directUnprovenFailures = 0
+            directConnection.noteDirectSuccess(gateway)
         }
         let diagnostics = milliseconds.map { ["first_frame_ms": String(max(0, $0))] } ?? [:]
         await emitProtocolV3Event(
@@ -2289,6 +2430,195 @@ extension PlaybackSessionBridge {
         )
     }
 
+    // MARK: - Silo direct path
+
+    /// The replan classification sent when a re-anchor of a direct plan finds
+    /// its gateway gone.
+    static let directPathUnavailableClassification = "direct_path_unavailable"
+
+    /// The gateway a start may ask for the direct path with, or nil. It
+    /// never waits: with no engine ready this returns after reading two
+    /// flags, and the start goes out exactly as it always has.
+    private func readyDirectGateway(profileId: String) async -> SiloDirectGateway? {
+        guard directConnection.hasReadyGateway,
+              let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.accessToken != nil,
+              auth.profileId == profileId else { return nil }
+        return directConnection.readyGateway(
+            for: SiloDirectContext(identity: auth.account, profileId: profileId, route: auth.account.serverURL))
+    }
+
+    /// Whether a start may ask for the direct path at all: only the player's
+    /// own bridge, only on Silo, and never for an AirPlay receiver, which
+    /// fetches its stream itself and can't reach this device's gateway.
+    static func mayAskForDirectPath(bridgeAllows: Bool, isAirPlayReceiver: Bool, provider: MediaServerProvider) -> Bool {
+        bridgeAllows && !isAirPlayReceiver && provider == .silo
+    }
+
+    /// `direct` or nothing. Regular is never written, so a request that
+    /// doesn't ask for the direct path has no `media_transport` key at all.
+    static func requestedMediaTransport(direct: Bool) -> String? {
+        direct ? PlaybackProtocolV3.MediaTransport.direct : nil
+    }
+
+    /// Whether a plan is played through the gateway: only when this request
+    /// asked for the direct path, Silo's plan says `direct`, and its stream
+    /// is an API-relative native v2 URL, the one shape the gateway carries. A
+    /// server that answered `direct` unasked is played as regular.
+    static func directUse(asked gateway: SiloDirectGateway?, plan: PlaybackV3Plan, current: DirectUse) -> DirectUse {
+        if let gateway, plan.mediaTransport == PlaybackProtocolV3.MediaTransport.direct,
+           plan.nativeApiMajor == 2, !isAbsoluteHTTPStreamURL(plan.stream.url) {
+            return .playing(gateway)
+        }
+        // Asked and declined, or on the direct path until now: either way
+        // this title stays on the regular path from here.
+        if gateway != nil || current != .notAsked { return .left }
+        return .notAsked
+    }
+
+    /// What a failure on a direct plan is a failure of, as far as its
+    /// classification and message can say.
+    enum DirectFailureClass: Equatable {
+        /// The media or the device: a decoder, a subtitle, the audio route,
+        /// the sign-in. Another path wouldn't change it.
+        case media
+        /// The transport: the source refused or dropped the connection, the
+        /// stream ended early, or the direct path stalled.
+        case transport
+        /// Lucid reports most failures as one generic kind, which could be
+        /// either. The engine's own view of its path decides.
+        case unknown
+    }
+
+    /// Classifications that name a transport failure outright.
+    static let directTransportFailureClassifications: Set<String> = [
+        directStallClassification,
+        directPathUnavailableClassification,
+        PlaybackErrorKind.sourceRefused.rawValue,
+        PlaybackErrorKind.vodSourceFailed.rawValue,
+        "network_degraded",
+        "source_unavailable",
+    ]
+
+    /// Messages that name one: the stream ending before it should.
+    static let directTransportFailureMessages: Set<String> = [
+        "The media stream ended before playback completion could be confirmed.",
+        "The media stream ended before playback started.",
+    ]
+
+    static func directFailureClass(classification: String, message: String) -> DirectFailureClass {
+        if proxyIndependentFailureClassifications.contains(classification) { return .media }
+        if directTransportFailureClassifications.contains(classification)
+            || directTransportFailureMessages.contains(message) { return .transport }
+        return .unknown
+    }
+
+    /// Whether a replan reports a failure, rather than an intent or a seek.
+    static func isFailureReplan(operation: String, classification: String) -> Bool {
+        operation == PlaybackProtocolV3.ReplanOperation.failureRecovery && classification != "output_route_changed"
+    }
+
+    enum DirectReplanDecision: Equatable {
+        /// The plan isn't on the direct path: send no transport.
+        case regular
+        /// An intent or a seek: send `direct` again.
+        case keep
+        /// A failure that isn't the path's: send `direct` again and take the
+        /// ordinary ladder (the failed plan is excluded and an attempt is
+        /// spent), exactly as on the regular path.
+        case keepAfterFailure
+        /// Send no transport, as a same-plan retry: Silo keeps the plan that
+        /// was playing eligible whenever a replan leaves the direct path.
+        /// `countsAgainstPath` says whether the path itself failed, which
+        /// stops the engine and counts towards its pause.
+        case leave(countsAgainstPath: Bool)
+        /// A seek re-anchor with no usable gateway, sent as a failure at the
+        /// same position instead.
+        case leaveInsteadOfReanchor
+        /// An intent with no usable gateway: send no transport and let the
+        /// intent's own plan come back regular.
+        case dropForIntent
+
+        var asksForDirect: Bool { self == .keep || self == .keepAfterFailure }
+
+        var leavesDirect: Bool {
+            if case .leave = self { return true }
+            return self == .leaveInsteadOfReanchor
+        }
+    }
+
+    /// What a replan of the current plan does about the direct path.
+    ///
+    /// The rule for a failure follows from how Silo plans a replan
+    /// (`media_transport` is read from each replan, and a replan that leaves
+    /// the direct path is a path recovery that keeps the failed plan
+    /// eligible):
+    ///
+    /// - A media or device failure repeats `direct`. Silo then treats it as
+    ///   the recipe failure it is and moves down the ladder, so the title
+    ///   never loops on the plan that just failed, and the engine is neither
+    ///   stopped nor counted against. Sending it regular instead would get
+    ///   the same failing plan back once more. Only if the gateway can't be
+    ///   used does it leave, without counting.
+    /// - A transport failure leaves the path and counts against it.
+    /// - A failure Lucid couldn't classify goes by the engine: no path, or a
+    ///   new engine error, leaves and counts. With a healthy path it is
+    ///   taken as a media failure once; a second in a row with no first
+    ///   frame between leaves, so a path that looks healthy and isn't can't
+    ///   burn the ladder, but it doesn't count while the engine still
+    ///   reports the path healthy.
+    static func directReplanDecision(
+        currentPlanIsDirect: Bool,
+        operation: String,
+        classification: String,
+        gatewayIsUsable: Bool,
+        failureClass: DirectFailureClass = .unknown,
+        evidence: SiloDirectPathEvidence? = nil,
+        unprovenFailures: Int = 0
+    ) -> DirectReplanDecision {
+        guard currentPlanIsDirect else { return .regular }
+        if operation == PlaybackProtocolV3.ReplanOperation.seekReanchor {
+            return gatewayIsUsable ? .keep : .leaveInsteadOfReanchor
+        }
+        guard isFailureReplan(operation: operation, classification: classification) else {
+            return gatewayIsUsable ? .keep : .dropForIntent
+        }
+        switch failureClass {
+        case .media:
+            return gatewayIsUsable ? .keepAfterFailure : .leave(countsAgainstPath: false)
+        case .transport:
+            return .leave(countsAgainstPath: true)
+        case .unknown:
+            switch evidence {
+            case .healthy? where gatewayIsUsable && unprovenFailures == 0:
+                return .keepAfterFailure
+            case .gone?:
+                // The engine has already stopped: there is nothing to count.
+                return .leave(countsAgainstPath: false)
+            case .healthy?:
+                // A second failure in a row, or a gateway that can't be asked
+                // for again, with a path the engine still calls healthy. The
+                // title leaves so it can't burn the ladder, but nothing says
+                // the path failed, so the engine keeps running and nothing
+                // is counted.
+                return .leave(countsAgainstPath: false)
+            default:
+                return .leave(countsAgainstPath: true)
+            }
+        }
+    }
+
+    /// The reason recorded when a failure takes a title off the direct path.
+    static func directFailureReason(classification: String) -> SiloDirectReason {
+        switch classification {
+        case directPathUnavailableClassification: .engineStopped
+        case directStallClassification: .stalled
+        default: .playbackFailed
+        }
+    }
+
+    /// Sent by the player when a direct plan buffers for too long.
+    static let directStallClassification = "direct_path_stalled"
+
     /// The session a start or replan decision allocated, if any. A terminal
     /// answer allocates nothing; both a playable and an incompatible plan
     /// can come with a live session that needs retiring.
@@ -2342,6 +2672,8 @@ extension PlaybackSessionBridge {
     /// stays on the current plan, a new intent starts the ladder over, a
     /// failure rules out every key tried so far, and an API-origin retry
     /// leaves the failed key out so the server can serve that same plan.
+    /// Leaving Silo's direct path is the same kind of same-plan retry and
+    /// is passed as `retriesOnAPIOrigin` too.
     static func excludedPlanKeys(
         tried: [String],
         current: String,
@@ -2570,7 +2902,8 @@ extension PlaybackSessionBridge {
             outputContextId: attempt.snapshot.outputContextId,
             serverFeatures: attempt.serverFeatures,
             negotiatedAuthorizedMediaOrigins: attempt.negotiatedAuthorizedMediaOrigins,
-            plan: attempt.plan
+            plan: attempt.plan,
+            directGateway: attempt.direct.gateway
         )
         return PreparedPlayback(
             watchDetail: detail,

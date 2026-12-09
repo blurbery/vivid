@@ -182,6 +182,11 @@ class ItemDetailViewModel {
     /// catalogue item. Errors land in `error`, and only while nothing is on
     /// screen.
     func loadDetail(contentId: String, preserveSeasonSelection: Bool = false, coalescesMetadataRequests: Bool = true) async {
+        // A detail page is where playback starts from, so Silo's direct
+        // connection warms up here and a first Play usually finds it ready.
+        // It never holds this page up, and does nothing unless the active
+        // server is Silo and may use the direct path.
+        SiloDirectConnection.shared.noteIntentToPlay()
         let pooled = coalescesMetadataRequests
         let resumeSeason = preserveSeasonSelection ? nil : initialResumeSeasonNumber
 

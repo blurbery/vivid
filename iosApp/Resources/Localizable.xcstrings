@@ -10677,7 +10677,7 @@
       }
     },
     "App privacy information · Updated 8 December 2026" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -10707,6 +10707,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 12 月 8 日"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 9 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 9. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 9 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 9 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月9日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 9 日"
           }
         }
       }
@@ -23527,6 +23562,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逝世于 %@"
+          }
+        }
+      }
+    },
+    "Direct Connections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direktverbindungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexiones directas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexions directes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接连接"
           }
         }
       }
@@ -45140,6 +45210,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放方式"
+          }
+        }
+      }
+    },
+    "Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über eine Direktverbindung wiedergeben, wenn dein Silo-Server es erlaubt. Deaktiviere dies, um immer die normale Verbindung zu verwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce mediante una conexión directa cuando tu servidor Silo lo permita. Desactívalo para usar siempre la conexión normal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire via une connexion directe lorsque votre serveur Silo l’autorise. Désactivez cette option pour toujours utiliser la connexion normale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siloサーバが許可している場合は、直接接続で再生します。常に通常の接続を使用するにはオフにします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你的 Silo 服务器允许时，通过直接连接播放。关闭后将始终使用普通连接。"
           }
         }
       }

@@ -975,6 +975,10 @@ extension HTTPClient {
         guard !identityTransitionWaiters.isEmpty else {
             activeIdentityTransitionLease = nil
             resumeRequestDispatchWaitersIfOpen()
+            // The account, profile or address may be another one now. Silo's
+            // direct connection belongs to the one it was started for; this
+            // costs one lock when no engine is running.
+            SiloDirectConnection.shared.identityTransitionEnded()
             return
         }
         let next = identityTransitionWaiters.removeFirst()
@@ -2090,11 +2094,51 @@ extension HTTPClient {
         body: Data? = nil,
         quietStatuses: Set<Int> = []
     ) async throws -> OptionalSiloV2Response? {
+        guard let sent = try await sendOptionalSiloV2(method: method, path: path, query: query, body: body) else {
+            return nil
+        }
+        try ensureSuccess(sent.data, sent.response, method: method, quietStatuses: quietStatuses)
+        return OptionalSiloV2Response(data: sent.data, serverURL: sent.serverURL)
+    }
+
+    /// `optionalSiloV2Request` for a caller that reads the answer itself:
+    /// any status comes back with its headers and body instead of throwing,
+    /// so `Retry-After`, an `ETag` and a problem code can be read. Nothing is
+    /// logged as an error here.
+    ///
+    /// `expected` pins the request to one account and viewing profile: when
+    /// the signed-in account or profile is no longer that one the request is
+    /// never sent and `HTTPError.requestIdentityChanged` is thrown, so work
+    /// started for one account can't be carried out as another.
+    func optionalSiloV2Exchange(
+        method: String,
+        path: String,
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        expected: (account: RefreshAccountIdentity, profileId: String)? = nil
+    ) async throws -> HTTPRawResponse? {
+        guard let sent = try await sendOptionalSiloV2(
+            method: method, path: path, query: [:], body: body, headers: headers, expected: expected
+        ) else { return nil }
+        return HTTPRawResponse(data: sent.data, statusCode: sent.response.statusCode, headers: sent.response.allHeaderFields)
+    }
+
+    private func sendOptionalSiloV2(
+        method: String,
+        path: String,
+        query: [String: String],
+        body: Data?,
+        headers: [String: String] = [:],
+        expected: (account: RefreshAccountIdentity, profileId: String)? = nil
+    ) async throws -> (data: Data, response: HTTPURLResponse, serverURL: String)? {
         guard path.hasPrefix("/api/v2/") else { throw HTTPError.invalidURL(path) }
         let dispatchRevision = try captureRequestDispatchRevision()
         guard let auth = await tokenStore.captureOrdinaryRequestAuth(), auth.accessToken != nil,
               MediaServerProvider.forServerID(auth.account.serverId) == .silo
         else { return nil }
+        if let expected, auth.account != expected.account || auth.profileId != expected.profileId {
+            throw HTTPError.requestIdentityChanged
+        }
         let serverURL = auth.account.serverURL
         // The same probe URL ordinary requests derive, so the cached answer
         // is shared. A probe that fails throws, so the caller can tell "no
@@ -2115,6 +2159,9 @@ extension HTTPClient {
                 request.httpBody = body
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
+            for (field, value) in headers {
+                request.setValue(value, forHTTPHeaderField: field)
+            }
             attachOrdinaryAuthHeaders(&request, auth: auth)
             return request
         }
@@ -2125,7 +2172,6 @@ extension HTTPClient {
            current.accessToken != nil, current.accessToken != auth.accessToken {
             (data, response) = try await perform(request: try signed(current), dispatchRevision: dispatchRevision, reportReachability: false)
         }
-        try ensureSuccess(data, response, method: method, quietStatuses: quietStatuses)
-        return OptionalSiloV2Response(data: data, serverURL: serverURL)
+        return (data, response, serverURL)
     }
 }

@@ -55,6 +55,13 @@ struct PlaybackSessionReport: Codable, Equatable {
         var externalScreen: Bool?
         var serverType: String?
         var playMethod: String?
+        /// Silo only: the direct connection's record when this was saved
+        /// (the switch, why it was or wasn't used, the engine's state and
+        /// counters, and whether this playback asked for and kept the direct
+        /// path). Tokens, numbers and scrubbed text only. Nil for Emby and
+        /// Jellyfin, in a build without the engine, and on a device that
+        /// has never touched the direct path.
+        var directConnection: [String: DiagnosticsJSONValue]?
     }
 
     struct Media: Codable, Equatable {

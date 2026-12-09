@@ -21,6 +21,13 @@ struct AppHealthContextSnapshot: Codable, Equatable {
     /// Memory left before the system's limit for the app, in MB.
     var memoryAvailableMB: Int?
     var memorySampledAt: Date?
+    /// The state of Silo's direct connection (`starting`, `ready`,
+    /// `cooling_down` and so on), once it has been anything but off. Optional
+    /// so markers saved before it existed still load.
+    var directConnection: String?
+    /// Whether the direct-connection engine's library has been loaded into
+    /// this process, which a crash or exit report needs to say.
+    var directEngineLoaded: Bool?
 
     var attributes: [String: DiagnosticsJSONValue] {
         var attributes: [String: DiagnosticsJSONValue] = [
@@ -35,6 +42,8 @@ struct AppHealthContextSnapshot: Codable, Equatable {
         if playerOpen, let playerOpenedAt, let memorySampledAt {
             attributes["playing_min"] = .int(max(0, Int(memorySampledAt.timeIntervalSince(playerOpenedAt) / 60)))
         }
+        if let directConnection { attributes["direct_connection"] = .string(directConnection) }
+        if directEngineLoaded == true { attributes["direct_engine_loaded"] = .bool(true) }
         if !deviceOnline { attributes["device_online"] = .bool(false) }
         if !serverReachable { attributes["server_reachable"] = .bool(false) }
         return attributes

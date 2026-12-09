@@ -1,0 +1,1 @@
+{"vdc": "1.0.0", "api": 1, "status_schema": 1, "protocol_revisions": ["1"], "shunpike": "v0.2.0", "quic_go": "v0.66.0-shunpike.1", "tailscale": "v1.106.1-shunpike.1", "go": "go1.27.4", "build": "test"}

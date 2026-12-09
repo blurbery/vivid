@@ -417,6 +417,8 @@ Secondary, at 60%, is for credit lines, cast roles, a Home card's second line an
 Tertiary, at 50%, is for facts: the genres, year and runtime on a heading line, a season's episode count and year, air dates, dividers and idle arrows.
 A synopsis is therefore always a clear step apart from the name above it and the facts beside it: an episode card's name, summary and air date are Strong, Body and Tertiary, and a season's synopsis and facts line are Body and Tertiary under its name, which is Primary as the current season.
 Intro & Credit Skipper remains a native toggle, and Episodes ends with the Hide Episode Spoilers toggle described in [Playback](playback/README.md).
+On a Silo server, in a build that carries the direct-connection engine, Streaming ends with a Direct Connections toggle under Background Playback, on by default, with a one-line description under its title like Volume Boost's; see [Silo direct connections](cores/silo.md#direct-connections).
+It is kept for the device rather than for a profile, and Reset Playback Settings turns it back on.
 An Audio section after Streaming holds Audio Language, the Volume Boost toggle, a Boost Level picker that is disabled while Volume Boost is off, and the Enhanced Dialogue toggle; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
 A Theme Music section between Audio and Episodes holds the Play Theme Music toggle and a Volume slider from 5% to 100% in 5% steps, built like the subtitle Background Opacity row and dimmed and disabled while Play Theme Music is off; see [Detail pages and validation](#detail-pages-and-validation).
 On iPhone and iPad, Audio Language, Boost Level and Show Next Up open their own pages in the Settings theme, like Quality, rather than a plain pushed list, and choosing an option returns to Playback as before; Apple TV keeps its native menus.
@@ -679,6 +681,7 @@ A refused autoplay or recovery load records no playback failure: it shows the Ne
 Vivid only accepts a code of at most 32 lowercase letters, digits and underscores that starts with a letter, which limits it to a short token; it checks the shape, not what the code says.
 A code named like a message-based reason (`timeout`, `not_found`, `auth`, `cancelled`, `decode`, `remux`, `network` or `playback_error`) is ignored, so a server can't trigger their special handling, such as `cancelled` never being reported.
 Other playback failures record a reason read from the error message, such as `timeout` or `decode`, or `playback_error` when none fits.
+On a Silo server where the direct connection has come up in any way, a playback failure also records `direct` (whether the failing attempt was on Silo's direct path) and the direct connection record described under [Silo direct connections](#silo-direct-connections).
 Likewise, cancelled or paused downloads, revoked downloads, an account or profile switch, a season with nothing left to download, connectivity, timeout and TLS failures (a background transfer can't tell whether the server was down), and other network failures while offline are not download failures, and at most 10 are recorded per launch.
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.
@@ -766,6 +769,38 @@ On iPhone and iPad, Other Options (Mail or the share sheet) attaches the same fi
 Sending a single group or report from its own page doesn't carry the note, and on Apple TV Show QR Code opens an email on the phone, where the tester can write instead.
 On iPhone and iPad the page also shows exactly what is sent and Other Options (Mail or the share sheet).
 On Apple TV it shows the summary and the problem minutes, with focus starting on Send.
+
+### Silo direct connections
+
+Everything Vivid does about a Silo server's [direct connections](cores/silo.md#direct-connections) is recorded, so a report can say why a title did or didn't use the direct path without anyone reproducing it.
+The record is kept in memory for the run of the app and appears in three places.
+
+- Every change of the connection's state or its reason, every enrolment answer and every engine start is an essential line in the recent-events trail (`network/SiloDirect`, with `outcome`, `error_code`, `status` and `duration_ms`), and each title's use of the direct path is a `playback/SiloDirect` line with its `reason`.
+  A failure is a warning, not an error, so a path that didn't come up never files an app error.
+  Repeated identical renewal failures are counted, not repeated, and a state that hasn't changed (the switch off, an address that can't use the direct path) writes nothing on a trip to the background and back.
+  A server that says no each time it is asked again writes its line once: the state moves to `starting` only after the server has said yes.
+- A playback failure report carries `direct` and the whole record as `direct_connection`.
+- The latest playback record carries the record as `setup.directConnection`, taken when the record is saved.
+
+Crash, freeze and unexpected-exit reports carry two context values instead, `direct_connection` (the state) and `direct_engine_loaded`, so a report says whether the engine's library was in the process.
+
+The record holds the switch (`row`), the state (`off`, `ineligible`, `starting`, `ready`, `cooling_down` or `disabled_for_run`) with its reason token, the failure count and pause, the capability document's head (`state`, `allowed`, `protocol_revision`, the API host's state, the HTTP status and its age), the enrolment (state, counts of enrolments, renewals and failures, the last HTTP status and problem code, the lease length and an eight-digit fingerprint of the node key), the engine, the last 24 state changes, the last 40 engine events, and for the latest playback whether it asked for the direct path, what the plan said, how many replans kept it, and why and how long after the start it fell back.
+The engine part holds whether the build carries it, whether it is loaded and how long loading took, its version (`vdc`, `api`, `status_schema`, the protocol revisions and what it is built from), a load failure's reason and the loader's scrubbed text, the times to a gateway and to a confirmed path, the engine's own state, path, error (code, name, scrubbed message and HTTP status), the `cause` of a missing path when the engine names one (the same members with the operation that failed) and every count it reports by dotted name (such as `gateway.gateway_421`, `gateway.path_lost`, `coordination.registration.failed` and `coordination.ticket_rejections`), the last failed start with its code and HTTP status, and the receive window granted.
+An engine event is one line: its sequence number, type, error name, HTTP status, operation, path, the class of the endpoint, times and byte counts, and the engine's text with URLs, addresses, ports and host names replaced.
+A failed start's own events, read from the engine's process ring, are kept with a `start` prefix.
+Before an engine is stopped its status and unread events are read once more, so the record of a failure holds the events and counts that explain it, including for a start that never got a path.
+A device where the direct path has never got as far as the server (the switch is off, or the address can't use it) records only `row`, `state` and `reason`.
+The state is `cooling_down` only while a pause lasts; once it has ended the state is `off` with the reason of the pause.
+An engine event that two reads return at once is recorded once.
+Reason tokens are fixed, such as `row_off`, `engine_open_failed`, `engine_symbol_missing`, `engine_api_mismatch`, `http_address`, `local_route`, `overlay_address`, `server_disabled`, `not_allowed`, `host_unavailable`, `unknown_revision`, `capability_failed`, `capability_changed`, `device_limit`, `session_expired`, `ticket_rejected`, `ticket_rejected_repeatedly`, `coordination_failed`, `gateway_closed`, `lease_expired`, `engine_failed`, `not_ready`, `start_interrupted`, `stalled`, `start_stalled`, `path_lost`, `left_after_failure` and `playback_failed`.
+
+Nothing in it identifies the server or the network.
+A ticket, a node key, the gateway's secret and port, and the bearer never enter it.
+An endpoint is reduced to its class (`public_ipv4`, `private_ipv4`, `cgnat_ipv4`, `ipv6`, `private_ipv6` or `loopback`) where it is read, so the address is never held.
+Engine text goes through the diagnostics redactor and then has keys, IPv4 and IPv6 addresses, host names, credentials and long hex or opaque runs replaced.
+A device that has never touched the direct path (every Emby and Jellyfin account, every account in a build without the engine, and a Silo one before its first check) has no record, and its reports are unchanged.
+A build without the engine writes no trail line and no context value either, so nothing about direct connections is recorded for any account until a build carries the engine.
+The relay accepts the record without change, because it sits inside sections the relay doesn't inspect.
 
 Debug builds accept `-healthHangTest` and `-healthCrashTest` to block the main thread or crash shortly after launch; launch without a debugger so the monitor is active.
 MetricKit payloads only arrive on devices, or through Xcode's Simulate MetricKit Payloads.

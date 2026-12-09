@@ -67,9 +67,16 @@ extension PlayerViewModel {
         lastVividAudioTrackSwitchFailure = nil
         committedProtocolV3LoadEpoch = nil
         pendingProtocolV3FirstFrameEpoch = nil
+        directStartWatchTask?.cancel()
+        directStartWatchTask = nil
+        if let gateway = prepared.protocolV3?.directGateway {
+            watchDirectStart(gateway: gateway, loadEpoch: loadEpoch)
+        }
         do {
             try await vividPlaybackController.finishLoad(loadEpoch)
         } catch {
+            directStartWatchTask?.cancel()
+            directStartWatchTask = nil
             let resolved = resolveAbandonedVividLoad(
                 error,
                 epoch: loadEpoch,
@@ -106,6 +113,8 @@ extension PlayerViewModel {
         // Startup finished on this epoch, so the decode route is settled and
         // deferred track picks may drive the engine.
         establishedVividLoadEpoch = loadEpoch
+        directStartWatchTask?.cancel()
+        directStartWatchTask = nil
         scrubPreviewProvider.activate(
             spec,
             sheets: scrubPreviewSheetSource(prepared: prepared, streamRequest: streamRequest),
@@ -182,7 +191,7 @@ extension PlayerViewModel {
         )
         let forwardBufferSegments = settings.bufferAhead.forwardBufferSegments
         if let v3 = prepared.protocolV3 {
-            return try VividLoadSpec(
+            var spec = try VividLoadSpec(
                 validating: v3.plan,
                 sessionID: prepared.session.sessionId,
                 matchContentEnabled: VividDisplayContext.matchContentEnabled,
@@ -206,6 +215,8 @@ extension PlayerViewModel {
                 forwardBufferSegments: forwardBufferSegments,
                 resumeSourcePosition: resumeSourcePosition
             )
+            spec.usesDirectTransport = v3.directGateway != nil
+            return spec
         }
         if streamRequest.url.isFileURL {
             return try VividLoadSpec(

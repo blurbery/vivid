@@ -61,6 +61,19 @@ policy_methods = '\n'.join(declaration(policy, marker) for marker in [
     'private static func authorizationHeader('
 ])
 
+# A plan on Silo's direct path is refreshed through its gateway, so the
+# headers are swapped on the URL the reader already has open. Revisions from
+# before direct connections don't pass one, so they skip these checks.
+direct_gateway_checks = r'''
+        let direct = Harness()
+        direct.vividPlaybackController.supportsUpdates = true
+        direct.activePreparedProtocolV3?.directGateway = 7
+        await direct.progress()
+        check(direct.directGateways == [7], "A direct plan refreshes headers through its gateway")
+        check(direct.vividPlaybackController.updateCalls == 1 && direct.reloadCalls == 0, "A direct plan updates in place too")
+        check(capable.directGateways.allSatisfy { $0 == nil }, "A regular plan never names a gateway")
+''' if 'directGateway' in method else ''
+
 swift = r'''
 import Foundation
 enum PlaybackProgressReportResult { case success, missingSession, transientFailure, deferred }
@@ -72,7 +85,10 @@ struct Options { var httpHeaders = ["Authorization": "Bearer old"] }
 struct Spec { var planID = "plan"; var sessionID = "session"; var options = Options() }
 struct Stream { var headers: [String: String] = [:] }
 struct Plan { var nativeApiMajor = 2; var planId = "plan"; var stream = Stream() }
-struct Prepared { var plan = Plan(); var serverFeatures: Set<String> = []; var negotiatedAuthorizedMediaOrigins = false }
+struct Prepared {
+    var plan = Plan(); var serverFeatures: Set<String> = []; var negotiatedAuthorizedMediaOrigins = false
+    var directGateway: Int? = nil
+}
 enum PlaybackProtocolV3 { static let headerAuthenticatedMediaFeature = "header-media" }
 struct Logger { func info(_ message: String) {} }
 @MainActor final class Controller {
@@ -107,9 +123,11 @@ struct Logger { func info(_ message: String) {} }
     var request: StreamRequest? = StreamRequest()
     var onResolve: (() -> Void)?
     var reloadCalls = 0
+    var directGateways: [Int?] = []
     func makeStreamRequest(session: Int, additionalHeaders: [String: String],
                            requiresHeaderAuthenticatedMedia: Bool, allowsAuthorizedMediaOrigins: Bool,
-                           nativeApiMajor: Int) async -> StreamRequest? {
+                           nativeApiMajor: Int, directGateway: Int? = nil) async -> StreamRequest? {
+        directGateways.append(directGateway)
         onResolve?()
         return request
     }
@@ -149,6 +167,7 @@ struct Logger { func info(_ message: String) {} }
         await capable.progress()
         check(capable.vividPlaybackController.updateCalls == 1, "Update capable readers once")
         check(capable.reloadCalls == 0, "In-place update must not reload")
+DIRECT_GATEWAY_CHECKS
         for result in [PlaybackProgressReportResult.missingSession, .transientFailure, .deferred] {
             let h = Harness(); await h.progress(result)
             check(h.vividPlaybackController.updateCalls == 0 && h.reloadCalls == 0, "Failed/deferred progress must not touch player")
@@ -185,7 +204,7 @@ struct Logger { func info(_ message: String) {} }
         print("\(count) production auth-refresh checks passed")
     }
 }
-'''.replace('METHOD(result)', method_name + '(result)')
+'''.replace('METHOD(result)', method_name + '(result)').replace('DIRECT_GATEWAY_CHECKS', direct_gateway_checks)
 
 with tempfile.TemporaryDirectory(prefix='vivid-auth-', dir=root.parent) as temp:
     folder = Path(temp)
