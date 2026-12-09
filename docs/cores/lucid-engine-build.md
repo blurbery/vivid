@@ -297,7 +297,7 @@ This section covers how it is pinned, built, checked and tested.
 > [!IMPORTANT]
 > `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
 > A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
-> Neither app uses it yet, and no released package contains it.
+> No released package contains it, so no build of Vivid carries it yet.
 
 ### Source
 
@@ -409,13 +409,14 @@ The workflow builds with Xcode 26.6, and no build with that version had been com
 ### Tests
 
 `lucid.py test-silodirect` runs on the build host:
-With `--fixtures <folder>` it also saves the exact JSON the engine returned in each state of the end-to-end test, with a `README.txt`, as fixtures for an app's own tests.
 
 1. `gofmt`, and `go vet` with and without the `vdctest` tag;
 2. `go test -race ./...`: the wrapper's unit tests (the [guide](silo-direct-engine.md#tests) lists what they cover);
 3. the end-to-end test.
    It builds the wrapper for the host through the same build function as the slices, with the `vdctest` tag, and checks that library's form.
-   [`harness.c`](../../engine/tests/silodirect/harness.c) loads it with `dlopen` and calls the C API, as the app will, and [`e2e.py`](../../engine/tests/silodirect/e2e.py) drives it against `smoke`: an HTTPS coordination service, a STUN server and an API-host engine serving test media over the direct HTTP/3 listener, all on the loopback interface.
+   [`harness.c`](../../engine/tests/silodirect/harness.c) loads it with `dlopen` and calls the C API, as an app does, and [`e2e.py`](../../engine/tests/silodirect/e2e.py) drives it against `smoke`: an HTTPS coordination service, a STUN server and an API-host engine serving test media over the direct HTTP/3 listener, all on the loopback interface.
+
+With `--fixtures <folder>` it also saves the exact JSON the engine returned in each state of the end-to-end test, with a `README.txt`, as fixtures for an app's own tests.
 
 The end-to-end test starts a session and waits for the direct path, reads byte ranges, a whole 8 MiB file and a slowly streamed manifest through the gateway, and checks the rewritten request at the API host.
 Before that it tries a start with a ticket the server refuses, and closes the gateway underneath a ready session.

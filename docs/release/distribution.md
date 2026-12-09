@@ -75,6 +75,9 @@ Archive Release builds for the authorised platforms from the exact source revisi
 The pinned Lucid Engine package already contains Vivid's audio and video outputs, so archive with the package as resolved; see [Lucid Engine builds](../cores/player-engine.md#builds).
 The app pins release `0.1.0`, which Vivid's pipeline in `engine/` built from pinned upstream sources with Vivid's patches; the only prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
 A new engine release is built by the [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) and published by hand from one green run with `engine/publish_package.py` (see [Publishing the package](../cores/lucid-engine-build.md#publishing-the-package)); publishing it and moving the app's pin are separate authorised steps, and an archive that should ship it is made only after the new pin is on a pushed commit.
+The pipeline also builds `VDC`, the Silo direct engine, as the package's separate `SiloDirect` product, which no released package contains yet and no archive has carried.
+The first archive that embeds it needs checks no upload has made: `VDC.framework` is a Go library with its own privacy manifest (file timestamp `C617.1` and system boot time `35F9.1`), which must appear in the archive's privacy report, and it imports `_execve`, which every Go binary does and nothing in it calls.
+Whether App Store Connect accepts those reasons and that import is unknown until such a build is uploaded; the [build facts](../cores/lucid-engine-build-facts.md#appendix-c-silo-direct-engine-vdc) record what the framework imports and why.
 Validate the archives in Xcode Organizer before upload.
 Check the embedded extensions, signed frameworks, icons, minimum OS, entitlements and version/build values in the archive.
 Development build success does not prove distribution signing or Apple validation will pass.

@@ -244,7 +244,8 @@ char *vdc_status(int64_t handle);
 // its name), "http_status", "op", "path", "via", "endpoint", "elapsed_ms",
 // "bytes", "detail" (redacted text, at most 240 bytes), "cause" with
 // "cause_code", and "count" with "last_time_ms" when the same event repeated
-// within two seconds. "op" is always one token of at most 48 bytes: letters,
+// within two seconds of the last time; a failure that keeps repeating starts a
+// new event every 30 seconds. "op" is always one token of at most 48 bytes: letters,
 // digits, "_", "-" and "."; any other byte of an HTTP method or a log level
 // is given as "_".
 //

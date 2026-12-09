@@ -625,7 +625,7 @@ publish_package.py               -> the SiloDirect product, separate from LucidE
 
 It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
 An app must load it on demand with `dlopen` and never link it.
-Neither app does so yet, and no released package contains it.
+No released package contains it, so no build of Vivid carries it yet.
 
 ### Packaging and release assets
 

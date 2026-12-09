@@ -11,8 +11,8 @@ This guide is the reference for the app side: how the framework is loaded, the C
 [`vdc.h`](../../engine/silodirect/vdc.h) is the authority; this guide explains it.
 
 > [!IMPORTANT]
-> Neither app uses VDC yet.
-> The pipeline builds and tests it, and no released `blurbery/lucid-engine` package contains it.
+> No build of Vivid carries VDC yet.
+> The pipeline builds and tests it, and no released `blurbery/lucid-engine` package contains it, so the package the apps pin has no `SiloDirect` product.
 > Publishing a package release with it, and changing the app to embed it, each need blurbery's authorisation.
 > It has been tested on a Mac and loaded on the iOS and tvOS simulators, not on a device, against a real Silo server or through a real NAT.
 
@@ -65,21 +65,21 @@ A test app built this way linked no VDC symbol, and the image was absent from th
 | Function | What it does |
 | --- | --- |
 | `vdc_version()` | JSON with the wrapper version, the API level, the status schema, `protocol_revisions`, the module versions, the Go version and `build` (`release`). |
-| `vdc_public_key(private_key)` | The node key to enrol with (`nodekey:<64 hex>`), from the app's 32-byte private key. |
+| `vdc_public_key(private_key)` | The node key to enrol with (`nodekey:<64 hex>`), from the app's 32-byte private key. `NULL` when the key is `NULL`. |
 | `vdc_start(config_json, &out)` | Starts the engine, its coordination client and the gateway. Returns a handle above 0 and the result JSON, or 0 and an error message. Do not parse the message: read `vdc_last_start_error`. |
 | `vdc_last_start_error()` | The last failed `vdc_start` as `{code, name, message, http_status, time_ms}`, or `null`. Use this, not the text `vdc_start` returned. |
-| `vdc_set_ticket(handle, ticket)` | Replaces the ticket after a renewal. |
+| `vdc_set_ticket(handle, ticket)` | Replaces the ticket after a renewal. Returns 1, or 0 for an unknown handle or a `NULL` ticket. |
 | `vdc_ready(handle, timeout_ms)` | Waits for direct evidence in both directions. Returns 1 when ready, and 0 at once when the gateway has closed. |
-| `vdc_path(handle)` | `none`, `direct`, `direct_mapped_port` or `relayed`: the contract's path labels. |
-| `vdc_status(handle)` | The status JSON below. Handle 0 gives the process's status. |
+| `vdc_path(handle)` | `none`, `direct`, `direct_mapped_port` or `relayed`: the contract's path labels. It is `none` once the gateway has closed, and an empty string for an unknown handle. |
+| `vdc_status(handle)` | The status JSON below. Handle 0 gives the process's status (`schema`, `engine`, `sessions`, `last_start_error` and `last_event_seq`), and an unknown handle gives `{}`. |
 | `vdc_events(handle, since_seq)` | The events after a sequence number. Handle 0 reads the process's own ring. |
 | `vdc_network_changed(handle)` | Closes idle connections, rebinds the UDP sockets and probes again. |
-| `vdc_stop(handle)` | Closes the gateway, the coordination client and the engine. |
+| `vdc_stop(handle)` | Closes the gateway, the coordination client and the engine, and releases the UDP sockets. The handle is invalid afterwards. |
 | `vdc_free(text)` | Releases a returned string. |
 
 ### Start
 
-The config keys, all in [`vdc.h`](../../engine/silodirect/vdc.h):
+The config keys, all in [`vdc.h`](../../engine/silodirect/vdc.h); unknown keys are ignored:
 
 | Key | Meaning |
 | --- | --- |
@@ -90,7 +90,7 @@ The config keys, all in [`vdc.h`](../../engine/silodirect/vdc.h):
 | `stun_servers` | The capability document's `stun_servers`. |
 | `upstream_host` | Optional. The authority sent over the direct path: a host name or IP address with an optional port, and nothing else. |
 | `base_path` | Optional. The saved base URL's path, removed from a request that still carries it (rule 4). |
-| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. |
+| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. A `receive_window_mib` of 0 keeps the module's default. |
 | `start_timeout_ms` | Optional, default 15000: the first registration and netmap. |
 | `static_network` | Optional. `true` means the app reports network changes. |
 | `debug_log` | Optional. Writes the engine's log, redacted, to standard error. |
@@ -159,7 +159,7 @@ Times are in milliseconds and `*_time_ms` members are Unix time, 0 until the fir
 | `reconnects`, `network_changes` | Times the direct path came back after being lost, and `vdc_network_changed` calls. |
 | `local_port`, `static_network`, `port_mapping` | The engine's UDP port, the config's value, and always `false`. |
 | `requests` | Gateway requests, the same number as `gateway.requests`. |
-| `gateway.listening` | Whether the gateway still accepts connections. |
+| `gateway.port`, `.listening` | The gateway's loopback port, and whether it still accepts connections. |
 | `gateway.requests`, `.active`, `.bytes` | Requests, requests in flight, and response body bytes relayed. |
 | `gateway.status_2xx`, `_3xx`, `_4xx`, `_421`, `_5xx` | Answers by status class. `status_4xx` leaves out the 421s. |
 | `gateway.gateway_421`, `.upstream_421`, `.forbidden` | 421s the gateway made, 421s the server sent, and 403s. |
@@ -230,7 +230,7 @@ Every event has `seq`, `time_ms` and `type`.
 The other members appear when they apply: `session`, `code` and `error` (an error code and its name), `http_status`, `op`, `path`, `via`, `endpoint`, `elapsed_ms`, `bytes`, `detail` (redacted text of at most 240 bytes), and `cause` with `cause_code`.
 `op` is always one token of at most 48 bytes: letters, digits, `_`, `-` and `.`.
 Any other byte of an HTTP method or a log level is given as `_`.
-A failure that repeats is one event with `count` and `last_time_ms`, and a failure that goes on makes a new event every 30 seconds, so a reader that polls by sequence number keeps seeing it and a server that is down cannot push the events that explain it out of the ring.
+A failure that repeats within two seconds of its last occurrence is one event with `count` and `last_time_ms`, and a failure that goes on makes a new event every 30 seconds, so a reader that polls by sequence number keeps seeing it and a server that is down cannot push the events that explain it out of the ring.
 
 | Type | When |
 | --- | --- |
