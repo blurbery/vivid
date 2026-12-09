@@ -235,7 +235,8 @@ Vivid's own pipeline in [`engine/`](../../engine) built every library in that re
 The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996), which the app pinned before, and 21 of the 22 media zips are byte-identical to that release's.
 `Libmpv` differs because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
 Both mpv contexts still set `config=no` and `load-scripts=no`, and accept that this engine has no `load-scripts` option; release `0.1.0` still had the C plugin loader, which the app never used.
-Both specs also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, which embeds `VDC.framework`, the Silo direct engine, without linking it ([Silo direct connections](silo.md#direct-connections)).
+Both app targets also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, so Xcode neither links nor embeds it, and set `SILO_DIRECT_ENGINE: "YES"`, which turns on the `Embed Silo direct engine (not linked)` build phase that copies and signs `VDC.framework`, the Silo direct engine ([Silo direct connections](silo.md#direct-connections)).
+Without that setting the phase embeds nothing and the build has no engine.
 The [third-party notices](../../THIRD_PARTY_NOTICES.md) list every library, its version, its patches and their licences.
 
 The [Lucid Engine build guide](lucid-engine-build.md) describes the pipeline, which checks every build against the recorded [build facts](lucid-engine-build-facts.md) and [library build facts](lucid-engine-libs-build-facts.md).

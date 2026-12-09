@@ -650,7 +650,7 @@ The release also carries eight corresponding-source assets, 42 assets in all ([b
   `iosApp/project-ios.yml` and `iosApp/project.yml` each declare the package `LucidEngine` with `url: https://github.com/blurbery/lucid-engine` and `revision:` the full commit, and their app targets depend on the `LucidEngine` product.
   The `Vivid` and `VividTV` targets also depend on the `SiloDirect` product with `link: false` and `embed: false` and set `SILO_DIRECT_ENGINE: "YES"`, so the `Embed Silo direct engine (not linked)` build phase copies `VDC.framework` into the app's `Frameworks` folder and signs it.
   The tracked `Package.resolved` (under `iosApp/Vivid.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`) pins identity `lucid-engine` at the same revision.
-  `check-engine-package-pin.py` enforces all of this, and the player regression workflow's `device-builds` job builds both apps whenever the pin changes.
+  `check-engine-package-pin.py` enforces the pins, and `scripts/ci/check-silo-direct.sh` the `SiloDirect` dependency, the embed phase and `SILO_DIRECT_ENGINE` in the specs, and the engine's presence in each built app; the player regression workflow's `device-builds` job builds both apps whenever the pin changes.
 - **Authorisation.**
   Publishing a package release and changing the app's pin are separate actions that need blurbery's authorisation; so is any Apple upload of a build that links them.
 

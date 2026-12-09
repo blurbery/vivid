@@ -48,6 +48,53 @@ fail() {
     failures=$((failures + 1))
 }
 
+# The app target each spec builds.
+app_target() {
+    case "$1" in
+        iosApp/project-ios.yml) echo Vivid ;;
+        iosApp/project.yml) echo VividTV ;;
+    esac
+}
+
+# Reads a spec's targets with Ruby's YAML parser, as XcodeGen does.
+# "check" prints a problem and fails when the app target doesn't have both
+# the SiloDirect product and SILO_DIRECT_ENGINE set to YES, or has only one
+# of them, or another target has either. "embeds" prints yes or no for the
+# app target's setting.
+silo_direct_spec() {
+    ruby -ryaml -e '
+        spec, mode, app = ARGV
+        doc = YAML.safe_load(File.read(spec), aliases: true) || {}
+        targets = doc["targets"] || {}
+        def setting(target)
+          settings = (target || {})["settings"] || {}
+          values = [settings["base"], *(settings["configs"] || {}).values].compact
+          values.any? { |v| v.is_a?(Hash) && [true, "YES", "yes", "Yes"].include?(v["SILO_DIRECT_ENGINE"]) }
+        end
+        def product(target)
+          ((target || {})["dependencies"] || []).any? { |d| d.is_a?(Hash) && d["product"] == "SiloDirect" }
+        end
+        if mode == "embeds"
+          puts(setting(targets[app]) ? "yes" : "no")
+          exit 0
+        end
+        if product(targets[app]) != setting(targets[app])
+          puts "the #{app} target must set SILO_DIRECT_ENGINE: \"YES\" exactly when it depends on the SiloDirect product"
+          exit 1
+        end
+        others = targets.keys.reject { |name| name == app }.select { |name| product(targets[name]) || setting(targets[name]) }
+        unless others.empty?
+          puts "only the #{app} target may depend on SiloDirect or set SILO_DIRECT_ENGINE, not #{others.join(", ")}"
+          exit 1
+        end
+    ' "$1" "$2" "$(app_target "$1")"
+}
+
+# Whether a spec's app should carry the engine.
+spec_embeds() {
+    [ "$(silo_direct_spec "$1" embeds)" = yes ]
+}
+
 # 1. Project specs.
 for spec in iosApp/project-ios.yml iosApp/project.yml; do
     if ! grep -q 'embed-silo-direct-engine.sh' "$spec"; then
@@ -77,30 +124,14 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
         fail "$spec links VDC.framework directly"
     fi
     # The setting that turns the embed phase on and the product it embeds
-    # come together: one without the other ships no engine, or a stale one.
-    if ! ruby -ryaml -e '
-        def walk(node, found)
-          case node
-          when Hash
-            found[:product] = true if node["product"] == "SiloDirect"
-            found[:setting] = true if node.key?("SILO_DIRECT_ENGINE") && node["SILO_DIRECT_ENGINE"].to_s == "YES"
-            node.each_value { |value| walk(value, found) }
-          when Array
-            node.each { |value| walk(value, found) }
-          end
-          found
-        end
-        found = walk(YAML.safe_load(File.read(ARGV[0]), aliases: true), {})
-        exit(found[:product] == found[:setting] ? 0 : 1)
-    ' "$spec"; then
-        fail "$spec must set SILO_DIRECT_ENGINE: \"YES\" exactly when it depends on the SiloDirect product"
+    # belong to the app target together: one without the other ships no
+    # engine, or a stale one, and no other target (tests, extensions) may
+    # have either. Read per target with the YAML parser, so any equivalent
+    # spelling of the setting counts the same.
+    if ! problem=$(silo_direct_spec "$spec" check); then
+        fail "$spec: $problem"
     fi
 done
-
-# Whether a spec's app should carry the engine.
-spec_embeds() {
-    grep -qE '^[[:space:]]+SILO_DIRECT_ENGINE:[[:space:]]*"?YES"?[[:space:]]*$' "$1"
-}
 
 # 2. One file opens the engine.
 opened=$(grep -rlE '\bdlopen\(' iosApp/iosApp iosApp/TopShelf iosApp/DownloadsActivity --include='*.swift' || true)
