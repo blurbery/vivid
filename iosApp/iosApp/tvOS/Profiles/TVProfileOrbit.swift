@@ -36,6 +36,9 @@ struct TVProfileOrbit: View {
     /// Where the arc's centre is on the page, for telling which profile a
     /// tap landed on.
     @State private var ringFrame: CGRect = .zero
+    /// Where the centre profile's name and server are drawn, which a tap
+    /// opens too even when a long name runs wider than the picture.
+    @State private var captionFrame: CGRect = .zero
     @GestureState private var isTouching = false
     #endif
     /// How far the arc has turned, in places. It keeps counting past the
@@ -283,6 +286,10 @@ struct TVProfileOrbit: View {
                 .minimumScaleFactor(0.8)
                 #endif
         }
+        #if os(iOS)
+        // The text's own bounds, before the frame widens them.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { captionFrame = $0 }
+        #endif
         .frame(maxWidth: metrics.captionWidth)
         // The wall is brightest behind the arc, so the text carries its
         // own shade.
@@ -399,6 +406,10 @@ struct TVProfileOrbit: View {
         let base: Double
         var isTurning = false
         var steps = 0
+        /// The order when the profile was picked up. Each step counts from
+        /// it, so an order that iCloud sync brings in mid-hold can't change
+        /// where the held profile lands.
+        var origin: [String]?
     }
 
     private var touchBody: some View {
@@ -482,7 +493,10 @@ struct TVProfileOrbit: View {
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     guard let touch, !touch.isTurning, movingID == nil else { return }
                     beginArrangement()
-                    if movingID != nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                    if movingID != nil {
+                        self.touch?.origin = draftOrder
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    }
                 }
             }
         }
@@ -495,7 +509,12 @@ struct TVProfileOrbit: View {
             let steps = Int((moved.width / stepWidth).rounded())
             if steps != current.steps {
                 current.steps = steps
-                var order = store.accounts.map(\.id)
+                // From the order at pickup, dropping profiles that have
+                // since gone and adding any new ones at the end.
+                let ids = store.accounts.map(\.id)
+                var order = current.origin.map { origin in
+                    origin.filter(ids.contains) + ids.filter { !origin.contains($0) }
+                } ?? ids
                 for _ in 0..<abs(steps) {
                     order = VividCloudPreferencePolicy.moving(order, id: movingID, by: steps < 0 ? -1 : 1)
                 }
@@ -602,7 +621,10 @@ struct TVProfileOrbit: View {
                 x: ringFrame.midX + position.x - half, y: ringFrame.midY + position.y - half,
                 width: half * 2, height: half * 2 + below
             ).insetBy(dx: -8, dy: -8)
-            if frame.contains(point), found.map({ distance < $0.distance }) ?? true {
+            // A long name under the centre profile can run wider than the
+            // picture, so the caption's own bounds count as well.
+            let onCaption = distance < 0.5 && captionFrame.insetBy(dx: -8, dy: -8).contains(point)
+            if frame.contains(point) || onCaption, found.map({ distance < $0.distance }) ?? true {
                 found = (place, distance)
             }
         }
