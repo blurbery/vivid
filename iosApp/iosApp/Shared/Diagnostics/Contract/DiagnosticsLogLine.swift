@@ -30,7 +30,7 @@ enum DiagLogAttributeValue {
 }
 
 /// A JSON value kept in health reports and diagnostics lines.
-enum DiagnosticsJSONValue: Codable, Equatable {
+enum DiagnosticsJSONValue: Codable, Equatable, Sendable {
     case string(String)
     case int(Int)
     case double(Double)

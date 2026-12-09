@@ -1,0 +1,1 @@
+{"code":21,"name":"coordination_unreachable","message":"coordination_unreachable: registration: Post \"https://127.0.0.1:53778/...\": dial tcp 127.0.0.1:53778: connect: connection refused","time_ms":1796779773179}

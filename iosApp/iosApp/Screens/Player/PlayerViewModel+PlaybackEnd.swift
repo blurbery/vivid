@@ -123,6 +123,9 @@ extension PlayerViewModel {
     /// server to adapt, which can fail outright when no remux route exists.
     private func attemptPrematureEndReload() -> Bool {
         guard vividPlaybackController.activeSpec?.options.nativeRemoteHLS == false else { return false }
+        // On Silo's direct path an early end is a lost path: the caller's
+        // replan moves the title to the regular one instead of reopening.
+        guard activePreparedProtocolV3?.directGateway == nil else { return false }
         #if DEBUG
         testRecorder?.record(.sameRouteReopenRequest)
         #endif

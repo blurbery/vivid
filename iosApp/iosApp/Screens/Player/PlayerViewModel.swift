@@ -223,6 +223,14 @@ class PlayerViewModel {
     var playbackFallbackMode: PlaybackFallbackMode?
     var playbackFallbackGate = PlaybackFallbackGate()
     var qualityFallbackTask: Task<Void, Never>?
+    /// Runs while a plan on Silo's direct path is buffering; see
+    /// `updateDirectStallWatch`.
+    @ObservationIgnored
+    var directStallTask: Task<Void, Never>?
+    /// Runs while a plan on Silo's direct path is opening; see
+    /// `watchDirectStart`.
+    @ObservationIgnored
+    var directStartWatchTask: Task<Void, Never>?
     var activeQualityId: String = ApplePlaybackQuality.autoId
     /// The cap the current playback was asked for with. It moves in step with
     /// `activeQualityId`, so a load that carries that quality forward repeats
@@ -565,7 +573,8 @@ class PlayerViewModel {
     /// every couple of seconds.
     var lastNowPlayingPush: Date = .distantPast
 
-    let sessionBridge = PlaybackSessionBridge()
+    /// The one bridge that may ask Silo for the direct path.
+    let sessionBridge = PlaybackSessionBridge(allowsDirectTransport: true)
     @ObservationIgnored
     var realtimeClient: PlaybackRealtimeClient!
     /// The IntroDB and TheIntroDB lookup for the current item, and its raw
@@ -1002,6 +1011,11 @@ class PlayerViewModel {
         #endif
         qualityFallbackTask?.cancel()
         qualityFallbackTask = nil
+        directStallTask?.cancel()
+        directStallTask = nil
+        directStartWatchTask?.cancel()
+        directStartWatchTask = nil
+        SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
         Self.logger.info("PlayerViewModel.cleanup()")
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
@@ -1182,6 +1196,9 @@ class PlayerViewModel {
         MainActor.assumeIsolated {
             Self.logger.info("PlayerViewModel.deinit")
             isDisposed = true
+            // A player that missed cleanup() mustn't keep the direct
+            // connection's engine alive; closing twice is harmless.
+            SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
             playbackStatsRefreshTask?.cancel()
             transientRecoveryBudget.cancel()
             removeSystemObservers()

@@ -476,6 +476,12 @@ final class AuthService: @unchecked Sendable {
         let serverID = shared.activeServerId
         let captured = await TokenStore.shared.captureOrdinaryRequestAuth()
         guard case .allowed(let account) = Self.signOutAuthorization(activeServerId: serverID, capturedAuth: captured) else { return false }
+        // Stops Silo's direct-connection engine and removes the account's
+        // node keys. No withdrawal is sent: the logout below ends the login
+        // session, and Silo then withdraws every enrollment that session
+        // made or renewed. If the logout doesn't arrive, the lease lapses
+        // within ten minutes. Sign-out never waits on the server for this.
+        await SiloDirectConnection.shared.stop(reason: .signOut, withdraw: false, signingOut: account)
         if let account {
             try? await HTTPClient.shared.postVoid("/api/v1/auth/logout", expectedAccount: account)
         }

@@ -647,6 +647,24 @@ A server the receiver can't reach, such as one only reachable over a VPN on the 
 
 blurbery tested the hand-off on an iPhone 16 Pro Max (iOS 27.2) with an Apple TV 4K, an AirPlay speaker and Xcode 27.1's CarPlay Simulator, against Silo, Emby and Jellyfin servers, and it worked; a real car, older receivers and AirPlay TVs from other makers haven't been tried.
 
+### Silo direct path
+
+A Silo plan can arrive on the server's [direct path](../cores/silo.md#direct-connections) instead of its HTTPS address.
+The player then opens the plan's stream through a loopback gateway, `http://127.0.0.1:<port>/<secret>`, and nothing else about the load changes: Lucid reads the same headers, the same plan and the same relative URLs for subtitle files and font bundles.
+`makeStreamRequest` is the one place that builds a Silo media URL, and it resolves against the gateway only for a plan whose attempt asked for the direct path and was answered `direct`.
+A gateway that has stopped gives no request, which the load treats as a failed open.
+
+Three things differ while a plan is on the direct path:
+
+- A connection error or an early end never reopens the same route: it goes straight to a replan, which leaves the direct path for the rest of the title without spending an attempt.
+- A failure of the media or the device replans on the direct path and takes the ordinary ladder, and a failure the player can't classify goes by the engine's own status; see [Playback never waits](../cores/silo.md#playback-never-waits).
+- Eight seconds of buffering in settled playback replans onto the regular path, and the quality step-down that a capped quality mode would make waits until the title is off the direct path.
+- A load that is slow to open asks the engine from fifteen seconds on, and only an engine with no direct path has its gateway closed, so the open fails and the load's own recovery replans.
+
+The load is marked so that keyframe stills don't take the loopback address for the viewer's own network and read ahead with the larger local budget.
+During an AirPlay video hand-off the receiver fetches its own stream from the server address; its attempt never asks for the direct path.
+None of this applies to Emby, Jellyfin, downloads or a Silo plan on the regular path, which open exactly as before.
+
 ## Diagnostics and dependencies
 
 - `DEBUG` builds read two setup switches from the local launch environment: `VIVID_SHOW_SERVER_SETUP` opens server setup at launch on iPhone and iPad, and on Apple TV `VIVID_SETUP_SERVER_URL` fills an empty server setup address when it holds an `https` URL with a host.

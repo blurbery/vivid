@@ -60,6 +60,8 @@ final class SettingsViewModel {
     var enhancedDialogueEnabled: Bool
     var themeMusicEnabled: Bool
     var themeMusicVolumePercent: Int
+    /// Silo's direct connections: the switch itself. See `SiloDirectFeature`.
+    var directConnectionsEnabled: Bool
     var subtitleAppearance: SubtitleAppearance
     var usesCustomSubtitleAppearance: Bool
     var followsDeviceCaptions: Bool
@@ -79,6 +81,7 @@ final class SettingsViewModel {
         enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
         subtitleAppearance = settings.subtitleAppearance
         usesCustomSubtitleAppearance = settings.subtitleUsesDeviceAppearanceOverride
         followsDeviceCaptions = settings.subtitleMatchesSystemAppearance
@@ -196,6 +199,16 @@ final class SettingsViewModel {
         themeMusicVolumePercent = settings.themeMusicVolumePercent
     }
 
+    /// The Direct Connections row is offered only while the active server is
+    /// Silo, the one provider that has them, and only in a build that
+    /// carries the engine, since it does nothing without one.
+    var offersDirectConnections: Bool { SiloDirectFeature.isOffered }
+
+    func setDirectConnectionsEnabled(_ value: Bool) {
+        SiloDirectFeature.setEnabled(value)
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
+    }
+
     func setSubtitleAppearance(_ appearance: SubtitleAppearance) async {
         await settings.setSubtitleAppearance(appearance)
         subtitleAppearance = settings.subtitleAppearance
@@ -230,6 +243,7 @@ final class SettingsViewModel {
         enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
         subtitleAppearance = settings.subtitleAppearance
         usesCustomSubtitleAppearance = settings.subtitleUsesDeviceAppearanceOverride
     }
@@ -252,6 +266,7 @@ final class SettingsViewModel {
         enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
         subtitleAppearance = settings.subtitleAppearance
         usesCustomSubtitleAppearance = settings.subtitleUsesDeviceAppearanceOverride
         followsDeviceCaptions = settings.subtitleMatchesSystemAppearance
@@ -276,6 +291,8 @@ final class TVSettingsViewModel {
     var enhancedDialogueEnabled: Bool
     var themeMusicEnabled: Bool
     var themeMusicVolumePercent: Int
+    /// Silo's direct connections: the switch itself. See `SiloDirectFeature`.
+    var directConnectionsEnabled: Bool
     var subtitleAppearance: SubtitleAppearance
     var usesCustomSubtitleAppearance: Bool
     var followsDeviceCaptions: Bool
@@ -294,6 +311,7 @@ final class TVSettingsViewModel {
         enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
         subtitleAppearance = settings.subtitleAppearance
         usesCustomSubtitleAppearance = settings.subtitleUsesDeviceAppearanceOverride
         followsDeviceCaptions = settings.subtitleMatchesSystemAppearance
@@ -403,6 +421,16 @@ final class TVSettingsViewModel {
         themeMusicVolumePercent = settings.themeMusicVolumePercent
     }
 
+    /// The Direct Connections row is offered only while the active server is
+    /// Silo, the one provider that has them, and only in a build that
+    /// carries the engine, since it does nothing without one.
+    var offersDirectConnections: Bool { SiloDirectFeature.isOffered }
+
+    func setDirectConnectionsEnabled(_ value: Bool) {
+        SiloDirectFeature.setEnabled(value)
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
+    }
+
     func setSubtitleAppearance(_ appearance: SubtitleAppearance) async {
         await settings.setSubtitleAppearance(appearance)
         subtitleAppearance = settings.subtitleAppearance
@@ -444,6 +472,7 @@ final class TVSettingsViewModel {
         enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
+        directConnectionsEnabled = SiloDirectFeature.isEnabled
         subtitleAppearance = settings.subtitleAppearance
         usesCustomSubtitleAppearance = settings.subtitleUsesDeviceAppearanceOverride
         followsDeviceCaptions = settings.subtitleMatchesSystemAppearance

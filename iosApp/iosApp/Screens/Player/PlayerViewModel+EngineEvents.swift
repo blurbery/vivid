@@ -249,7 +249,11 @@ extension PlayerViewModel {
         if attemptProtocolV3AuthenticationReload(after: failure) {
             return
         }
+        // A connection error on Silo's direct path means the path itself is
+        // in doubt, so reopening the same loopback URL would only wait on it
+        // again. It goes straight to a replan, which leaves the direct path.
         if let code = failure.transientSourceCode,
+           activePreparedProtocolV3?.directGateway == nil,
            vividPlaybackController.activeSpec?.options.nativeRemoteHLS == false,
            beginProtocolV3SameRouteReload(
                fallbackClassification: failure.kind.rawValue,

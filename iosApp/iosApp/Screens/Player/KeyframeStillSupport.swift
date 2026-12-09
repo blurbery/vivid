@@ -347,8 +347,9 @@ extension KeyframeStillService {
 
     /// True for an address on the viewer's own network: a private or
     /// link-local address, or a name that only resolves there. Nothing is
-    /// looked up.
-    static func isLocalHost(_ host: String?) -> Bool {
+    /// looked up. A pure function, so it's callable off the main actor: the
+    /// Silo direct-connection rules use it to tell a local route.
+    nonisolated static func isLocalHost(_ host: String?) -> Bool {
         guard var host = host?.lowercased(), !host.isEmpty else { return false }
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         if host == "localhost" || host.hasSuffix(".local") { return true }

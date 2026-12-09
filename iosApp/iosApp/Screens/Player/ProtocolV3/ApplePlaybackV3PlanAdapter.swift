@@ -12,6 +12,10 @@ struct PreparedPlaybackV3: Equatable {
     /// is fixed for the attempt and repeated unchanged across replans.
     var negotiatedAuthorizedMediaOrigins: Bool = false
     let plan: PlaybackV3Plan
+    /// The loopback gateway this plan's media goes through, when the attempt
+    /// asked for Silo's direct path and the plan says `direct`. Nil plays
+    /// the plan from the server address as before.
+    var directGateway: SiloDirectGateway? = nil
 }
 
 enum ApplePlaybackV3PlanError: LocalizedError, Equatable {

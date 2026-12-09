@@ -95,12 +95,16 @@ extension AppRootModel {
             savedAccounts.enteredForeground()
             // The network may have changed while Vivid was away.
             ServerRouteCoordinator.shared.enteredForeground()
+            SiloDirectConnection.shared.sceneBecameActive()
             #if os(iOS)
             DownloadManager.shared.resumeNormalPreparation()
             #endif
         case .background:
             savedAccounts.enteredBackground()
             ServerRouteCoordinator.shared.enteredBackground()
+            // Stops Silo's direct-connection engine unless something is
+            // still playing (background audio or picture in picture).
+            SiloDirectConnection.shared.sceneEnteredBackground()
             #if os(tvOS)
             // The Home Screen is next on screen, so the Top Shelf reloads to
             // show what was just watched.

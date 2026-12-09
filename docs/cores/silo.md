@@ -141,6 +141,194 @@ Receiver subtitles are burned in only; external and stored subtitle files and Op
 Silo replans aren't used during a hand-off, and a replan after an AirPlay route change waits until Vivid knows whether the receiver takes video.
 blurbery checked the receiver attempt against a native v2 Silo server with an Apple TV 4K.
 
+## Direct connections
+
+A Silo server can let a signed-in device reach it directly over UDP instead of through its HTTPS address, which Silo calls direct connections.
+Vivid follows the server: when the server offers them to the signed-in account, Vivid plays over the direct path without anyone choosing it, on iPhone, iPad and Apple TV.
+There is one switch, Settings → Playback → Direct Connections, on by default.
+It is shown only while the active server is Silo and the build carries the engine, because without the engine it would do nothing.
+Turning it off stops the engine, withdraws this device's enrolment and leaves every request exactly as it was before the feature existed.
+The switch is kept on the device and never synced through iCloud.
+
+> [!IMPORTANT]
+> The engine is not in a released build yet.
+> It comes from Lucid Engine's `SiloDirect` product, a framework named `VDC.framework`, which the pinned package does not publish yet, so the project specs carry only the build phase that embeds it.
+> A build without the framework has no engine: Vivid then sends no direct-connection request at all and plays exactly as before.
+> It also records nothing about direct connections, in the recent-events trail or in any report.
+>
+> Turning it on takes a Lucid Engine release that publishes `SiloDirect`, then one app change: move the package pin in both project specs and `Package.resolved` to that release, and add the `SiloDirect` product of the `LucidEngine` package to the `Vivid` and `VividTV` targets' dependencies with `link: false` and `embed: false`, and set `SILO_DIRECT_ENGINE: YES` in both targets' settings.
+> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift change is needed, because Vivid looks for the framework in its bundle at run time.
+> The same change adds the engine's components to `THIRD_PARTY_NOTICES.md` and the in-app licences.
+
+### When Vivid uses it
+
+Nothing below happens unless every earlier line holds, and the reason it stopped at is recorded for diagnostics.
+
+1. The active server is Silo and the build carries the engine.
+   A build without the engine stops here and keeps no record of it: no line in the recent-events trail, no value in the exit marker and no `direct_connection` section in any report.
+2. The switch is on (`row_off` otherwise) and an account and viewing profile are signed in.
+3. The address in use is `https` (`http_address`), is not on the viewer's own network (`local_route`) and is not a private overlay such as a tailnet: a `*.ts.net` name or an address in 100.64.0.0/10 or `fd7a:115c:a1e0::/48` (`overlay_address`).
+   An address on the viewer's own network is what Silo's contract calls an active local route, and Vivid treats an overlay the same way.
+4. The server's capability document (`GET /api/v2/capabilities/direct-connections`) says `state` `available`, `allowed` `true`, the `api` host `available`, and a `protocol_revision` Vivid knows, compared for exact equality (`server_disabled`, `not_configured`, `unknown_state`, `not_allowed`, `host_unavailable`, `unknown_revision`).
+   A server without the route answers `404`, `405` or `501` (`server_unsupported`), a `403` is `not_allowed`, and a Silo server that only has the older v1 API is never asked (`v1_server`).
+   A refusal is trusted for five minutes (thirty for a server without the route) and asked for again after the app returns from the background.
+   The state becomes `starting` only once the document qualifies, so a server that keeps saying no writes one line to diagnostics, however often it is asked again.
+
+While the engine runs, Vivid reads the capability document again when the app returns from the background and once a minute, as Silo's contract asks.
+The read is conditional (`If-None-Match` with the last `ETag`), so an unchanged document costs one small request, and a minute bounds how long a server that has turned direct connections off keeps being used.
+A document that no longer qualifies, a `403` or a `404` stops the engine at once without counting as a failure, and a title playing over it carries on over the regular path through the player's own recovery.
+Changed engine values (the node key, the pin, the STUN servers, the receive window) restart the engine when nothing is playing.
+Silo's capability invalidation event travels on its account events socket, which Vivid does not open, so the minute's read stands in for it.
+
+Only then is the engine loaded, the device enrolled (`POST /api/v2/direct-connections/enrollment` with `connection_path` `automatic`) and the engine started.
+Vivid never offers Silo's `direct_only` mode.
+
+### The engine and the gateway
+
+The engine is a Go library and the app does not link it.
+It is embedded and loaded with `dlopen` the first time an eligible server is about to be used, at most once per process, and never unloaded.
+It is loaded only after Vivid's crash capture has installed its signal handlers, so the engine's own handlers forward to Vivid's.
+`scripts/ci/check-silo-direct.sh` fails a built app whose binary links the framework, and CI runs it on every app it builds (see [Versioning](../release/versioning.md)).
+
+A running engine exposes the server's direct listener as a loopback HTTP gateway at `http://127.0.0.1:<port>/<secret>`.
+A plan on the direct path has its relative stream URL resolved against that gateway instead of the server address, with the same headers, so the stream, an HLS playlist and its segments, subtitle files and font bundles all go through it.
+Because the plan's URL is relative, the saved address's path prefix is gone before the request reaches the gateway, as Silo's contract requires.
+The secret path segment and the bound loopback address keep other apps out; the account's bearer and profile headers travel in clear over loopback only.
+API calls, artwork, scrub previews, theme music and the realtime socket stay on the server address.
+
+The node private key is made on the device, one per Silo server and account, and stored in the Keychain as a this-device-only item that iCloud Keychain, a backup restored to another device and Vivid's private iCloud vault never carry.
+Signing out removes it.
+If the Keychain refuses the item the key lasts for that run of the app.
+Silo advises a QUIC stream receive window of up to 128 MiB; Vivid grants between 4 and 16 MiB, because the engine would hold that much beside Lucid's own buffer.
+When the server gives no advice Vivid grants 16 MiB rather than the engine's own default.
+The engine never maps ports on the router, and Vivid tells it about network changes itself, once the system's updates have settled for a second and only when the interfaces really changed.
+It does send UDP probes to every address the server lists for itself, its LAN addresses included.
+
+The engine starts in the background when a detail page opens or playback starts, so a first Play usually finds it ready.
+It stops when the app goes to the background with nothing playing, after ten minutes with no player open, on sign-out, when the account, profile, server or address in use changes, and when the switch is turned off.
+While something plays in the background or in picture in picture it keeps running.
+Enrolment is renewed at half of what is left of its lease, at most five minutes after the last answer and never after the lease ends (a lease that has already ended is renewed at once, and a failed renewal backs off on its own), each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
+A renewal answered with a lease that is already over by this device's clock (a clock ahead of the server's) is still taken, recorded as `lease_already_over`, and renewed again two minutes later instead of at once.
+Turning the switch off withdraws the enrolment (`DELETE /api/v2/direct-connections/enrollment`) when this run enrolled the device for the account in use, and also when a node key for that account exists from an earlier run, since that enrolment may still be live.
+A device that never enrolled sends nothing.
+Sign-out sends no withdrawal of its own and never waits for one: its logout ends the login session, and Silo then withdraws every enrolment that session made or last renewed.
+If the logout doesn't reach the server, the enrolment lapses with its lease within ten minutes.
+
+Only a return from the background does anything to a running engine.
+The scene also becomes active after Control Centre, Notification Centre, the app switcher and system alerts, and none of those touches the engine or asks the server anything, so a title playing over the direct path is not disturbed.
+After a real background Vivid reads the engine's status and new events first and replaces a gateway that closed at once.
+A refused ticket among those events is answered there with a new enrolment, exactly as when the status poll reads one.
+It then renews a lease that lapsed while the app was away, before the ticket is used again.
+A suspended process runs its overdue timers as it resumes, before the scene becomes active, so the renewal loop is usually asking already: the return joins that request rather than cancelling it or sending a second.
+A renewal request is cancelled only when the engine stops, and a cancelled one never stops the engine as if the lease had run out.
+It tells the engine to rebind its sockets (`vdc_network_changed`) only when the path is no longer direct or the process was suspended; a rebind drops the path's evidence, so a path that kept carrying a title in the background is left alone.
+The capability read comes last.
+
+A suspension shows in the status poll's own wait between two reads: a five-second wait that took more than fifteen means the process wasn't running.
+Only the wait is timed, never the read, so a capability read or an enrolment that hangs while a title plays in the background is not taken for a suspension.
+Either the overdue poll runs first and notes it for the return, or the return finds the poll's wait overdue itself.
+Comparing clocks can't stand in for this: the system's uptime clock stops while the device sleeps, not while one process is suspended on a device that stays awake.
+The poll that follows a suspension doesn't believe a status that still says direct, because the engine hasn't yet had time to notice a path that died, so the gateway isn't handed to new starts until the return has rebound the sockets or a later read still finds the path direct.
+A path that a later read still finds direct survived, and a return after that rebinds nothing.
+After the return's own status read the gateway is handed out only when that read says the path is direct, the lease holds and no rebind is due.
+After a lapsed lease has been renewed, the next status read decides.
+Every rebind, on a return or after a network change, withholds the gateway until a status read made after it confirms the path.
+
+A return leaves an engine that is still waiting for its first path alone, because a rebind then would throw away the probes the start is waiting on.
+A start whose wait for the path ran out while the process was suspended stops the engine and waits five seconds without counting against the path (`start_interrupted`).
+The scene's changes and an intent to play each start their own task, and those can run in any order.
+Whether the app is in the background is therefore recorded at once, in the order the scene reports it, so the first intent after a return starts the engine even when it runs before the return's own task, and a late background task can't undo a return.
+Nothing starts while the app is in the background with nothing playing.
+Signing out removes every node key of the account, however it was recorded, and a key whose saved profile or server has been deleted without signing out is removed at the next launch or switch.
+
+### Playback never waits
+
+A start asks for the direct path (`media_transport: "direct"`) only when the engine is ready, with a confirmed direct path, for exactly the account, profile and address the start is for.
+Otherwise the start goes out with no `media_transport` at all, byte for byte as before, and that title stays on the regular path: a title never moves onto the direct path mid-playback.
+A plan is played through the gateway only when the start asked and Silo's plan says `direct`.
+Only the player's own session bridge may ask.
+An AirPlay receiver's attempt, the embedded-subtitle probe for OpenSubtitles, downloads, and Emby and Jellyfin never do.
+Bringing the engine up has a 20 second budget: the capability read and the enrolment each give up when it runs out, however slowly the server answers, and the engine's own start and its wait for a path get what is left.
+A path that only comes up after the budget is kept, since nothing was waiting for it.
+
+What a failure on a direct plan does depends on what failed.
+
+- A failure of the transport leaves the direct path for the rest of that title: a `421`, a refused or reset loopback connection, a stream that ends early, a stall, or a source the player reports as refused or unavailable.
+- A failure of the media or the device (a decoder, a subtitle, the audio route, the sign-in) repeats `direct`.
+  Silo then treats it as the recipe failure it is and moves down the ladder, exactly as on the regular path, and the engine is neither stopped nor counted against.
+  Sending it without `media_transport` instead would be read as a path recovery and get the same failing plan back once more.
+- A failure the player can't classify goes by the engine's own status.
+  No direct path, or new transport failures at the gateway (a `421`, a response cut off, which is how the engine's `path_lost` and `upstream_*` errors show), leaves the path.
+  With a healthy path it is taken as a media failure once, and a second in a row with no first frame between leaves the path for that title.
+  That second failure doesn't stop the engine or count against the path while the engine still reports the path healthy.
+  A path that is direct but not yet confirmed again after a change (`ready` false) is asked to confirm for up to two seconds and is never read as down.
+
+Leaving the path works like this:
+
+- The replan goes to the same session with no `media_transport`, which Silo reads as regular and treats as a path failure rather than a recipe failure, so the plan that was playing stays eligible.
+- Vivid leaves the failed plan key out of the excluded keys and spends none of its eight attempts, the same shape as the proxy-origin retry.
+- When the path itself failed the engine stops and direct connections pause: a minute after the first failure, ten minutes after the second and an hour after each later one.
+  Nothing lasts until the next launch, because an Apple TV can run for weeks.
+  The recorded state is `cooling_down` only while the pause lasts: when it ends the state becomes `off` with the same reason, and the count is kept.
+- The count fades when no failure follows a pause for thirty minutes, and clears once a direct plan has played for three minutes.
+- A connection error or an early end on a direct plan skips the same-route reopen, which would only wait on the same path again.
+- Eight seconds of buffering in settled playback on a direct plan triggers the same replan, before any quality step-down.
+- A direct plan that is slow to open is never given up on time alone, because a server may hold the first request while a transcode starts.
+  From fifteen seconds on, and every five after, Vivid asks the engine, and only an engine with no direct path has its gateway closed, which fails the open at once and lets the load's own recovery replan.
+  A path the engine calls direct is healthy for this even while it waits to be confirmed again, so a network change during a slow start doesn't end it.
+  A path found down is checked once more four seconds later, and the gateway is closed only when it is still down.
+  The engine itself fails a request on a dead path within about 3.5 seconds and allows thirty for response headers.
+
+Only the path and the engine add to the count.
+A capability read that answers `401` (these requests never renew the session, so the next intent asks again after an ordinary request has), no network, a `503` or `429` without `Retry-After`, a first enrolment answered `401`, a lease that lapsed while the server couldn't be reached and a start that couldn't reach the coordination service all wait and try again without counting: fifteen seconds after a `401`, the server's own `Retry-After` when it names one (kept between one second and a minute), and otherwise from thirty seconds doubling to five minutes.
+A coordination service that keeps failing (`coordination_failed`) costs an enrolment and an engine start each time it is tried, not one small read, so its wait keeps doubling past five minutes, to an hour.
+An engine that becomes ready clears this back-off.
+The same holds for an engine that started but never confirmed a path because its coordination failed afterwards.
+The engine's last error is then always the wait that ran out (`ready_timeout`), so Vivid doesn't decide from it.
+It reads the status's `cause`, the failure behind the missing path that later errors don't replace, and the `cause_code` of the session's events.
+For an engine that reports no cause it reads the counts and events instead.
+A refused ticket (cause `ticket_rejected`, `coordination.ticket_rejections` above 0 or a `ticket_rejected` event) is `ticket_rejected`.
+A coordination or signalling failure named as the cause, or a signalling stream that never opened (`coordination.signal.opens` of 0, as behind a reverse proxy that doesn't upgrade WebSockets), is `coordination_failed`.
+Only a start whose coordination worked and whose path still didn't come (`not_ready`) counts against the path.
+
+Silo reads each replan's own field, so a replan that should stay on the direct path has to say so again.
+An intent replan (a track, quality or output change) repeats `direct` while the same gateway still has a confirmed direct path, and otherwise goes out without it and comes back on the regular path.
+A seek re-anchor repeats `direct` while the same gateway is still up, and is sent as a failure recovery at the same position when it has gone.
+
+Enrolment answers follow Silo's contract: `409 direct_node_key_conflict` makes one new key and enrols again, `409 capability_disabled` and `403` mean the server no longer offers it, and `503` or `429` wait for `Retry-After`.
+`409 direct_device_limit` keeps Vivid on the regular path (there is nowhere to show the limit) and asks again after ten minutes, because a lease lasts ten minutes and a lapsed one frees its slot.
+It is recorded as `device_limit`, counts nothing against the path, and like every refusal holds only for the account, profile and address it was given to.
+The device limit and the wait after tickets that keep being refused have lengths of their own.
+They add nothing to the back-off of later, unrelated trouble, and a return from the background doesn't end them early as it ends an ordinary refusal.
+A `404` from enrolment, which means the profile was deleted while the request ran, waits and asks again.
+
+### Reading the engine
+
+Vivid reads the engine's status (schema 1), events and errors by their stable codes and names, never from message text.
+A library that won't open (`engine_open_failed`, with the loader's own words scrubbed), lacks a function (`engine_symbol_missing`) or reports a major version or status schema Vivid doesn't know (`engine_api_mismatch`) is never used, and each has its own reason.
+A build with no library at all is `no_engine`, a state held in memory only and never recorded.
+A failed start is read from `vdc_last_start_error` with the failed session's own events from the process's ring.
+
+- A refused ticket (error code 24, a `ticket_rejected` event, or a start answered `401` or `403`) is answered with a new enrolment.
+  The status poll and a return from the background can read the same events at the same moment, so each event is recorded once and acted on once, by its sequence number.
+  Those enrolments are counted for the account, profile and address in a window of time: three within ten minutes, whether the ticket was refused at a start or while the engine ran, and whatever the path did in between.
+  After the third, the engine stops and direct connections wait ten minutes (`ticket_rejected_repeatedly`), then twenty, doubling to an hour for as long as it keeps happening, without counting against the path.
+  Two devices that share a device ID (a phone restored from another's backup) each take the path from the other with every enrolment, and a ticket refused at every start would otherwise cost two enrolments and an engine start for every detail page opened; the count stops both.
+  During the wait nothing is asked and nothing more is written.
+- Before an engine is stopped for any reason, its status and unread events are read into diagnostics once more, because stopping discards them and they say why: a path that never came, a stream cut off, a refused ticket.
+  That includes a start that ends before the regular five-second reads have begun.
+- A gateway that stopped listening (`gateway_closed`, which the system can do to a suspended app's sockets) is never handed out again: the engine is stopped and started afresh after five seconds.
+  The first restart costs nothing, and a second within ten minutes counts as a failure of the path.
+- A running engine that reports no direct path is not handed to new starts, and is restarted the same way when the path stays gone for thirty seconds.
+  The engine withdraws its `ready` whenever the path drops, so when the path is direct again Vivid asks it to confirm (`vdc_ready`) before the gateway is handed out again.
+
+### What is and isn't verified
+
+The request, eligibility, enrolment, renewal, fallback, URL and redaction rules are covered by unit tests on the iOS and tvOS simulators, with a fake server and a fake engine.
+Vivid's reading of the engine's JSON is tested against the engine's own recorded output, kept under `iosApp/Tests/Fixtures/SiloDirect/`.
+A test build of the engine has been driven through Vivid's own loader in both simulators against the engine's stand-in server.
+Not yet verified: a real Silo server with direct connections on, real NAT traversal, a signed build with the framework embedded, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
+
 ## Current implementation
 
 Vivid's own sign-in, profile and error text follows Vivid's language; titles and other metadata come from Silo in the profile's metadata language (`catalog.metadata_language`).
@@ -152,6 +340,7 @@ See [Localisation](../localisation.md).
 - [ServerRegistry](../../iosApp/iosApp/Networking/ServerRegistry.swift): registered server identity and selection.
 - [HTTPClient](../../iosApp/iosApp/Networking/HTTPClient.swift) and [VividAPI](../../iosApp/iosApp/Networking/VividAPI.swift): current authenticated requests and typed API operations.
 - [PlaybackSessionBridge](../../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift): Silo playback sessions and reporting, with the Protocol V3 capability check in [PlaybackV3CapabilityGate](../../iosApp/iosApp/Screens/Player/PlaybackV3CapabilityGate.swift).
+- [SiloDirectConnection](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectConnection.swift): the direct connection's capability read, enrolment, renewal and engine lifetime, with its rules in [SiloDirectModels](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectModels.swift), the switch in [SiloDirectFeature](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectFeature.swift), the node key in [SiloDirectNodeKeyStore](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectNodeKeyStore.swift), the engine's C API in [SiloDirectVDC](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectVDC.swift) behind the protocols in [SiloDirectEngine](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectEngine.swift), and what diagnostics keeps in [SiloDirectDiagnostics](../../iosApp/iosApp/Networking/SiloDirect/SiloDirectDiagnostics.swift).
 - [Server connections](../server-connections.md): account storage, wire contracts, reporting and provider status.
 
 Silo's Home rows send an episode's still as its backdrop.

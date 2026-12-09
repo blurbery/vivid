@@ -43,6 +43,15 @@ enum PlaybackProtocolV3 {
     /// the plan's selected audio ordinal to its stream id.
     static let clientSelectedAudioTrackClaim = "client_selected_audio_track_v1"
 
+    /// `media_transport` values. Regular is always sent as an absent field,
+    /// which is what Silo reads a missing field as, so a request that doesn't
+    /// ask for the direct path is byte-for-byte what it was before the field
+    /// existed. Only `direct` is ever written.
+    enum MediaTransport {
+        static let direct = "direct"
+        static let regular = "regular"
+    }
+
     /// Delivery classes are the unit a client negotiates in
     /// `client_playback_context.deliveries`. They are deliberately coarser than
     /// the four plan-level `delivery` outcomes the server reports back: the
@@ -284,6 +293,9 @@ struct PlaybackV3StartRequest: Codable, Equatable {
     let bandwidthCapKbps: Int?
     let clientCapabilities: PlaybackV3CodecCapabilities
     let clientPlaybackContext: PlaybackV3ClientContext
+    /// `direct` when the start asks for Silo's direct path, otherwise nil,
+    /// which leaves the key out (see `PlaybackProtocolV3.MediaTransport`).
+    var mediaTransport: String? = nil
 }
 
 struct PlaybackV3TrackIdentity: Codable, Equatable {
@@ -329,6 +341,10 @@ struct PlaybackV3ReplanRequest: Codable, Equatable {
     let localMutations: [String]
     let clientCapabilities: PlaybackV3CodecCapabilities
     let clientPlaybackContext: PlaybackV3ClientContext
+    /// As on the start request. A replan names its own transport: Silo reads
+    /// a missing field as regular, not as the transport the attempt started
+    /// with.
+    var mediaTransport: String? = nil
 }
 
 struct PlaybackV3RouteEvent: Codable, Equatable {
@@ -514,6 +530,10 @@ struct PlaybackV3AvailableQuality: Codable, Equatable {
 
 struct PlaybackV3Plan: Codable, Equatable {
     var nativeApiMajor: Int? = nil
+    /// The path Silo says carries this plan's media: `direct` or `regular`.
+    /// Nil from a server older than the field. Vivid plays a plan through
+    /// the direct path only when it also asked for it.
+    var mediaTransport: String? = nil
     let protocolVersion: Int
     let planId: String
     let sessionId: String?

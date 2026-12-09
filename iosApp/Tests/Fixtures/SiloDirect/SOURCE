@@ -1,0 +1,17 @@
+Silo direct-connection engine (VDC) output, exactly as the engine returned it.
+
+These files are the engine's own recorded answers from its end-to-end test:
+the test build of engine/silodirect driven through its C API against the
+local stand-in server, all on the loopback interface. Addresses are loopback
+and the ticket, key and gateway token are the test's own; the engine's test
+fails if any of them, or a URL path, appears in a file.
+
+Regenerate with, in the repository root:
+
+    python3 engine/lucid.py test-silodirect --fixtures <folder>
+
+and copy the files named below, prefixing each with "vdc.". The states are
+described in the README.txt that command writes beside them.
+
+SiloDirectEngineFormatTests reads every file here, so a change in what the
+engine returns shows up as a failing test rather than as empty diagnostics.

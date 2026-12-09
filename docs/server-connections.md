@@ -265,6 +265,23 @@ When two devices' lists differ, the one changed most recently wins.
 Signing in again, setting a server up again or receiving a copy without a list keeps the list a device already has.
 An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build that still has the list puts it back when it syncs, without changing the rest of that profile's iCloud copy.
 
+### Silo direct connections
+
+A Silo server that offers [direct connections](cores/silo.md#direct-connections) is played over them, and the address in use decides whether Vivid may ask.
+Only an `https` address that is neither on the viewer's own network nor a private overlay (a `*.ts.net` name or an address in 100.64.0.0/10 or `fd7a:115c:a1e0::/48`) is eligible, and the check is made against the address in use, not the server's main address.
+The check reads the address as written and looks nothing up: a private or link-local IP address, a `.local` or `localhost` name, or a name with a trailing dot or an IPv4 address written as IPv6 that is one of those, counts as the viewer's network, but a public name such as `media.example.com` that happens to resolve to a home address does not.
+Such an address can still use the direct path.
+So an Apple TV using the server's `.local` address at home never uses the direct path, while an iPhone on the server's public HTTPS address can.
+
+The direct connection belongs to the account, viewing profile and address it was started for.
+When any of them changes (a sign-out, another saved profile, another server or a move to another of the server's addresses) the engine stops and no playback is handed its gateway, even before the stop has finished.
+A wait the server asked for, such as the ten minutes after its device limit, holds for the account, profile and address it was given to and not for another.
+A title playing over the direct path when the address moves then fails once and carries on over the regular path at the new address.
+Coordination and signalling go to the address in use, with its path prefix, and API calls never go over the direct path.
+
+Nothing about a direct connection identifies a server or is saved with it: the server stays keyed to its main address and the identity it reports.
+The node key Vivid makes for it is stored per server identity and account in this device's Keychain only, and nothing about direct connections syncs through iCloud.
+
 ### Silo household profiles
 
 A Silo account can hold several viewing profiles, each with its own watchlist, history, PIN and parental limits.

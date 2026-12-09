@@ -61,6 +61,7 @@ extension PlayerViewModel {
     /// Steps quality down once playback has stalled for long enough, when the
     /// viewer chose a fallback mode. Fed by every buffering change.
     func updateQualityFallback(buffering: Bool) {
+        updateDirectStallWatch(buffering: buffering)
         let eligible = canUseQualityFallback
         playbackFallbackGate.update(buffering: buffering, eligible: eligible,
                                     now: ProcessInfo.processInfo.systemUptime)
@@ -83,12 +84,139 @@ extension PlayerViewModel {
         }
     }
 
+    // MARK: - Silo direct path
+
+    /// How long a plan on Silo's direct path may buffer in settled playback
+    /// before the title is moved to the regular path.
+    static let directStallSeconds: Double = 8
+    /// How long a plan on the direct path may take to open before the
+    /// engine is asked whether its path is still there, and how often it is
+    /// asked after that.
+    static let directStartCheckSeconds: Double = 15
+    static let directStartRecheckSeconds: Double = 5
+    /// How long a path the engine reports as down is given to come back
+    /// before a slow start is ended over it. It is just past the engine's
+    /// own limit for a request on a dead path, so a path that is still down
+    /// then has already failed the open by itself.
+    nonisolated static let directStartConfirmSeconds: Double = 4
+
+    /// Moves a title off Silo's direct path when it buffers for
+    /// `directStallSeconds` in settled playback: a path that has gone quiet
+    /// rather than failed. The replan is a failure recovery, so the bridge
+    /// sends it without a transport and Silo answers with the same plan on
+    /// the regular path. Fed by every buffering change; does nothing for a
+    /// plan that isn't on the direct path.
+    func updateDirectStallWatch(buffering: Bool) {
+        guard buffering, activePreparedProtocolV3?.directGateway != nil, canWatchDirectStall else {
+            directStallTask?.cancel()
+            directStallTask = nil
+            return
+        }
+        guard directStallTask == nil else { return }
+        let epoch = activeVividLoadEpoch
+        directStallTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(Self.directStallSeconds)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.directStallTask = nil
+            guard self.activeVividLoadEpoch == epoch, self.activePreparedProtocolV3?.directGateway != nil,
+                  self.canWatchDirectStall else { return }
+            Self.logger.warning("Direct path stalled; replanning on the regular path")
+            self.attemptProtocolV3Replan(
+                position: self.currentTime,
+                classification: PlaybackSessionBridge.directStallClassification,
+                message: "Playback on the direct connection stalled."
+            )
+        }
+    }
+
+    /// Settled streaming playback with nothing else in flight and under a
+    /// second of buffer left: the same conditions the quality fallback
+    /// waits for, without the ones about quality.
+    private var canWatchDirectStall: Bool {
+        !isDisposed && isPlaying
+            && !vividPlaybackController.isAirPlayHandOffEngaged
+            && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch
+            && committedProtocolV3LoadEpoch != nil
+            && lastLoadRequest?.offlineDownloadId == nil
+            && !isScrubbing && seekTargetTime == nil && !isQualitySwitching
+            && protocolV3ReplanTask == nil && error == nil
+            && !hasReachedEndOfFile && !showNextUpScreen
+            && bufferedAheadSeconds < 1
+    }
+
+    /// Watches a plan on the direct path while it opens. A slow start is not
+    /// a dead path: a server may hold the first request while a transcode
+    /// starts, and the engine itself fails a request on a dead path within
+    /// seconds and allows thirty for headers. So this never gives up on time
+    /// alone. From `directStartCheckSeconds` on it asks the engine, and only
+    /// when the engine has no direct path, twice in a row a few seconds
+    /// apart, is the gateway reported as failed.
+    /// That stops the engine and closes its connections, the open fails at
+    /// once, and the load's own recovery replans onto the regular path.
+    /// While the engine says the path is healthy the load is left to open or
+    /// to fail in its own time, exactly as on the regular path.
+    func watchDirectStart(gateway: SiloDirectGateway, loadEpoch: VividPlaybackController.LoadEpoch) {
+        directStartWatchTask?.cancel()
+        directStartWatchTask = Task { @MainActor [weak self] in
+            var wait = Self.directStartCheckSeconds
+            var pathWasDown = false
+            while true {
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                guard let self, !Task.isCancelled, !self.isDisposed,
+                      self.activeVividLoadEpoch == loadEpoch,
+                      self.establishedVividLoadEpoch != loadEpoch else { return }
+                let evidence = await SiloDirectConnection.shared.pathEvidence(for: gateway)
+                guard !Task.isCancelled, self.activeVividLoadEpoch == loadEpoch,
+                      self.establishedVividLoadEpoch != loadEpoch else { return }
+                switch Self.directStartVerdict(evidence, pathWasDown: pathWasDown) {
+                case .keepWaiting:
+                    pathWasDown = false
+                    wait = Self.directStartRecheckSeconds
+                case .confirm:
+                    pathWasDown = true
+                    wait = Self.directStartConfirmSeconds
+                case .alreadyStopped:
+                    return
+                case .giveUp:
+                    Self.logger.warning("Direct path lost while opening; closing its gateway")
+                    SiloDirectDiagnostics.shared.playbackLeftDirect(reason: .startStalled, classification: nil)
+                    SiloDirectConnection.shared.noteDirectFailure(gateway, reason: .startStalled)
+                    return
+                }
+            }
+        }
+    }
+
+    enum DirectStartVerdict: Equatable {
+        case keepWaiting, confirm, giveUp, alreadyStopped
+    }
+
+    /// What a start that is taking a while does with the engine's answer.
+    /// A path is given up on only when two checks in a row found it down: a
+    /// network change drops it for a moment, and one reading taken in that
+    /// moment must not end a start that is merely slow.
+    nonisolated static func directStartVerdict(
+        _ evidence: SiloDirectPathEvidence, pathWasDown: Bool = true
+    ) -> DirectStartVerdict {
+        switch evidence {
+        // An engine error with the path still direct may have nothing to do
+        // with this load, and the engine times a held request out itself.
+        case .healthy, .transportFailed: .keepWaiting
+        case .gone: .alreadyStopped
+        case .pathDown: pathWasDown ? .giveUp : .confirm
+        }
+    }
+
     /// A stall counts towards a fallback only during settled streaming
     /// playback with a lower quality to go to and nothing else in flight,
     /// with more than ten seconds of the item and under a second of buffer
     /// left.
     private var canUseQualityFallback: Bool {
         playbackFallbackMode != nil && !isDisposed && isPlaying
+            // A slow direct path is left for the regular one first (see
+            // `updateDirectStallWatch`); quality only steps down for a stall
+            // on the path the server measures.
+            && activePreparedProtocolV3?.directGateway == nil
             // An AirPlay receiver fetches its own stream; Lucid's quality
             // isn't what's stalling.
             && !vividPlaybackController.isAirPlayHandOffEngaged

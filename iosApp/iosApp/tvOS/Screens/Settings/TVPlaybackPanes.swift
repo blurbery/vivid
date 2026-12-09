@@ -60,6 +60,16 @@ extension TVSettingsView {
                     }
                     .focused(focus, equals: .top)
                     TVSettingsInfoRow(title: "Buffer Ahead", value: String(localized: "Automatic"))
+                    if model.offersDirectConnections {
+                        TVSettingsToggleRow(
+                            title: "Direct Connections", isOn: model.directConnectionsEnabled,
+                            detail: "Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection."
+                        ) {
+                            let enabled = !model.directConnectionsEnabled
+                            model.directConnectionsEnabled = enabled
+                            Task { model.setDirectConnectionsEnabled(enabled) }
+                        }
+                    }
                 }
                 TVSettingsFooter("Lucid manages buffering automatically. Preferences are saved for this profile on this Apple TV.")
                 TVSettingsSectionHeader("AUDIO")

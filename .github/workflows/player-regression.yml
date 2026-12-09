@@ -352,6 +352,17 @@ jobs:
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme Vivid \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "${optimisation[@]}" | tee /tmp/player-build.log
+      - name: Check that the app doesn't link the Silo direct-connection engine
+        if: ${{ !inputs.baseline_ref }}
+        run: |
+          # The engine's framework must only ever be embedded and loaded on
+          # demand. This reads the load commands of the app just built.
+          app=$(find /tmp/vivid-derived/Build/Products -maxdepth 2 -type d -name 'Vivid*.app' ! -name '*Tests*' | head -n 1)
+          if [ -z "$app" ]; then
+            echo "::error::No built app under /tmp/vivid-derived/Build/Products"
+            exit 1
+          fi
+          scripts/ci/check-silo-direct.sh --app "$app"
       - name: Package simulator tests for focused visual verification
         if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
         run: ditto -c -k --keepParent /tmp/vivid-derived/Build/Products /tmp/Vivid-simulator-tests.zip
@@ -494,6 +505,17 @@ jobs:
           xcodebuild build -project iosApp/Vivid.xcodeproj -scheme "$SCHEME" \
             -configuration Release -destination "generic/platform=$PLATFORM" \
             -derivedDataPath /tmp/vivid-device CODE_SIGNING_ALLOWED=NO | tee /tmp/device-build.log
+      - name: Check that the app doesn't link the Silo direct-connection engine
+        if: ${{ !inputs.baseline_ref }}
+        run: |
+          # The engine's framework must only ever be embedded and loaded on
+          # demand. This reads the load commands of the app just built.
+          app=$(find /tmp/vivid-device/Build/Products -maxdepth 2 -type d -name 'Vivid*.app' ! -name '*Tests*' | head -n 1)
+          if [ -z "$app" ]; then
+            echo "::error::No built app under /tmp/vivid-device/Build/Products"
+            exit 1
+          fi
+          scripts/ci/check-silo-direct.sh --app "$app"
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -584,6 +606,17 @@ jobs:
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme VividTV \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-build.log
+      - name: Check that the app doesn't link the Silo direct-connection engine
+        if: ${{ !inputs.baseline_ref }}
+        run: |
+          # The engine's framework must only ever be embedded and loaded on
+          # demand. This reads the load commands of the app just built.
+          app=$(find /tmp/vivid-derived/Build/Products -maxdepth 2 -type d -name 'Vivid*.app' ! -name '*Tests*' | head -n 1)
+          if [ -z "$app" ]; then
+            echo "::error::No built app under /tmp/vivid-derived/Build/Products"
+            exit 1
+          fi
+          scripts/ci/check-silo-direct.sh --app "$app"
       - name: Run tvOS suite
         # As for the iOS suite: room for a slow simulator launch, with each
         # test still limited to 60 seconds.

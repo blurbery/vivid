@@ -185,16 +185,26 @@ final class PlaybackSessionRecorder {
     /// The diagnostics relay accepts up to 128 KB; stay well inside it.
     nonisolated static let maxEncodedBytes = 60 * 1024
 
-    static func finish(_ report: PlaybackSessionReport, _ accumulator: PlaybackSessionAccumulator) -> PlaybackSessionReport {
-        bounded(snapshot(report, accumulator))
+    /// `directConnection` is a parameter so tests can supply their own.
+    static func finish(
+        _ report: PlaybackSessionReport, _ accumulator: PlaybackSessionAccumulator,
+        directConnection: SiloDirectDiagnostics = .shared
+    ) -> PlaybackSessionReport {
+        bounded(snapshot(report, accumulator, directConnection: directConnection))
     }
 
     /// The current values, without the size check, which encodes.
-    private static func snapshot(_ report: PlaybackSessionReport, _ accumulator: PlaybackSessionAccumulator) -> PlaybackSessionReport {
+    private static func snapshot(
+        _ report: PlaybackSessionReport, _ accumulator: PlaybackSessionAccumulator,
+        directConnection: SiloDirectDiagnostics = .shared
+    ) -> PlaybackSessionReport {
         var result = report
         result.updatedAt = Date()
         result.totals = accumulator.totals
         result.timeline = accumulator.timeline
+        if result.setup.serverType == MediaServerProvider.silo.rawValue {
+            result.setup.directConnection = directConnection.snapshot()
+        }
         result.notMeasured = notMeasured(result)
         return result
     }

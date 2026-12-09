@@ -66,6 +66,13 @@ enum AppHealthMonitor {
 
     // MARK: - Lifecycle
 
+    /// True once `install()` has run, and so once crash capture has installed
+    /// its signal handlers if it is going to. The Silo direct-connection
+    /// engine checks this before it loads: its Go runtime installs handlers
+    /// of its own and forwards to the ones already there, so Vivid's have to
+    /// be in place first and nothing may install handlers afterwards.
+    static var hasRunInstall: Bool { state.withLock { $0.installed } }
+
     /// Call once at launch, before the first scene. Turns a marker left by the
     /// previous session into a report, then starts MetricKit on iOS.
     static func install() {
@@ -257,6 +264,18 @@ enum AppHealthMonitor {
         contextChanged { $0.playMethod = token }
     }
 
+    /// Silo's direct connection changed state. Called on changes only, like
+    /// reachability, so the exit marker isn't rewritten for nothing.
+    static func directConnectionChanged(state: String, engineLoaded: Bool) {
+        let token = AppHealthContextSnapshot.playMethodToken(state)
+        let current = AppHealthContext.snapshot()
+        guard current.directConnection != token || (current.directEngineLoaded ?? false) != engineLoaded else { return }
+        contextChanged {
+            $0.directConnection = token
+            $0.directEngineLoaded = engineLoaded ? true : nil
+        }
+    }
+
     static func deviceOnlineChanged(_ online: Bool) {
         contextChanged { $0.deviceOnline = online }
     }
@@ -277,13 +296,32 @@ enum AppHealthMonitor {
     static func playbackFailed(reason: String, playMethod: String?, positionMs: Int?) {
         guard shouldReportPlaybackFailure(reason: reason, context: AppHealthContext.snapshot()),
               claim(\.playbackFailureReports, limit: maxPlaybackFailuresPerSession) else { return }
+        recordWithRecentEvents(
+            kind: .playbackFailure,
+            details: playbackFailureDetails(reason: reason, playMethod: playMethod, positionMs: positionMs))
+    }
+
+    /// What a playback failure report says. The provider and the direct
+    /// connection's record are parameters so tests can supply their own.
+    static func playbackFailureDetails(
+        reason: String, playMethod: String?, positionMs: Int?,
+        provider: MediaServerProvider = .active, directConnection: SiloDirectDiagnostics = .shared
+    ) -> [String: DiagnosticsJSONValue] {
         var details: [String: DiagnosticsJSONValue] = [
             "reason": .string(AppHealthContextSnapshot.playMethodToken(reason) ?? "unknown"),
-            "server": .string(MediaServerProvider.active.rawValue),
+            "server": .string(provider.rawValue),
         ]
         if let method = AppHealthContextSnapshot.playMethodToken(playMethod) { details["play_method"] = .string(method) }
         if let positionMs { details["position_min"] = .int(max(positionMs, 0) / 60_000) }
-        recordWithRecentEvents(kind: .playbackFailure, details: details)
+        // On Silo, whether the failing attempt was on the direct path, with
+        // the direct connection's record. Absent for Emby and Jellyfin, in a
+        // build without the engine, and on a device that has never touched
+        // the direct path.
+        if provider == .silo, let direct = directConnection.snapshot() {
+            details["direct"] = .bool(directConnection.latestPlaybackUsedDirect ?? false)
+            details["direct_connection"] = .object(direct)
+        }
+        return details
     }
 
     /// Cancelled playback is not a fault, and network failures while the

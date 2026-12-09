@@ -975,6 +975,10 @@ extension HTTPClient {
         guard !identityTransitionWaiters.isEmpty else {
             activeIdentityTransitionLease = nil
             resumeRequestDispatchWaitersIfOpen()
+            // The account, profile or address may be another one now. Silo's
+            // direct connection belongs to the one it was started for; this
+            // costs one lock when no engine is running.
+            SiloDirectConnection.shared.identityTransitionEnded()
             return
         }
         let next = identityTransitionWaiters.removeFirst()
@@ -2136,5 +2140,72 @@ extension HTTPClient {
         }
         try ensureSuccess(data, response, method: method, quietStatuses: quietStatuses)
         return OptionalSiloV2Response(data: data, serverURL: serverURL)
+    }
+}
+
+extension HTTPClient {
+    /// A Silo v2 request for Silo's direct connections, which read the answer
+    /// themselves: any status comes back with its headers and body instead of
+    /// throwing, so `Retry-After`, an `ETag` and a problem code can be read,
+    /// and nothing is logged as an error here. Otherwise it is sent like
+    /// `optionalSiloV2Request`: the same headers, dispatch gate and v2 check,
+    /// and a 401 never starts a token refresh (it's retried once only with a
+    /// newer token another request already stored). Nil, with nothing sent,
+    /// when the active account isn't Silo, has no access token, or its server
+    /// doesn't speak v2.
+    ///
+    /// `expected` pins the request to one account and viewing profile: when
+    /// the signed-in account or profile is no longer that one the request is
+    /// never sent and `HTTPError.requestIdentityChanged` is thrown, so work
+    /// started for one account can't be carried out as another.
+    ///
+    /// It is kept apart from `optionalSiloV2Request`, which it leaves
+    /// unchanged.
+    func optionalSiloV2Exchange(
+        method: String,
+        path: String,
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        expected: (account: RefreshAccountIdentity, profileId: String)? = nil
+    ) async throws -> HTTPRawResponse? {
+        guard path.hasPrefix("/api/v2/") else { throw HTTPError.invalidURL(path) }
+        let dispatchRevision = try captureRequestDispatchRevision()
+        guard let auth = await tokenStore.captureOrdinaryRequestAuth(), auth.accessToken != nil,
+              MediaServerProvider.forServerID(auth.account.serverId) == .silo
+        else { return nil }
+        if let expected, auth.account != expected.account || auth.profileId != expected.profileId {
+            throw HTTPError.requestIdentityChanged
+        }
+        let serverURL = auth.account.serverURL
+        guard let probe = try buildRequest(serverUrl: serverURL, method: "GET", path: "/api/v1/", query: [:], body: nil).url
+        else { return nil }
+        let usesV2: Bool
+        do {
+            usesV2 = try await apiDiscovery.usesV2(for: probe, session: session)
+        } catch let error as URLError {
+            throw HTTPError.network(underlying: error)
+        }
+        guard usesV2 else { return nil }
+
+        func signed(_ auth: CapturedOrdinaryRequestAuth) throws -> URLRequest {
+            var request = try buildRequest(serverUrl: serverURL, method: method, path: path, query: [:], body: nil)
+            if let body {
+                request.httpBody = body
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            for (field, value) in headers {
+                request.setValue(value, forHTTPHeaderField: field)
+            }
+            attachOrdinaryAuthHeaders(&request, auth: auth)
+            return request
+        }
+
+        var (data, response) = try await perform(request: try signed(auth), dispatchRevision: dispatchRevision, reportReachability: false)
+        if response.statusCode == 401,
+           let current = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: auth),
+           current.accessToken != nil, current.accessToken != auth.accessToken {
+            (data, response) = try await perform(request: try signed(current), dispatchRevision: dispatchRevision, reportReachability: false)
+        }
+        return HTTPRawResponse(data: data, statusCode: response.statusCode, headers: response.allHeaderFields)
     }
 }
