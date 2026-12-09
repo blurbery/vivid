@@ -180,7 +180,6 @@ struct PersonDetailView: View {
                 isLoading: model.isLoadingFilmography,
                 hasMore: model.hasMore,
                 forcesThreeColumnsOnPhone: true,
-                onItemTap: open,
                 onLoadMore: { Task { await model.loadMore() } }
             )
             .padding(.horizontal, 16)

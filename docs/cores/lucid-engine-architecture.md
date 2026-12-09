@@ -538,7 +538,7 @@ The [player code checks workflow](../../.github/workflows/player-code-checks.yml
 
 The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs on pushes to `main`, `experiment/lucid-engine-build` and `experiment/lucid-engine-*` that change `engine/` or the workflow, and on every pull request.
 A `changes` job on `ubuntu-latest` skips the macOS jobs unless `engine/` or the workflow changed, or it can't compare the pull request with its base commit.
-Those jobs run on `macos-26` with Xcode 26.6: `build` (one per slice), `libdovi-test`, `libass-test` and `package`, which waits for the other three.
+Those jobs run on `macos-26` with Xcode 26.6: `build` (one per slice), `libdovi-test`, `libass-test`, `silodirect` and `package`, which waits for the other four.
 `Lucid Engine result` always runs and fails when any job failed or was cancelled.
 The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are those of run 38458337996 at `fcb6782` ([build guide](lucid-engine-build.md#results)), the run release `0.1.0` was published from.
 
@@ -547,14 +547,16 @@ The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are t
     <tr><th align="left">Command</th><th align="left">Job</th><th align="left">Guards</th><th align="left" width="10000">Last recorded result</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>check-allowlist</code></td><td><code>build</code>, <code>libdovi-test</code>, <code>libass-test</code></td><td>Every fetch is pinned, from an allowlisted upstream project and host, through the single download function, with a SHA-256; sources follow the build order and each has a series; workflow actions are pinned by commit.</td><td>Passes</td></tr>
+    <tr><td><code>check-allowlist</code></td><td><code>build</code>, <code>libdovi-test</code>, <code>libass-test</code>, <code>silodirect</code></td><td>Every fetch is pinned, from an allowlisted upstream project and host, through the single download function, with a SHA-256; sources follow the build order and each has a series; workflow actions are pinned by commit.</td><td>Passes</td></tr>
     <tr><td><code>check --strict</code></td><td><code>build</code></td><td>Provenance and patched trees, licences, TLS, Dolby Vision references, decoder log levels, the audio output's log formats and markers, the video output's registration, options and symbols, the eleven libraries against their recorded facts, reproducibility, symbol closure and the test link.</td><td>683 of 683 checks per slice</td></tr>
     <tr><td><code>test-audio</code></td><td><code>build</code></td><td>The audio output's decisions: the vectors of engine 9.3, built from the slice's patched tree with address and undefined-behaviour sanitisers (<code>engine/tests/ao_avfoundation_vectors.c</code>). <code>check</code> fails unless they ran and passed.</td><td>140 vectors per slice, none failed</td></tr>
     <tr><td><code>test-vo</code></td><td><code>build</code> (<code>ios-arm64-simulator</code> only)</td><td>The video output's modules built for the host from the patched tree: estimator, servo, readiness and recovery, timebase, geometry, uploads, blends and composites, kernels against their scalar forms, subtitles, the centre with and without the tvOS conditionals against fake layers, and the layers module behind a UIKit shim (<code>engine/tests/vo/</code>; engine 9.4).</td><td>1,920 cases passed</td></tr>
     <tr><td><code>test</code></td><td><code>build</code></td><td>The decoder suites from the patched FFmpeg and libdovi trees: a scripted libdovi, the real libdovi, and FFmpeg's VideoToolbox glue against a fake VideoToolbox under AddressSanitizer, including engine 13.2's failed configuration record at initialisation and at a restart (<code>engine/tests/ffmpeg/</code>).</td><td>534, 199,060 and 5,937 checks (2,016 of them in engine 13.2's 12 runs), none failed</td></tr>
     <tr><td><code>test-libdovi</code></td><td><code>libdovi-test</code></td><td>The malformed RPU corpus through unpatched and patched libdovi built for the host (<code>engine/tests/libdovi/</code>).</td><td>19,381 cases; 14 of 14 checks</td></tr>
     <tr><td><code>test-libass</code></td><td><code>libass-test</code></td><td>The scenario corpus through five libass builds: upstream, each prefix of the series, and the whole series with and without AddressSanitizer, cache pressure included (<code>engine/tests/libass/</code>).</td><td>82 scenarios; 10,862 scenario checks and 4 test checks</td></tr>
-    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>22 zips, identical</td></tr>
+    <tr><td><code>test-silodirect</code></td><td><code>silodirect</code></td><td>The Silo direct engine's Go code (gofmt, and vet with and without the test build), race tests of the release build, and the end-to-end test of the test build through the C API against a stand-in Silo server; see the <a href="lucid-engine-build.md">build guide</a>.</td><td>Not yet run in CI</td></tr>
+    <tr><td><code>build-silodirect</code></td><td><code>silodirect</code></td><td><code>VDC.framework</code> for the four slices, each built twice and identical, with its exports, links, imports and privacy manifest checked.</td><td>Not yet run in CI</td></tr>
+    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>22 zips, identical (23 with <code>VDC.xcframework.zip</code> since the Silo direct engine was added; not yet run in CI)</td></tr>
   </tbody>
 </table>
 
@@ -585,8 +587,9 @@ app pin                          -> iosApp/project-ios.yml, iosApp/project.yml, 
 ### Pins, series and checksums
 
 - **Pins.**
-  [`engine/pins.ini`](../../engine/pins.ini) lists every input with its exact URL, version or commit, and SHA-256: the 16 upstream source archives (`[source:*]`), the archives some trees are assembled from (`[part:*]`), the build tools (`[tool:*]`), Rust 1.98.0 (`[rust:*]`) and the toolchain settings (`[toolchain]`).
+  [`engine/pins.ini`](../../engine/pins.ini) lists every input with its exact URL, version or commit, and SHA-256: the 16 upstream source archives (`[source:*]`), the archives some trees are assembled from (`[part:*]`), the build tools (`[tool:*]`), Rust 1.98.0 (`[rust:*]`), the Go toolchain (`[go:toolchain]`), the Silo direct engine's module pins (`[silodirect]`) and the toolchain settings (`[toolchain]`).
   `lucid.py fetch` refuses a file whose hash differs and compares the commit each GitHub archive embeds with the pinned one; libdovi's crates are fetched and checked against its pinned `Cargo.lock`, and its build runs offline.
+  The Silo direct engine's Go module files are fetched and checked against its `go.sum` the same way, and its build runs offline too.
   `lucid.py check-allowlist` refuses any other fetch.
 - **Series.**
   Each library has `engine/patches/<library>/series`, listing its patches in order with each file's SHA-256.
@@ -608,9 +611,25 @@ A cached build is reused only when its key is equal.
 The workflow restores the slice's cache with `actions/cache` (an exact key, or else the slice's latest entry) and saves it whenever the run built a dependency, even when a later step fails; `lucid.py cache-key --slice <slice>` prints a slice's key.
 The checks run on reused builds exactly as on new ones.
 
+### The Silo direct engine
+
+The pipeline builds one framework that is not part of the media engine and that nothing in the player bridge calls: `VDC`, the engine for a Silo server's direct connections ([guide](silo-direct-engine.md)).
+It is Vivid's Go wrapper, [`engine/silodirect`](../../engine/silodirect), around the shunpike module, with its own job in the workflow, its own pins (`[go:toolchain]` and `[silodirect]`, with the committed `go.mod` and `go.sum`) and its own tests ([build guide](lucid-engine-build.md#silo-direct-engine-vdc)).
+
+```text
+engine/silodirect (Go)           -> lucid.py test-silodirect: unit tests, end-to-end test through the C API
+lucid.py build-silodirect        -> VDC.framework for all four slices, built twice, checked
+package job                      -> VDC.xcframework.zip beside the 22 others
+publish_package.py               -> the SiloDirect product, separate from LucidEngine
+```
+
+It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
+An app must load it on demand with `dlopen` and never link it.
+No released package contains it, so no build of Vivid carries it yet.
+
 ### Packaging and release assets
 
-The `package` job turns the four slices into `<Name>.xcframework.zip` for each of the 21 frameworks and for `libMoltenVK.a`, with fixed timestamps and ordering, packages them twice and fails unless both sets are identical, and uploads them with `SHA256SUMS` and the provenance reports as the artefact `lucid-engine-xcframeworks` (kept for three days).
+The `package` job turns the four slices into `<Name>.xcframework.zip` for each of the 21 frameworks, for `libMoltenVK.a` and, from the `silodirect` job, for `VDC.framework`, with fixed timestamps and ordering, packages them twice and fails unless both sets are identical, and uploads them with `SHA256SUMS` and the provenance reports as the artefact `lucid-engine-xcframeworks` (kept for three days).
 
 The Lucid Engine build workflow does not publish anything, and the package repository has no workflow of its own.
 [`engine/publish_package.py`](../../engine/publish_package.py) prepares each package release from one green run: it checks the run and its artefact, writes `Package.swift`, `README.md`, `NOTICE`, `LICENSE` and `LICENSES/` in a checkout of the package, stages the assets and prints the release command ([build guide](lucid-engine-build.md#publishing-the-package)).

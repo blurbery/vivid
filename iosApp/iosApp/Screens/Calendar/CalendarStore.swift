@@ -74,6 +74,10 @@ final class CalendarStore {
     nonisolated static let trendingDays = 60
     /// Enough series for a busy Continue Watching, Watchlist and history.
     nonisolated static let maxSeries = 60
+    /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
+    /// they leave at least 20 places for the other sources, as Home's two
+    /// 20-item rows did.
+    nonisolated static let maxWatchingSeries = 40
     /// Keeps a daily show from flooding the list.
     nonisolated static let maxEpisodesPerSeries = 6
     /// How long a series' air dates are kept before it's looked up again. It
@@ -238,16 +242,26 @@ final class CalendarStore {
             sources[id, default: []].insert(source)
         }
 
-        // Continue Watching and Next Up, from Home's cache when it has one.
-        // Building Home again is slow on Emby, so a miss goes through Home's
-        // own fetch, which fills that cache for the next visit and joins a
-        // fetch already running.
-        var home: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
-        if home == nil { home = try? await StartupContentPrefetcher.fetchHomeSections() }
-        var failed: Set<UpcomingEpisode.Source> = home == nil ? [.continueWatching] : []
-        for section in home?.sections ?? [] where ["continue_watching", "next_up"].contains(section.sectionType) {
-            for item in section.items {
-                add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .continueWatching)
+        // Continue Watching and Next Up. Emby and Jellyfin are asked here,
+        // so a show whose new season just arrived is found however far down
+        // Next Up it is. Silo's come from Home's cache when it has one, and a
+        // miss goes through Home's own fetch, which fills that cache for the
+        // next visit and joins a fetch already running.
+        var failed: Set<UpcomingEpisode.Source> = []
+        if MediaServerProvider.active.usesNativeUser {
+            if let series = try? await nativeWatchingSeries() {
+                for id in series { add(id, .continueWatching) }
+            } else {
+                failed.insert(.continueWatching)
+            }
+        } else {
+            var home: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
+            if home == nil { home = try? await StartupContentPrefetcher.fetchHomeSections() }
+            if home == nil { failed.insert(.continueWatching) }
+            for section in home?.sections ?? [] where ["continue_watching", "next_up"].contains(section.sectionType) {
+                for item in section.items {
+                    add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .continueWatching)
+                }
             }
         }
 
@@ -271,6 +285,89 @@ final class CalendarStore {
         }
         guard failed.count < 3 else { throw URLError(.cannotLoadFromNetwork) }
         return (ranked(order.map { Candidate(contentId: $0, sources: sources[$0]!) }), failed)
+    }
+
+    /// An in-progress or next episode on Emby or Jellyfin.
+    struct WatchingEntry: Decodable, Hashable, Sendable {
+        let contentId: String
+        let type: String
+        let seriesId: String?
+        /// When the episode was added to the server, as the server writes it.
+        let addedAt: String?
+    }
+
+    private struct WatchingPage: Decodable, Sendable {
+        let items: [WatchingEntry]
+    }
+
+    /// Emby's or Jellyfin's Continue Watching and Next Up series, asked for
+    /// directly rather than read from Home. Home loads 20 of each, Emby skips
+    /// a row hidden on Home, and both servers list Next Up by when each show
+    /// was last watched, so a finished show whose new season just arrived is
+    /// often past the 20th.
+    private static func nativeWatchingSeries() async throws -> [String] {
+        let resumeQuery = [
+            "Limit": "50", "IncludeItemTypes": "Episode", "MediaTypes": "Video",
+            "Fields": "DateCreated", "EnableImages": "false",
+        ]
+        let nextUpQuery = ["Limit": "200", "Fields": "DateCreated", "EnableImages": "false"]
+        let resume: [WatchingEntry]
+        let nextUp: [WatchingEntry]
+        switch MediaServerProvider.active {
+        case .jellyfin:
+            let connection = try await JellyfinConnection.current()
+            let adapter = JellyfinAdapter(connection: connection)
+            resume = try JellyfinAdapter.decode(await adapter.items("/UserItems/Resume", query: resumeQuery), as: WatchingPage.self).items
+            nextUp = try JellyfinAdapter.decode(await adapter.items(
+                "/Shows/NextUp", query: nextUpQuery.merging(["EnableResumable": "false"]) { _, new in new }
+            ), as: WatchingPage.self).items
+            try await connection.validate()
+        case .emby:
+            let connection = try await EmbyConnection.current()
+            let adapter = EmbyAdapter(connection: connection)
+            resume = try EmbyAdapter.decode(
+                await adapter.items("/Users/\(adapter.userID)/Items/Resume", query: resumeQuery), as: WatchingPage.self
+            ).items
+            nextUp = try EmbyAdapter.decode(await adapter.items(
+                "/Shows/NextUp", query: nextUpQuery.merging(["LegacyNextUp": "true"]) { _, new in new }
+            ), as: WatchingPage.self).items
+            try await connection.validate()
+        case .silo:
+            return []
+        }
+        return watchingSeries(resume: resume, nextUp: nextUp)
+    }
+
+    /// Series with an episode in progress, in the server's order, then Next
+    /// Up with the most recently added episode first, up to
+    /// `maxWatchingSeries`. A show still airing keeps getting new episodes,
+    /// so it comes before old shows waiting on an unwatched episode and
+    /// stays within the limit.
+    nonisolated static func watchingSeries(resume: [WatchingEntry], nextUp: [WatchingEntry]) -> [String] {
+        // Parsed rather than compared as text: Jellyfin drops trailing zeros
+        // from the fraction, so ".1Z" and ".12Z" don't sort as strings.
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        func added(_ text: String?) -> Date? {
+            guard let text else { return nil }
+            return fractional.date(from: text) ?? whole.date(from: text)
+        }
+        let newest = nextUp.enumerated().map { ($0.offset, $0.element, added($0.element.addedAt)) }.sorted {
+            switch ($0.2, $1.2) {
+            case let (lhs?, rhs?) where lhs != rhs: return lhs > rhs
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return $0.0 < $1.0
+            }
+        }.map(\.1)
+        var seen = Set<String>()
+        let series = (resume + newest).compactMap { entry -> String? in
+            let id = VividMediaType.isSeries(entry.type) ? entry.contentId : entry.seriesId
+            guard let id, !id.isEmpty, seen.insert(id).inserted else { return nil }
+            return id
+        }
+        return Array(series.prefix(maxWatchingSeries))
     }
 
     /// Most personal source first, keeping each source's own order, up to

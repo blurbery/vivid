@@ -1090,3 +1090,37 @@ Not enabled: android_content, bluray, libamqp, librist, librtmp*, libsmbclient, 
 Local evidence copies, all read-only and in the scratchpad:
 - `dirty-side/engine-src/build-config/`: build repos at the tags above, `provider-B-shared-build`, the LGPL run artefact `lgpl-run-38330109119/` and `assets/` (FFmpeg, libmpv and libass tvOS per-platform zips, `MoltenVK-all.zip`, `libplacebo-all.zip`)
 - `bc-tools/`: inspection outputs
+
+## Appendix C. Silo direct engine (VDC)
+
+VDC is not one of the previous binaries: it is new, and nothing above describes it.
+These are the facts of its build that a rebuild must reproduce, recorded here because the pipeline's checks compare each build with them.
+The [build guide](lucid-engine-build.md#silo-direct-engine-vdc) describes the build itself.
+
+- **Form.**
+  One dynamic framework per slice, `VDC.framework`, arm64 only, with install name `@rpath/VDC.framework/VDC`, minimum OS 14.0 and the slice's own platform in `LC_BUILD_VERSION`.
+  The device slices are unsigned; the simulator slices carry the linker's ad hoc signature.
+- **Toolchain.**
+  Go 1.27.4 with `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` for all four slices, tvOS included, because Go has no tvOS port.
+  The tvOS platform comes from the C compiler's target, which the Go linker copies into its own object.
+- **Exports.**
+  Exactly the twelve `vdc_*` functions of `engine/silodirect/vdc.h`.
+- **Linked libraries.**
+  CoreFoundation, Security, `libresolv.9` and `libSystem.B`, and no other.
+- **Imports.**
+  The 120 symbols recorded per slice in `engine/config/expected-vdc-imports.txt`, the same on all four slices.
+  The linker adds `dyld_stub_binder` to the simulator slices with Xcode 27.2; the check leaves that symbol out, because it depends on the linker's version.
+  The file was recorded with Xcode 27.2 and is an allowlist: a build fails on an import that is not in it, and passes with fewer imports or with calls of the C compiler's own (`memcpy` and the like), which it reports ([build guide](lucid-engine-build.md#imports)).
+  What a build with the workflow's Xcode 26.6 imports is unknown until that job has run.
+- **`_execve` is imported and never called.**
+  Go's `syscall` package references `execve` in its start-up tables, so every Go binary has it as an undefined import, whatever the program does.
+  It cannot be removed without changing the Go toolchain.
+  Nothing in the wrapper, shunpike or its modules calls it on iOS or tvOS, and the library imports no `fork`, `vfork`, `posix_spawn`, `system` or `popen`, so it has no way to start another process; `build-silodirect` fails if one of those appears, or `ptrace`, `task_for_pid`, `dlopen`, `dlsym` or `syscall`.
+- **Required-reason APIs.**
+  `stat`, `fstat`, `fstatat` and `lstat` (file timestamp, declared with `C617.1`) and `mach_absolute_time` (system boot time, declared with `35F9.1`).
+  No disk space, user defaults or active keyboard API is imported.
+- **Go modules.**
+  Twenty-four modules are linked, listed in the build's provenance report and in the package's `NOTICE`: shunpike, the quic-go and Tailscale forks, and their dependencies.
+  `github.com/huin/goupnp` is linked because the Tailscale fork imports it, but the wrapper never enables port mapping, so its code does not run.
+- **Reproducibility.**
+  With `-trimpath`, `-buildvcs=false` and an empty build ID, two builds from separate caches and folders are byte-identical.

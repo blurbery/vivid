@@ -422,7 +422,7 @@ The Calendar pill opens a month view of the page's window: on Upcoming, choosing
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
 Below the grid, other saved profiles with matches each get a row headed by their picture, name and server nickname (see [Other saved profiles](server-connections.md#other-saved-profiles)).
-Seerr's Available to request results use the same seven columns.
+Available to request results, from Silo's own requests or Seerr, use the same seven columns.
 The results sit closer to the Top Results, Movies and Series tabs.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
 

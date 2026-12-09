@@ -35,6 +35,9 @@ Each build produces 21 static frameworks and one static library: `Libmpv`, `Liba
 
 OpenSSL (`Libssl`, `Libcrypto`) is gone: FFmpeg uses Apple's Secure Transport for TLS. LuaJIT was only ever linked on macOS and is not needed.
 
+The pipeline also builds one dynamic framework that is not part of the media engine: `VDC`, the Silo direct-connection engine, from Vivid's Go wrapper in [`engine/silodirect`](../../engine/silodirect).
+It has its own job, pins, checks and package product; see [Silo direct engine (VDC)](#silo-direct-engine-vdc).
+
 ## Running it
 
 The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs on every push to `main`, `experiment/lucid-engine-build` or any branch matching `experiment/lucid-engine-*` that changes `engine/` or the workflow. It also starts on every pull request, where a `changes` job on a standard Ubuntu runner skips the macOS build, test and packaging jobs unless `engine/` or the workflow changed, or it can't compare the pull request with its base commit, so its `Lucid Engine result` check always reports. Engine implementers work on their own `experiment/lucid-engine-*` branches, so their patches are built and checked the same way. Each ref has its own concurrency group, so a newer push cancels only that ref's running build. Its build, test and packaging jobs use only GitHub's public `macos-26` runners, with Xcode 26.6; the change check and result jobs use a standard Ubuntu runner. One job per slice:
@@ -49,7 +52,7 @@ The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs
 8. builds and runs the decoder tests from the slice's patched FFmpeg and libdovi trees on the build host, including an end-to-end test of FFmpeg's VideoToolbox glue against a fake VideoToolbox;
 9. uploads the slice's frameworks, provenance report and logs.
 
-Alongside them, the libdovi C API test job builds libdovi for the runner itself, unpatched and patched, and runs the malformed RPU corpus through both (see [libdovi](#libdovi)), and the libass host test job builds libass for the runner from upstream, from each prefix of its series and from the whole series under AddressSanitizer, and runs a scenario corpus through every build (see [libass](#libass)). A packaging job, which waits for every slice and both test jobs, turns the slices into xcframeworks, and a last result job fails the run when any job failed or was cancelled. Artefacts are kept for three days.
+Alongside them, the libdovi C API test job builds libdovi for the runner itself, unpatched and patched, and runs the malformed RPU corpus through both (see [libdovi](#libdovi)), and the libass host test job builds libass for the runner from upstream, from each prefix of its series and from the whole series under AddressSanitizer, and runs a scenario corpus through every build (see [libass](#libass)). The Silo direct engine job tests VDC on the runner and builds it for all four slices (see [Silo direct engine (VDC)](#silo-direct-engine-vdc)). A packaging job, which waits for every slice, both test jobs and the Silo direct engine job, turns the slices into xcframeworks, and a last result job fails the run when any job failed or was cancelled. Artefacts are kept for three days.
 
 The tool is [`engine/lucid.py`](../../engine/lucid.py), which needs Python 3.9 or later, the Xcode command-line tools and pkg-config. Build on CI rather than a personal Mac: a slice takes several minutes of full CPU. The steps are the same anywhere:
 
@@ -65,8 +68,17 @@ python3 engine/lucid.py test-vo --slice tvos-arm64 --work /path/to/work --downlo
 python3 engine/lucid.py package --input /path/to/work/out --out /path/to/release
 python3 engine/lucid.py test-libdovi --work /path/to/libdovi-test --downloads /path/to/downloads
 python3 engine/lucid.py test-libass --work /path/to/libass-test --downloads /path/to/downloads
+python3 engine/lucid.py test-silodirect --work /path/to/silodirect-test --downloads /path/to/downloads
+python3 engine/lucid.py build-silodirect --work /path/to/silodirect --downloads /path/to/downloads
+python3 engine/lucid.py package --input /path/to/work/out --silodirect /path/to/silodirect/out/silodirect \
+  --out /path/to/release
 python3 engine/publish_package.py --run <run id> --version <version> --package /path/to/lucid-engine
 ```
+
+`build-silodirect` may share the slices' work folder: `package --input` then skips the Silo direct engine's own `provenance.json`, which it checks only through `--silodirect`.
+
+`fetch --skip go:toolchain,silodirect` leaves out what only the Silo direct engine needs, and `fetch --only go:toolchain,silodirect` fetches just that.
+The slice jobs use the first and the Silo direct engine job the second.
 
 The last command prepares a release of the Swift package from a green run's artefacts (see [Publishing the package](#publishing-the-package)). The work directory must be outside any Git repository and its path must not contain spaces. FFmpeg's version script would otherwise read the enclosing repository, and pkg-config and FFmpeg's configure split paths on spaces. `test-libdovi` has neither restriction and takes a few minutes of one core; `fetch --only rust:,tool:cargo-c,source:libdovi` fetches just what it needs. `test-libass` needs a work path without spaces (pkg-config) but may be inside a repository; it takes about two minutes on an Apple silicon Mac, most of it building HarfBuzz, and `fetch --only tool:meson,tool:ninja,tool:cmake,source:libass,source:freetype,source:fribidi,source:harfbuzz` fetches what it needs (CMake is unpacked with the other build tools but not used).
 
@@ -90,10 +102,15 @@ Vivid links only arm64, so every slice the pipeline ships is arm64 only, with no
 - `[tool:*]`: meson 1.4.2, ninja 1.12.1, CMake 4.4.3 (Kitware's macOS release, checked against Kitware's published SHA-256) and cargo-c 0.10.25 (the macOS release binary; it embeds cargo 0.99.0, Rust 1.98's). pkg-config comes from the runner image.
 - `[rust:*]`: Rust 1.98.0 stable from static.rust-lang.org: `rustc`, `cargo` and the standard library for the runner (`aarch64-apple-darwin`) and for each slice (`aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-apple-tvos`, `aarch64-apple-tvos-sim`). The hashes are the `xz_hash` values of that release's channel manifest. `lucid.py` unpacks the components itself, without rustup.
 - `[toolchain]`: the Xcode version CI must use, the default minimum OS (14.0), Vivid's own deployment targets (iOS 18.0, tvOS 26.0) for the test link, and `source_date_epoch` (below).
+- `[go:toolchain]`: Go 1.27.4, the Go project's own macOS arm64 release from go.dev, with the SHA-256 go.dev publishes for it.
+  It is the version the wrapper's `go.mod` and the shunpike module ask for.
+- `[silodirect]`: the Silo direct engine's Go modules.
+  They are pinned by the committed [`go.mod`](../../engine/silodirect/go.mod) and [`go.sum`](../../engine/silodirect/go.sum); the section holds both files' SHA-256, so a module change shows as a pin change, with the wrapper's version and the shunpike version and two forks the Silo server pins.
 
-Every download goes through `lucid.py`'s single download function, from these projects and hosts only, all upstream: FFmpeg, mpv-player, libass, videolan, mesonbuild, ninja-build, Kitware (CMake), quietvoid (libdovi's `dovi_tool`), lu-zero (cargo-c), freetype, fribidi, harfbuzz, adah1972 (libunibreak), mm2 (Little CMS), haasn (libplacebo), fastfloat, Dav1dde (glad) and pallets (jinja, MarkupSafe) for libplacebo's submodules, KhronosGroup, USCiLab (cereal), google/shaderc and uavs3 on GitHub; `download.videolan.org/pub/videolan/libbluray/`; `www.freedesktop.org/software/uchardet/releases/`; `static.rust-lang.org/dist/`; and `static.crates.io/crates/`. No third-party binary is downloaded. The libdovi build itself runs offline: Cargo uses the verified crates as a vendored directory source with `--frozen`, so it resolves and downloads nothing. The libass host test has no pins of its own: it builds FreeType, FriBidi and HarfBuzz for the runner from the same `[source:*]` archives and patch series as the slices (see [Host tests](#host-tests)).
+Every download goes through `lucid.py`'s single download function, from these projects and hosts only, all upstream: FFmpeg, mpv-player, libass, videolan, mesonbuild, ninja-build, Kitware (CMake), quietvoid (libdovi's `dovi_tool`), lu-zero (cargo-c), freetype, fribidi, harfbuzz, adah1972 (libunibreak), mm2 (Little CMS), haasn (libplacebo), fastfloat, Dav1dde (glad) and pallets (jinja, MarkupSafe) for libplacebo's submodules, KhronosGroup, USCiLab (cereal), google/shaderc and uavs3 on GitHub; `download.videolan.org/pub/videolan/libbluray/`; `www.freedesktop.org/software/uchardet/releases/`; `static.rust-lang.org/dist/`; `static.crates.io/crates/`; `go.dev/dl/` (the Go toolchain); and `proxy.golang.org` (Go's module mirror, for the modules of `go.sum`). No third-party binary is downloaded. The libdovi build itself runs offline: Cargo uses the verified crates as a vendored directory source with `--frozen`, so it resolves and downloads nothing. The libass host test has no pins of its own: it builds FreeType, FriBidi and HarfBuzz for the runner from the same `[source:*]` archives and patch series as the slices (see [Host tests](#host-tests)).
 
 `lucid.py check-allowlist` fails the run if any file in `engine/` or the workflow mentions a blocked project (third-party build repositories among them), if a URL points at a host that is not allowlisted, if a download is not one of the allowlisted upstream projects, if anything fetches outside `lucid.py`'s single download function, if a pin has no SHA-256, if a source names a part that has no pin (or a part is unused), if the sources differ from the build order or a source has no patch series, or if a workflow action is not pinned by commit SHA.
+For the Silo direct engine it also fails if `go.mod` asks for another Go than `[go:toolchain]` or carries a `toolchain` line, if `go.mod` or `go.sum` differ from the SHA-256 in `[silodirect]`, if `go.mod` names another shunpike or another replacement than the pinned two (a local path among them), if the wrapper's version differs from the pin, or if a module of `go.sum` would not come from the allowlisted mirror.
 
 ## Patch series
 
@@ -273,6 +290,166 @@ Results at `fcb6782` (run 38458337996, `macos-26`, about six minutes), the pipel
 
 The test fails on any failed check, crash or AddressSanitizer report. The summary appears on the workflow run page, and the report is uploaded as `lucid-engine-libass-test`. The host FreeType, FriBidi and HarfBuzz come from the `[source:*]` pins, so the results above are the integrated pipeline's own (see [Results](#results)); the first fix's 77 scenarios gave the same counts in the pipeline (run 38453269681 at `535bb95`) as on the libass branch.
 
+## Silo direct engine (VDC)
+
+`VDC` is the engine for a Silo server's direct connections: Vivid's Go wrapper ([`engine/silodirect`](../../engine/silodirect)) around the [shunpike](https://github.com/darthShadow/shunpike) module, behind the C API of [`vdc.h`](../../engine/silodirect/vdc.h).
+The [Silo direct engine guide](silo-direct-engine.md) documents that API, its status and event JSON and its error codes for the app side.
+This section covers how it is pinned, built, checked and tested.
+
+> [!IMPORTANT]
+> `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
+> A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
+> No released package contains it, so no build of Vivid carries it yet.
+
+### Source
+
+| File | What it holds |
+| --- | --- |
+| [`vdc.h`](../../engine/silodirect/vdc.h), `vdc.go` | The C API and its thin cgo exports. |
+| `api.go` | The API's behaviour in plain Go, the status JSON and the recovery of panics at every exported function. |
+| `session.go` | A session: config checks, the shunpike engine and its coordination client, the path watch, the signaling dialer and the engine's log. |
+| `coord.go` | Coordination diagnostics, put together from what the module's coordination client gives: its request callback, its warnings and the error it returns. |
+| `gateway.go` | The loopback HTTP/1.1 gateway: the Host and token checks, the path rewriting, the 421 mapping and the limits that end a request on a dead path. |
+| `diag.go`, `errors.go` | The event ring, the redactor and the error codes. |
+| `tls_release.go`, `tls_test_ca.go`, `test_hooks.go` | System trust in a release; a test certificate authority and two test hooks (a panic, and closing the gateway underneath a session) only under the `vdctest` build tag. |
+| `smoke/` | A local stand-in for a Silo server, for the end-to-end test: Vivid's own program on the module's public packages. |
+
+Everything in the folder is Vivid's own code.
+shunpike and the other modules are pinned dependencies, used unchanged, and no file of theirs is copied here; `test-silodirect` fails if the folder gains a package of its own beside `smoke`.
+
+The module's coordination client reports only its failures: `Run` returns the error of a failed first registration or netmap, and afterwards it logs one warning for each failed background request.
+`coord.go` builds the coordination counts and events from that, from the client's request callback, which runs once for every request, and from the request's context ([Silo direct engine guide](silo-direct-engine.md#coordination-counts)).
+A test runs the module's real client against a service that answers 401, 429 and 503 and requires each to be classified, so a module update that changes the client's warnings, error texts or timeouts fails the test instead of losing diagnostics quietly.
+
+### Pins and modules
+
+- Go 1.27.4 is `[go:toolchain]`, the official macOS arm64 archive with its SHA-256.
+  `lucid.py` unpacks it itself and uses no other Go.
+  Go compiles its standard library and runtime from the source in that archive.
+- The modules are pinned by the committed `go.mod` and `go.sum`.
+  `go.mod` requires shunpike `v0.2.0` and replaces `github.com/quic-go/quic-go` with `github.com/darthShadow/quic-go v0.66.0-shunpike.1` and `tailscale.com` with `github.com/darthShadow/tailscale v1.106.1-shunpike.1`, exactly what the Silo server pins.
+- `lucid.py fetch` downloads every module file `go.sum` lists (201 files: zips and `go.mod` files) from Go's module mirror, `proxy.golang.org`, through its single download function, and checks each against `go.sum`'s `h1:` hash.
+  That hash is a SHA-256 over the SHA-256 of every file in the module, and `lucid.py` computes it itself.
+- The build then runs offline: `GOPROXY` is the folder of verified files, `GOFLAGS` is `-mod=readonly -trimpath -buildvcs=false`, `GOSUMDB` is off, `GOTOOLCHAIN` is `local` and `GOENV` is off, so the go command resolves nothing, changes neither `go.mod` nor `go.sum`, and reads no setting of the machine.
+  This is the same shape as libdovi's build from its verified crates.
+
+The mirror was chosen over vendoring because it keeps third-party source out of this repository while every byte is still checked against a committed hash.
+The checksum database is not consulted during a build, because nothing is resolved; `go.sum` was written by `go mod tidy` with Go's default checksum database on.
+
+### Build
+
+`lucid.py build-silodirect` builds all four slices in one run, each in a few seconds:
+
+1. `go build -buildmode=c-archive -ldflags="-s -w -buildid="` with `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` and the slice's C compiler flags (SDK, target and minimum OS), giving `libvdc.a`.
+   Go has no tvOS port.
+   The tvOS slices are the same Go code, and the Go linker copies the platform and minimum OS into its own object from the C objects the tvOS compiler made, so every member of the archive carries the slice's platform.
+2. `clang -dynamiclib` with `-force_load` of the archive, an exported symbols list of `_vdc_*`, `-dead_strip`, and `-x -S` to strip local and debugging symbols while linking, so the simulator slices keep the linker's valid ad hoc signature.
+   Go cannot build a shared library for iOS itself (`-buildmode=c-shared` is not supported there).
+   The install name is `@rpath/VDC.framework/VDC`.
+3. `VDC.framework`: the library, `Headers/vdc.h`, a module map, an `Info.plist` and `PrivacyInfo.xcprivacy`.
+
+The minimum OS is the pipeline's 14.0.
+Go's own iOS test wrapper targets 12.0, so 14.0 is within what Go supports.
+Unlike the static frameworks, whose `Info.plist` keeps a placeholder, `VDC`'s gives the real minimum OS, because the framework is embedded and loaded.
+Its identifier is `com.blurbery.vivid.lucid.VDC` and its version is the wrapper's.
+
+### Privacy manifest
+
+`PrivacyInfo.xcprivacy` declares no tracking, no tracking domains, no collected data, and the two required-reason API categories the library imports:
+
+| Category | Imported symbols | Reason | Why |
+| --- | --- | --- | --- |
+| File timestamp | `stat`, `fstat`, `fstatat`, `lstat` | `C617.1` | The Go runtime and standard library read the metadata of files inside the app's own container, such as the working folder and the bundle's resources, and of no other. |
+| System boot time | `mach_absolute_time` | `35F9.1` | The Go runtime's monotonic clock, for timers and elapsed time inside the process. The value never leaves the device. |
+
+`build-silodirect` works the categories out from each slice's imports and fails unless they are exactly the declared ones, so a new toolchain or module that reaches another required-reason API (disk space, for example) cannot pass unnoticed.
+
+### Checks
+
+`build-silodirect` checks every slice and records the results in its provenance report:
+
+- the library is an arm64 dynamic library for the slice's platform with minimum OS 14.0 and the expected install name, signed ad hoc on the simulator slices only;
+- it links only CoreFoundation, Security, `libresolv` and `libSystem`;
+- it exports exactly the twelve `vdc_*` functions `vdc.h` declares;
+- every import is one recorded per slice in [`engine/config/expected-vdc-imports.txt`](../../engine/config/expected-vdc-imports.txt), or one of the calls the C compiler makes on its own (see [Imports](#imports));
+- it imports nothing that could start a process (`fork`, `vfork`, `posix_spawn`, `system`, `popen` and the `exec` variants other than `execve`), inspect or control another process (`ptrace`, `task_for_pid`), look a symbol up by name (`dlopen`, `dlsym`) or make a system call by number (`syscall`), even if the recorded file named it;
+- the required-reason categories are the declared ones;
+- it holds no test code (no `vdc_test_*` export and none of the test certificate code's text) and no path of the build machine;
+- the framework holds exactly its seven entries, its `Info.plist` and privacy manifest are as written, and `plutil` accepts both;
+- a second build from an empty cache is byte-identical;
+- the build left `engine/silodirect`, with `go.mod` and `go.sum`, unchanged, and links the pinned shunpike and forks.
+
+`_execve` is among the imports.
+Go's `syscall` package references it in its start-up tables, so every Go binary imports it; nothing in the engine calls it, and without `fork` or `posix_spawn` it could not start a second process anyway.
+The [build facts](lucid-engine-build-facts.md#appendix-c-silo-direct-engine-vdc) record this.
+
+### Imports
+
+The recorded file is an allowlist of the system symbols each slice may import.
+A slice that imports anything else fails the build, whatever the symbol is, so a new Go toolchain or module cannot reach a new system call, a private function or another required-reason API unnoticed.
+Look at each new symbol before recording it.
+
+The check does not require the lists to be equal, because the same source built with another Xcode can import a slightly different set:
+
+- A slice may import fewer symbols than are recorded.
+  The build reports them and passes.
+- A slice may import the calls the C compiler makes on its own when it compiles the Go runtime's few C files: `memcpy`, `memmove`, `memset`, `memcmp`, `bzero`, the `memset_pattern` functions, their `_chk` forms, and the stack checks (`VDC_COMPILER_SYMBOLS` in `lucid.py`).
+  Which of them appear depends on the version of clang and the SDK.
+  None reaches outside the process and none is a required-reason API.
+- `dyld_stub_binder`, which the linker adds to some slices, is not compared.
+
+The required-reason categories are still worked out from what the slice really imports, not from the recorded file.
+
+Every build writes what each slice imports to `out/silodirect/observed-vdc-imports.txt`, in the recorded file's own form, and prints it.
+The workflow uploads it as `lucid-engine-silodirect-imports`, also when the build's checks failed.
+To update the recorded file after a build with another Xcode, look at the symbols the build names as not recorded, then replace the file with that artefact.
+The provenance summary says whether the two are the same and lists the differences per slice.
+
+The recorded file was written from a build with Xcode 27.2.
+The workflow builds with Xcode 26.6, and no build with that version had been compared with the file when this was written.
+
+### Tests
+
+`lucid.py test-silodirect` runs on the build host:
+
+1. `gofmt`, and `go vet` with and without the `vdctest` tag;
+2. `go test -race ./...`: the wrapper's unit tests (the [guide](silo-direct-engine.md#tests) lists what they cover);
+3. the end-to-end test.
+   It builds the wrapper for the host through the same build function as the slices, with the `vdctest` tag, and checks that library's form.
+   [`harness.c`](../../engine/tests/silodirect/harness.c) loads it with `dlopen` and calls the C API, as an app does, and [`e2e.py`](../../engine/tests/silodirect/e2e.py) drives it against `smoke`: an HTTPS coordination service, a STUN server and an API-host engine serving test media over the direct HTTP/3 listener, all on the loopback interface.
+
+With `--fixtures <folder>` it also saves the exact JSON the engine returned in each state of the end-to-end test, with a `README.txt`, as fixtures for an app's own tests.
+The folder must be empty or one an earlier export wrote: the export lists its files in `.vdc-fixtures` and replaces only those, and a text that would hold a secret is never written.
+
+The end-to-end test starts a session and waits for the direct path, reads byte ranges, a whole 8 MiB file and a slowly streamed manifest through the gateway, and checks the rewritten request at the API host.
+Before that it tries a start with a ticket the server refuses, and closes the gateway underneath a ready session.
+It checks the 403 refusals, the server's own 421, a body that stalls on a live path, a network change, and a server that refuses the ticket and then accepts it again.
+It recovers a Go panic at the C boundary.
+Last, it kills the server process mid-stream, with no goodbye to its peers, and times how fast the stream is cut off and the next request is answered 421.
+It then reads the status and events, stops, tries a start with no server, and scans everything the API returned for the ticket, the private key, the token and any URL path.
+
+#### Time limits and the one retry
+
+The packaging job waits on this job, so a test that fails only because the runner was busy would hold up every Lucid Engine package.
+The tests keep their time limits, with room for a shared runner, and a failure of nothing but a time limit is run once more:
+
+- The end-to-end test's limits are constants at the top of `e2e.py`.
+  A stream must be cut off within 7.5 seconds of its peer dying (about 3.5 expected), a request without a path answered within 6.5 seconds (3 expected), a stalled body cut off between 7.8 and 12 seconds after it stalls (the stall limit is set to 8), and a start with no server must fail within 9 seconds of a 4 second start timeout.
+  Each is below what a missing limit would give.
+  A run that passes but is slower than expected on an idle machine says so in a note in the summary.
+- Each check of a duration is a check of its own, marked as a timing check, apart from the check of what happened.
+  When a run fails timing checks and nothing else, `test-silodirect` runs the end-to-end test once more and takes the second run's result.
+  A failed check of any other kind is final.
+- In the unit tests, only running past an upper time limit counts as a timing failure, and its message starts with `[timing]`.
+  When every failed test printed nothing but such messages, `test-silodirect` runs those tests once more by name.
+  A test that also failed anything else, a test that ended sooner than its timeout, a data race, a panic and a build failure are final.
+
+A retry is never silent.
+The summary has a `RETRIED` line with what failed the first time, the report has it under `retried` and `end_to_end_first_attempt`, the first run's logs are kept in `first-attempt/` and `unit-tests-retry.log`, and on GitHub the run carries a warning.
+A test that needs its retry often has a limit that is too tight or a real fault, and should be looked at.
+
+[`pipeline_tests.py`](../../engine/tests/silodirect/pipeline_tests.py) tests the pipeline's own code without Go or Xcode: the module hashes against a real `go.mod`, the pin rules, the privacy manifest against the recorded imports, the import allowlist and its forbidden symbols, the rules for what may be run a second time, the artefact checks of the publish tool, and the generated `Package.swift`.
+
 ## Reproducible builds
 
 - `ZERO_AR_DATE=1` is set for every build, so `ar`, `ranlib` and `libtool` write zero timestamps; Rust and `rust-objcopy` write zero timestamps themselves. `check` requires every member of every archive to carry a zero timestamp.
@@ -280,6 +457,7 @@ The test fails on any failed check, crash or AddressSanitizer report. The summar
 - Source trees are extracted fresh into the same runner paths, and build paths are stable on GitHub's runners, so unchanged inputs give unchanged binaries.
 - `xcodebuild -create-xcframework` lists the slices in its `Info.plist` in a different order from run to run, so `package` rewrites that file with the slices sorted by identifier.
 - The packaging job packages the same slices twice and fails unless the two sets of zips are identical.
+- `build-silodirect` builds every VDC slice twice, the second time from an empty Go build cache and in another folder, and fails unless both libraries are byte-identical (see [Silo direct engine (VDC)](#silo-direct-engine-vdc)).
 
 Results: runs 38367673194 and 38368890048 built every framework of all four slices byte for byte the same, and packaging the first run's slices again gave exactly the second run's `SHA256SUMS`, so unchanged libraries give identical zips across runs.
 
@@ -376,11 +554,16 @@ The libdovi C API test job uploads `lucid-engine-libdovi-test` with its report (
 
 The libass host test job uploads `lucid-engine-libass-test` with its report (`libass-test.json` and `.md`), every build's per-frame results (`frames/<build>/<scenario>.txt`) and the build and harness logs.
 
+The Silo direct engine job uploads `lucid-engine-silodirect` with `frameworks/<slice>/VDC.framework` for each slice, `provenance.json` and `provenance.md` (the toolchain, the linked Go modules, each slice's SHA-256 and every check) and `logs/`.
+It also uploads `lucid-engine-silodirect-test` with its test report (`silodirect-test.json` and `.md`, including the end-to-end test's timings, final status and events) and the logs of the unit tests, the builds, the harness and the stand-in server.
+
 The packaging job uploads `lucid-engine-xcframeworks` with:
 
 - `<Name>.xcframework.zip` for each of the 21 frameworks and for MoltenVK, with `<Name>.xcframework/` as the zip's root. Before zipping, the job checks every slice's form: a framework with its module map naming the module and the Info.plist keys and identifier, or, for MoltenVK, a bare `libMoltenVK.a`. The zips are written with fixed timestamps and ordering, so identical frameworks give identical zips, and the job checks this by packaging twice;
+- `VDC.xcframework.zip`, the one dynamic framework, from the Silo direct engine job's four frameworks.
+  The job first requires that job's report to have passed every check, to come from the slices' commit, and to record exactly the libraries it is given;
 - `SHA256SUMS`: the SHA-256 of each zip, which is also its SwiftPM checksum;
-- `provenance/`: each slice's report.
+- `provenance/`: each slice's report, and `silodirect.json` and `.md`.
 
 ## Publishing the package
 
@@ -393,19 +576,40 @@ python3 engine/publish_package.py --run <run id> --version <version> --package /
 
 It needs the GitHub CLI, signed in, Git with the run's commit fetched, the Xcode command-line tools (`swift`) and Python 3.9 or later. It replaces `LICENSES/` and the package's own files in the checkout, so before writing anything it refuses one with uncommitted or untracked files (ignored files such as `.build/` do not count), including those of an earlier preparation that was not committed. It reads `pins.ini` and `app-link.txt` as the run's commit has them, and it refuses to go on at the first problem:
 
-1. **The run.** It must be a push run of the Lucid Engine build workflow on `experiment/lucid-engine-build` by default (`--branch` names another, for example `--branch main` for a push run on `main`), completed and successful, with all four slice jobs, the libdovi and libass test jobs and the packaging job successful.
-2. **The artefact.** It downloads the run's `lucid-engine-xcframeworks` (kept for three days), which must hold exactly the 22 zips, `SHA256SUMS` and the four slices' provenance reports. Each zip's SHA-256 must equal its `SHA256SUMS` line and `swift package compute-checksum`; each zip must have only `<Name>.xcframework/` at its root, pass its CRC checks and have an `Info.plist` naming the four arm64 slices; and each provenance report must come from the run's commit, with every check and decoder test passed.
-3. **`Package.swift`.** One library product, `LucidEngine`, whose wrapper target (`Sources/LucidEngine/LucidEngine.swift`, which has no code) links exactly the frameworks and libraries of `app-link.txt`, and one `binaryTarget(name:url:checksum:)` per zip at `https://github.com/blurbery/lucid-engine/releases/download/v<version>/<Name>.xcframework.zip`. The tool checks the manifest with `swift package dump-package` and refuses any other URL in it.
-4. **`README.md`, `NOTICE` and `LICENSE`.** The README says how to use the package and gives the release's source commit in `blurbery/vivid`, its run, and every library with its version, upstream commit, upstream source, licence and patch series. `NOTICE` lists every library with its version, upstream commit, source, licence, Vivid's patches and the code it contains from other projects, down to the twelve crates compiled into `Libdovi` and Rust's standard library. `LICENSE` puts the package's own files under LGPL-2.1-or-later (blurbery's choice), followed by that licence's text.
+1. **The run.** It must be a push run of the Lucid Engine build workflow on `experiment/lucid-engine-build` by default (`--branch` names another, for example `--branch main` for a push run on `main`), completed and successful, with all four slice jobs, the libdovi and libass test jobs, the Silo direct engine job and the packaging job successful.
+2. **The artefact.** It downloads the run's `lucid-engine-xcframeworks` (kept for three days), which must hold exactly the 23 zips (the 22 of the media engine and `VDC`), `SHA256SUMS`, the four slices' provenance reports and the Silo direct engine's. Each zip's SHA-256 must equal its `SHA256SUMS` line and `swift package compute-checksum`; each zip must have only `<Name>.xcframework/` at its root, pass its CRC checks and have an `Info.plist` naming the four arm64 slices; and each provenance report must come from the run's commit, with every check and decoder test passed.
+   For `VDC` it also requires each slice in the zip to be the library the report records, built twice identically, a release build (no test certificate code), with the pipeline's `Info.plist` identifier, module map and privacy manifest, and nothing else in the zip.
+3. **`Package.swift`.** The library product `LucidEngine`, whose wrapper target (`Sources/LucidEngine/LucidEngine.swift`, which has no code) links exactly the frameworks and libraries of `app-link.txt`, and one `binaryTarget(name:url:checksum:)` per zip at `https://github.com/blurbery/lucid-engine/releases/download/v<version>/<Name>.xcframework.zip`. The tool checks the manifest with `swift package dump-package` and refuses any other URL in it.
+   A second product, `SiloDirect`, is a dynamic library of the target `SiloDirectShim` (`Sources/SiloDirectShim/SiloDirectShim.swift`, which has no code), whose one dependency is the binary target `VDC`.
+   The `LucidEngine` product, its wrapper target and its 22 binary targets are written exactly as before `SiloDirect` existed: [`pipeline_tests.py`](../../engine/tests/silodirect/pipeline_tests.py) keeps the earlier manifest and compares, and the tool requires that `LucidEngine` neither lists nor depends on `VDC`.
+4. **`README.md`, `NOTICE` and `LICENSE`.** The README says how to use the package and gives the release's source commit in `blurbery/vivid`, its run, and every library with its version, upstream commit, upstream source, licence and patch series. `NOTICE` lists every library with its version, upstream commit, source, licence, Vivid's patches and the code it contains from other projects, down to the twelve crates compiled into `Libdovi` and Rust's standard library, and, for `VDC`, the wrapper, every Go module linked into it and Go's standard library. The README also says how an app uses the `SiloDirect` product without linking it. `LICENSE` puts the package's own files under LGPL-2.1-or-later (blurbery's choice), followed by that licence's text.
 5. **`LICENSES/`.** Written afresh from the pinned upstream archives: 35 files from the source and part archives and Rust's standard library, and one from each of the twelve crates. Each archive is downloaded through `lucid.py`'s download function and checked against its SHA-256 and embedded commit, and each crate against libdovi's `Cargo.lock`.
-6. **Release assets.** The 22 zips, `SHA256SUMS` and `provenance-<slice>.json` and `.md` are staged in `.build/release-v<version>/` of the package checkout (Git ignores `.build/`), with the release notes beside them. The tool refuses if any file it wrote or staged holds the machine's home folder, user name or host name, or a `/Users/` path other than a CI runner's, or if a file it wrote holds an e-mail address other than a GitHub noreply one.
+   For `VDC`, `LICENSES/SiloDirect/` holds the licence files of each linked Go module, taken from its module zip (downloaded through the same function and checked against `go.sum`), Go's own `LICENSE` and `PATENTS` from the pinned toolchain, and Vivid's licence files for the wrapper.
+   The tool's `GO_MODULES` table gives each module's licence and files, and the tool refuses a build whose linked modules, as its provenance report lists them from `go list -deps`, differ from the table, so a new module cannot ship before its licence has been read and listed.
+6. **Release assets.** The 23 zips, `SHA256SUMS`, `provenance-<slice>.json` and `.md` and `provenance-silodirect.json` and `.md` are staged in `.build/release-v<version>/` of the package checkout (Git ignores `.build/`), with the release notes beside them. The tool refuses if any file it wrote or staged holds the machine's home folder, user name or host name, or a `/Users/` path other than a CI runner's, or if a file it wrote holds an e-mail address other than a GitHub noreply one.
 7. **The commands.** It prints each asset's SHA-256 and the commands that commit the package, push it and create the release (`gh release create v<version> --target <package commit> ...`).
+
+To try a package before any release, `--local-artefact <folder>` takes the output folder of `lucid.py package` instead of a run:
+
+```sh
+python3 engine/publish_package.py --local-artefact /path/to/release --version 0.0.0-local \
+  --package /path/to/new/folder [--allow-mixed-commits]
+```
+
+It runs the same artefact checks, reads the pins, link list and patch series from the working tree, and writes the package into a new folder with every xcframework unpacked under `Artefacts/` and named by path in `Package.swift`.
+A test app can then depend on that folder.
+Such a package cannot be published, and the tool prints no command that would.
+`--allow-mixed-commits` accepts provenance reports from different commits, to try a new `VDC` with an earlier build's libraries.
+It only relaxes that check: `lucid.py package` refuses to combine slices and a `VDC` from different commits, so that folder is put together by hand.
+Start from an earlier `lucid.py package` output (its 22 zips, `SHA256SUMS` and `provenance` folder), add `VDC.xcframework.zip` and the Silo direct engine's provenance reports from the output of `lucid.py package --silodirect` run on its own, and add the new zip's line, as `shasum -a 256` prints it, to `SHA256SUMS`.
 
 After publishing, download two assets back with `gh release download` and compare them with `SHA256SUMS`, and resolve the package once from a small consumer, which proves every URL and checksum. Pass `--disable-keychain` (and `--disable-netrc`) to `swift package` there: the release assets are public, and otherwise SwiftPM looks up GitHub credentials in the keychain and waits for its permission.
 
 Release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) was published this way from run 38458337996 at `fcb6782`: package commit `53ebeac`, tag `v0.1.0`, 31 assets. `Libmpv` and `MoltenVK` downloaded back matched `SHA256SUMS` and `Package.swift`, and a consumer resolved version 0.1.0 at `53ebeac` and all 22 binary targets with their checksums.
 
 ## Provenance and checks
+
+`lucid.py build-silodirect` writes its own report for `VDC`: the toolchain (Go, Xcode, clang), the SHA-256 of `go.mod`, `go.sum` and `vdc.h`, a digest of `engine/silodirect`, the Go modules the build links (from `go list -deps`, with each replacement), each slice's SDK, size, SHA-256 and whether its second build matched, and every check of [Checks](#checks).
 
 `lucid.py build` records the toolchain (Xcode, SDK, clang, meson, ninja, CMake, pkg-config, make, rustc, cargo, cargo-c, `SOURCE_DATE_EPOCH` and `ZERO_AR_DATE`), libdovi's Rust target, `Cargo.lock` hash, vendored crates and Rust flags, the repository commit, the SHA-256 of `pins.ini`, every source archive and part with its hash and embedded commit, every applied patch with its hash, the pristine and patched tree digests, each dependency's configuration as its build reports it (meson's options, CMake's cache, libunibreak's make variables, MoltenVK's Makefile variables), its cache key, whether it was built or reused and the toolchain that built it, the FFmpeg configure arguments and the mpv meson options. `lucid.py check` then verifies the slice and adds its results:
 
@@ -489,7 +693,44 @@ Run 38458337996 (`macos-26`, Xcode 26.6) at `fcb6782`, with the libass cache-pre
 | libass host tests | 82 scenarios through the five builds, 10,062 frames each; 10,862 scenario checks and 4 of 4 test checks |
 | Packaging | 22 xcframework zips (the 21 frameworks and MoltenVK), identical when packaged twice |
 
+### Silo direct engine results
+
+No CI run has built `VDC` yet.
+These are local results on an Apple silicon Mac with Xcode 27.2, not the pinned 26.6, from the branch that adds `VDC` on top of `e7da888`, as of its review fixes:
+
+| Step | Result |
+| --- | --- |
+| `lucid.py check-allowlist` | passed |
+| `lucid.py fetch --only go:toolchain,silodirect` | the Go archive matched its SHA-256 and all 201 module files matched `go.sum` |
+| `pipeline_tests.py` | 37 tests, all passed |
+| `lucid.py test-silodirect` | 107 of 107 checks: `gofmt`, no copied package, `go vet` twice, one check for the 42 unit tests under the race detector, 8 checks of the host library's form, and 94 end-to-end checks; nothing was run a second time |
+| `lucid.py build-silodirect` | 102 of 102 checks; all four slices byte-identical when built twice; each library about 12 MB |
+| `lucid.py package --silodirect` | `VDC.xcframework.zip`, about 19 MB, identical when packaged twice |
+| `publish_package.py --local-artefact` | a local package with `VDC` and release `0.1.0`'s 22 zips; `LucidEngine` and `SiloDirect` as described above |
+| Test app on the iPhone and Apple TV simulators | built against that package with `SiloDirect` neither linked nor embedded; see below |
+
+Six runs of the end-to-end test measured, on the loopback interface:
+
+| Measured | Seconds |
+| --- | --- |
+| `vdc_ready`: two-sided direct evidence | 1.0 to 3.4 |
+| 8 MiB through the gateway | 0.06 |
+| A stalled body cut off, with the limit set to 5 s (8 s since, where one run measured 8.1) | 5.1 |
+| A 421 without a path (`path_wait_ms` 3000) | 3.0 |
+| The path back after an accepted ticket | 1.1 to 1.7 |
+| Server killed mid-stream: the stream cut off (`path_lost`) | 3.1 to 3.5 |
+| Server killed: the next request answered 421 | 3.0 |
+
+A test app that depends on the `LucidEngine` product and, with `link: false` and `embed: false`, on `SiloDirect`, and copies `VDC.framework` in a build script, was built for both simulators and both devices.
+Its binary linked neither `VDC` nor `SiloDirect` and held no `vdc_*` symbol; `VDC.framework` was in the app with its privacy manifest and a valid signature.
+Run on iPhone and Apple TV 4K simulators (iOS and tvOS 27.2), it called libmpv through `LucidEngine`, found no `VDC` image in the process before `dlopen`, loaded it, found all twelve functions and no test hook, and got `"build":"release"` and `"protocol_revisions":["1"]` from `vdc_version`.
+The device builds were not run on a device.
+
 ## Still to do
+
+- `VDC` in CI: the first run of the Silo direct engine job, with Xcode 26.6, which also settles whether the recorded imports hold for that linker.
+- `VDC` on a device, against a real Silo server and through a real NAT, and the signed embedding in Vivid with an App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons.
+  None of these has been done.
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`). All are in the series and pass the host tests, and the app links them through release `0.1.0`, but none has been checked on a device yet.
 - An end-to-end host test of mpv patch `0040`: a host libmpv needs host builds of libplacebo and libass (with FreeType, FriBidi and HarfBuzz). The pipeline builds all of them from source for iOS and tvOS, and `test-libass` builds libass, FreeType, FriBidi and HarfBuzz for the runner, but a runner build of libplacebo and libmpv is not written yet.

@@ -254,6 +254,9 @@ final class AuthService: @unchecked Sendable {
         }
         clearCachesForServerChange()
         await client.endIdentityTransition(lease)
+        // The cache reset turned requests off; nothing else checks them
+        // again before the next foreground.
+        Task { @MainActor in await RequestsFeatureStore.shared.refresh() }
     }
     #endif
 

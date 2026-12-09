@@ -33,7 +33,7 @@ In scope:
 
 - the Vivid app for iPhone, iPad and Apple TV, including its Top Shelf and downloads extensions;
 - how Vivid handles media, subtitles and metadata from servers, including what it passes to Lucid Engine;
-- Lucid Engine's build pipeline and Vivid's patches in `engine/`;
+- Lucid Engine's build pipeline and Vivid's patches in `engine/`, including the Silo direct engine in `engine/silodirect` and its loopback gateway;
 - how Vivid stores credentials and settings on the device and in iCloud;
 - what Vivid sends to media servers and to the third-party services described in the [privacy policy](https://vividapp.co/privacy);
 - the diagnostics relay in `diagnostics-relay/`, the website in `website/` and the release and CI tooling in this repository.
@@ -42,7 +42,7 @@ Out of scope:
 
 - vulnerabilities in Silo, Emby, Jellyfin or Seerr themselves: report those to their own projects;
 - vulnerabilities in TMDb, MDBList, OpenSubtitles, IntroDB or other services Vivid talks to: report those to the service;
-- bugs in FFmpeg, mpv, libass or the other upstream libraries Lucid Engine builds, unless Vivid's patches cause them: report those upstream;
+- bugs in FFmpeg, mpv, libass or the other upstream libraries Lucid Engine builds, and in shunpike or the other Go modules the Silo direct engine links, unless Vivid's patches or wrapper cause them: report those upstream;
 - problems that need a jailbroken device, or physical access to a device that is already unlocked.
 
 ## Supported versions

@@ -75,6 +75,9 @@ Archive Release builds for the authorised platforms from the exact source revisi
 The pinned Lucid Engine package already contains Vivid's audio and video outputs, so archive with the package as resolved; see [Lucid Engine builds](../cores/player-engine.md#builds).
 The app pins release `0.1.0`, which Vivid's pipeline in `engine/` built from pinned upstream sources with Vivid's patches; the only prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
 A new engine release is built by the [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) and published by hand from one green run with `engine/publish_package.py` (see [Publishing the package](../cores/lucid-engine-build.md#publishing-the-package)); publishing it and moving the app's pin are separate authorised steps, and an archive that should ship it is made only after the new pin is on a pushed commit.
+The pipeline also builds `VDC`, the Silo direct engine, as the package's separate `SiloDirect` product, which no released package contains yet and no archive has carried.
+The first archive that embeds it needs checks no upload has made: `VDC.framework` is a Go library with its own privacy manifest (file timestamp `C617.1` and system boot time `35F9.1`), which must appear in the archive's privacy report, and it imports `_execve`, which every Go binary does and nothing in it calls.
+Whether App Store Connect accepts those reasons and that import is unknown until such a build is uploaded; the [build facts](../cores/lucid-engine-build-facts.md#appendix-c-silo-direct-engine-vdc) record what the framework imports and why.
 Validate the archives in Xcode Organizer before upload.
 Check the embedded extensions, signed frameworks, icons, minimum OS, entitlements and version/build values in the archive.
 Development build success does not prove distribution signing or Apple validation will pass.
@@ -272,7 +275,7 @@ Guideline 2.1(a) needs Apple's prior approval for a built-in demo mode, so Vivid
   Make sure the same account works on iPhone, iPad and Apple TV, and keep the server running until the review finishes.
 - Load only media that is in the public domain or openly licensed, such as the Blender open films: at least one film and one series with several episodes, with subtitles and chapters.
 - Turn on the server features a reviewer should see: allow downloads for the review account (downloads are on iPhone and iPad only).
-  Leave Seerr, and any request feature on the server, unconfigured for the review account.
+  Leave Seerr unconfigured for the review account, and keep the server's own media requests turned off (on Silo, Vivid uses them automatically when they're on).
 - Put the server address, username and password only in App Store Connect's sign-in fields and notes, never in Git, release notes or public text.
 
 ### Review notes
@@ -290,8 +293,8 @@ Start from this text, fill in the brackets, keep only the lines that apply to th
 > - Downloads (iPhone and iPad): offline copies from the person's server, available only when the server allows downloads for that account.
 >   They're allowed for the review account.
 >   Vivid asks for notification permission the first time you download something or turn on Auto-download future episodes, for download notices only.
-> - Requests: an optional connection to Seerr, a request manager the person runs alongside their server.
->   It isn't set up for the review account.
+> - Requests: a Silo server's own media requests, used automatically when the server has them turned on, or an optional connection to Seerr, a request manager the person runs alongside their server.
+>   Neither is set up for the review account.
 > - Plugins: optional connections to MDBList and OpenSubtitles using the person's own free API key, and to Simkl, which the person signs in to with a short code they approve on Simkl's website.
 >   They need the person's own accounts, so they aren't set up for the review account.
 >   They don't download or run code.

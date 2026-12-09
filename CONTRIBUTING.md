@@ -36,6 +36,7 @@ Lucid Engine provides iPhone, iPad and Apple TV playback with the same pinned pa
 Keep the package pin and the third-party notices together.
 The [Lucid Engine guide](docs/cores/player-engine.md#builds) describes the package and how its libraries are built.
 The engine's build pipeline, its upstream pins and Vivid's engine patches live in `engine/`: read the [Lucid Engine build guide](docs/cores/lucid-engine-build.md), the [Lucid Engine architecture](docs/cores/lucid-engine-architecture.md) and the [patch specification](docs/playback/lucid-engine-patch-spec.md) before changing them.
+Building the app needs no Go: the Silo direct engine in `engine/silodirect` is the only Go code, and the pipeline fetches its own pinned Go toolchain to build and test it.
 The Lucid Engine build workflow builds and checks every pull request that changes `engine/` or the workflow, or that can't be compared with its base commit; a package release and the app's pin change are separate steps.
 Source changes do not authorise an Apple binary release.
 Generate `iosApp/project.yml` for tvOS or `iosApp/project-ios.yml` for iOS; their package graphs must stay separate.

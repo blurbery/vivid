@@ -9,7 +9,10 @@ struct CatalogGrid: View {
     let isLoading: Bool
     let hasMore: Bool
     var forcesThreeColumnsOnPhone = false
-    let onItemTap: (BrowseItem) -> Void
+    /// Runs as a card opens its title. The card presents item detail itself,
+    /// so it can zoom from the poster; this is for anything the caller notes
+    /// on the way, such as Search keeping the query.
+    let onItemOpen: ((BrowseItem) -> Void)?
     let onLoadMore: () -> Void
 
     @State private var width: CGFloat = 0
@@ -24,14 +27,14 @@ struct CatalogGrid: View {
         isLoading: Bool,
         hasMore: Bool,
         forcesThreeColumnsOnPhone: Bool = false,
-        onItemTap: @escaping (BrowseItem) -> Void,
+        onItemOpen: ((BrowseItem) -> Void)? = nil,
         onLoadMore: @escaping () -> Void
     ) {
         self.items = items
         self.isLoading = isLoading
         self.hasMore = hasMore
         self.forcesThreeColumnsOnPhone = forcesThreeColumnsOnPhone
-        self.onItemTap = onItemTap
+        self.onItemOpen = onItemOpen
         self.onLoadMore = onLoadMore
     }
 
@@ -51,9 +54,11 @@ struct CatalogGrid: View {
                     year: item.year,
                     yearCaption: item.posterYearCaption,
                     userState: item.userState,
-                    action: { onItemTap(item) },
+                    // Unused: a card with a content id opens detail itself.
+                    action: {},
                     contentId: item.contentId,
-                    cardWidthOverride: cardWidth
+                    cardWidthOverride: cardWidth,
+                    onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } }
                 )
                 .frame(maxWidth: .infinity)
                 .onAppear {
