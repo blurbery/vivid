@@ -849,3 +849,31 @@ func TestRedactor(t *testing.T) {
 		t.Errorf("a nil redactor returned %q", got)
 	}
 }
+
+func TestCopiedEventsKeepTheirOwnTimes(t *testing.T) {
+	now := time.Unix(1_765_000_000, 0)
+	session := newRing()
+	session.now = func() time.Time { return now }
+	for i := 0; i < 3; i++ {
+		now = now.Add(10 * time.Millisecond)
+		session.add(event{Type: evCoordinationErr, Code: int(codeTicketRejected), HTTPStatus: 401, Op: "registration"})
+	}
+	src := session.since(0).Events
+	if len(src) != 1 || src[0].Count != 3 {
+		t.Fatalf("session ring: %+v", src)
+	}
+	process := newRing()
+	process.now = func() time.Time { return now.Add(15 * time.Second) } // the start gave up later
+	process.add(event{Type: evCoordinationErr, Code: int(codeTicketRejected), HTTPStatus: 401, Op: "registration"})
+	for _, e := range src {
+		process.addCopy(e)
+	}
+	got := process.since(0).Events
+	if len(got) != 2 {
+		t.Fatalf("a copy was merged into an event of this ring: %+v", got)
+	}
+	c := got[1]
+	if c.TimeMS != src[0].TimeMS || c.LastTimeMS != src[0].LastTimeMS || c.Count != 3 || c.Seq != 2 {
+		t.Errorf("copy %+v, want time %d, last %d, count 3, seq 2", c, src[0].TimeMS, src[0].LastTimeMS)
+	}
+}

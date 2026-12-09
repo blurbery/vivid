@@ -121,6 +121,26 @@ func (r *ring) add(e event) {
 			break // the same failure, but too long ago: a new event
 		}
 	}
+	r.push(e)
+}
+
+// addCopy keeps an event that happened in another ring, such as a failed
+// session's, with the time it happened. It gets a new sequence number in this
+// ring and is never merged with another event, so its count and times stay
+// its own.
+func (r *ring) addCopy(e event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e.TimeMS == 0 {
+		e.TimeMS = r.now().UnixMilli()
+	}
+	e.Op = opToken(e.Op)
+	r.push(e)
+}
+
+// push numbers e and appends it, dropping the oldest event when full. The
+// caller holds r.mu.
+func (r *ring) push(e event) {
 	r.last++
 	e.Seq = r.last
 	if len(r.buf) == eventCapacity {

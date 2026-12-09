@@ -116,7 +116,8 @@ This has not been checked on a device.
 - A request that cannot reach the API host is answered `421` with an `X-Vdc-Error` header naming the error code.
   `421` is the contract's "the path is not ready" (rule 9), so a transport failure reads the same to the app as the server's own `421`, which also passes through.
 - A response that fails after its headers were sent is cut off: the connection closes before `Content-Length` is reached.
-- A bodyless `GET` or `HEAD` that fails before any response is sent once more while the path is still direct.
+- A bodyless `GET` or `HEAD` that fails before any response is sent once more, if the path is still direct and less than half of `response_header_timeout_ms` has passed since the request began.
+  With that limit turned off, it is not retried.
 
 ### How fast a dead path fails
 

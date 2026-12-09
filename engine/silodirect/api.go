@@ -142,9 +142,10 @@ func apiStart(configJSON string, dial connect) (id int64, out string) {
 		code, status := classify(err)
 		msg := noteStartFailure(err)
 		if s != nil {
-			// The failed session's own events explain the failure; keep them.
+			// The failed session's own events explain the failure; keep them,
+			// with the times they happened.
 			for _, e := range s.d.events.since(0).Events {
-				lifecycle.add(e)
+				lifecycle.addCopy(e)
 			}
 		}
 		lifecycle.add(event{Type: evStartFailed, Code: int(code), Error: code.String(), HTTPStatus: status, ElapsedMS: time.Since(began).Milliseconds(), Detail: cleanEverywhere(detail(err))})

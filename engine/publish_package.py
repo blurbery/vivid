@@ -793,7 +793,7 @@ Do not link it. A Go library starts the Go runtime and installs signal handlers 
 2. Copy `VDC.framework` into the app's `Frameworks` folder in a build script, without its `Headers` and `Modules`, and sign it with the app's identity.
 3. Load it with `dlopen` when the feature is first used, resolve the `vdc_*` functions with `dlsym`, and never unload it.
 
-The framework has the four slices above, a minimum OS of {vdc['toolchain']['minimum_os']}, an `Info.plist` and a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the two required-reason API categories its Go runtime uses: file timestamps (`C617.1`) and system boot time (`35F9.1`). It exports only the `vdc_*` functions and links only system libraries. It asks no router for a port mapping, so it needs no local-network permission.
+The framework has the four slices above, a minimum OS of {vdc['toolchain']['minimum_os']}, an `Info.plist` and a privacy manifest (`PrivacyInfo.xcprivacy`) that declares the two required-reason API categories its Go runtime uses: file timestamps (`C617.1`) and system boot time (`35F9.1`). It exports only the `vdc_*` functions and links only system libraries. It asks no router for a port mapping, but it probes every endpoint the server's netmap lists, LAN addresses included, so an app embedding it should declare `NSLocalNetworkUsageDescription`: iOS and tvOS may ask for local-network access or drop the probes. This has not been checked on a device.
 
 | Go module linked into VDC | Version | Licence |
 | --- | --- | --- |
