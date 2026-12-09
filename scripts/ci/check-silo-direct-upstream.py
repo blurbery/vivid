@@ -139,7 +139,7 @@ def compare(ours: EnginePins, silo: EnginePins, fetch: Fetch) -> list[str]:
         if before != after:
             lines.append(
                 f"- Protocol revision: Vivid's engine speaks `{before}`, Silo's shunpike declares `{after}`. "
-                "Servers on the new revision play over the regular path, and Vivid's diagnostics record `unknown_revision`, until Vivid ships an engine built on it."
+                "An app following the engine's contract plays servers on the new revision over the regular path until it ships an engine built on it."
             )
         else:
             lines.append(f"- Protocol revision: unchanged (`{before}`), so direct connections keep working meanwhile.")

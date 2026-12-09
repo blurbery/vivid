@@ -298,7 +298,7 @@ The Silo server publishes no releases, so its `go.mod` on `main` is the only rec
 The weekly [Silo direct upstream](../release/versioning.md) workflow compares it with `engine/pins.ini` and keeps an issue open while they differ.
 
 Falling behind breaks nothing.
-A server on a protocol revision the engine doesn't speak is refused by the app's eligibility check, which compares the server's `protocol_revision` with the revisions `vdc_version` reports, so the device plays over the regular path and its diagnostics record `unknown_revision`.
+The contract for an app that uses the engine is to compare the server's `protocol_revision` with the revisions `vdc_version` reports and not use the direct path when they differ, so a server on a revision the engine doesn't speak plays over the regular path.
 When the revision is unchanged, direct connections keep working on the older versions.
 
 ### Updating to a new shunpike
