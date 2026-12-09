@@ -1,10 +1,10 @@
-#if os(tvOS)
+#if os(tvOS) || os(iOS)
 import CryptoKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Small copies of library posters, kept on this Apple TV so Who's watching
+/// Small copies of library posters, kept on this device so Who's watching
 /// can draw its wall before anyone is signed in and without asking a server.
 /// They come from the rows the signed-in profile shows on Home, never from
 /// its Continue Watching or Next Up rows, so the wall says nothing about what anyone
@@ -85,7 +85,7 @@ enum TVPosterWallStore {
     /// One profile's wall: its own posters and nobody else's, so a child's
     /// profile never shows the posters of a grown-up's library. Empty for a
     /// profile behind a PIN and for one whose Home hasn't loaded on this
-    /// Apple TV, which then shows plain tiles.
+    /// device, which then shows plain tiles.
     @MainActor
     static func posters(for account: TVSavedAccount) async -> TVPosterWallSet {
         guard !isLocked(account), let scope = scope(for: account) else { return .empty }
@@ -184,13 +184,53 @@ struct TVPosterWall: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isDrifting = false
+    #if os(iOS)
+    /// Counts the times the screen changed size, as when it turns or folds.
+    @State private var layout = 0
+    #endif
 
-    private let columns = 9
-    private let perColumn = 5
-    private let spacing: CGFloat = 20
+    /// How the wall divides a screen. Apple TV always has nine columns of
+    /// five posters, 20 points apart. iPhone and iPad keep the tiles near
+    /// the size of a poster card, so a narrow screen has fewer columns and
+    /// a tall one more posters in each.
+    private struct Grid {
+        let columns: Int
+        let perColumn: Int
+        let spacing: CGFloat
+        let cornerRadius: CGFloat
+        /// How far from the centre the wall is at its darkest.
+        let shadeRadius: CGFloat
+
+        init(screen: CGSize) {
+            #if os(tvOS)
+            columns = 9
+            perColumn = 5
+            spacing = 20
+            cornerRadius = 14
+            shadeRadius = screen.width * 0.62
+            #else
+            let wallWidth = max(screen.width, 1) * 1.3
+            let columns = min(9, max(4, Int((wallWidth / 150).rounded())))
+            let spacing: CGFloat = wallWidth / CGFloat(columns) < 150 ? 10 : 14
+            let tileWidth = (wallWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns)
+            // One set of a column's posters has to cover the wall and its
+            // tilt, as five do on Apple TV.
+            let covered = screen.height * 1.5 + wallWidth * 0.16
+            self.columns = columns
+            self.spacing = spacing
+            perColumn = min(16, max(5, Int((covered / (tileWidth * 1.5 + spacing)).rounded(.up))))
+            cornerRadius = max(6, tileWidth * 0.054)
+            shadeRadius = max(screen.width, screen.height) * 0.62
+            #endif
+        }
+    }
 
     var body: some View {
         GeometryReader { screen in
+            let grid = Grid(screen: screen.size)
+            let columns = grid.columns
+            let perColumn = grid.perColumn
+            let spacing = grid.spacing
             let wallWidth = screen.size.width * 1.3
             let tileWidth = (wallWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns)
             let tileHeight = tileWidth * 1.5
@@ -205,7 +245,7 @@ struct TVPosterWall: View {
                         VStack(spacing: spacing) {
                             ForEach(0..<perColumn * 2, id: \.self) { row in
                                 shuffledTile(
-                                    column: column, row: row % perColumn,
+                                    column: column, row: row % perColumn, grid: grid,
                                     size: CGSize(width: tileWidth, height: tileHeight)
                                 )
                             }
@@ -217,7 +257,10 @@ struct TVPosterWall: View {
                         )
                     }
                 }
-                .frame(width: wallWidth, height: screen.size.height * 1.5, alignment: .top)
+                .frame(width: wallWidth, height: wallHeight(screen.size, wallWidth: wallWidth), alignment: .top)
+                #if os(iOS)
+                .id(layout)
+                #endif
                 .rotationEffect(.degrees(-9))
                 .opacity(0.55)
                 RadialGradient(
@@ -226,15 +269,47 @@ struct TVPosterWall: View {
                         .init(color: .black.opacity(0.82), location: 0.6),
                         .init(color: .black.opacity(0.97), location: 1)
                     ],
-                    center: UnitPoint(x: 0.5, y: 0.5), startRadius: 0, endRadius: screen.size.width * 0.62
+                    center: UnitPoint(x: 0.5, y: 0.5), startRadius: 0, endRadius: grid.shadeRadius
                 )
             }
             .frame(width: screen.size.width, height: screen.size.height)
             .clipped()
+            #if os(iOS)
+            .onChange(of: screen.size) { restartDrift() }
+            #endif
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
         .onAppear { isDrifting = !reduceMotion }
+    }
+
+    #if os(iOS)
+    /// A new screen size changes how far the columns travel, which would
+    /// leave the drift stopped where it was. The wall is laid out again at
+    /// rest and set drifting afresh.
+    private func restartDrift() {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            isDrifting = false
+            layout += 1
+        }
+        Task { @MainActor in
+            // After the wall has been drawn at rest.
+            try? await Task.sleep(for: .milliseconds(50))
+            isDrifting = !reduceMotion
+        }
+    }
+    #endif
+
+    /// The tilted wall's height. iPhone and iPad cut it a little taller, so
+    /// the tilt never shows its top or bottom edge on any shape of screen.
+    private func wallHeight(_ screen: CGSize, wallWidth: CGFloat) -> CGFloat {
+        #if os(tvOS)
+        screen.height * 1.5
+        #else
+        screen.height * 1.5 + wallWidth * 0.16
+        #endif
     }
 
     /// A tile that swaps its poster when the wall's posters change: the old
@@ -242,11 +317,11 @@ struct TVPosterWall: View {
     /// moment so the wall looks shuffled. Only the tile changes identity,
     /// never its column, which would restart the drift. Both copies of a
     /// poster in a column share their moment, so the loop keeps no seam.
-    private func shuffledTile(column: Int, row: Int, size: CGSize) -> some View {
+    private func shuffledTile(column: Int, row: Int, grid: Grid, size: CGSize) -> some View {
         ZStack {
-            tile(column: column, row: row)
+            tile(column: column, row: row, perColumn: grid.perColumn)
                 .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous))
                 .id(generation)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
         }
@@ -262,7 +337,7 @@ struct TVPosterWall: View {
     }
 
     @ViewBuilder
-    private func tile(column: Int, row: Int) -> some View {
+    private func tile(column: Int, row: Int, perColumn: Int) -> some View {
         let index = column * perColumn + row
         if posters.isEmpty {
             Color.white.opacity(0.07 + 0.03 * Double((column + row) % 3))
