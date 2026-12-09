@@ -614,7 +614,8 @@ The other eight are corresponding-source assets: the FFmpeg, mpv, FriBidi, libpl
 It is the first release with the `SiloDirect` product: `VDC` 1.0.0, built with Go 1.27.4, whose `VDC.xcframework.zip` has SHA-256 `5e31d87034cdfff26f91f556c1793c8f5c18801eda64c7270bc2a85530d81154`.
 The media libraries are the versions of release `0.1.0`, and 21 of the 22 media zips are byte-identical to that release's.
 `Libmpv` (SHA-256 `2073f2a14cbfc6f7c2a0c346f5e60d5660286319eb8c7a1391a5fab952ec781e`) differs only because mpv is now built with `-Dcplugins=disabled`: on all four slices exactly four archive members differ.
-`options_options.c.o` no longer has the five option entries `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` (the `-append` forms of the list options go with them), and no other option entry or offset moved; and `player_scripting.c.o` no longer has the C plugin loader (`mp_scripting_cplugin` and its `dlopen` and `dlsym` use).
+`options_options.c.o` no longer has the five option entries `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` (the `-append` forms of the list options go with them), and no other option entry or offset moved.
+`player_scripting.c.o` no longer has the C plugin loader (`mp_scripting_cplugin` and its `dlopen` and `dlsym` use).
 `player_command.c.o` and `player_main.c.o` hold identical machine code; only their embedded configuration and feature-list strings changed.
 `VDC`, `Libmpv`, `MoltenVK` and the pipeline source archive downloaded back matched `SHA256SUMS` and `SOURCE-SHA256SUMS`, and a consumer that depends on both products resolved version 0.2.0 at `ea151e9` and all 23 binary targets with their checksums.
 Before publishing, an iOS simulator build of the app against a local copy of the same package embedded `VDC.framework` unlinked, and the complete iOS simulator suite ran against it: 2,360 tests passed and 4 were skipped.
