@@ -22,7 +22,8 @@
 //   stop                   stop
 //   quit                   (exits)
 //
-// A handle of 0, or none, means the session the last start made.
+// No handle means the session the last start made; an explicit 0 is the
+// process itself, as vdc_status(0) and vdc_events(0, ...) take it.
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>

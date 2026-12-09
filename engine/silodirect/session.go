@@ -156,6 +156,13 @@ func engineConfig(c config, key engine.NodePrivate, logger *slog.Logger, dial fu
 	}
 }
 
+// maxLimitMS is the largest millisecond limit a config may set: a day, far
+// past any wait that makes sense and far inside time.Duration.
+const maxLimitMS = 24 * 60 * 60 * 1000
+
+// maxReceiveWindowMiB is the largest receive window Silo advises.
+const maxReceiveWindowMiB = 128
+
 func durationOr(ms int, fallback time.Duration) time.Duration {
 	switch {
 	case ms > 0:
@@ -196,6 +203,19 @@ func start(id int64, c config, red *redactor, dial connect) (rs *session, _ map[
 	if pin, err := base64.StdEncoding.DecodeString(c.TLSPin); err != nil || len(pin) != 32 {
 		return nil, nil, codedf(codeInvalidConfig, "tls_pin must be a base64 SHA-256 digest")
 	}
+	// Limits are checked before they become durations or byte counts, so a
+	// number too large for either can't wrap into a different value.
+	for name, ms := range map[string]int{
+		"start_timeout_ms": c.StartTimeoutMS, "path_wait_ms": c.PathWaitMS, "path_loss_grace_ms": c.PathLossGraceMS,
+		"response_header_timeout_ms": c.ResponseHeaderTimeoutMS, "body_stall_timeout_ms": c.BodyStallTimeoutMS,
+	} {
+		if ms > maxLimitMS {
+			return nil, nil, codedf(codeInvalidConfig, "%s must be at most %d", name, maxLimitMS)
+		}
+	}
+	if c.ReceiveWindowMiB < 0 || c.ReceiveWindowMiB > maxReceiveWindowMiB {
+		return nil, nil, codedf(codeInvalidConfig, "receive_window_mib must be from 0 to %d", maxReceiveWindowMiB)
+	}
 	policy := peerhttp3.DefaultClientPolicy()
 	policy.ACKDecimation = c.ACKDecimation
 	if c.ReceiveWindowMiB != 0 {
@@ -229,10 +249,15 @@ func start(id int64, c config, red *redactor, dial connect) (rs *session, _ map[
 	s.d.red.add(secret)
 	s.ticket.Store(&c.Ticket)
 	s.id, s.d.id = id, id
+	// Anything but a completed start, a panic included, closes what was
+	// opened so far.
+	completed := false
 	defer func() {
-		if retErr != nil {
+		if !completed {
 			s.close()
-			rs = s // closed, but its events say why
+			if retErr != nil {
+				rs = s // closed, but its events say why
+			}
 		}
 	}()
 
@@ -275,6 +300,7 @@ func start(id int64, c config, red *redactor, dial connect) (rs *session, _ map[
 		defer s.guard("path_watch")
 		s.watchPath(ctx)
 	}()
+	completed = true
 	return s, map[string]any{
 		"port":     s.port,
 		"token":    secret,
@@ -287,9 +313,12 @@ func (s *session) close() {
 	s.closeOnce.Do(func() {
 		s.stopped.Store(true)
 		s.cancel()
+		// The server closes the listeners it serves; one it hasn't taken
+		// yet is closed directly.
 		if s.server != nil {
 			_ = s.server.Close()
-		} else if s.listener != nil {
+		}
+		if s.listener != nil {
 			_ = s.listener.Close()
 		}
 		if s.b.close != nil {
@@ -377,12 +406,15 @@ func (s *session) watchPath(ctx context.Context) {
 }
 
 // samplePath reads the engine's path and records a change.
+//
+// The engine is read under pathMu, so samples are applied in the order they
+// were taken: an older sample can't overwrite a newer one.
 func (s *session) samplePath() engine.PathStatus {
+	s.pathMu.Lock()
+	defer s.pathMu.Unlock()
 	p := s.b.engine.Path(s.api)
 	v := via(p, s.b.engine)
 	now := time.Now()
-	s.pathMu.Lock()
-	defer s.pathMu.Unlock()
 	old, oldVia := s.path, s.via
 	s.path, s.via = p, v
 	if p.Class != old.Class || v != oldVia {

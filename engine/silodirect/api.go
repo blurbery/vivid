@@ -277,6 +277,12 @@ func apiReady(h int64, timeoutMS int32) (ok int32) {
 		s.d.emit(e)
 		return 0
 	}
+	if s.gatewayDown.Load() {
+		// The gateway closed while this waited: a path is no use without
+		// it, and gateway_closed stays the session's error and cause.
+		s.ready.Store(false)
+		return 0
+	}
 	s.d.clearCause("")
 	p := s.samplePath()
 	if s.firstReady.CompareAndSwap(-1, time.Since(s.started).Milliseconds()) || !s.ready.Load() {
@@ -458,10 +464,13 @@ func (s *session) status() status {
 	if s.stopped.Load() {
 		st.State = "stopped"
 	}
+	s.samplePath()
+	// One snapshot of the path, its route and when it last changed, read
+	// under the lock that guards them, with the clock read after it.
+	s.pathMu.Lock()
+	p := s.path
 	now := time.Now()
 	st.UptimeMS = now.Sub(s.started).Milliseconds()
-	p := s.samplePath()
-	s.pathMu.Lock()
 	st.Path, st.Via = string(p.Class), s.via
 	st.Endpoint, st.EndpointScope = endpointText(p.Endpoint), scope(p.Endpoint)
 	if s.gatewayDown.Load() {

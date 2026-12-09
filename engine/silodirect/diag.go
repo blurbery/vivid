@@ -293,8 +293,9 @@ func (r *redactor) scrub(s string, limit int) string {
 	s = queryPattern.ReplaceAllString(s, "?...")
 	s = blobPattern.ReplaceAllString(s, redacted)
 	s = strings.Join(strings.Fields(s), " ")
+	// The marker counts towards the limit, so the result is never longer.
 	if limit > 0 && len(s) > limit {
-		s = strings.ToValidUTF8(s[:limit], "") + "..."
+		s = strings.ToValidUTF8(s[:max(limit-3, 0)], "") + "..."
 	}
 	return s
 }
@@ -340,25 +341,34 @@ func newDiag() *diag { return &diag{events: newRing(), red: &redactor{}} }
 func (d *diag) emit(e event) {
 	e.Session = d.id
 	e.Detail = d.red.clean(e.Detail)
+	// Op can come from the player (an HTTP method), so it goes through the
+	// redactor too before the ring turns it into a token.
+	e.Op = d.red.clean(e.Op)
 	d.events.add(e)
 }
 
 // fail records err as the session's last error and returns its code and
 // HTTP status.
 func (d *diag) fail(err error) (errCode, int) {
+	record := d.record(err)
+	d.last.Store(record)
+	return errCode(record.Code), record.HTTPStatus
+}
+
+// record is err as an error record.
+func (d *diag) record(err error) *lastError {
 	code, status := classify(err)
-	d.last.Store(&lastError{Code: int(code), Name: code.String(), Message: d.red.clean(err.Error()), HTTPStatus: status, TimeMS: time.Now().UnixMilli()})
-	return code, status
+	return &lastError{Code: int(code), Name: code.String(), Message: d.red.clean(err.Error()), HTTPStatus: status, TimeMS: time.Now().UnixMilli()}
 }
 
 // failCause records err as fail does, and also as the session's cause: the
-// failure of op, which a direct path depends on.
+// failure of op, which a direct path depends on. Both come from one record of
+// this error, so a failure stored meanwhile by another call can't be mixed in.
 func (d *diag) failCause(op string, err error) (errCode, int) {
-	code, status := d.fail(err)
-	if last := d.last.Load(); last != nil {
-		d.cause.Store(&causeError{lastError: *last, Op: op})
-	}
-	return code, status
+	record := d.record(err)
+	d.last.Store(record)
+	d.cause.Store(&causeError{lastError: *record, Op: op})
+	return errCode(record.Code), record.HTTPStatus
 }
 
 // clearCause forgets the cause once op has worked again; op "" forgets any
