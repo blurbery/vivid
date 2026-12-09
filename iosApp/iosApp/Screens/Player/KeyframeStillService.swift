@@ -198,6 +198,13 @@ final class KeyframeStillService {
                                     standingBy: standingBy)
     }
 
+    /// Whether a load gets the local-network budget. Silo's direct path is
+    /// read through a loopback gateway: a local address in front of a remote
+    /// server, which keeps the remote budget.
+    nonisolated static func isLocalNetworkLoad(_ spec: VividLoadSpec) -> Bool {
+        !spec.usesDirectTransport && isLocalHost(spec.sourceURL.host)
+    }
+
     private init(spec: VividLoadSpec, player: Player, environment: Environment, carried: Carry?, standingBy: Bool) {
         self.player = player
         self.environment = environment
@@ -206,9 +213,7 @@ final class KeyframeStillService {
         sourceURL = spec.sourceURL
         timeline = spec.timeline
         isLocalFile = spec.sourceURL.isFileURL
-        // Silo's direct path is read through a loopback gateway: a local
-        // address in front of a remote server, which keeps the remote budget.
-        isLocalNetwork = !spec.usesDirectTransport && Self.isLocalHost(spec.sourceURL.host)
+        isLocalNetwork = Self.isLocalNetworkLoad(spec)
         carryKey = Self.carryKey(for: spec.sourceURL)
         if let carried, carried.key == carryKey {
             spend = carried.spend

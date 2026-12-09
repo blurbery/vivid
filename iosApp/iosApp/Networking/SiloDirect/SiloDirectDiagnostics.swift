@@ -32,8 +32,10 @@ enum SiloDirectRedactor {
         Rule("\\b(?:authorization\\s*[:=]\\s*)?bearer\\s+\\S+", "[credential]"),
         Rule("\\b(?:ticket|token|secret|private_key|authorization)\\b\\s*[=:]?\\s*\\S+", "[credential]"),
         // Bracketed and bare IPv6, then IPv4, each with an optional port.
-        Rule("\\[[0-9a-f:.%]*:[0-9a-f:.%]*\\](?::\\d{1,5})?", "[ip6]"),
-        Rule("(?<![0-9a-z])(?:[0-9a-f]{1,4}:){2,7}(?:[0-9a-f]{1,4}|:)(?:%[0-9a-z]+)?", "[ip6]"),
+        // Both take compressed forms (`2a02::1234`), an embedded IPv4 tail
+        // (`::ffff:192.0.2.1`) and a scope (`fe80::1%en0`).
+        Rule("\\[[0-9a-f:.]*:[0-9a-f:.]*(?:%[0-9a-z._-]+)?\\](?::\\d{1,5})?", "[ip6]"),
+        Rule("(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-f]{0,4})(?:%[0-9a-z._-]+)?(?![0-9a-z:])", "[ip6]"),
         Rule("(?<![0-9.])(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?(?![0-9])", "[ip]"),
         // A port named in words, as in "gateway on port 49152".
         Rule("(?<=\\bport )\\d{2,5}\\b", "[port]"),
@@ -423,13 +425,15 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
 
     // MARK: Reading
 
-    /// Whether the latest playback asked for and got the direct path, for a
-    /// playback failure report. Nil when it never asked.
+    /// Whether the latest playback is on the direct path now, for a playback
+    /// failure report: it asked for and got the direct path, and hasn't
+    /// fallen back since. Nil when it never asked. The record's `used_direct`
+    /// keeps whether it ever did.
     var latestPlaybackUsedDirect: Bool? {
         lock.lock()
         defer { lock.unlock() }
         guard let playback = state.playback, playback.requested else { return nil }
-        return playback.usedDirect
+        return playback.usedDirect && playback.fallbackReason == nil
     }
 
     /// The whole record as report JSON, or nil on a device where the direct

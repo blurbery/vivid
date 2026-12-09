@@ -95,6 +95,9 @@ final class SiloDirectEngineSmokeTests: XCTestCase {
             ticket: { _ in smoke.ticket })
         let diagnostics = SiloDirectDiagnostics()
         let connection = SiloDirectConnection(environment: environment, diagnostics: diagnostics)
+        // A test that fails part-way still stops the real engine, whose C
+        // session outlives the Swift object.
+        addTeardownBlock { await connection.stop(reason: .signOut, withdraw: false) }
 
         // Bring-up: load, enroll, start, confirmed direct path.
         let began = Date()
@@ -244,7 +247,7 @@ final class SiloDirectEngineSmokeTests: XCTestCase {
             keys: SiloDirectNodeKeyStore(
                 key: { _ in (privateKey: smoke.privateKey, stored: true) },
                 replace: { _ in nil },
-                remove: { _ in },
+                remove: { _ in true },
                 has: { _ in true }),
             timing: timing
         )
@@ -326,6 +329,9 @@ final class SiloDirectEngineSmokeTests: XCTestCase {
             })
         let diagnostics = SiloDirectDiagnostics()
         let connection = SiloDirectConnection(environment: environment, diagnostics: diagnostics)
+        // A test that fails part-way still stops the real engine, whose C
+        // session outlives the Swift object.
+        addTeardownBlock { await connection.stop(reason: .signOut, withdraw: false) }
         func record() -> String {
             diagnostics.snapshot().flatMap { try? JSONEncoder().encode($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         }
@@ -421,14 +427,22 @@ final class SiloDirectEngineSmokeTests: XCTestCase {
             for try await _ in bytes {
                 received += 1
                 if received == 200_000 {
-                    XCTAssertEqual(kill(serverPID, SIGKILL), 0, "couldn't kill the stand-in server")
-                    killedAt = Date()
+                    if kill(serverPID, SIGKILL) == 0 {
+                        killedAt = Date()
+                    } else {
+                        XCTFail("couldn't kill the stand-in server")
+                    }
                 }
             }
         } catch {
             cutOff = true
         }
-        let cutAfter = killedAt.map { Date().timeIntervalSince($0) } ?? -1
+        // The stand-in must have been killed by this test, or the timing
+        // below proves nothing.
+        guard let killedAt else {
+            return XCTFail("the stream ended after \(received) bytes before the stand-in server was killed")
+        }
+        let cutAfter = Date().timeIntervalSince(killedAt)
         XCTAssertTrue(cutOff, "the stream ended cleanly after \(received) bytes")
         XCTAssertLessThan(cutAfter, 10, "a dead server must cut the stream off promptly")
         print("SMOKE server-killed stream cut off \(Int(cutAfter * 1000)) ms after the kill, \(received) bytes in")

@@ -1,3 +1,4 @@
+import Security
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -567,9 +568,11 @@ final class SiloDirectRequestTests: XCTestCase {
             validating: plan, sessionID: "session-a", matchContentEnabled: false, sourceURLOverride: loopback,
             panelIsInHDRMode: false)
         XCTAssertFalse(spec.usesDirectTransport, "off unless the player sets it")
-        XCTAssertTrue(KeyframeStillService.isLocalHost(spec.sourceURL.host))
+        // The same loopback URL is local for a regular load and remote for a
+        // direct one, as the keyframe budget reads it.
+        XCTAssertTrue(KeyframeStillService.isLocalNetworkLoad(spec))
         spec.usesDirectTransport = true
-        XCTAssertTrue(spec.usesDirectTransport)
+        XCTAssertFalse(KeyframeStillService.isLocalNetworkLoad(spec))
     }
 
     // MARK: - Decoding
@@ -624,6 +627,13 @@ final class SiloDirectRequestTests: XCTestCase {
         addTeardownBlock {
             session.invalidateAndCancel()
             UserDefaults().removePersistentDomain(forName: name)
+            // The tokens went to a Keychain service of this test's own.
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: name,
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            ]
+            SecItemDelete(query as CFDictionary)
         }
         return HTTPClient(apiDiscovery: SiloAPIDiscovery(), session: session, tokenStore: tokens)
     }

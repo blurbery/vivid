@@ -55,7 +55,8 @@ targets:
       # Lucid Engine's SiloDirect product) into Frameworks without linking it;
       # the app loads it on demand. It does nothing when the build has no such
       # framework, which is the case until the package product is added to
-      # the dependencies below with `link: false` and `embed: false`. The
+      # the dependencies below with `link: false` and `embed: false` and the
+      # target sets `SILO_DIRECT_ENGINE: YES`. The
       # input orders this phase after the package has produced the framework.
       - name: Embed Silo direct engine (not linked)
         script: '"$SRCROOT/../scripts/xcode/embed-silo-direct-engine.sh"'

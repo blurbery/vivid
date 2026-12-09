@@ -66,7 +66,8 @@ targets:
       # Lucid Engine's SiloDirect product) into Frameworks without linking it;
       # the app loads it on demand. It does nothing when the build has no such
       # framework, which is the case until the package product is added to
-      # the dependencies below with `link: false` and `embed: false`. The
+      # the dependencies below with `link: false` and `embed: false` and the
+      # target sets `SILO_DIRECT_ENGINE: YES`. The
       # input orders this phase after the package has produced the framework.
       - name: Embed Silo direct engine (not linked)
         script: '"$SRCROOT/../scripts/xcode/embed-silo-direct-engine.sh"'
@@ -169,17 +170,6 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
-      # Plain HTTP servers: the address form's candidates and the HTTPS to
-      # plain HTTP redirect guard.
-      - path: Tests/ServerAddressCandidatesTests.swift
-      - path: Tests/ServerAlternateAddressTests.swift
-      - path: Tests/PlainHTTPRedirectGuardTests.swift
-      # Theme music: same-song, start, retry and lookup decisions.
-      - path: Tests/ThemeMusicCenterTests.swift
-      - path: Tests/OtherProfileSearchTests.swift
-      - path: Tests/RecentSearchesTests.swift
-      # Silo's device sign-in, which Apple TV shows as a QR code.
-      - path: Tests/SiloDeviceSignInTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift
       - path: Tests/SiloDirectEligibilityTests.swift
@@ -234,6 +224,17 @@ targets:
         buildPhase: resources
       - path: Tests/Fixtures/SiloDirect/SOURCE
         buildPhase: none
+      # Plain HTTP servers: the address form's candidates and the HTTPS to
+      # plain HTTP redirect guard.
+      - path: Tests/ServerAddressCandidatesTests.swift
+      - path: Tests/ServerAlternateAddressTests.swift
+      - path: Tests/PlainHTTPRedirectGuardTests.swift
+      # Theme music: same-song, start, retry and lookup decisions.
+      - path: Tests/ThemeMusicCenterTests.swift
+      - path: Tests/OtherProfileSearchTests.swift
+      - path: Tests/RecentSearchesTests.swift
+      # Silo's device sign-in, which Apple TV shows as a QR code.
+      - path: Tests/SiloDeviceSignInTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte
       # sources and the tone mapper, with their generated fixtures.
       - path: Tests/KeyframeStillReaderTests.swift

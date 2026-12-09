@@ -156,8 +156,8 @@ The switch is kept on the device and never synced through iCloud.
 > A build without the framework has no engine: Vivid then sends no direct-connection request at all and plays exactly as before.
 > It also records nothing about direct connections, in the recent-events trail or in any report.
 >
-> Turning it on takes a Lucid Engine release that publishes `SiloDirect`, then one app change: move the package pin in both project specs and `Package.resolved` to that release, and add the `SiloDirect` product of the `LucidEngine` package to the `Vivid` and `VividTV` targets' dependencies with `link: false` and `embed: false`.
-> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; no Swift change is needed, because Vivid looks for the framework in its bundle at run time.
+> Turning it on takes a Lucid Engine release that publishes `SiloDirect`, then one app change: move the package pin in both project specs and `Package.resolved` to that release, and add the `SiloDirect` product of the `LucidEngine` package to the `Vivid` and `VividTV` targets' dependencies with `link: false` and `embed: false`, and set `SILO_DIRECT_ENGINE: YES` in both targets' settings.
+> The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift change is needed, because Vivid looks for the framework in its bundle at run time.
 > The same change adds the engine's components to `THIRD_PARTY_NOTICES.md` and the in-app licences.
 
 ### When Vivid uses it
@@ -207,7 +207,7 @@ It does send UDP probes to every address the server lists for itself, its LAN ad
 The engine starts in the background when a detail page opens or playback starts, so a first Play usually finds it ready.
 It stops when the app goes to the background with nothing playing, after ten minutes with no player open, on sign-out, when the account, profile, server or address in use changes, and when the switch is turned off.
 While something plays in the background or in picture in picture it keeps running.
-Enrolment is renewed at half of what is left of its lease, never sooner than thirty seconds or later than five minutes after the last answer, each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
+Enrolment is renewed at half of what is left of its lease, at most five minutes after the last answer and never after the lease ends (a lease that has already ended is renewed at once, and a failed renewal backs off on its own), each new ticket goes to the engine, and a renewal is pinned to the account and profile it started for, so it can never be sent as another.
 Turning the switch off withdraws the enrolment (`DELETE /api/v2/direct-connections/enrollment`) when this run enrolled the device for the account in use, and also when a node key for that account exists from an earlier run, since that enrolment may still be live.
 A device that never enrolled sends nothing.
 Sign-out sends no withdrawal of its own and never waits for one: its logout ends the login session, and Silo then withdraws every enrolment that session made or last renewed.

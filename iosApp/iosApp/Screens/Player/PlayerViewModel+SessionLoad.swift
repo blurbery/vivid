@@ -71,8 +71,17 @@ extension PlayerViewModel {
         #endif
         // Playback is the clearest intent to play there is. This only starts
         // the engine in the background for a later title: this start goes out
-        // now, with whatever is ready.
-        SiloDirectConnection.shared.playerOpened(ObjectIdentifier(self))
+        // now, with whatever is ready. A download plays from the device and
+        // never uses the direct path, so it neither counts as an intent nor
+        // keeps an earlier streaming title's registration.
+        if request.offlineDownloadId == nil {
+            SiloDirectConnection.shared.playerOpened(ObjectIdentifier(self))
+        } else {
+            SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
+            // Its report must not carry the previous streaming title's
+            // direct-path record.
+            SiloDirectDiagnostics.shared.playbackStarted(requested: false, plan: nil)
+        }
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerOpened()
         if refreshHomeAfterPlaybackWrite == nil {

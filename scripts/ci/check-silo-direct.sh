@@ -48,19 +48,23 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
     if ! grep -q 'embed-silo-direct-engine.sh' "$spec"; then
         fail "$spec has no build phase running scripts/xcode/embed-silo-direct-engine.sh"
     fi
-    # Every `product: SiloDirect` must be followed, in the same dependency
-    # entry, by both `link: false` and `embed: false`.
-    if ! awk '
-        function check() {
-            if (pending && !(link && embed)) { bad = 1 }
-            pending = 0; link = 0; embed = 0
-        }
-        /^[[:space:]]*-[[:space:]]/ { check() }
-        /^[[:space:]]*product:[[:space:]]*SiloDirect[[:space:]]*$/ { pending = 1 }
-        pending && /^[[:space:]]*link:[[:space:]]*false[[:space:]]*$/ { link = 1 }
-        pending && /^[[:space:]]*embed:[[:space:]]*false[[:space:]]*$/ { embed = 1 }
-        /^[^[:space:]#]/ { check() }
-        END { check(); exit bad }
+    # Every dependency naming the SiloDirect product must set both
+    # `link: false` and `embed: false`, whatever the key order, comments or
+    # flow style. Ruby's YAML parser reads the spec as XcodeGen does.
+    if ! ruby -ryaml -e '
+        def walk(node, bad)
+          case node
+          when Hash
+            if node["product"] == "SiloDirect" && !(node["link"] == false && node["embed"] == false)
+              bad << node
+            end
+            node.each_value { |value| walk(value, bad) }
+          when Array
+            node.each { |value| walk(value, bad) }
+          end
+          bad
+        end
+        exit(walk(YAML.safe_load(File.read(ARGV[0]), aliases: true), []).empty? ? 0 : 1)
     ' "$spec"; then
         fail "$spec names the SiloDirect product without both 'link: false' and 'embed: false'"
     fi

@@ -228,9 +228,31 @@ enum SiloDirectEligibility {
               let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil else { return .invalidAddress }
         guard scheme == "https" else { return scheme == "http" ? .httpAddress : .invalidAddress }
-        if KeyframeStillService.isLocalHost(host) { return .localRoute }
-        if isOverlayHost(host) { return .overlayAddress }
+        let canonical = canonicalHost(host)
+        if KeyframeStillService.isLocalHost(canonical) { return .localRoute }
+        if isOverlayHost(canonical) { return .overlayAddress }
         return nil
+    }
+
+    /// The host as the address rules should read it: without the trailing
+    /// dot of a fully qualified name (`nas.local.` is `nas.local`), and an
+    /// IPv4-mapped IPv6 literal (`[::ffff:192.168.1.10]`) as the IPv4
+    /// address it carries. Only the direct-connection rules use this, so the
+    /// keyframe budget's reading of a host is unchanged.
+    static func canonicalHost(_ rawHost: String) -> String {
+        var host = rawHost.lowercased()
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        while host.hasSuffix(".") { host.removeLast() }
+        for prefix in ["::ffff:", "0:0:0:0:0:ffff:"] where host.hasPrefix(prefix) {
+            let rest = String(host.dropFirst(prefix.count))
+            if rest.split(separator: ".").count == 4 { return rest }
+            // The hexadecimal form, ::ffff:c0a8:010a.
+            let groups = rest.split(separator: ":")
+            if groups.count == 2, let high = UInt16(groups[0], radix: 16), let low = UInt16(groups[1], radix: 16) {
+                return "\(high >> 8).\(high & 0xff).\(low >> 8).\(low & 0xff)"
+            }
+        }
+        return host
     }
 
     /// A Tailscale-style overlay address: a `*.ts.net` name, the carrier-grade
@@ -330,7 +352,11 @@ enum SiloDirectEligibility {
     /// minutes so a clock that disagrees with the server can neither spin
     /// nor let the lease lapse unnoticed.
     static func renewalDelay(expiresAt: Date, now: Date) -> TimeInterval {
-        min(max(expiresAt.timeIntervalSince(now) / 2, 30), 300)
+        // Half of what is left, at most five minutes, and never past the
+        // lease's end: a lease with ten seconds left is renewed in five, and
+        // one already past is renewed at once. A renewal that fails backs off
+        // on its own schedule.
+        min(max(expiresAt.timeIntervalSince(now) / 2, 1), 300)
     }
 
     /// A `Retry-After` in seconds, kept between 1 and 60. Nil without a

@@ -8,9 +8,13 @@
 # name the package product with `link: false, embed: false` and this phase
 # copies and signs it instead.
 #
-# With no framework in the build products (a package without the product, or
-# a platform it has no slice for) this does nothing, and the app has no
-# engine: direct connections stay off and nothing else changes.
+# It embeds only when the target sets the build setting SILO_DIRECT_ENGINE to
+# YES, which the specs do in the same change that adds the product, so a
+# framework a local engine build left in derived data never reaches an app
+# that doesn't depend on it. With the setting off, or no framework in the
+# build products (a package without the product, or a platform it has no
+# slice for), this does nothing, and the app has no engine: direct
+# connections stay off and nothing else changes.
 set -euo pipefail
 
 name="VDC.framework"
@@ -19,11 +23,11 @@ frameworks="${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}"
 stamp="${DERIVED_FILE_DIR:?}/silo-direct-engine-stamp"
 mkdir -p "$DERIVED_FILE_DIR"
 
-if [ ! -d "$source" ]; then
+if [ "${SILO_DIRECT_ENGINE:-NO}" != "YES" ] || [ ! -d "$source" ]; then
   # A framework left by an earlier build must not ship in a build made
   # without one.
   rm -rf "$frameworks/$name"
-  echo "note: $name is not in this build; Silo direct connections stay off"
+  echo "note: $name is not part of this build; Silo direct connections stay off"
   echo "absent" > "$stamp"
   exit 0
 fi

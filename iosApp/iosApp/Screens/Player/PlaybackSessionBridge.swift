@@ -53,6 +53,9 @@ actor PlaybackSessionBridge {
         /// direct plan last reached its first frame. The first stays on the
         /// direct path; a second in a row leaves it.
         var directUnprovenFailures = 0
+        /// The file this viewing asked for, which names the title for
+        /// `regularOnlyFileIds`.
+        var requestedFileId: Int?
 
         /// Enough to tell whether a replan that suspended has since been
         /// overtaken by a newer load or a stop.
@@ -172,6 +175,11 @@ actor PlaybackSessionBridge {
     private var emittedOrphanedSessionWarning = false
 
     private var activeProtocolV3: SiloAttempt?
+    /// Files that left the direct path in this player. A replacement session
+    /// for the same file (a renewal after the server lost the session)
+    /// stays on the regular path; a different file, or a new player, asks
+    /// again.
+    private var regularOnlyFileIds: Set<Int> = []
     private var protocolV3FirstFramePlanIds: Set<String> = []
     private var pendingProtocolV3Transition: PendingDecision?
 
@@ -695,7 +703,8 @@ actor PlaybackSessionBridge {
             isAirPlayReceiver: receiverServerURL != nil,
             provider: MediaServerProvider.active
         )
-        let directGateway = mayAsk ? await readyDirectGateway(profileId: profileId) : nil
+        let directGateway = mayAsk && !regularOnlyFileIds.contains(version.fileId)
+            ? await readyDirectGateway(profileId: profileId) : nil
         let playbackAttemptId = "apple:\(UUID().uuidString.lowercased())"
         let fileId = version.fileId
         let audio = audioIndex.flatMap { $0 < 0 ? nil : $0 }
@@ -850,7 +859,8 @@ actor PlaybackSessionBridge {
             negotiatedAuthorizedMediaOrigins: asksForMediaOrigins
                 && response.serverFeatures.contains(PlaybackProtocolV3.authorizedMediaOriginsFeature),
             plan: storedPlan,
-            direct: directUse
+            direct: directUse,
+            requestedFileId: fileId
         )
         let session = ApplePlaybackV3PlanAdapter.playbackSession(
             plan: storedPlan,
@@ -905,9 +915,6 @@ actor PlaybackSessionBridge {
         // A seek stays on the session's path as far as Silo is concerned, so
         // it only needs the engine still up. Anything planned afresh asks
         // again only while the path is confirmed right now.
-        let gatewayIsUsable = directGateway.map { gateway in
-            isSeek ? directConnection.isLive(gateway) : directConnection.canContinue(on: gateway)
-        } ?? false
         let failureClass = Self.directFailureClass(classification: classification, message: message)
         // Only a failure nothing classifies needs the engine's word on its
         // path, and only then is the engine asked.
@@ -916,7 +923,15 @@ actor PlaybackSessionBridge {
            Self.isFailureReplan(operation: operation, classification: classification) {
             evidence = await directConnection.pathEvidence(for: directGateway)
             guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
+            // A first frame that arrived while the engine was asked resets
+            // the count on the stored attempt, not on this copy.
+            if let live = activeProtocolV3?.directUnprovenFailures { attempt.directUnprovenFailures = live }
         }
+        // Read after the engine was asked: that check can confirm a path and
+        // make the same gateway usable again.
+        let gatewayIsUsable = directGateway.map { gateway in
+            isSeek ? directConnection.isLive(gateway) : directConnection.canContinue(on: gateway)
+        } ?? false
         let directDecision = Self.directReplanDecision(
             currentPlanIsDirect: directGateway != nil,
             operation: operation,
@@ -1093,6 +1108,7 @@ actor PlaybackSessionBridge {
             // direct path again even if this replan is interrupted.
             activeProtocolV3?.direct = .left
             attempt.direct = .left
+            if let fileId = attempt.requestedFileId { regularOnlyFileIds.insert(fileId) }
             if directDecision == .leave(countsAgainstPath: true) || directDecision == .leaveInsteadOfReanchor {
                 // The path failed: the engine stops rather than serve it
                 // again, and the failure counts.

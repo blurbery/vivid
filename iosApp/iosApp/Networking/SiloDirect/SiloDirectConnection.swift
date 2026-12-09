@@ -79,6 +79,10 @@ struct SiloDirectEnvironment: Sendable {
     /// The signed-in Silo account, viewing profile and address in use, or
     /// why there isn't one.
     var currentContext: @Sendable () async -> Result<SiloDirectContext, SiloDirectRefusal>
+    /// The signed-in Silo account and address with no viewing profile
+    /// required, for finding the account's node keys at sign-out from
+    /// profile selection. Nil when no Silo account is signed in.
+    var accountContext: @Sendable () async -> SiloDirectContext? = { nil }
     /// The owner a node key is stored under: the server's own identity and
     /// the account. Nil when either can't be told.
     var keyOwner: @Sendable (SiloDirectContext) async -> SiloDirectKeyOwner?
@@ -116,6 +120,12 @@ extension SiloDirectEnvironment {
                 return .failure(.init(.noProfile))
             }
             return .success(SiloDirectContext(identity: auth.account, profileId: profile, route: auth.account.serverURL))
+        },
+        accountContext: {
+            guard MediaServerProvider.active == .silo,
+                  let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+                  MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return nil }
+            return SiloDirectContext(identity: auth.account, profileId: "", route: auth.account.serverURL)
         },
         keyOwner: { context in
             let serverID = context.identity.serverId
@@ -557,6 +567,14 @@ actor SiloDirectConnection {
             if openPlayers > 0 { await ensureStarted() }
         } else {
             await stop(reason: .rowOff, withdraw: true)
+            // Turned back on while the engine was stopping: the enable that
+            // ran meanwhile saw the old engine and started nothing, so start
+            // now rather than record "row off" over a switch that is on.
+            if SiloDirectFeature.isEnabled {
+                if case .ineligible(.rowOff) = state { setState(.off, reason: nil) }
+                if openPlayers > 0 { await ensureStarted() }
+                return
+            }
             setState(.ineligible(.rowOff), reason: .rowOff)
         }
     }
@@ -603,6 +621,9 @@ actor SiloDirectConnection {
         // 1. What the engine says. A gateway the system closed while the app
         // was away is replaced at once rather than found at the next poll.
         let since = current.lastEventSequence
+        // A network change can rebind the sockets while this read is out;
+        // what the read says about the path is then older than the rebind.
+        let rebindsBefore = current.rebinds
         let (status, page) = await Self.blocking { (session.status(), session.events(since: since)) }
         guard epoch == resumeEpoch, running != nil else { return }
         let events = record(status, page)
@@ -611,8 +632,9 @@ actor SiloDirectConnection {
             return
         }
         let rebinds = wasSuspended || status.path != "direct"
+        let reboundMeanwhile = running?.rebinds != rebindsBefore
         var leaseLapsed = environment.now() >= (running?.expiresAt ?? .distantPast)
-        live.withLock { $0?.pathIsDirect = status.isDirect && !rebinds && !leaseLapsed }
+        live.withLock { $0?.pathIsDirect = status.isDirect && !rebinds && !reboundMeanwhile && !leaseLapsed }
 
         // 2. The ticket and the lease, before anything uses the ticket again.
         if events.contains(where: \.isTicketRejection), ticketRejectionIsDue(now) {
@@ -766,6 +788,11 @@ actor SiloDirectConnection {
             await stop(reason: .identityChanged, withdraw: false)
         }
         if case .disabledForRun = state { return }
+        // The switch or the scene may have changed while the context was
+        // read: a start the row no longer wants, or that would run in the
+        // background with nothing playing, is not begun.
+        guard SiloDirectFeature.isEnabled else { return }
+        if isInBackground, openPlayers == 0 { return }
         if let counted = strikeContext, counted != context {
             // Those failures belonged to another account or address, and so
             // did any pause they left.
@@ -1001,19 +1028,19 @@ actor SiloDirectConnection {
             case _ where sleptThroughWait:
                 // The probes ran out while the app was suspended, which says
                 // nothing about the path. The next intent starts afresh.
-                await stopEngine()
+                guard await stopEngine() else { return }
                 finishStart(.hold(.startInterrupted, for: environment.timing.restartDelay), context: context)
             case .notReady:
                 // Coordination worked and no direct path came up: the
                 // networks between this device and the server don't allow it.
                 await fail(.notReady)
             case .ticketRejected:
-                await stopEngine()
+                guard await stopEngine() else { return }
                 finishStart(ticketRejectedOutcome(context: context), context: context)
             case let reason:
                 // The engine couldn't keep up with the coordination service,
                 // so no path was ever tried. Not the path's failure.
-                await stopEngine()
+                guard await stopEngine() else { return }
                 finishStart(.retryLater(reason, after: nil), context: context)
             }
             return
@@ -1180,7 +1207,7 @@ actor SiloDirectConnection {
     private func renewAfterTicketRejection(epoch renewalEpoch: UInt64) async -> Bool {
         guard epoch == renewalEpoch, let current = running else { return false }
         guard mayEnrollAfterTicketRejection(context: current.context) else {
-            await stopEngine()
+            guard await stopEngine() else { return false }
             finishStart(ticketRejectionHold(context: current.context), context: current.context)
             return false
         }
@@ -1409,14 +1436,14 @@ actor SiloDirectConnection {
                 // The server couldn't be reached for the whole lease. That
                 // is the network or the server, not the path: stop, and ask
                 // again later without counting it.
-                await stopEngine()
+                guard await stopEngine() else { return false }
                 finishStart(.retryLater(.leaseExpired, after: nil), context: current.context)
                 return false
             }
             renewalRetryDelay = after
             return true
         case .stop(let outcome):
-            await stopEngine()
+            guard await stopEngine() else { return false }
             finishStart(outcome, context: current.context)
             return false
         }
@@ -1543,7 +1570,7 @@ actor SiloDirectConnection {
         recentRestarts.append(now)
         guard let context = running?.context ?? startingContext else { return }
         live.withLock { $0 = nil }
-        await stopEngine()
+        guard await stopEngine() else { return }
         let delay = environment.timing.restartDelay
         refuse(reason, context: context, lifetime: delay)
         // Something is playing or was about to: don't wait for the next
@@ -1620,13 +1647,29 @@ actor SiloDirectConnection {
         guard let answer = try? await environment.capability(cached?.etag, current.context),
               epoch == checkEpoch, running != nil else { return epoch == checkEpoch && running != nil }
         let refused: SiloDirectReason?
+        let document: SiloDirectCapability?
         switch answer.statusCode {
         case 200:
-            guard let document = try? JSONDecoder().decode(SiloDirectCapability.self, from: answer.data) else { return true }
+            guard let decoded = try? JSONDecoder().decode(SiloDirectCapability.self, from: answer.data) else { return true }
             capabilityCache = CachedCapability(
                 serverID: current.context.identity.serverId, route: current.context.route,
-                etag: answer.header("ETag"), document: document)
-            diagnostics.capabilityRead(document, httpStatus: 200)
+                etag: answer.header("ETag"), document: decoded)
+            diagnostics.capabilityRead(decoded, httpStatus: 200)
+            document = decoded
+        case 304:
+            // Unchanged since the last read, which may have come while a
+            // title was playing and so not been acted on yet.
+            guard let cached else { return true }
+            document = cached.document
+        case 403:
+            document = nil
+        case 404, 405, 501:
+            document = nil
+        default:
+            // An answer that says nothing about the capability.
+            return true
+        }
+        if let document {
             switch SiloDirectEligibility.evaluate(document, route: current.context.route) {
             case .failure(let refusal):
                 refused = refusal.reason
@@ -1644,16 +1687,11 @@ actor SiloDirectConnection {
                 await ensureStarted()
                 return false
             }
-        case 403:
-            refused = .notAllowed
-        case 404, 405, 501:
-            refused = .serverUnsupported
-        default:
-            // 304, or an answer that says nothing about the capability.
-            return true
+        } else {
+            refused = answer.statusCode == 403 ? .notAllowed : .serverUnsupported
         }
         guard let refused else { return true }
-        await stopEngine()
+        guard await stopEngine() else { return false }
         refuse(refused, context: current.context, lifetime: environment.timing.refusalLifetime)
         return false
     }
@@ -1740,8 +1778,18 @@ actor SiloDirectConnection {
         let hadActivity = running != nil || startTask != nil
         var withdrawContext = withdraw ? enrolledContext : nil
         var signedOutOwners: Set<String> = []
-        if withdraw || reason == .signOut, environment.isSiloActive(),
-           case .success(let context) = await environment.currentContext() {
+        var cleanupContext: SiloDirectContext?
+        if withdraw || reason == .signOut, environment.isSiloActive() {
+            switch await environment.currentContext() {
+            case .success(let context):
+                cleanupContext = context
+            case .failure:
+                // Signing out from profile selection has no viewing profile,
+                // but the account's keys still go.
+                cleanupContext = reason == .signOut ? await environment.accountContext() : nil
+            }
+        }
+        if let context = cleanupContext {
             if let enrolled = enrolledContext, enrolled != context {
                 // That enrollment was another account's or address's. Its
                 // withdrawal would be refused before it was sent, and it
@@ -1768,8 +1816,9 @@ actor SiloDirectConnection {
         if !signedOutOwners.isEmpty {
             // Signing out removes the account's node keys from this device.
             var index = environment.keyIndex.read()
-            for owner in signedOutOwners {
-                environment.keys.remove(owner)
+            for owner in signedOutOwners where environment.keys.remove(owner) {
+                // A key the Keychain wouldn't delete keeps its index entry,
+                // so the next prune tries again.
                 index[owner] = nil
             }
             environment.keyIndex.write(index)
@@ -1830,15 +1879,19 @@ actor SiloDirectConnection {
         let orphans = SiloDirectKeyIndex.orphans(in: index, live: live).filter { $0 != inUse }
         guard !orphans.isEmpty else { return }
         var remaining = environment.keyIndex.read()
-        for owner in orphans {
-            environment.keys.remove(owner)
+        for owner in orphans where environment.keys.remove(owner) {
             remaining[owner] = nil
         }
         environment.keyIndex.write(remaining)
     }
 
-    private func stopEngine() async {
+    /// Returns whether nothing newer took over while the native stop ran: a
+    /// caller only records its own outcome then, so a start that began
+    /// meanwhile (a profile switch and a new intent) keeps its state.
+    @discardableResult
+    private func stopEngine() async -> Bool {
         epoch &+= 1
+        let stoppingEpoch = epoch
         startTask?.cancel()
         startTask = nil
         startingContext = nil
@@ -1858,9 +1911,10 @@ actor SiloDirectConnection {
         lastNetworkSignature = nil
         live.withLock { $0 = nil }
         active.withLock { $0 = false }
-        guard let stopping = running else { return }
+        guard let stopping = running else { return true }
         running = nil
         await stopSession(stopping.session, since: stopping.lastEventSequence)
+        return epoch == stoppingEpoch && running == nil && startTask == nil
     }
 
     /// Stops one engine session. Stopping discards the session's events and

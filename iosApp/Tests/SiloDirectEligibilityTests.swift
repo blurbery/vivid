@@ -56,6 +56,12 @@ final class SiloDirectEligibilityTests: XCTestCase {
             ("https://localhost:8443", .localRoute),
             ("https://127.0.0.1", .localRoute),
             ("https://[fd00::1]", .localRoute),
+            ("https://nas.local.", .localRoute),
+            ("https://[::ffff:192.168.1.10]", .localRoute),
+            ("https://[::ffff:c0a8:010a]", .localRoute),
+            ("https://[::ffff:100.64.1.2]", .overlayAddress),
+            ("https://[::ffff:203.0.113.7]", nil),
+            ("https://media.example.com.", nil),
             ("https://[fe80::1]", .localRoute),
             // A tailnet or another carrier-grade NAT overlay counts as local.
             ("https://silo.tail1234.ts.net", .overlayAddress),
@@ -203,8 +209,8 @@ final class SiloDirectEligibilityTests: XCTestCase {
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(600), now: now), 300)
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(200), now: now), 100)
         // Never spinning, never sleeping through a lease.
-        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(10), now: now), 30)
-        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(-50), now: now), 30)
+        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(10), now: now), 5)
+        XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(-50), now: now), 1)
         XCTAssertEqual(SiloDirectEligibility.renewalDelay(expiresAt: now.addingTimeInterval(86_400), now: now), 300)
 
         XCTAssertEqual(SiloDirectEligibility.retryAfter("5"), 5)
@@ -377,6 +383,11 @@ final class SiloDirectEligibilityTests: XCTestCase {
                           String(repeating: "ab", count: 32), "abc.def.ghi"] {
             XCTAssertFalse(scrubbed.contains(forbidden), "\(forbidden) survived in: \(scrubbed)")
         }
+        // Compressed, scoped and IPv4-tailed IPv6 addresses leave nothing.
+        for address in ["2a02::1234", "[fe80::1%en0]:3478", "fe80::1%en0", "::ffff:192.0.2.1", "[2001:db8::7%utun3]"] {
+            let line = SiloDirectRedactor.scrub("peer \(address) unreachable")
+            XCTAssertEqual(line, "peer [ip6] unreachable", address)
+        }
         // A host written with capitals is a host all the same.
         let capitals = SiloDirectRedactor.scrub("dial STUN.Example.NET:3478 and Coord.Example.Org failed")
         XCTAssertFalse(capitals.lowercased().contains("example"), capitals)
@@ -531,13 +542,27 @@ final class SiloDirectEligibilityTests: XCTestCase {
         XCTAssertEqual(details["reason"], .string("network"))
         XCTAssertEqual(details["server"], .string("silo"))
         XCTAssertEqual(details["position_min"], .int(2))
-        XCTAssertEqual(details["direct"], .bool(true))
+        // The playback fell back before it failed, so the failing attempt
+        // was on the regular path; the record keeps that it once was direct.
+        XCTAssertEqual(details["direct"], .bool(false))
         guard case .object(let section)? = details["direct_connection"] else { return XCTFail("No direct_connection") }
         XCTAssertEqual(Set(section.keys), Set(try XCTUnwrap(diagnostics.snapshot()).keys))
         XCTAssertEqual(section["state"], .string("ready"))
         guard case .object(let playback)? = section["playback"] else { return XCTFail("No playback entry") }
         XCTAssertEqual(playback["used_direct"], .bool(true))
         XCTAssertEqual(playback["fallback_reason"], .string("path_lost"))
+
+        // A failure while still on the direct path says so.
+        diagnostics.playbackStarted(requested: true, plan: "direct")
+        let onDirect = AppHealthMonitor.playbackFailureDetails(
+            reason: "network", playMethod: nil, positionMs: nil, provider: .silo, directConnection: diagnostics)
+        XCTAssertEqual(onDirect["direct"], .bool(true))
+
+        // A download played after it leaves no trace of the streaming title.
+        diagnostics.playbackStarted(requested: false, plan: nil)
+        guard case .object(let afterDownload)? = diagnostics.snapshot()?["playback"] else { return XCTFail("No playback entry") }
+        XCTAssertEqual(afterDownload["used_direct"], .bool(false))
+        XCTAssertNil(afterDownload["plan"])
 
         // An attempt that asked for the direct path and was given the
         // regular one says so.

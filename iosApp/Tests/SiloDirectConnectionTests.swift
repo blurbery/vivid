@@ -616,6 +616,8 @@ final class SiloDirectConnectionTests: XCTestCase {
             error: SiloDirectEngineErrorInfo(code: 12, name: "gateway_closed"))
         harness.clock.advance(by: 5)
         await eventually { self.harness.engine.sessions[0].isStopped }
+        // The session stops before the connection publishes why.
+        await eventually { await connection.state == .ineligible(.gatewayClosed) }
         XCTAssertNil(connection.readyGateway(for: harness.context))
         XCTAssertFalse(connection.isLive(first))
         var state = await connection.state
@@ -636,6 +638,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         harness.engine.sessions[1].emit("gateway_closed", code: 12, error: "gateway_closed")
         harness.clock.advance(by: 5)
         await eventually { self.harness.engine.sessions[1].isStopped }
+        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .gatewayClosed) }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .gatewayClosed))
         failures = await connection.failureCountForTesting
@@ -729,6 +732,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(harness.index.all, ["owner-a": .init(serverTag: "server-tag-a", accountTag: "account-tag-a")])
         connection.noteDirectFailure(gateway, reason: .playbackFailed)
         await eventually { self.harness.engine.sessions[0].isStopped }
+        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }
         var state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .playbackFailed))
         XCTAssertNil(connection.readyGateway(for: harness.context))
@@ -754,6 +758,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         // Second failure: ten minutes.
         connection.noteDirectFailure(gateway, reason: .stalled)
         await eventually { self.harness.engine.sessions[1].isStopped }
+        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(600), reason: .stalled) }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(600), reason: .stalled))
         harness.clock.advance(by: 600)
@@ -765,6 +770,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         for round in 3...5 {
             connection.noteDirectFailure(gateway, reason: .startStalled)
             await eventually { self.harness.engine.sessions[round - 1].isStopped }
+            await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(3_600), reason: .startStalled) }
             state = await connection.state
             XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(3_600), reason: .startStalled))
             harness.clock.advance(by: 3_599)
@@ -1370,6 +1376,7 @@ final class SiloDirectConnectionTests: XCTestCase {
             counters: ["coordination.signal.opens": 1])
         session.releaseReady(false)
         await eventually { session.isStopped }
+        await eventually { await connection.state == .ineligible(.startInterrupted) }
         var state = await connection.state
         XCTAssertEqual(state, .ineligible(.startInterrupted))
         let failures = await connection.failureCountForTesting
@@ -2352,6 +2359,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(harness.engine.sessions.count, 1)
         session.releaseStop()
         await eventually { session.isStopped }
+        await eventually { await connection.state == .coolingDown(until: self.harness.clock.now.addingTimeInterval(60), reason: .playbackFailed) }
         state = await connection.state
         XCTAssertEqual(state, .coolingDown(until: harness.clock.now.addingTimeInterval(60), reason: .playbackFailed))
     }
@@ -2488,6 +2496,33 @@ final class SiloDirectConnectionTests: XCTestCase {
         XCTAssertEqual(harness.server.withdrawCalls, 0, "the logout ends the session, which withdraws its enrollments")
     }
 
+    /// Signing out from profile selection, with no viewing profile, still
+    /// removes the account's keys.
+    func testSignOutWithoutAViewingProfileRemovesTheKeys() async {
+        harness.keys.seed("owner-epoch")
+        harness.index.all = ["owner-epoch": .init(serverTag: "server-tag-a", accountTag: "account-tag-epoch")]
+        harness.accountTags = ["account-tag-epoch"]
+        harness.contextFailure = .noProfile
+        let connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false)
+
+        XCTAssertEqual(harness.keys.current("owner-epoch"), Data())
+        XCTAssertTrue(harness.index.all.isEmpty)
+    }
+
+    /// A key the Keychain won't delete keeps its index entry, so a later
+    /// prune can try again.
+    func testAKeyTheKeychainKeepsStaysIndexed() async {
+        harness.keys.seed("owner-epoch")
+        harness.keys.undeletable = ["owner-epoch"]
+        harness.index.all = ["owner-epoch": .init(serverTag: "server-tag-a", accountTag: "account-tag-epoch")]
+        harness.accountTags = ["account-tag-epoch"]
+        let connection = harness.makeConnection()
+        await connection.stop(reason: .signOut, withdraw: false)
+
+        XCTAssertEqual(Array(harness.index.all.keys), ["owner-epoch"])
+    }
+
     /// A saved profile deleted without signing out, or a removed server,
     /// leaves no key behind.
     func testKeysOfAccountsThatNoLongerExistAreRemoved() async {
@@ -2547,12 +2582,21 @@ final class SiloDirectConnectionTests: XCTestCase {
 
     /// Waits until `condition` holds, for work the connection does in its
     /// own tasks.
-    private func eventually(_ timeout: TimeInterval = 5, _ condition: @escaping () async -> Bool) async {
+    /// Waits for `condition`, and fails the test at the caller's line when
+    /// it never holds, so a missed checkpoint can't let a test pass without
+    /// reaching what it names.
+    @discardableResult
+    private func eventually(
+        _ timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line,
+        _ condition: @escaping () async -> Bool
+    ) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if await condition() { return }
+            if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
         }
+        XCTFail("Timed out waiting for a condition", file: file, line: line)
+        return false
     }
 
     /// A trip to the background and back, as the scene reports it.
@@ -2671,6 +2715,10 @@ private final class Harness: @unchecked Sendable {
                 guard let self else { return .failure(.init(.signedOut)) }
                 if let failure = self.contextFailure { return .failure(.init(failure)) }
                 return .success(self.context)
+            },
+            accountContext: { [weak self] in
+                guard let self, self.isSilo else { return nil }
+                return SiloDirectContext(identity: self.context.identity, profileId: "", route: self.context.route)
             },
             keyOwner: { [weak self] _ in self?.keyOwner },
             accountTags: { [weak self] _ in self?.accountTags ?? [] },
@@ -2927,6 +2975,9 @@ private final class FakeKeys: @unchecked Sendable {
 
     func current(_ owner: String) -> Data { lock.withLock { keys[owner] ?? Data() } }
 
+    /// Owners whose key the fake Keychain refuses to delete.
+    var undeletable: Set<String> = []
+
     /// A key left by an earlier run of the app.
     func seed(_ owner: String) { lock.withLock { keys[owner] = Data(repeating: 0xEE, count: 32) } }
 
@@ -2955,7 +3006,9 @@ private final class FakeKeys: @unchecked Sendable {
             remove: { [self] owner in
                 lock.lock()
                 defer { lock.unlock() }
+                guard !undeletable.contains(owner) else { return false }
                 keys[owner] = nil
+                return true
             },
             has: { [self] owner in
                 lock.lock()

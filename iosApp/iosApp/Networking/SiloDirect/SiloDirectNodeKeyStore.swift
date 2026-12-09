@@ -19,7 +19,10 @@ struct SiloDirectNodeKeyStore: Sendable {
     var key: @Sendable (_ owner: String) -> (privateKey: Data, stored: Bool)?
     /// Makes and stores a new key for `owner`, replacing the old one.
     var replace: @Sendable (_ owner: String) -> (privateKey: Data, stored: Bool)?
-    var remove: @Sendable (_ owner: String) -> Void
+    /// Deletes the key for `owner`. True once it is gone or was never
+    /// there; false when the Keychain refused, so the caller keeps track of
+    /// it and tries again later.
+    var remove: @Sendable (_ owner: String) -> Bool
     /// Whether a key exists for `owner`, without making one.
     var has: @Sendable (_ owner: String) -> Bool
 
@@ -36,13 +39,13 @@ struct SiloDirectNodeKeyStore: Sendable {
             return KeychainItems.make(owner)
         },
         replace: { owner in
-            KeychainItems.delete(owner)
+            _ = KeychainItems.delete(owner)
             KeychainItems.unsaved.withLock { $0[owner] = nil }
             return KeychainItems.make(owner)
         },
         remove: { owner in
-            KeychainItems.delete(owner)
             KeychainItems.unsaved.withLock { $0[owner] = nil }
+            return KeychainItems.delete(owner)
         },
         has: { owner in
             KeychainItems.read(owner) != nil || KeychainItems.unsaved.withLock { $0[owner] != nil }
@@ -111,10 +114,15 @@ struct SiloDirectNodeKeyStore: Sendable {
             return (key, false)
         }
 
-        static func delete(_ owner: String) {
+        /// True when no group holds the key any more.
+        @discardableResult
+        static func delete(_ owner: String) -> Bool {
+            var gone = true
             for group in groups {
-                SecItemDelete(query(owner, group: group) as CFDictionary)
+                let status = SecItemDelete(query(owner, group: group) as CFDictionary)
+                if status != errSecSuccess && status != errSecItemNotFound { gone = false }
             }
+            return gone
         }
     }
 }
