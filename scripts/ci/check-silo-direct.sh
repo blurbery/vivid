@@ -57,35 +57,64 @@ app_target() {
 }
 
 # Reads a spec's targets with Ruby's YAML parser, as XcodeGen does.
-# "check" prints a problem and fails when the app target doesn't have both
-# the SiloDirect product and SILO_DIRECT_ENGINE set to YES, or has only one
-# of them, or another target has either. "embeds" prints yes or no for the
-# app target's setting.
+# The setting is resolved for Debug and Release the way XcodeGen layers it
+# (flat settings, or `base` under per-configuration `configs`, recursively),
+# and counts as on only in the forms XcodeGen writes as YES, which is all the
+# embed phase accepts. "check" prints a problem and fails unless the app
+# target has the SiloDirect product, the setting on in both configurations
+# and the embed phase together (or the product and setting both absent, with
+# the phase kept), and no other target has any of them. "embeds" prints yes
+# or no for the app target.
 silo_direct_spec() {
     ruby -ryaml -e '
         spec, mode, app = ARGV
         doc = YAML.safe_load(File.read(spec), aliases: true) || {}
         targets = doc["targets"] || {}
+        def lookup(settings, config)
+          return nil unless settings.is_a?(Hash)
+          if settings.key?("base") || settings.key?("configs") || settings.key?("groups")
+            configs = settings["configs"].is_a?(Hash) ? settings["configs"] : {}
+            name = configs.keys.find { |key| key.to_s.casecmp?(config) }
+            value = name ? lookup(configs[name], config) : nil
+            value.nil? ? lookup(settings["base"], config) : value
+          else
+            settings["SILO_DIRECT_ENGINE"]
+          end
+        end
         def setting(target)
-          settings = (target || {})["settings"] || {}
-          values = [settings["base"], *(settings["configs"] || {}).values].compact
-          # Only the forms XcodeGen writes as YES, which is all the embed phase accepts.
-          values.any? { |v| v.is_a?(Hash) && [true, "YES"].include?(v["SILO_DIRECT_ENGINE"]) }
+          states = %w[Debug Release].map { |config| [true, "YES"].include?(lookup((target || {})["settings"], config)) }
+          states.all? ? :on : (states.none? ? :off : :mixed)
         end
         def product(target)
           ((target || {})["dependencies"] || []).any? { |d| d.is_a?(Hash) && d["product"] == "SiloDirect" }
         end
+        def phase(target)
+          %w[preBuildScripts postCompileScripts postBuildScripts buildPhases].any? do |key|
+            ((target || {})[key] || []).to_s.include?("embed-silo-direct-engine.sh")
+          end
+        end
+        app_target = targets[app]
         if mode == "embeds"
-          puts(setting(targets[app]) ? "yes" : "no")
+          puts(setting(app_target) == :on ? "yes" : "no")
           exit 0
         end
-        if product(targets[app]) != setting(targets[app])
+        if setting(app_target) == :mixed
+          puts "the #{app} target sets SILO_DIRECT_ENGINE: \"YES\" for only one of Debug and Release"
+          exit 1
+        end
+        if product(app_target) != (setting(app_target) == :on)
           puts "the #{app} target must set SILO_DIRECT_ENGINE: \"YES\" exactly when it depends on the SiloDirect product"
           exit 1
         end
-        others = targets.keys.reject { |name| name == app }.select { |name| product(targets[name]) || setting(targets[name]) }
+        unless phase(app_target)
+          puts "the #{app} target has no build phase running scripts/xcode/embed-silo-direct-engine.sh"
+          exit 1
+        end
+        others = targets.keys.reject { |name| name == app }.select do |name|
+          product(targets[name]) || setting(targets[name]) != :off || phase(targets[name])
+        end
         unless others.empty?
-          puts "only the #{app} target may depend on SiloDirect or set SILO_DIRECT_ENGINE, not #{others.join(", ")}"
+          puts "only the #{app} target may depend on SiloDirect, set SILO_DIRECT_ENGINE or embed the engine, not #{others.join(", ")}"
           exit 1
         end
     ' "$1" "$2" "$(app_target "$1")"
