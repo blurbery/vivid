@@ -56,7 +56,7 @@ struct RecommendationsView: View {
             .scrollDisabled(isHoldingLibrary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.forYouPageTabs, AnyView(pageHeader))
-            .modifier(DuoBottomPageTabs(isActive: PhoneDuo.isDuo && usesDuoSideTabBar) { pageTabs })
+            .onDuo { $0.duoBottomPageTabs(isActive: usesDuoSideTabBar) { pageTabs } }
             .environment(chromeScroll)
             .modifier(MobileTopScrollEdgeModifier())
             .background(VividAppBackdrop())
@@ -139,7 +139,8 @@ struct RecommendationsView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, usesDuoSideTabBar ? 0 : 12)
+                        .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
                 }
@@ -180,22 +181,6 @@ struct RecommendationsView: View {
     }
 }
 
-/// On the iPhone Duo, when the tab bar sits in the strip beside the screen,
-/// the page tabs move to the bottom of the page instead.
-private struct DuoBottomPageTabs<Tabs: View>: ViewModifier {
-    let isActive: Bool
-    @ViewBuilder let tabs: () -> Tabs
-
-    func body(content: Content) -> some View {
-        if isActive {
-            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                tabs().padding(.bottom, PhoneDuo.pageTabsBottomPadding)
-            }
-        } else {
-            content
-        }
-    }
-}
 #else
 /// Apple TV's For You lives in its own tab view. This exists so the shared
 /// tab shell compiles, and draws nothing.

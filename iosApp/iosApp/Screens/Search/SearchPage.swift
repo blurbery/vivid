@@ -225,13 +225,10 @@ struct SearchView: View {
             .padding(.top, 8)
         }
         .onDuo { scrollView in
-            scrollView.safeAreaInset(edge: .bottom) {
-                if showsTypeTabs && usesDuoSideTabBar {
-                    typeTabs
-                        .frame(height: PhoneDuo.pageTabsRowHeight)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, PhoneDuo.pageTabsBottomPadding)
-                }
+            scrollView.duoBottomPageTabs(isActive: showsTypeTabs && usesDuoSideTabBar) {
+                typeTabs
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
             }
         }
         .background(VividAppBackdrop())
@@ -296,7 +293,8 @@ struct SearchView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
+                        .padding(.vertical, usesDuoSideTabBar ? 0 : 11)
+                        .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
                 }
@@ -306,8 +304,9 @@ struct SearchView: View {
         .padding(5)
         .vividGlass(in: Capsule())
         .overlay(
+            // The Duo's platter glass has no rim.
             Capsule()
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(PhoneDuo.isDuo ? 0 : 0.12), lineWidth: 1)
                 .allowsHitTesting(false)
         )
         .frame(maxWidth: isPad ? 520 : .infinity)

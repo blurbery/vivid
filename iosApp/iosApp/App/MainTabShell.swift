@@ -181,23 +181,23 @@ struct MainTabView: View {
     }
 
     /// On the Duo the bar stands in the status bar strip, on the status
-    /// icons' line.
+    /// icons' line, only as tall as its tabs. It ends as far above the bottom
+    /// of the screen as the status icons' platter starts below the top.
     private func duoSideTabBar(_ strip: PhoneDuo.SideStrip) -> some View {
         let growth = DuoStatusArea.shared.growth
-        let alignment: Alignment = strip.isInnerScreen
-            ? (strip.edge == .trailing ? .trailing : .leading)
-            : (strip.edge == .trailing ? .bottomTrailing : .bottomLeading)
+        let alignment: Alignment = strip.edge == .trailing ? .bottomTrailing : .bottomLeading
         let columnWidth: CGFloat = 2 * 36
-        return glassTabBar(isVertical: true)
+        return glassTabBar(isVertical: true, isCompact: true)
             .frame(width: columnWidth)
-            .frame(maxHeight: 420 - growth)
+            .frame(maxHeight: 420 - growth, alignment: .bottom)
             .padding(.top, 150 + growth)
-            .padding(.bottom, strip.isInnerScreen ? 0 : PhoneDuo.pageTabsBottomPadding + PhoneDuo.pageTabsRowHeight)
+            .padding(.bottom, PhoneDuo.statusPlatterInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .ignoresSafeArea(.container, edges: .bottom)
             .offset(x: strip.edge == .trailing ? columnWidth : -columnWidth)
     }
 
-    private func glassTabBar(isVertical: Bool) -> some View {
+    private func glassTabBar(isVertical: Bool, isCompact: Bool = false) -> some View {
         let destinations = visibleDestinations
         return MobileGlassNavigationBar(
             items: destinations.map {
@@ -212,7 +212,8 @@ struct MainTabView: View {
             },
             onSearch: presentSearch,
             onProfile: presentSettings,
-            isVertical: isVertical
+            isVertical: isVertical,
+            isCompact: isCompact
         )
     }
 

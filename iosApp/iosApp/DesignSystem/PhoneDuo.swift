@@ -33,10 +33,17 @@ enum PhoneDuo {
         usesWideLayout(horizontalSizeClass) ? 669 - 2 * 16 : .infinity
     }
 
-    /// Page tabs moved to the bottom sit this far above the safe area. On the
-    /// cover screen the side tab bar ends where their row begins.
-    static let pageTabsBottomPadding: CGFloat = 8
-    static let pageTabsRowHeight: CGFloat = 51
+
+    /// The side tab bar and the X and back buttons are 50 points across, and
+    /// page tabs moved to the bottom are 50 points tall: their segments fill
+    /// it less 5 points of padding on each side.
+    static let stripControlWidth: CGFloat = 50
+    static let pageTabSegmentHeight: CGFloat = stripControlWidth - 2 * 5
+    /// The platter behind the camera and status icons starts this far below
+    /// the top of the screen. The side tab bar and page tabs moved to the
+    /// bottom end the same distance above the bottom of the screen, so the
+    /// strip looks even at both ends.
+    static let statusPlatterInset: CGFloat = 20
 
     /// On the inner screen a detail page's actions, synopsis and selectors
     /// sit in one column this wide, centred under the title.
@@ -105,6 +112,19 @@ enum PhoneDuo {
     /// from its own size, so this checks the window as well.
     @MainActor private static func isOnInnerScreen(_ geometry: GeometryProxy) -> Bool {
         isInnerScreen(geometry) || windowSize.map(isInnerScreen) == true
+    }
+
+    /// The window's own bottom safe area, for the home indicator. Unlike a
+    /// view's, it never includes the keyboard.
+    @MainActor static var windowBottomInset: CGFloat {
+        #if os(iOS)
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?
+            .keyWindow?.safeAreaInsets.bottom ?? 0
+        #else
+        0
+        #endif
     }
 
     @MainActor private static var windowSize: CGSize? {

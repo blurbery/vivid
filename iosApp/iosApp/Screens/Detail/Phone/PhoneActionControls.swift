@@ -114,6 +114,8 @@ struct PhonePrimaryPillButton: View {
                             ),
                             lineWidth: 1
                         )
+                        // The Duo's platter glass has no rim.
+                        .opacity(PhoneDuo.isDuo ? 0 : 1)
                     }
                     .contentShape(shape)
             }

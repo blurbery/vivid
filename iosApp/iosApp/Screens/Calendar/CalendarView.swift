@@ -70,10 +70,8 @@ struct CalendarView: View {
             }
             .reportsPageChromeScroll()
             .onDuo {
-                $0.safeAreaInset(edge: .bottom) {
-                    if usesDuoSideTabBar {
-                        header.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, PhoneDuo.pageTabsBottomPadding)
-                    }
+                $0.duoBottomPageTabs(isActive: usesDuoSideTabBar) {
+                    header.padding(.horizontal, 16).padding(.top, 12)
                 }
             }
             .sheet(isPresented: $showsMonth, onDismiss: {
@@ -119,7 +117,8 @@ struct CalendarView: View {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button { page = item; chromeScrollState.reset() } label: {
                         Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .frame(maxWidth: .infinity).padding(.vertical, usesDuoSideTabBar ? 0 : 12)
+                            .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
                             .foregroundStyle(page == item ? Color.black : .white)
                             .background(page == item ? Color.white : .clear, in: Capsule())
                     }

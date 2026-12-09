@@ -19,7 +19,7 @@ struct DuoStripButton: View {
             Image(systemName: systemName)
                 .font(.system(size: systemName == "chevron.left" ? 17 : 15, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+                .frame(width: PhoneDuo.stripControlWidth, height: PhoneDuo.stripControlWidth)
                 .vividGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
@@ -37,10 +37,37 @@ struct DuoStripButton: View {
 }
 
 extension View {
+    /// On the iPhone Duo, when the tab bar sits in the strip beside the
+    /// screen, a page's tabs move to the bottom, ending as far above the
+    /// bottom of the screen as the side tab bar does.
+    func duoBottomPageTabs<Tabs: View>(isActive: Bool, @ViewBuilder tabs: () -> Tabs) -> some View {
+        modifier(DuoBottomPageTabsModifier(isActive: isActive, tabs: tabs()))
+    }
+
     /// Moves a pushed page's back button under the iPhone Duo's status
     /// icons. Does nothing on a stack's first page or off the Duo.
     func duoStripBackButton() -> some View {
         modifier(DuoStripBackButtonModifier())
+    }
+}
+
+private struct DuoBottomPageTabsModifier<Tabs: View>: ViewModifier {
+    let isActive: Bool
+    let tabs: Tabs
+    /// The home indicator's inset, which the tabs reach into.
+    @State private var screenBottomInset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isActive {
+                    tabs.padding(.bottom, PhoneDuo.statusPlatterInset - screenBottomInset)
+                }
+            }
+            // Folding changes the screen, and with it the inset.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                screenBottomInset = PhoneDuo.windowBottomInset
+            }
     }
 }
 
