@@ -134,6 +134,7 @@ Source changes and successful device builds do not establish Apple distribution 
 
 Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.2.0`.
 It is not part of the `LucidEngine` product and is never linked: each app copies `VDC.framework` into its `Frameworks` folder and loads it only when a Silo server offers direct connections.
+Unlike FFmpeg, it carries its own TLS (Go's `crypto/tls`) for Silo's coordination service and inside QUIC, rather than Apple's; it uses no OpenSSL either.
 Its components are listed below, in [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and on the licences page, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for this release; the in-app notice holds every module's licence files.
 
 `VDC` is Vivid's own Go wrapper ([`engine/silodirect`](engine/silodirect), under Vivid's licence) around these components, at the versions its `go.mod` and `go.sum` pin.
