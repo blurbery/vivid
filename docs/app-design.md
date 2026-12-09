@@ -102,7 +102,7 @@ Episodes substitute episode details for the year and keep them with Title Only, 
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
 While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
-Every Apple TV poster grid (Search and its Seerr results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
+Every Apple TV poster grid (Search and its Available to request results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
 
