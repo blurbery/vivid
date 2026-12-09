@@ -453,35 +453,46 @@ Mobile Contact prepares a message for Mail; Apple TV offers an email QR code.
 No logs or account data are attached automatically.
 The footer is “© 2026 Vivid™”.
 
-The signed-in account has a ring around its saved-account avatar on Who’s watching on iPhone and iPad, and a tick in Settings > Profiles. On Apple TV Who’s watching the white ring is the focus ring on the centre profile and doesn't mark the signed-in account. iPhone, iPad and Apple TV allow eight saved accounts and hide Add Profile at the limit.
-Every card shows its name with the server underneath on Who’s watching (on the Apple TV arc the profiles to either side show their names alone, and the server is in the caption under the centre profile), and every Settings row its name with its role and server (only the server until that profile's session is next saved); a Silo card shows its viewing profile's name in Silo, the primary profile included, and Emby and Jellyfin cards their usernames (see [Silo household profiles](server-connections.md#silo-household-profiles)).
+The signed-in account has a ring around its avatar on the profile cards in Settings on iPhone and iPad, and a tick in Settings > Profiles.
+On Who’s watching the white ring marks the profile in the centre (on Apple TV it is the focus ring) and doesn't mark the signed-in account.
+iPhone, iPad and Apple TV allow eight saved accounts and hide Add Profile at the limit.
+On the Who’s watching arc the profiles to either side show their names alone, and the server is in the caption under the centre profile; every profile card in Settings on iPhone and iPad shows its name with the server underneath, and every Settings row its name with its role and server (only the server until that profile's session is next saved); a Silo card shows its viewing profile's name in Silo, the primary profile included, and Emby and Jellyfin cards their usernames (see [Silo household profiles](server-connections.md#silo-household-profiles)).
 Apple TV keeps its horizontal profile row in Settings.
-On Apple TV Who’s watching, the profiles sit on a shallow arc under the title, with no logo.
+Who’s watching is the same page on iPhone, iPad and Apple TV: the profiles sit on a shallow arc under the title, with no logo.
 The chosen profile is in the centre of the screen at full size, floating gently inside a white ring, with its name and server in large text right under it; the others are smaller and dimmer along the curve with their names under them.
-Left and Right turn the arc to bring the next profile into the centre, and Add Profile is the last place on it.
+On Apple TV Left and Right turn the arc to bring the next profile into the centre, and Add Profile is the last place on it.
 With three or more places the arc wraps around, so there are profiles on both sides of the chosen one; with an even number of places, four or more, the one directly opposite the centre is hidden until the arc turns.
-The whole arc is one focus target: centre opens the profile in the middle (its PIN prompt, or its sign-in page when it is signed out).
+On Apple TV the whole arc is one focus target: centre opens the profile in the middle (its PIN prompt, or its sign-in page when it is signed out).
 Behind it a wall of library posters, tilted nine degrees, drifts slowly with alternate columns moving in opposite directions, darkened towards the edges.
 A soft glow sits behind the chosen profile's picture in its main colour, or in a steady colour of the profile's own when it has an emoji or initial, and fades out on Add Profile.
-The posters are small copies Vivid saves on the Apple TV, up to 40 per profile, each time the signed-in profile's Home loads, so the page needs no sign-in or server request; they stay out of the saved profile record and never go to iCloud.
-They come from the rows the profile shows on Home, other than Continue Watching and Next Up, so the wall shows nothing about what anyone watched.
+The posters are small copies Vivid saves on the device, up to 40 per profile, each time the signed-in profile's Home loads, so the page needs no sign-in or server request; they stay out of the saved profile record and never go to iCloud.
+They come from the rows the profile shows on Home, other than Continue Watching, In Progress and Next Up, so the wall shows nothing about what anyone watched.
 Once the arc settles on a profile, the wall shows only that profile's own posters, so a child's profile never shows posters from a grown-up's library; the outgoing profile's posters stay until the new ones shuffle in tile by tile, and Add Profile keeps the wall it finds.
-A profile with a Vivid PIN or a Silo profile PIN adds no posters, and deleting a profile, on this Apple TV or on another device through iCloud, removes its posters.
-Plain tiles stand in for a profile with a PIN, and for one whose Home hasn't loaded on that Apple TV yet.
+A profile with a Vivid PIN or a Silo profile PIN adds no posters, and deleting a profile, on this device or on another through iCloud, removes its posters.
+Plain tiles stand in for a profile with a PIN, and for one whose Home hasn't loaded on that device yet.
 With Reduce Motion the wall holds still and cross-fades between profiles' posters, the arc turns and rearranges without animation, the caption changes without a fade and the chosen profile doesn't float.
-On iPhone and iPad, Who’s watching keeps the original row for one or two accounts, places Add Profile beneath three accounts, and uses a two-by-two layout for four.
-Five to eight use rows of three with the last row centred and Add Profile in the next place, under a smaller logo, and scroll only on a screen too short for them all.
+On iPhone and iPad the arc is Apple TV's scaled to the page, with the white ring always around the centre profile.
+The centre picture takes about a third of the page's width, or three tenths of its height when that is less, between 96 and 180 points, and the ring, names, caption and title scale with it.
+Where the page is wide enough the places keep Apple TV's spacing and the arc shows as many to each side as fit whole with their names in half the page's width, so a wide, short page such as a large iPhone in landscape can show two and a smaller iPad one.
+On a narrow page, such as an iPhone in portrait or either iPhone Duo screen in portrait, the first profile to each side is drawn in to the screen's edge and the rest wait off screen until the arc turns.
+The title and the “© 2026 Vivid™” footer keep Apple TV's places, and move closer to the edges on a short page, such as an iPhone in landscape, so they never meet the arc.
+The poster wall keeps its tiles near the size of a poster card, so it has four columns on an iPhone in portrait and up to nine on a wide screen, with more posters in each column on a tall screen.
+When the screen turns or folds the wall is laid out again and starts drifting afresh.
 Each account keeps separate local metadata caches and playback/subtitle preferences.
 Saved account cards, login sessions and optional Vivid PIN records share a private iCloud vault across the three platforms.
 Sign Out clears the saved session while retaining its card.
 In Settings > Profiles, iPhone and iPad rearrange with Edit, and Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
-On iPhone and iPad Who’s watching, tap a profile to select it.
-Hold and drag to rearrange: the held card follows the finger and the other profiles move aside as it passes over them.
-Release within the profile row to save the previewed order; releasing outside the profiles cancels the move.
-VoiceOver also offers Move earlier and Move later actions.
+On iPhone and iPad Who’s watching, swipe or drag sideways anywhere on the page to turn the arc; it follows the finger and settles on the nearest place, or one further in the direction of a flick.
+An arc that doesn't wrap can be pulled a little past its ends and springs back.
+Tap a profile to the side to bring it to the centre, and tap the centre profile, or its name under it, to open it: its PIN sheet, its sign-in page when it is signed out, or the switch to it.
+Tap Add Profile in the centre to add a profile.
+Hold the centre profile for about a third of a second to pick it up: it lifts a little, stops floating and follows the finger slightly, and the others rock.
+Each step dragged sideways carries it one place along the order, the others moving past it as they do on Apple TV, and it stops at the first and last place.
+Release to drop it and save the order; releasing well above or below the arc, or leaving the app, puts the order back.
+With VoiceOver the arc is one adjustable element: swipe up or down to turn it, double-tap to open the centre profile, and use the Move earlier and Move later actions to rearrange it.
 On Apple TV Who’s watching, hold the profile in the centre to pick it up, move left or right, then press centre to drop and save; Back cancels.
 The held profile stays in the centre while the others move past it.
-Rearranging keeps the profile row at its normal height, without Done or delete buttons.
+Rearranging keeps the arc at its normal height, without Done or delete buttons.
 Delete Profile is inside the profile’s account settings and still requires confirmation.
 The visible profile selector, and the Settings profile rows and Profiles page, refresh iCloud every ten seconds while active and no move is in progress.
 Apple TV wobble honours Reduce Motion.
@@ -653,6 +664,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Next Up keeps the video filling the top half there, with its panel below the crease, rather than shrinking it into a mini player.
   This reads the hinge and the crease with iOS 27.1 APIs, which only build with the iOS 27.1 SDK; CI builds with Xcode 26 and leaves the half-fold behaviour out.
 - **Launch:** the starting logo is centred on the whole screen rather than beside the strip.
+- **Who’s watching:** the arc, title and footer are centred on the whole screen rather than beside the strip, on the cover screen and on the inner screen in both orientations.
+  On the cover screen the profile to the strip's side sits in the strip, below the status icons.
 
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
 No physical iPhone Duo has been tested.

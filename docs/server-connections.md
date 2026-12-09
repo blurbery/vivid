@@ -113,16 +113,13 @@ Add Profile is hidden at the limit.
 Here, a **profile card is a saved server account**, identified by server and user (and, for a Silo household member's card, by that viewing profile too).
 Add Profile signs in another Silo, Emby or Jellyfin account.
 A Silo household can also give each family member their own card: see [Silo household profiles](#silo-household-profiles).
-Every card shows its name with the server underneath (the Silo server's name, or Emby or Jellyfin, unless that profile has been given its own server name with Rename Server), on Who’s watching and in Settings.
-On Apple TV Who’s watching the server is in the caption under the centre profile, and the profiles to either side show their names alone.
+Every card in Settings shows its name with the server underneath (the Silo server's name, or Emby or Jellyfin, unless that profile has been given its own server name with Rename Server).
+On Who’s watching the server is in the caption under the centre profile, and the profiles to either side show their names alone.
 In Settings the server follows the profile's role, Admin or User, for example “Admin · Emby”; a signed-out profile shows “Signed out” with its server instead.
 Silo reports the account's role, and Emby and Jellyfin report whether the user is a server administrator.
 A profile saves its role whenever its session is saved, so one Vivid hasn't signed in to since shows only its server until then.
-The iPhone/iPad Who’s watching screen keeps one or two accounts and Add Profile on the original horizontal row.
-With three or more accounts it uses the fitted layout: three saved accounts across, with Add Profile centred underneath; four saved accounts use two rows of two.
-Five to eight use rows of three with the last row centred and Add Profile in the next place, under a smaller logo; the screen scrolls only when it's too short for them all.
-Apple TV keeps one centred row.
-A ring highlights the signed-in account on Who’s watching, and Settings > Profiles ticks it.
+Who’s watching puts the profiles on an arc on iPhone, iPad and Apple TV, with the chosen one in the centre inside a white ring and Add Profile as the last place (see [App Design](app-design.md)).
+The ring marks the centre profile, not the signed-in account; a ring highlights the signed-in account on the profile cards in Settings on iPhone and iPad, and Settings > Profiles ticks it.
 Selecting an inactive saved account switches sessions, while selecting the active one opens its account settings.
 
 On Apple TV, native tvOS users retain separate server lists, login credentials and saved-account selections.
@@ -192,8 +189,8 @@ Back to sign in on that page, or cancelling its PIN prompt, signs out of the acc
 Normal cached startup does not repeat those setup messages.
 When an account has no active viewing profile, Vivid enters the card's household member, or otherwise its primary profile (or its only profile), and asks for that profile's PIN when one is set.
 Only a new sign-in to a Silo account with several viewing profiles asks which one to use.
-The saved-account selector uses the selected app theme, a centred silver V and “Who’s watching?”.
-On Apple TV it is the title over an arc of profiles and a wall of library posters, without the V (see [App Design](app-design.md)).
+The saved-account selector is the “Who’s watching?” title over an arc of profiles and a wall of library posters, without the silver V, on iPhone, iPad and Apple TV (see [App Design](app-design.md)).
+The posters are small copies each device saves for itself when a profile's Home loads; they never go to iCloud.
 
 Manage Servers and Add Profile share the registered server list.
 Add Profile starts on the type of the server its address is filled from, and its saved-server list shows only servers of the chosen type on mobile and Apple TV.
@@ -287,7 +284,7 @@ The node key Vivid makes for it is stored per server identity and account in thi
 A Silo account can hold several viewing profiles, each with its own watchlist, history, PIN and parental limits.
 When Add Profile or the first sign-in reaches a Silo account with more than one, Vivid asks “Who’s watching?” and lists that account's profiles with their Silo profile pictures.
 The primary profile comes first and a lock marks profiles with a PIN.
-Long lists use the same rows of three as Who’s watching on iPhone and iPad, and one row on Apple TV.
+Long lists use rows of three on iPhone and iPad, and one row on Apple TV.
 Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to the list, and Cancel signs out of the new sign-in without saving anything.
 
 - The primary profile, or an account's only profile, uses the original card, exactly as before.
@@ -348,12 +345,12 @@ Launch prefetch covers the active session, not every saved account.
 [Home refresh](#home-refresh) describes the subsequent provider-specific updates.
 
 In Settings > Profiles, select a profile to switch to it, or the signed-in or a signed-out one to open its account settings. iPhone and iPad rearrange there with Edit; Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
-On iPhone and iPad Who’s watching, tap a profile to select it.
-Hold and drag to rearrange: the held card follows the finger and the other profiles move aside as it passes over them.
-Release within the profile row to save the previewed order; releasing outside the profiles cancels the move.
+On iPhone and iPad Who’s watching, swipe sideways to turn the arc, tap a profile to the side to bring it to the centre, and tap the centre profile to select it.
+Hold the centre profile to pick it up and drag left or right to move it along the order, the others moving past it.
+Release to save the new order; releasing well above or below the arc cancels the move.
 VoiceOver also offers Move earlier and Move later actions.
 On Apple TV Who’s watching, hold the profile in the centre to pick it up, move left or right, then press centre to drop and save; Back cancels.
-Rearranging keeps the profile row at its normal height, without Done or delete buttons.
+Rearranging keeps the arc at its normal height, without Done or delete buttons.
 Delete Profile is inside the profile’s account settings and still requires confirmation.
 The visible profile selector, and the Settings profile rows and Profiles page, refresh iCloud every ten seconds while active and no move is in progress.
 Apple TV wobble honours Reduce Motion.

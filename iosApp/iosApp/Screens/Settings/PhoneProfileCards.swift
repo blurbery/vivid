@@ -1,41 +1,149 @@
 #if os(iOS)
 import SwiftUI
 
+private struct WallKey: Hashable {
+    let account: TVSavedAccount?
+    /// A Vivid PIN set while the page is up hides the profile's posters.
+    let isLocked: Bool
+    let revision: Int
+}
+
 /// Who's watching: the saved profiles on this device, shown at launch when
-/// the app is asked to choose one.
+/// the app is asked to choose one. It is Apple TV's page fitted to a touch
+/// screen: the profiles on an arc over a drifting wall of the centred
+/// profile's library posters.
 struct PhoneSavedProfilesScreen: View {
     @State private var store = TVSavedAccountStore.shared
     @State private var editor: EditorTarget?
+    @State private var posters = TVPosterWallSet.empty
+    @State private var postersGeneration = 0
+    @State private var hasLoadedWall = false
+    @State private var wall = TVPosterWallStore.revision
+    /// The profile in the centre of the arc, whose posters the wall shows;
+    /// nil on Add Profile, which keeps the wall it finds.
+    @State private var wallAccountID: String?
+    /// Read from the saved profiles each time, so a profile filled in or
+    /// given a PIN after it reached the centre is the one the wall uses.
+    private var wallAccount: TVSavedAccount? {
+        wallAccountID.flatMap { id in store.accounts.first { $0.id == id } }
+    }
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                if store.accounts.count > 4 {
-                    ScrollView {
-                        content.frame(minHeight: proxy.size.height)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                } else {
-                    content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { page in
+                let metrics = TVProfileOrbitMetrics.touch(in: page.size)
+                // The arc and the centred profile's name sit in the middle
+                // of the page, with the title and footer laid over the edges.
+                TVProfileOrbit(metrics: metrics) { route in
+                    if case .editor(let id) = route { editor = EditorTarget(accountID: id) }
+                } onSelectionChange: { account in
+                    wallAccountID = account?.id
+                }
+                .overlay(alignment: .top) {
+                    Text("Who’s watching?")
+                        .font(.system(size: Self.titleSize(metrics), weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.7), radius: metrics.shadow)
+                        .padding(.top, Self.titlePadding(metrics, page: page.size))
+                        .accessibilityAddTraits(.isHeader)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .bottom) {
+                    VividCopyrightFooter()
+                        .padding(.bottom, Self.footerPadding(metrics, page: page.size))
+                        .allowsHitTesting(false)
                 }
             }
-            .background(VividAppBackdrop())
+            // On the Duo the page is centred on the whole screen, not beside
+            // the status strip.
+            .onDuo { $0.ignoresSafeArea(.container, edges: .horizontal) }
+            .background { TVPosterWall(posters: posters.images, generation: postersGeneration) }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $editor) { target in
                 AccountEditor(accountID: target.accountID)
             }
         }
+        // Again when posters are saved while the page is up.
+        .task(id: WallKey(
+            account: wallAccount, isLocked: wallAccount.map { store.hasPIN($0.id) } ?? false, revision: wall.value
+        )) {
+            guard let account = wallAccount else { return }
+            if hasLoadedWall {
+                // Waits for the arc to settle, so turning past several
+                // profiles shuffles the wall once.
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            }
+            // A load overtaken by a newer one doesn't replace its wall.
+            let loaded = await TVPosterWallStore.posters(for: account)
+            guard !Task.isCancelled else { return }
+            hasLoadedWall = true
+            guard loaded != posters else { return }
+            posters = loaded
+            postersGeneration += 1
+        }
     }
 
-    private var content: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            VividLogoView(size: store.accounts.count > 4 ? 100 : 140)
-            Text("Who’s watching?")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-            AccountCards(layout: .whosWatching) { editor = EditorTarget(accountID: $0) }
-            Spacer()
-            VividCopyrightFooter()
-                .padding(.bottom, 24)
+    // The title and footer keep Apple TV's places, scaled, and move closer
+    // to the edges on a short page so they never meet the arc.
+
+    private static func titleSize(_ metrics: TVProfileOrbitMetrics) -> CGFloat {
+        min(32, max(22, 36 * metrics.avatarSize / 210))
+    }
+
+    private static func titlePadding(_ metrics: TVProfileOrbitMetrics, page: CGSize) -> CGFloat {
+        let free = (page.height - metrics.height) / 2 - metrics.float
+        let room = free - titleSize(metrics) * 1.25
+        return max(4, min(84 * metrics.avatarSize / 210, room / 2))
+    }
+
+    private static func footerPadding(_ metrics: TVProfileOrbitMetrics, page: CGSize) -> CGFloat {
+        let free = (page.height - metrics.height) / 2 - metrics.float
+        return max(4, min(40 * metrics.avatarSize / 210, (free - 24) / 2))
+    }
+}
+
+/// Asks for a saved profile's Vivid PIN, then switches to it.
+struct PhoneSavedAccountPINSheet: View {
+    let account: TVSavedAccount
+    let onClose: () -> Void
+
+    @State private var store = TVSavedAccountStore.shared
+    @State private var pin = ""
+    @State private var pinError: String?
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("PIN", text: $pin)
+                    .keyboardType(.numberPad)
+                if let pinError {
+                    Text(pinError).foregroundStyle(.red)
+                }
+                Button("Unlock") { unlock() }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
+            .navigationTitle(account.displayName)
+            .toolbar {
+                VividSheetCloseItem {
+                    pin = ""
+                    onClose()
+                }
+            }
+        }
+        .vividGlassSheet()
+    }
+
+    private func unlock() {
+        let router = router
+        if store.unlock(account.id, pin: pin) {
+            pin = ""
+            onClose()
+            Task { await store.select(account, router: router) }
+        } else {
+            pinError = store.error ?? String(localized: "Incorrect PIN")
+            pin = ""
         }
     }
 }
@@ -47,11 +155,10 @@ extension PhoneSavedProfilesScreen {
     }
 
     /// The saved profiles as cards. Tapping one switches to it, or opens it
-    /// for editing when it's signed out or (in Settings) already in use.
+    /// for editing when it's signed out or already in use.
     /// Cards can be held and dragged into a new order.
     struct AccountCards: View {
         enum Layout {
-            case whosWatching
             case settings
             case strip
         }
@@ -65,8 +172,6 @@ extension PhoneSavedProfilesScreen {
         @State private var frames: [String: CGRect] = [:]
         @State private var settingsRowWidth: CGFloat = 0
         @State private var pinAccount: TVSavedAccount?
-        @State private var pin = ""
-        @State private var pinError: String?
         @GestureState private var isGesturing = false
         @Environment(AppRouter.self) private var router
         @Environment(\.scenePhase) private var scenePhase
@@ -87,9 +192,8 @@ extension PhoneSavedProfilesScreen {
             let isDragging: Bool
         }
 
-        private var isSettings: Bool { layout != .whosWatching }
-        private var avatarSize: CGFloat { isSettings ? 72 : 88 }
-        private var tileSpacing: CGFloat { isSettings ? 8 : 12 }
+        private let avatarSize: CGFloat = 72
+        private let tileSpacing: CGFloat = 8
 
         /// Accounts in the order being dragged, or as saved.
         private var accounts: [TVSavedAccount] {
@@ -127,7 +231,7 @@ extension PhoneSavedProfilesScreen {
                 Text(store.error ?? "")
             }
             .sheet(item: $pinAccount) { account in
-                pinSheet(account)
+                PhoneSavedAccountPINSheet(account: account) { pinAccount = nil }
             }
         }
 
@@ -150,51 +254,6 @@ extension PhoneSavedProfilesScreen {
                     ForEach(accounts) { card($0) }
                     if store.canAddAccount { addTile }
                 }
-            case .whosWatching where accounts.count < 3:
-                GeometryReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 22) {
-                            ForEach(accounts) { card($0) }
-                            if store.canAddAccount { addTile }
-                        }
-                        .padding(.vertical, 12)
-                        .frame(minWidth: proxy.size.width)
-                    }
-                }
-                .frame(height: 170)
-            case .whosWatching where accounts.count >= 5:
-                VStack(spacing: 24) {
-                    ForEach(Array(entries.profileRows(of: 3).enumerated()), id: \.offset) { _, row in
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(row) { entry in
-                                Group {
-                                    switch entry {
-                                    case .account(let account): card(account)
-                                    case .add: addTile
-                                    }
-                                }
-                                .frame(width: 118)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: 380)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity)
-            case .whosWatching:
-                VStack(spacing: 24) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
-                                             count: accounts.count == 3 ? 3 : 2),
-                              spacing: 24) {
-                        ForEach(accounts) { card($0) }
-                    }
-                    if store.canAddAccount {
-                        addTile.frame(width: 112)
-                    }
-                }
-                .frame(maxWidth: 380)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity)
             }
         }
 
@@ -215,22 +274,6 @@ extension PhoneSavedProfilesScreen {
             }
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsRowWidth = $0 }
-        }
-
-        private enum Entry: Identifiable {
-            case account(TVSavedAccount)
-            case add
-
-            var id: String {
-                switch self {
-                case .account(let account): account.id
-                case .add: "vivid.addProfile"
-                }
-            }
-        }
-
-        private var entries: [Entry] {
-            accounts.map(Entry.account) + (store.canAddAccount ? [.add] : [])
         }
 
         private var strip: some View {
@@ -287,7 +330,7 @@ extension PhoneSavedProfilesScreen {
         }
 
         private func tile(_ account: TVSavedAccount) -> some View {
-            let current = isSettings && isCurrent(account)
+            let current = isCurrent(account)
             return VStack(spacing: tileSpacing) {
                 avatar(account, size: avatarSize)
                     .overlay {
@@ -310,8 +353,7 @@ extension PhoneSavedProfilesScreen {
                     }
                 }
             }
-            .frame(width: layout == .whosWatching && store.accounts.count < 3 ? 112 : nil)
-            .frame(maxWidth: layout == .whosWatching && store.accounts.count < 3 ? nil : .infinity)
+            .frame(maxWidth: .infinity)
         }
 
         private var addTile: some View {
@@ -326,8 +368,7 @@ extension PhoneSavedProfilesScreen {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .frame(width: isSettings ? nil : 112)
-                .frame(maxWidth: isSettings ? .infinity : nil)
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
@@ -363,48 +404,12 @@ extension PhoneSavedProfilesScreen {
         private func tap(_ account: TVSavedAccount) {
             guard drag == nil, !store.busy else { return }
             if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.2 { return }
-            if store.needsLogin(account) || (isSettings && account.id == store.activeID) {
+            if store.needsLogin(account) || account.id == store.activeID {
                 openEditor(account.id)
             } else if store.hasPIN(account.id) {
-                pin = ""
-                pinError = nil
                 pinAccount = account
             } else {
                 Task { await store.select(account, router: router) }
-            }
-        }
-
-        private func pinSheet(_ account: TVSavedAccount) -> some View {
-            NavigationStack {
-                Form {
-                    SecureField("PIN", text: $pin)
-                        .keyboardType(.numberPad)
-                    if let pinError {
-                        Text(pinError).foregroundStyle(.red)
-                    }
-                    Button("Unlock") { unlock(account) }
-                }
-                .scrollContentBackground(.hidden)
-                .background(Color.clear)
-                .navigationTitle(account.displayName)
-                .toolbar {
-                    VividSheetCloseItem {
-                        pinAccount = nil
-                        pin = ""
-                    }
-                }
-            }
-            .vividGlassSheet()
-        }
-
-        private func unlock(_ account: TVSavedAccount) {
-            if store.unlock(account.id, pin: pin) {
-                pinAccount = nil
-                pin = ""
-                Task { await store.select(account, router: router) }
-            } else {
-                pinError = store.error ?? String(localized: "Incorrect PIN")
-                pin = ""
             }
         }
 
