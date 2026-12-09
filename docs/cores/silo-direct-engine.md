@@ -288,6 +288,26 @@ So is a panic in a goroutine the wrapper starts (the gateway, its request watche
 A panic on a goroutine that the module or the Go runtime started cannot be recovered by anyone.
 For that case the wrapper sets Go's traceback mode to `crash`, so the process raises `SIGABRT` and the system's crash report shows it, instead of exiting with status 2 and no report.
 
+## Keeping up with Silo
+
+The engine must use exactly the shunpike, quic-go fork and Tailscale fork versions the Silo server pins.
+The Silo server publishes no releases, so its `go.mod` on `main` is the only record of what servers run.
+The weekly [Silo direct upstream](../release/versioning.md) workflow compares it with `engine/pins.ini` and keeps an issue open while they differ.
+
+Falling behind breaks nothing.
+A server on a protocol revision the engine doesn't speak is refused by the app's eligibility check, which compares the server's `protocol_revision` with the revisions `vdc_version` reports, so the device plays over the regular path and its diagnostics record `unknown_revision`.
+When the revision is unchanged, direct connections keep working on the older versions.
+
+### Updating to a new shunpike
+
+1. Set the `require` line for shunpike and the two `replace` lines in `engine/silodirect/go.mod` to the Silo server's versions, then run `go mod tidy` in `engine/silodirect` to update `go.sum`.
+2. In the `[silodirect]` section of `engine/pins.ini`, set `shunpike`, `quic_go` and `tailscale` to the same versions and `go_mod_sha256` and `go_sum_sha256` to the SHA-256 of the two files.
+3. Read shunpike's changes for renamed packages or APIs the wrapper uses, and fix the wrapper.
+4. Run `python3 engine/lucid.py check-allowlist`, `fetch`, `test-silodirect` and `build-silodirect` (see the [build guide](lucid-engine-build.md#silo-direct-engine-vdc)).
+   `publish_package.py` refuses a build whose linked modules differ from its licence table, and `build-silodirect` refuses an import that isn't recorded; update `GO_MODULES`, `THIRD_PARTY_NOTICES.md` and `engine/config/expected-vdc-imports.txt` when they name a change.
+5. Merge, publish a lucid-engine release, and move the app's LucidEngine pin to it.
+   The app needs no code change for a new protocol revision, because it reads the revisions from the engine.
+
 ## Tests
 
 `lucid.py test-silodirect` runs everything on the build host ([build guide](lucid-engine-build.md#silo-direct-engine-vdc)):
