@@ -835,7 +835,7 @@ A ticket, a node key, the gateway's secret and port, and the bearer never enter 
 An endpoint is reduced to its class (`public_ipv4`, `private_ipv4`, `cgnat_ipv4`, `ipv6`, `private_ipv6` or `loopback`) where it is read, so the address is never held.
 Engine text goes through the diagnostics redactor and then has keys, IPv4 and IPv6 addresses, host names, credentials and long hex or opaque runs replaced.
 A device that has never touched the direct path (every Emby and Jellyfin account, every account in a build without the engine, and a Silo one before its first check) has no record, and its reports are unchanged.
-A build without the engine writes no trail line and no context value either, so nothing about direct connections is recorded for any account until a build carries the engine.
+A build without the engine writes no trail line and no context value either, so nothing about direct connections is recorded for any account in such a build.
 The relay accepts the record without change, because it sits inside sections the relay doesn't inspect.
 
 Debug builds accept `-healthHangTest` and `-healthCrashTest` to block the main thread or crash shortly after launch; launch without a debugger so the monitor is active.

@@ -280,7 +280,8 @@ GO_MODULES = (
     ("golang.org/x/sys", "BSD-3-Clause", ("LICENSE", "PATENTS")),
     ("golang.org/x/text", "BSD-3-Clause", ("LICENSE", "PATENTS")),
     ("golang.org/x/time", "BSD-3-Clause", ("LICENSE", "PATENTS")),
-    ("gvisor.dev/gvisor", "Apache-2.0", ("LICENSE",)),
+    # Its LICENSE adds MIT and BSD-3-Clause terms for the files that carry them.
+    ("gvisor.dev/gvisor", "Apache-2.0, with MIT and BSD-3-Clause for some files", ("LICENSE",)),
 )
 # The Go standard library and runtime, from the pinned toolchain's archive.
 GO_STD_FILES = ("LICENSE", "PATENTS")
@@ -806,6 +807,8 @@ The wrapper itself is Vivid's own code, under Vivid's licence (GPL-3.0-only with
 
 
 def readme(version: str, run: dict, run_id: int, pins, sums: dict[str, str], vdc: dict) -> str:
+    # A local package reads Vivid's licence texts from the working tree.
+    vivid_source = "the working tree it was prepared from" if LOCAL_TREE else "Vivid's repository at the build commit"
     sha, short = run["headSha"], run["headSha"][:7]
     tree = f"https://github.com/blurbery/vivid/tree/{sha}"
     blob = f"https://github.com/blurbery/vivid/blob/{sha}"
@@ -840,7 +843,7 @@ Add the `LucidEngine` product to the app target and import the frameworks by nam
 
 ## Release {version}
 
-Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series; no prebuilt third-party binary is used. The release assets are the {len(sums)} xcframework zips (21 static frameworks, MoltenVK's static library and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
+Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series. The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives. The release assets are the {len(sums)} xcframework zips (21 static frameworks, MoltenVK's static library and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
 
 | Frameworks | Library | Version | Upstream source | Licence as built | Patches |
 | --- | --- | --- | --- | --- | --- |
@@ -854,7 +857,7 @@ The build runs in Vivid's [Lucid Engine build workflow]({blob}/.github/workflows
 
 ## Licences
 
-Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES), taken from the upstream source at the listed commits. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
+Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from {vivid_source}. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
 
 Maintainer: blurbery.
 """
@@ -875,9 +878,14 @@ def silo_direct_notice(vdc: dict, pins, sha: str) -> list[str]:
              "    LICENSES/SiloDirect/vivid/LICENSE-APPLE-EXCEPTION",
              "  It is Vivid's own code and holds no copy of a module's source: every module",
              "  below is a pinned dependency, linked into the framework unchanged.",
+             "  The files those texts mention (THIRD_PARTY_NOTICES.md and the app's bundled",
+             "  licences) are in Vivid's repository at the commit above:",
+             f"  https://github.com/blurbery/vivid/tree/{sha}",
              "",
              "Go modules linked into VDC, at the versions engine/silodirect/go.mod and go.sum",
-             "pin, each with its texts under LICENSES/SiloDirect/<module>/:", ""]
+             "pin, each with its texts under LICENSES/SiloDirect/<module>/. shunpike's own NOTICE,",
+             "kept unchanged, also lists modules of shunpike's Linux build; those not named",
+             "here are not linked into VDC.", ""]
     for m in go_modules(vdc):
         lines.append(f"{m['module']} {m['version']}")
         if m["replaced"]:
@@ -897,7 +905,9 @@ def notice(version: str, run: dict, pins, vdc: dict) -> str:
     title = f"Lucid Engine {version}"
     lines = [title, "=" * len(title), "",
              "The libraries in this package, their versions and licences. Each licence text",
-             "is in LICENSES/, taken from the upstream source at the commit given here.", "",
+             "is in LICENSES/: a library's from its upstream source at the commit given here,",
+             "a Go module's from its module zip at the version given here (checked against",
+             "go.sum), Go's from the pinned toolchain and Vivid's from Vivid's repository.", "",
              "Built from upstream source by Vivid's pipeline",
              "----------------------------------------------", "",
              f"Pipeline: https://github.com/blurbery/vivid/tree/{sha}/engine",
@@ -967,8 +977,9 @@ def release_notes(version: str, run: dict, run_id: int, pins, vdc: dict) -> str:
         "xcframeworks (21 frameworks and MoltenVK's static library) for iOS and tvOS, on arm64 "
         "devices and arm64 simulators.",
         f"- Every library is built from its upstream source by Vivid's pipeline at blurbery/vivid "
-        f"`{sha}` (GitHub Actions run {run_id}), with Vivid's patch series. No prebuilt "
-        "third-party binary is used, and `Package.swift` points only at this release's assets.",
+        f"`{sha}` (GitHub Actions run {run_id}), with Vivid's patch series. The one prebuilt "
+        "part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` "
+        "archives, and `Package.swift` points only at this release's assets.",
         f"- Contains {', '.join(versions[:-1])} and {versions[-1]}.",
         "- mpv and FFmpeg are LGPL-2.1-or-later; FFmpeg uses Apple's Secure Transport for TLS "
         "and there is no OpenSSL. `NOTICE` and `LICENSES` give every library's licence.",

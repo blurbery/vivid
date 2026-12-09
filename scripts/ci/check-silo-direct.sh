@@ -16,7 +16,12 @@
 #
 # With --app <path to .app> (repeatable) it also checks each built app: no
 # Mach-O file in the bundle, other than the framework itself, may name the
-# framework in its load commands.
+# framework in its load commands. An app whose spec sets
+# `SILO_DIRECT_ENGINE: "YES"` (Vivid.app from project-ios.yml, VividTV.app
+# from project.yml) must carry Frameworks/VDC.framework with its binary and
+# privacy manifest and without Headers or Modules; any other app must not
+# carry it. No app may embed the product's empty SiloDirect or
+# SiloDirectShim framework, and no extension may carry the engine.
 #
 # Usage: scripts/ci/check-silo-direct.sh [--app Vivid.app] [--app VividTV.app]
 set -euo pipefail
@@ -41,6 +46,83 @@ failures=0
 fail() {
     echo "error: $1" >&2
     failures=$((failures + 1))
+}
+
+# The app target each spec builds.
+app_target() {
+    case "$1" in
+        iosApp/project-ios.yml) echo Vivid ;;
+        iosApp/project.yml) echo VividTV ;;
+    esac
+}
+
+# Reads a spec's targets with Ruby's YAML parser, as XcodeGen does.
+# The setting is resolved for Debug and Release the way XcodeGen layers it
+# (flat settings, or `base` under per-configuration `configs`, recursively),
+# and counts as on only in the forms XcodeGen writes as YES, which is all the
+# embed phase accepts. "check" prints a problem and fails unless the app
+# target has the SiloDirect product, the setting on in both configurations
+# and the embed phase together (or the product and setting both absent, with
+# the phase kept), and no other target has any of them. "embeds" prints yes
+# or no for the app target.
+silo_direct_spec() {
+    ruby -ryaml -e '
+        spec, mode, app = ARGV
+        doc = YAML.safe_load(File.read(spec), aliases: true) || {}
+        targets = doc["targets"] || {}
+        def lookup(settings, config)
+          return nil unless settings.is_a?(Hash)
+          if settings.key?("base") || settings.key?("configs") || settings.key?("groups")
+            configs = settings["configs"].is_a?(Hash) ? settings["configs"] : {}
+            name = configs.keys.find { |key| key.to_s.casecmp?(config) }
+            value = name ? lookup(configs[name], config) : nil
+            value.nil? ? lookup(settings["base"], config) : value
+          else
+            settings["SILO_DIRECT_ENGINE"]
+          end
+        end
+        def setting(target)
+          states = %w[Debug Release].map { |config| [true, "YES"].include?(lookup((target || {})["settings"], config)) }
+          states.all? ? :on : (states.none? ? :off : :mixed)
+        end
+        def product(target)
+          ((target || {})["dependencies"] || []).any? { |d| d.is_a?(Hash) && d["product"] == "SiloDirect" }
+        end
+        def phase(target)
+          %w[preBuildScripts postCompileScripts postBuildScripts buildPhases].any? do |key|
+            ((target || {})[key] || []).to_s.include?("embed-silo-direct-engine.sh")
+          end
+        end
+        app_target = targets[app]
+        if mode == "embeds"
+          puts(setting(app_target) == :on ? "yes" : "no")
+          exit 0
+        end
+        if setting(app_target) == :mixed
+          puts "the #{app} target sets SILO_DIRECT_ENGINE: \"YES\" for only one of Debug and Release"
+          exit 1
+        end
+        if product(app_target) != (setting(app_target) == :on)
+          puts "the #{app} target must set SILO_DIRECT_ENGINE: \"YES\" exactly when it depends on the SiloDirect product"
+          exit 1
+        end
+        unless phase(app_target)
+          puts "the #{app} target has no build phase running scripts/xcode/embed-silo-direct-engine.sh"
+          exit 1
+        end
+        others = targets.keys.reject { |name| name == app }.select do |name|
+          product(targets[name]) || setting(targets[name]) != :off || phase(targets[name])
+        end
+        unless others.empty?
+          puts "only the #{app} target may depend on SiloDirect, set SILO_DIRECT_ENGINE or embed the engine, not #{others.join(", ")}"
+          exit 1
+        end
+    ' "$1" "$2" "$(app_target "$1")"
+}
+
+# Whether a spec's app should carry the engine.
+spec_embeds() {
+    [ "$(silo_direct_spec "$1" embeds)" = yes ]
 }
 
 # 1. Project specs.
@@ -70,6 +152,14 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
     fi
     if grep -nE '(framework|sdk):[[:space:]]*VDC' "$spec" >/dev/null; then
         fail "$spec links VDC.framework directly"
+    fi
+    # The setting that turns the embed phase on and the product it embeds
+    # belong to the app target together: one without the other ships no
+    # engine, or a stale one, and no other target (tests, extensions) may
+    # have either. Read per target with the YAML parser, so any equivalent
+    # spelling of the setting counts the same.
+    if ! problem=$(silo_direct_spec "$spec" check); then
+        fail "$spec: $problem"
     fi
 done
 
@@ -124,11 +214,33 @@ for app in ${apps[@]+"${apps[@]}"}; do
     done < <(find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) -print0)
     if [ "$checked" = 0 ]; then
         fail "$app has no Mach-O file to check"
-    else
-        embedded="absent"
-        [ -d "$app/Frameworks/VDC.framework" ] && embedded="embedded"
-        echo "$(basename "$app"): $checked binaries checked, none links the engine (framework $embedded)"
+        continue
     fi
+    # What the app's spec says it should carry.
+    case "$(basename "$app")" in
+        Vivid.app) spec=iosApp/project-ios.yml ;;
+        VividTV.app) spec=iosApp/project.yml ;;
+        *) spec="" ;;
+    esac
+    framework="$app/Frameworks/VDC.framework"
+    if [ -n "$spec" ] && spec_embeds "$spec"; then
+        [ -f "$framework/VDC" ] || fail "$(basename "$app") doesn't carry Frameworks/VDC.framework/VDC, which $spec asks for"
+        [ -f "$framework/PrivacyInfo.xcprivacy" ] || fail "$(basename "$app")'s VDC.framework has no privacy manifest"
+        for folder in Headers Modules PrivateHeaders; do
+            [ ! -e "$framework/$folder" ] || fail "$(basename "$app")'s VDC.framework carries $folder"
+        done
+    elif [ -e "$framework" ]; then
+        fail "$(basename "$app") carries VDC.framework, which its spec doesn't ask for"
+    fi
+    if [ -n "$(find "$app" \( -name 'SiloDirect.framework' -o -name 'SiloDirectShim*' \) -print -quit)" ]; then
+        fail "$(basename "$app") embeds the SiloDirect product's own framework, which must not ship"
+    fi
+    if [ -d "$app/PlugIns" ] && [ -n "$(find "$app/PlugIns" -name 'VDC.framework' -print -quit)" ]; then
+        fail "an extension in $(basename "$app") carries VDC.framework"
+    fi
+    embedded="absent"
+    [ -d "$framework" ] && embedded="embedded"
+    echo "$(basename "$app"): $checked binaries checked, none links the engine (framework $embedded)"
 done
 
 if [ "$failures" -gt 0 ]; then

@@ -66,8 +66,8 @@ closed-source covered derivatives. Apple system frameworks retain Apple's
 terms.
 
 Lucid media engine (iOS and tvOS)
-  Package: https://github.com/blurbery/lucid-engine/tree/53ebeac793f251df987a8d80b997e7fe8064d1b7
-  Lucid Engine 0.1.0 (tag v0.1.0), product LucidEngine. Its README and
+  Package: https://github.com/blurbery/lucid-engine/tree/ea151e923d70afd25b72785e4191c562d6b6430b
+  Lucid Engine 0.2.0 (tag v0.2.0), product LucidEngine. Its README and
   NOTICE list every library with its version, upstream commit and
   licence, and its LICENSES folder holds their texts. Package.swift
   records every binary URL and SHA-256 checksum.
@@ -83,8 +83,9 @@ Lucid media engine (iOS and tvOS)
   Source: the pipeline, the pinned upstream sources (engine/pins.ini, by
   URL, commit and SHA-256) and every patch are in engine/ at the commit
   this release was built from:
-  https://github.com/blurbery/vivid/tree/fcb6782121e72c6ed755336be913c036f4679ddb/engine
-  mpv is built with -Dgpl=false and FFmpeg without --enable-gpl or
+  https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine
+  mpv is built with -Dgpl=false and -Dcplugins=disabled (no C plugin
+  loader) and FFmpeg without --enable-gpl or
   --enable-version3, so both are LGPL-2.1-or-later as built. FFmpeg uses
   Apple's Secure Transport for HTTPS; there is no OpenSSL.
   Each patch is licensed like the library it patches:
@@ -103,6 +104,18 @@ Lucid media engine (iOS and tvOS)
 
   Portions of this software are copyright (c) 2022 The FreeType Project
   (www.freetype.org). All rights reserved.
+
+Silo direct-connection engine (iOS and tvOS)
+  VDC 1.0.0, the SiloDirect product of the same Lucid Engine 0.2.0
+  release: a separate dynamic framework that Vivid embeds without linking
+  and loads only when a Silo server offers direct connections. It is
+  Vivid's own wrapper, under Vivid's licence, around the shunpike module
+  (https://github.com/darthShadow/shunpike) and the Go modules it uses,
+  built with Go 1.27.4. Each module keeps its own licence (BSD 3-Clause,
+  MIT, Apache 2.0, ISC or BSD 2-Clause); the Silo direct-connection engine
+  notice lists each with its version and holds its licence files.
+  Source: the wrapper, go.mod and go.sum are in engine/silodirect at
+  https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine/silodirect
 
 ThumbHash decoder
   Revision: a652ce6ed691242f459f468f0a8756cda3b90a82

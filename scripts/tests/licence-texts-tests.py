@@ -24,6 +24,11 @@ in it, with all three of uchardet's licence texts, is unchanged.
 The Silo Apple entry is a Vivid-written notice crediting the portions derived
 from Silo Apple, followed by its App Store exception and AGPL-3.0 text exactly
 as published at the revision Vivid started from.
+When the app moved to Lucid Engine 0.2.0, the engine libraries' Vivid-written
+header lines changed again (the release and the pipeline commit) and the
+Silo direct-connection engine's notice was added: Vivid-written header lines,
+then each Go module's licence files exactly as in its module zip, and Go's
+own from the pinned toolchain.
 README.txt is Vivid's own overview, which changes with the docs, so it is only
 checked for presence. When a licence file changes deliberately (for example a
 library update), update its entry here with the hash this script prints for
@@ -45,39 +50,40 @@ manifest_path = folder / 'licences.json'
 ORIGINALS = {
     "CollectionHStack-MIT.txt": ("15b4a276eedf002db591914c38370c999d6ff705001a0f6dcb76d605395d5637", 1626),
     "DifferenceKit-Apache-2.0.txt": ("b68a29426b9fc7ec32083b034ed6536ac00bb05dabc2a65f87a628e53f33270b", 12048),
-    "FFmpeg-LGPL-2.1-or-later.txt": ("09def22db086c05e6886e0609c5192d64310a5c3fb53e2419734b50ce635c0ac", 39271),
-    "FreeType-FTL.txt": ("1896a2775dbc981b7e4b5fe49aad4266f520b0a25cb303fbb86a7d4222d440d9", 15666),
-    "FriBidi-LGPL-2.1.txt": ("5c1e6a8f3fcfe67f42ad71ddd3d442c2a96f5c6c3c213aa82b8f2204db39111d", 27081),
-    "HarfBuzz-MIT.txt": ("bab90809a4b4c1880913755acb1601e3de94e0613a4ebb9157cb154f4c17a889", 4200),
+    "FFmpeg-LGPL-2.1-or-later.txt": ("28f0e476447210ca83656cf1d5bb59c2c51ab83e7f8425d490f9901df48e169e", 39271),
+    "FreeType-FTL.txt": ("9bb4ef72ad1f9ecd1b870d753c16f9b6b70bcd302293c15b93c1a2847cabe0c0", 15666),
+    "FriBidi-LGPL-2.1.txt": ("20857baa8f8a4c1ba9d21b630a961cc08f09a95b1063054700842d72c79324ed", 27081),
+    "HarfBuzz-MIT.txt": ("d9fab6d5c68ddfb6cd1a89e12228bdb5937cb30253e052e1af15794340de1e0a", 4200),
     "Jellyfin-Logo-CC-BY-SA-4.0.txt": ("624e42e310cf4e501b5e41b92c85cf52dc8a0bcb98246f8627886e4454bb3f34", 21462),
-    "LittleCMS-MIT.txt": ("a0bb4110b8ec064afdd3ec5074a7974312865b1c808e00152ed8127b83f91ee9", 1711),
-    "MoltenVK-Apache-2.0.txt": ("b1b93fb781f8351460a69d4441e8b3629a47da2b7c3e872ec1c82cb13cd6b822", 12201),
-    "Rust-Standard-Library-MIT.txt": ("b78fc93abe11a6be1b491a2320295a4f0e8bd84b40570e60fc120d43a527fcc4", 19918),
+    "LittleCMS-MIT.txt": ("0a416e36680a228df452ec8e05440abcaec65699b1ef575eaf48c53b132856f3", 1711),
+    "MoltenVK-Apache-2.0.txt": ("cac32fa1a5d783b382af9b2c51d6e00bce2e8e7d5fbb117a8b16e6b2b7d6b6c9", 12201),
+    "Rust-Standard-Library-MIT.txt": ("5b2aa9ab5e05312d3e5cddbf91dece3ebf6dbe00f52ae9c058178d94d2ddaa39", 19918),
     "SPIRV-Cross-Apache-2.0.txt": ("fb9b07689f16dd2f26bb823b304f866c3510b26cbf9882be78f115e473e16de2", 13751),
     "SPIRV-Headers-MIT.txt": ("53f637fa9add95006c58844267eeda7cb3ec8afda9b57ba27235a571e0292ee8", 24230),
     "SPIRV-Tools-Apache-2.0.txt": ("b03185cd87802fe40144ff4e75251c20a8c1dce90c4a2e27911f2a0a1f1fd223", 12065),
     "Seerr-Icon-MIT.txt": ("015b031dd7f8d5b70cc5038da6ab4c22c2d89daad264b2a134b119c9feac3b95", 2160),
     "Silo-Apple-AGPL-3.0-or-later.txt": ("3575d340a9e6003bb00259bdad38bede4ac6eb7896a239ce58a8a74a401bdf64", 35244),
+    "Silo-Direct-Engine-Multiple.txt": ("80e9ff9be86755c8557f6b8049a9c5d5cef4e0383bf8ebe1c89ae5f3371e65c7", 162544),
     "ThumbHash-MIT.txt": ("c3848c6ae5964087a2a7c73de48d47d713f641319beebc74d243652614d8d65b", 1721),
     "Vivid-Apache-2.0.txt": ("cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", 11358),
     "Vivid-Apple-Distribution.txt": ("0e34a96aa82d61d38a37721f23825f1e2a76d08d85c0b92bd199c83f167f00fd", 4930),
     "Vivid-GPL-3.0.txt": ("3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986", 35149),
     "Vulkan-Headers-MIT.txt": ("a3132705aff09e9570975cd6d786ed523ba3cc8b00202f87e52660354273d0f6", 2611),
     "cereal-BSD-3-Clause.txt": ("04fd5dc52f69175e833cd041b0937e82fd6e0e21d79d233fd7059081210ad6ae", 2340),
-    "dav1d-BSD-2-Clause.txt": ("77e2969e188c9a730459c62a8e1ffd540927af15a64b79259a318cc8f1674812", 2088),
+    "dav1d-BSD-2-Clause.txt": ("42421b482b70fe267278c6d6306cf839b11be0b1850da7463f4e3545d2b4264d", 2088),
     "fast_float-MIT.txt": ("73aef326ccc5d476ab7d216ccbbac70040303b8ff83379224c2d56f5142f9bf1", 1759),
     "glad-CC0-1.0-Apache-2.0.txt": ("6c1aa2ce2fc8b2182a193dd7733ddfc23a5b3c971cd1041e0ce6637c0cf022af", 3978),
     "glslang-Multiple.txt": ("38a495842535d9fc839bf0e2506bba2234b932f13c22f07c05c9c892c037ed6d", 55653),
-    "libass-ISC.txt": ("8fbf6eaac5939cf46ed69c7b3585659ea6ba76e52ee6511bc5552e6ca013a60e", 1662),
-    "libbluray-LGPL-2.1.txt": ("d2768131265b95a4bb15d9480b226389d27db70b7480975082eeb502d5a6bb87", 25401),
-    "libdovi-MIT.txt": ("a8d1cdf179b7ab421fa1b6fba7e3e32083a1dc37e927dc32ac8072e5d2aa1a63", 20428),
-    "libplacebo-LGPL-2.1.txt": ("fa8a9f3de639c85dd5784a29a0b97e9ff2dfc9e6363ee52b035662abb11cce01", 25231),
+    "libass-ISC.txt": ("ffec79c4c5a8a2ed2b3edfec2ec65d742a38f1b42d2e8baa6c4860dc364fc886", 1662),
+    "libbluray-LGPL-2.1.txt": ("60bb6bdf30405836a75702cb34adb9461c1f0d8bac9fe8838f2c6e80b7ba84ba", 25401),
+    "libdovi-MIT.txt": ("139ee907c37459a2c7fcc0d48a32b22901a3b41dbccdea605471e8248d93cd31", 20428),
+    "libplacebo-LGPL-2.1.txt": ("9548470acbb3585970d3be3aeae429931a7a5c420c160334599a2e263577fb7b", 25231),
     "libudfread-LGPL-2.1.txt": ("a62ba659972196d4302bf2eb610de0c49d887edf3b8dd98b4aa52ed4b706821a", 27174),
-    "libunibreak-Zlib.txt": ("ebc3dd591fbfd5f36c4db8044691d06672034f0fcf811bcfde87aa44e4a26ba6", 1688),
-    "mpv-LGPL-2.1-or-later.txt": ("b3588cc6fcf3858937f5ba0e4fb40b848cdace4f2c364e70003e362e9b66b28b", 31854),
-    "shaderc-Apache-2.0.txt": ("3a13ca2c36384ab1eb7517b36bf085eb75a95ff7625edb93f4dc9809cdee659c", 12281),
-    "uavs3d-BSD-3-Clause.txt": ("ff9fa66aa7201706327a0e6a830281448f1e8b9f5cbce45941c3c8d4d6d675b8", 2442),
-    "uchardet-LGPL-2.1.txt": ("f77e92a15956634ba4ccdbeb691d0d1ee8ca008be2f5d7a0837386f7503e59fc", 71469),
+    "libunibreak-Zlib.txt": ("1e71c6cd32c8113914459d1d9099a73ab852269ad587f54c6395259bb2168efc", 1688),
+    "mpv-LGPL-2.1-or-later.txt": ("e82f31bc494218282899e941b43c245ca4fee787eea9c304a4614e651db59767", 31854),
+    "shaderc-Apache-2.0.txt": ("66d449407b6d971a16b374c8f19b8329820d58ca54e37ed5a382c5bf05a16467", 12281),
+    "uavs3d-BSD-3-Clause.txt": ("c3bd0c12545f75f666c6218eba1551ec2cf47fbae58ec55340b73f26cd5c0cb3", 2442),
+    "uchardet-LGPL-2.1.txt": ("c52c5a2627f9f28ca668b5bafdd77603da17e3d91b6bed4fcc4b19e71ed799f4", 71469),
 }
 OVERVIEW = 'README.txt'
 

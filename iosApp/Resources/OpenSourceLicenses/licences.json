@@ -37,6 +37,7 @@
     {"id": "libbluray", "name": "libbluray", "version": "1.4.0", "licence": "LGPL 2.1 or later", "notice": "libbluray-LGPL-2.1.txt", "text": "lgpl-2.1"},
     {"id": "libudfread", "name": "libudfread", "version": "1.2.0", "licence": "LGPL 2.1 or later", "notice": "libudfread-LGPL-2.1.txt"},
     {"id": "uchardet", "name": "uchardet", "version": "0.0.8", "licence": "LGPL 2.1 or later (chosen from MPL 1.1, GPL 2.0 or LGPL 2.1)", "notice": "uchardet-LGPL-2.1.txt"},
+    {"id": "silo-direct-engine", "name": "Silo direct-connection engine (VDC)", "version": "1.0.0", "licence": "BSD 3-Clause, MIT, Apache 2.0, ISC and BSD 2-Clause", "notice": "Silo-Direct-Engine-Multiple.txt"},
     {"id": "collectionhstack", "name": "CollectionHStack", "licence": "MIT", "notice": "CollectionHStack-MIT.txt"},
     {"id": "differencekit", "name": "DifferenceKit", "version": "1.3.0", "licence": "Apache 2.0", "notice": "DifferenceKit-Apache-2.0.txt", "text": "apache-2.0"},
     {"id": "thumbhash", "name": "ThumbHash decoder", "licence": "MIT", "notice": "ThumbHash-MIT.txt"},

@@ -47,6 +47,7 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
+Those results are for release 0.1.0; the app now pins release 0.2.0, whose media libraries differ only in mpv's removed C plugin loader ([Builds](#builds)).
 Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
 
 ## Audio support
@@ -229,9 +230,13 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `53ebeac793f251df987a8d80b997e7fe8064d1b7`, the commit of its release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0), and link its `LucidEngine` product.
-Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `fcb6782` in run 38458337996: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built. mpv in release `0.1.0` still has its C plugin loader, which the app never uses: both mpv contexts set `config=no` and `load-scripts=no`, so no plugin or script is looked for.
-The pipeline now builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app); this takes effect from the next engine release, which hasn't been published, and the app already accepts that such an engine has no `load-scripts` option.
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `ea151e923d70afd25b72785e4191c562d6b6430b`, the commit of its release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0), and link its `LucidEngine` product.
+Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `29b96e7` in run 48240217850: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built.
+The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996), which the app pinned before, and 21 of the 22 media zips are byte-identical to that release's.
+`Libmpv` differs because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
+Both mpv contexts still set `config=no` and `load-scripts=no`, and accept that this engine has no `load-scripts` option; release `0.1.0` still had the C plugin loader, which the app never used.
+Both app targets also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, so Xcode neither links nor embeds it, and set `SILO_DIRECT_ENGINE: "YES"`, which turns on the `Embed Silo direct engine (not linked)` build phase that copies and signs `VDC.framework`, the Silo direct engine ([Silo direct connections](silo.md#direct-connections)).
+Without that setting the phase embeds nothing and the build has no engine.
 The [third-party notices](../../THIRD_PARTY_NOTICES.md) list every library, its version, its patches and their licences.
 
 The [Lucid Engine build guide](lucid-engine-build.md) describes the pipeline, which checks every build against the recorded [build facts](lucid-engine-build-facts.md) and [library build facts](lucid-engine-libs-build-facts.md).

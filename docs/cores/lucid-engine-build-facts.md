@@ -12,6 +12,7 @@ Their repositories and assets are no longer used by the pipeline.
 
 > [!NOTE]
 > **Status, 14 October 2026:** the app now links release `0.1.0` of `blurbery/lucid-engine`, which Vivid's pipeline built from upstream source ([Lucid Engine build](lucid-engine-build.md)); neither provider's package or binaries are used.
+> The app has since moved to release `0.2.0`, built by the same pipeline.
 > The facts below are unchanged: they describe the previous binaries ("today" below), which the pipeline's checks compare its builds with.
 
 ## 0. Evidence and conventions
@@ -1111,7 +1112,7 @@ The [build guide](lucid-engine-build.md#silo-direct-engine-vdc) describes the bu
   The 120 symbols recorded per slice in `engine/config/expected-vdc-imports.txt`, the same on all four slices.
   The linker adds `dyld_stub_binder` to the simulator slices with Xcode 27.2; the check leaves that symbol out, because it depends on the linker's version.
   The file was recorded with Xcode 27.2 and is an allowlist: a build fails on an import that is not in it, and passes with fewer imports or with calls of the C compiler's own (`memcpy` and the like), which it reports ([build guide](lucid-engine-build.md#imports)).
-  What a build with the workflow's Xcode 26.6 imports is unknown until that job has run.
+  With the workflow's Xcode 26.6, run 48240217850 (the build release `0.2.0` was published from) imported exactly the recorded symbols on every slice ([build guide](lucid-engine-build.md#silo-direct-engine-results)).
 - **`_execve` is imported and never called.**
   Go's `syscall` package references `execve` in its start-up tables, so every Go binary has it as an undefined import, whatever the program does.
   It cannot be removed without changing the Go toolchain.
