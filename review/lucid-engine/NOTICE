@@ -1,4 +1,4 @@
-Lucid Engine 0.1.0
+Lucid Engine 0.2.0
 ==================
 
 The libraries in this package, their versions and licences. Each licence text
@@ -7,7 +7,7 @@ is in LICENSES/, taken from the upstream source at the commit given here.
 Built from upstream source by Vivid's pipeline
 ----------------------------------------------
 
-Pipeline: https://github.com/blurbery/vivid/tree/fcb6782121e72c6ed755336be913c036f4679ddb/engine
+Pipeline: https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine
 Every library below is built from its upstream source. Vivid's patches are in
 engine/patches at that commit. Vivid's own patches are licensed like the
 library they patch: LGPL-2.1-or-later for mpv, FFmpeg and libbluray, ISC for
@@ -203,3 +203,111 @@ uchardet (Libuchardet)
   Licence: MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later; LGPL-2.1-or-later is
     used
   Text: LICENSES/uchardet/COPYING
+
+Silo direct engine (VDC, the SiloDirect product)
+------------------------------------------------
+
+VDC 1.0.0 is a dynamic framework, separate from the libraries above and
+not linked with them. It is Vivid's wrapper around the shunpike module, written
+in Go and built with go1.27.4 from
+https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine/silodirect
+
+Vivid's wrapper (VDC)
+  Licence: GPL-3.0-only with Vivid's Apple distribution permission, like Vivid
+  Texts: LICENSES/SiloDirect/vivid/LICENSE,
+    LICENSES/SiloDirect/vivid/LICENSE-APPLE-EXCEPTION
+  It is Vivid's own code and holds no copy of a module's source: every module
+  below is a pinned dependency, linked into the framework unchanged.
+
+Go modules linked into VDC, at the versions engine/silodirect/go.mod and go.sum
+pin, each with its texts under LICENSES/SiloDirect/<module>/:
+
+github.com/darthShadow/shunpike v0.2.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/github.com/darthShadow/shunpike/LICENSE,
+    LICENSES/SiloDirect/github.com/darthShadow/shunpike/NOTICE
+github.com/quic-go/quic-go v0.66.0
+  Built from the fork github.com/darthShadow/quic-go v0.66.0-shunpike.1, the
+    one the Silo server pins
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/quic-go/quic-go/LICENSE
+tailscale.com v1.106.1
+  Built from the fork github.com/darthShadow/tailscale v1.106.1-shunpike.1, the
+    one the Silo server pins
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/tailscale.com/LICENSE,
+    LICENSES/SiloDirect/tailscale.com/PATENTS
+filippo.io/edwards25519 v1.2.0
+  Licence: BSD-3-Clause
+  Text: LICENSES/SiloDirect/filippo.io/edwards25519/LICENSE
+github.com/coder/websocket v1.8.15
+  Licence: ISC
+  Text: LICENSES/SiloDirect/github.com/coder/websocket/LICENSE.txt
+github.com/fxamacker/cbor/v2 v2.9.3
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/fxamacker/cbor/v2/LICENSE
+github.com/gaissmai/bart v0.29.0
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/gaissmai/bart/LICENSE
+github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3
+  Licence: BSD-3-Clause
+  Text: LICENSES/SiloDirect/github.com/go-json-experiment/json/LICENSE
+github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8
+  Licence: Apache-2.0
+  Text: LICENSES/SiloDirect/github.com/golang/groupcache/LICENSE
+github.com/hdevalence/ed25519consensus v0.2.0
+  Licence: BSD-3-Clause
+  Text: LICENSES/SiloDirect/github.com/hdevalence/ed25519consensus/LICENSE
+github.com/huin/goupnp v1.3.0
+  Licence: BSD-2-Clause
+  Text: LICENSES/SiloDirect/github.com/huin/goupnp/LICENSE
+github.com/quic-go/qpack v0.6.0
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/quic-go/qpack/LICENSE.md
+github.com/tailscale/wireguard-go v0.0.0-20261121000637-a8c4fbf26d6c
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/tailscale/wireguard-go/LICENSE
+github.com/x448/float16 v0.8.4
+  Licence: MIT
+  Text: LICENSES/SiloDirect/github.com/x448/float16/LICENSE
+go4.org/mem v0.0.0-20240501181205-ae6ca9944745
+  Licence: Apache-2.0
+  Text: LICENSES/SiloDirect/go4.org/mem/LICENSE
+go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
+  Licence: BSD-3-Clause
+  Text: LICENSES/SiloDirect/go4.org/netipx/LICENSE
+golang.org/x/crypto v0.59.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/crypto/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/crypto/PATENTS
+golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/exp/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/exp/PATENTS
+golang.org/x/net v0.62.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/net/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/net/PATENTS
+golang.org/x/sync v0.25.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/sync/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/sync/PATENTS
+golang.org/x/sys v0.50.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/sys/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/sys/PATENTS
+golang.org/x/text v0.44.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/text/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/text/PATENTS
+golang.org/x/time v0.16.0
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/golang.org/x/time/LICENSE,
+    LICENSES/SiloDirect/golang.org/x/time/PATENTS
+gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
+  Licence: Apache-2.0
+  Text: LICENSES/SiloDirect/gvisor.dev/gvisor/LICENSE
+
+Go standard library and runtime 1.27.4
+  Licence: BSD-3-Clause
+  Texts: LICENSES/SiloDirect/go/LICENSE, LICENSES/SiloDirect/go/PATENTS
