@@ -202,4 +202,11 @@ When Silo answers 401, the extension asks it for a fresh access token once, shar
 Top Shelf resolves v2’s root-relative artwork URLs against the server too, because tvOS loads shelf images itself.
 See [server connections](../server-connections.md) for the eight-account limit and native-user isolation.
 
+## Direct connection engine
+
+A Silo server can serve media to a signed-in device straight over UDP, and asks a native client to run an engine for it.
+The Lucid Engine pipeline builds that engine as `VDC`, a separate framework that an app embeds without linking and loads on demand.
+No released Lucid Engine package contains it, so no build of Vivid carries it yet.
+The [Silo direct engine guide](silo-direct-engine.md) documents its C API, status, events and error codes for the app side.
+
 [Documentation](../README.md)
