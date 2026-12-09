@@ -89,6 +89,18 @@ class ParseTests(unittest.TestCase):
         text = silo_go_mod().replace("\tgithub.com/darthShadow/shunpike v0.2.0\n", "") + "require github.com/darthShadow/shunpike v0.3.0\n"
         self.assertEqual(upstream.parse_go_mod(text).shunpike, "v0.3.0")
 
+    def test_replace_lines_may_end_in_a_comment(self):
+        plain = upstream.parse_go_mod(silo_go_mod())
+        commented = silo_go_mod().replace(
+            f"github.com/darthShadow/quic-go {plain.quic_go.split()[1]}\n",
+            f"github.com/darthShadow/quic-go {plain.quic_go.split()[1]} // required fork\n",
+        ).replace(
+            f"github.com/darthShadow/tailscale {plain.tailscale.split()[1]}\n",
+            f"github.com/darthShadow/tailscale {plain.tailscale.split()[1]}  // required fork\n",
+        )
+        self.assertNotEqual(commented, silo_go_mod())
+        self.assertEqual(upstream.parse_go_mod(commented), plain)
+
     def test_a_missing_requirement_or_replacement_is_an_error(self):
         with self.assertRaises(upstream.CheckError):
             upstream.parse_go_mod(silo_go_mod().replace("darthShadow/shunpike", "example/other"))

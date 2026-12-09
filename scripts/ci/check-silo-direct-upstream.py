@@ -70,7 +70,8 @@ def parse_go_mod(text: str) -> EnginePins:
         raise CheckError("the Silo go.mod requires no shunpike module")
     forks = {}
     for module in (QUIC_GO, TAILSCALE):
-        match = re.search(rf"^\s*(?:replace\s+)?{re.escape(module)}\s+=>\s+(\S+)\s+(v\S+)\s*$", text, re.M)
+        # A trailing `// comment` is allowed, as Go allows it.
+        match = re.search(rf"^\s*(?:replace\s+)?{re.escape(module)}\s+=>\s+(\S+)\s+(v\S+)\s*(?://.*)?$", text, re.M)
         if not match:
             raise CheckError(f"the Silo go.mod has no replace line for {module}")
         forks[module] = f"{match.group(1)} {match.group(2)}"
