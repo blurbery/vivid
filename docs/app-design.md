@@ -427,6 +427,7 @@ Reset Playback Settings and account Sign Out are centred.
 Auto-Skip Intros & Recaps and Auto-Skip Credits explicitly describe automatic skipping.
 
 The mobile Home tab bar ignores keyboard insets from the player; search and settings utility pages retain keyboard avoidance.
+On the iPhone Duo the Search page itself doesn't move for the keyboard, and the pages inside it make room for it instead; see [iPhone Duo](#iphone-duo).
 
 Subtitles contains embedded-track language, backup language and behaviour preferences, the Show Subtitles on Skip Back switch, plus an appearance preview.
 The backup language is used when full subtitles would play but the title has none in the main language.
@@ -613,6 +614,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
   In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
   The field keeps that inset when widgets push the X further down.
+  Search's X sits above its navigation bar rather than in the page, because while the field is being edited the search bar takes every touch across its width; a page pushed from Search shows its back button there instead.
+  The Search page doesn't move for the keyboard (its pages make room for it themselves), so the X stays put on the cover screen while typing.
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
