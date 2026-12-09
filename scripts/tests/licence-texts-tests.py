@@ -63,7 +63,7 @@ ORIGINALS = {
     "SPIRV-Tools-Apache-2.0.txt": ("b03185cd87802fe40144ff4e75251c20a8c1dce90c4a2e27911f2a0a1f1fd223", 12065),
     "Seerr-Icon-MIT.txt": ("015b031dd7f8d5b70cc5038da6ab4c22c2d89daad264b2a134b119c9feac3b95", 2160),
     "Silo-Apple-AGPL-3.0-or-later.txt": ("3575d340a9e6003bb00259bdad38bede4ac6eb7896a239ce58a8a74a401bdf64", 35244),
-    "Silo-Direct-Engine-Multiple.txt": ("8e1deea8f0c34fe53ebdfba87de5b38c53ffc4baaaf9e28732ea07a3228b749e", 161782),
+    "Silo-Direct-Engine-Multiple.txt": ("ceb7beb61c662b1dbc1c9a44881e9aca4858af167d2081cfefdb6d69aa6ccdd4", 161824),
     "ThumbHash-MIT.txt": ("c3848c6ae5964087a2a7c73de48d47d713f641319beebc74d243652614d8d65b", 1721),
     "Vivid-Apache-2.0.txt": ("cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", 11358),
     "Vivid-Apple-Distribution.txt": ("0e34a96aa82d61d38a37721f23825f1e2a76d08d85c0b92bd199c83f167f00fd", 4930),

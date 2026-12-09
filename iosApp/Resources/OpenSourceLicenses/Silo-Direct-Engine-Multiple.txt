@@ -2746,7 +2746,7 @@ shall terminate as of the date such litigation is filed.
 
 --------------------------------------------------------------------------------
 Module: gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
-Licence: Apache-2.0
+Licence: Apache-2.0, with MIT and BSD-3-Clause for some files
 File: gvisor.dev/gvisor/LICENSE
 --------------------------------------------------------------------------------
 

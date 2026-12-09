@@ -151,7 +151,8 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 | `github.com/huin/goupnp` | v1.3.0 | BSD-2-Clause |
 | `github.com/coder/websocket` | v1.8.15 | ISC |
 | `github.com/quic-go/qpack`, `github.com/tailscale/wireguard-go`, `github.com/fxamacker/cbor/v2`, `github.com/x448/float16`, `github.com/gaissmai/bart` | v0.6.0, 2026-11-21 snapshot, v2.9.3, v0.8.4, v0.29.0 | MIT |
-| `gvisor.dev/gvisor`, `github.com/golang/groupcache`, `go4.org/mem` | 2026-11-17 snapshot, 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
+| `github.com/golang/groupcache`, `go4.org/mem` | 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
+| `gvisor.dev/gvisor` | 2026-11-17 snapshot | Apache-2.0, with MIT and BSD-3-Clause for some files |
 
 The shunpike version and the two forks are exactly the ones the Silo server pins.
 The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.

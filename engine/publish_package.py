@@ -280,7 +280,8 @@ GO_MODULES = (
     ("golang.org/x/sys", "BSD-3-Clause", ("LICENSE", "PATENTS")),
     ("golang.org/x/text", "BSD-3-Clause", ("LICENSE", "PATENTS")),
     ("golang.org/x/time", "BSD-3-Clause", ("LICENSE", "PATENTS")),
-    ("gvisor.dev/gvisor", "Apache-2.0", ("LICENSE",)),
+    # Its LICENSE adds MIT and BSD-3-Clause terms for the files that carry them.
+    ("gvisor.dev/gvisor", "Apache-2.0, with MIT and BSD-3-Clause for some files", ("LICENSE",)),
 )
 # The Go standard library and runtime, from the pinned toolchain's archive.
 GO_STD_FILES = ("LICENSE", "PATENTS")
@@ -854,7 +855,7 @@ The build runs in Vivid's [Lucid Engine build workflow]({blob}/.github/workflows
 
 ## Licences
 
-Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES), taken from the upstream source at the listed commits. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
+Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from Vivid's repository at the build commit. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
 
 Maintainer: blurbery.
 """
@@ -875,6 +876,9 @@ def silo_direct_notice(vdc: dict, pins, sha: str) -> list[str]:
              "    LICENSES/SiloDirect/vivid/LICENSE-APPLE-EXCEPTION",
              "  It is Vivid's own code and holds no copy of a module's source: every module",
              "  below is a pinned dependency, linked into the framework unchanged.",
+             "  The files those texts mention (THIRD_PARTY_NOTICES.md and the app's bundled",
+             "  licences) are in Vivid's repository at the commit above:",
+             f"  https://github.com/blurbery/vivid/tree/{sha}",
              "",
              "Go modules linked into VDC, at the versions engine/silodirect/go.mod and go.sum",
              "pin, each with its texts under LICENSES/SiloDirect/<module>/:", ""]
@@ -897,7 +901,9 @@ def notice(version: str, run: dict, pins, vdc: dict) -> str:
     title = f"Lucid Engine {version}"
     lines = [title, "=" * len(title), "",
              "The libraries in this package, their versions and licences. Each licence text",
-             "is in LICENSES/, taken from the upstream source at the commit given here.", "",
+             "is in LICENSES/: a library's from its upstream source at the commit given here,",
+             "a Go module's from its module zip at the version given here (checked against",
+             "go.sum), Go's from the pinned toolchain and Vivid's from Vivid's repository.", "",
              "Built from upstream source by Vivid's pipeline",
              "----------------------------------------------", "",
              f"Pipeline: https://github.com/blurbery/vivid/tree/{sha}/engine",
