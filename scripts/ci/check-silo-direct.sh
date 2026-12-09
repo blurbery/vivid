@@ -69,7 +69,8 @@ silo_direct_spec() {
         def setting(target)
           settings = (target || {})["settings"] || {}
           values = [settings["base"], *(settings["configs"] || {}).values].compact
-          values.any? { |v| v.is_a?(Hash) && [true, "YES", "yes", "Yes"].include?(v["SILO_DIRECT_ENGINE"]) }
+          # Only the forms XcodeGen writes as YES, which is all the embed phase accepts.
+          values.any? { |v| v.is_a?(Hash) && [true, "YES"].include?(v["SILO_DIRECT_ENGINE"]) }
         end
         def product(target)
           ((target || {})["dependencies"] || []).any? { |d| d.is_a?(Hash) && d["product"] == "SiloDirect" }
