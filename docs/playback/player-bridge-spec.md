@@ -308,7 +308,7 @@ The implementer chooses the locks, but these properties must hold.
 | Coalescing state: the ordered list of pending coalesced values and the token of the one flush allowed to deliver them | Event queue (and tests' background queue), main | Guarded. Never held while calling the delegate. |
 | Remembered source id | Event queue only | No guard needed: only the event queue reads or writes it, and each delivery captures the value current when the delivery is created. |
 | Wakeup relay's weak core reference | mpv's wakeup thread, caller thread (detach) | Guarded by the relay itself. |
-| View and layer state, and the external-display coordinator's state | Main | Held by the video surface and the external-display coordinator, which are main-actor isolated, so the compiler checks their own code. The core's calls into them are main by convention. |
+| View and layer state, and the external-display coordinator's state | Main, except the core's `deinit` (section 4.2) | Held by the video surface and the external-display coordinator, which are main-actor isolated, so the compiler checks their own code. The core's calls into them are main by convention; its `deinit` can reach the surface's teardown and the coordinator's detach on whichever thread releases the core last. |
 | The core's visible flag and lifecycle observer, `isPipActive`, `matchContentEnabled`, `onEnterBackground`, the initialised mark | Main | Main only by convention. `matchContentEnabled` is also read on the event queue (set once before `initialize`). |
 
 ### 5.3 Ordering and deadlock rules
@@ -1325,7 +1325,8 @@ Only the role decides, never which screen a scene is on.
 
 ### 9.2 The external-display coordinator (iOS only)
 
-A final `@preconcurrency @MainActor` class with a single process-wide instance, used only on main, with no locks, no notifications observed or posted, and no timers.
+A final `@preconcurrency @MainActor` class with a single process-wide instance, used on main by convention, with no locks, no notifications observed or posted, and no timers.
+The one exception is the core's `deinit`, which can reach `detach` on whichever thread releases the core last (section 4.2).
 The shared instance (`nonisolated static let shared`), its private initialiser and the role test are `nonisolated`, so the nonisolated core can reach the instance and any isolation can call the role test (section 4.2).
 
 State: a weak reference to the active core (one at a time), and strong references to the adopted external window scene, the window created on it and that window's root view controller.
