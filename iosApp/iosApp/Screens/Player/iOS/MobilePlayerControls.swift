@@ -79,7 +79,9 @@ struct MobilePlayerControls: View {
             brightness.refresh()
             systemVolume.refresh()
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
+        // The audio session posts route changes on a secondary thread.
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in
             systemVolume.refresh()
         }
         .onDisappear { brightness.restore() }
