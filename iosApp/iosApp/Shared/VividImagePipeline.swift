@@ -287,7 +287,8 @@ final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked 
 /// session-configuration closure, called from any thread, isn't `Sendable`.
 final class VividImagePipeline: @unchecked Sendable {
     /// The app replaces it once at launch, before any artwork loads, with one
-    /// sized for the device's memory. Read from any thread, so it's behind a
+    /// built from the platform's decoded-image budget (fixed on iOS, set by
+    /// the device's memory on tvOS). Read from any thread, so it's behind a
     /// lock.
     static var shared: VividImagePipeline {
         get { sharedStorage.withLock { $0 } }
