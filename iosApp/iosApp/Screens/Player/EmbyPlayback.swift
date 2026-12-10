@@ -132,7 +132,10 @@ final class EmbyPlayback {
 
     // MARK: - Preparing a session
 
-    struct Metadata {
+    /// `@unchecked Sendable` for the playback session bridge, which gets it
+    /// from main: `raw` is the item's JSON from
+    /// `JSONSerialization`, which nothing changes once it's loaded.
+    struct Metadata: @unchecked Sendable {
         let connection: EmbyConnection
         let raw: [String: Any]
         let detail: WatchDetail

@@ -14,7 +14,10 @@ final class VividSampleBufferLayer: AVSampleBufferDisplayLayer {}
 /// The adapter calls it on main. Two things are not on main:
 /// `preparesDisplayCriteriaEarly` is also read on the event queue, and
 /// `deinit` disposes on whichever thread lets go of the core last.
-class VividPlayerCore: VividPlayerCoreBase {
+///
+/// Restates the base's `@unchecked Sendable`. Its own state is main only,
+/// by convention, as the bridge spec's section 5.2 sets out.
+class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
     final var isPipActive = false
     final var hdrEnabled: Bool { true }
     final var matchContentEnabled = true

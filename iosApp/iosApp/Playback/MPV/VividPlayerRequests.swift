@@ -6,8 +6,16 @@ import Foundation
 /// Asynchronous mpv requests waiting for their reply. Each core numbers its
 /// requests from 1, and every completion leaves the table exactly once: with
 /// its reply, a rejected submission or disposal.
+///
+/// `@unchecked Sendable`: `lock` guards every stored property. It stays an
+/// `NSLock`, as when the bridge was written, so this pass changes no locking
+/// in the player.
 final class VividPlayerRequestTable: @unchecked Sendable {
-    enum Request {
+    /// `@unchecked Sendable`: a completion is made on the caller's thread,
+    /// leaves the table exactly once and runs only on main (or inline when
+    /// the caller is on main). It isn't `@Sendable`, because the adapter's
+    /// completions use main-actor state.
+    enum Request: @unchecked Sendable {
         case set((Result<Void, Error>) -> Void)
         case get((Result<String?, Error>) -> Void)
         case command((Result<Int64?, Error>) -> Void)
@@ -51,6 +59,10 @@ final class VividPlayerRequestTable: @unchecked Sendable {
 /// The pause state the viewer sees. It follows Vivid's own `pause` requests
 /// straight away and falls back to what mpv confirms, so iOS scene activation
 /// knows whether a paused frame needs redrawing.
+///
+/// `@unchecked Sendable`: `lock` guards every stored property. It stays an
+/// `NSLock`, as when the bridge was written, so this pass changes no locking
+/// in the player.
 final class VividPlayerPauseTracker: @unchecked Sendable {
     private let lock = NSLock()
     private var displayed = true

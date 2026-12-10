@@ -29,7 +29,7 @@ private final class CoreRecorder: VividPlayerCoreDelegate {
 
 /// A core whose mpv context is replaced, so the surface, lifecycle and
 /// request paths run without libmpv. It records the bridge's own writes.
-private final class StubCore: VividPlayerCore {
+private final class StubCore: VividPlayerCore, @unchecked Sendable {
     var startsContext = true
     var startedWids: [Int64] = []
     var layerWasMountedAtStart = false

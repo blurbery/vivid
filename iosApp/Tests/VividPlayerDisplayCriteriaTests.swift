@@ -30,7 +30,7 @@ private final class CriteriaRecorder: VividPlayerCoreDelegate {
 
 /// A core whose synchronous mpv reads and platform display write are replaced,
 /// so the holds, the early snapshot and the cached apply run without libmpv.
-private final class FakeDisplayCore: VividPlayerCoreBase {
+private final class FakeDisplayCore: VividPlayerCoreBase, @unchecked Sendable {
     var early = true
     var doubles: [String: Double] = [:]
     var flags: [String: Bool] = [:]
@@ -1030,7 +1030,7 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
 }
 
 /// A real core with only its mpv context replaced.
-private final class ContextFreeCore: VividPlayerCore {
+private final class ContextFreeCore: VividPlayerCore, @unchecked Sendable {
     var startsContext = true
     override func startContext(wid: Int64) -> Bool { startsContext }
 }
