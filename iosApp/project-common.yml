@@ -15,6 +15,12 @@ settings:
       ENABLE_TESTABILITY: "YES"
   base:
     SWIFT_VERSION: "5"
+    # Complete concurrency checking in Swift 5 mode: most data-race problems
+    # are warnings, not errors, and Swift 5 mode adds no runtime isolation
+    # checks.
+    # Issue #66 clears the warnings one area at a time before any move to
+    # Swift 6.
+    SWIFT_STRICT_CONCURRENCY: complete
     ENABLE_USER_SCRIPT_SANDBOXING: false
     # DEVELOPMENT_TEAM is intentionally omitted — set via the DEVELOPMENT_TEAM env var locally
     # or injected by the CI pipeline.
