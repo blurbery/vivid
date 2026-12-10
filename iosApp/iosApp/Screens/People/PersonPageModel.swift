@@ -69,10 +69,13 @@ final class PersonPageModel {
     private static let pollLimit: Duration = .seconds(120)
     private static let unchangedPollsBeforeGivingUp = 5
 
+    // The defaults are `@Sendable` because complete concurrency checking
+    // rejects a non-Sendable default that calls another actor from a
+    // main-actor initialiser. They stay nonisolated, as they were before.
     init(
         personId: Int,
-        fetchPerson: @escaping PersonFetch = { try await VividAPI.shared.person(id: $0) },
-        fetchCatalog: @escaping CatalogFetch = { id, type, offset, limit, snapshot in
+        fetchPerson: @escaping PersonFetch = { @Sendable in try await VividAPI.shared.person(id: $0) },
+        fetchCatalog: @escaping CatalogFetch = { @Sendable id, type, offset, limit, snapshot in
             try await VividAPI.shared.personCatalogItems(
                 personId: id, type: type, offset: offset, limit: limit, snapshot: snapshot
             )

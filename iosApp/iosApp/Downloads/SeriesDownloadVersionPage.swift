@@ -72,7 +72,9 @@ struct SeriesDownloadVersionPage: View {
     let isChecking: Bool
     let isEmbyConversion: Bool
     @Binding var version: DownloadVersionPreference?
-    var onAppear: () async -> Void = {}
+    // `@MainActor` keeps the empty default on the main actor, where it ran
+    // before complete concurrency checking made it nonisolated.
+    var onAppear: () async -> Void = { @MainActor in }
 
     @Environment(\.dismiss) private var dismiss
 

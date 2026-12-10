@@ -63,7 +63,10 @@ struct SectionRow: View {
             section: section,
             onSelect: select,
             onPlay: play,
-            onSetWatched: setWatched,
+            // `@concurrent`, not the bare method: complete concurrency
+            // checking would otherwise start the call on the main actor
+            // instead of hopping through the concurrent pool as before.
+            onSetWatched: { @concurrent in await setWatched($0, $1) },
             onRemove: section.isContinueWatchingSection ? onRemoveFromContinueWatching : nil,
             onSeeAll: nil,
             onItemFocus: onItemFocus,

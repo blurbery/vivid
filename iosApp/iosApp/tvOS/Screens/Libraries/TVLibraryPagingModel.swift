@@ -33,10 +33,13 @@ final class TVLibraryGridViewModel {
 
     private static let pageSize = 70
 
+    // The default is `@Sendable` because complete concurrency checking
+    // rejects a non-Sendable default that calls another actor from a
+    // main-actor initialiser. It stays nonisolated, as it was before.
     init(
         libraryId: Int,
         libraryType: String,
-        requestCatalog: @escaping ([String: String]) async throws -> CatalogResponse = { query in
+        requestCatalog: @escaping ([String: String]) async throws -> CatalogResponse = { @Sendable query in
             try await VividAPI.shared.get("/api/v1/catalog", query: query)
         }
     ) {

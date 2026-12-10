@@ -120,6 +120,11 @@ struct HomeView: View {
         Task { await model.dismissContinueWatchingItem(item) }
     }
 
+    // Rows get this, and `pullToRefresh` gets `performRefresh`, through a
+    // `@concurrent` closure rather than the bare method. Under complete
+    // concurrency checking a bare reference would start on the main actor
+    // instead of making the same hop through the concurrent pool as before.
+    // The methods themselves still run on the main actor either way.
     private func setWatched(_ item: SectionItem, _ played: Bool) async -> Bool {
         await model.setWatched(item, played: played)
     }
@@ -145,7 +150,7 @@ struct HomeView: View {
             onTopMenuFocusRequest: onTopMenuFocusRequest,
             onItemTap: openItem,
             onRemoveFromContinueWatching: removeFromContinueWatching,
-            onSetWatched: setWatched,
+            onSetWatched: { @concurrent in await setWatched($0, $1) },
             showsCollections: true,
             onSpotlightTap: { destinationContentId, item, zoomSourceID in
                 router.navigate(to: .itemDetail(
@@ -295,7 +300,7 @@ struct HomeView: View {
                             HomeFeedRow(
                                 section: row,
                                 onRemoveFromContinueWatching: removeFromContinueWatching,
-                                onSetWatched: setWatched
+                                onSetWatched: { @concurrent in await setWatched($0, $1) }
                             )
                             .id("home.row.\(row.id)")
                         }
@@ -326,7 +331,7 @@ struct HomeView: View {
             phase: $scrollPhase,
             request: $refreshRequest,
             isShowingStatus: isShowingRefreshStatus,
-            onRequest: performRefresh
+            onRequest: { @concurrent in await performRefresh() }
         )
     }
 

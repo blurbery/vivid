@@ -124,6 +124,8 @@ Prefer existing CI for full builds and use local device checks when native behav
 ## Coding Style & Naming Conventions
 
 Use Swift 5 and SwiftUI naming conventions.
+The app builds in Swift 5 language mode with complete concurrency checking (`SWIFT_STRICT_CONCURRENCY: complete` in `iosApp/project-common.yml`), so most data-race problems show as warnings.
+New code should not add concurrency warnings; [issue #66](https://github.com/blurbery/vivid/issues/66) is clearing the existing ones one area at a time.
 Types use `PascalCase`; functions and properties use `camelCase`.
 Keep platform-specific code under the existing `iOS` or `tvOS` folders and update the relevant platform spec or `project-common.yml` instead of hand-editing generated `.xcodeproj` files.
 Do not change bundle IDs, keychain groups, signing or API identifiers as part of documentation or branding edits.

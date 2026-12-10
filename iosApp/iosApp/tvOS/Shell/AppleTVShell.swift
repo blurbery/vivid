@@ -273,7 +273,9 @@ struct TVMainTabView: View {
             onSearch: openSearch,
             onProfile: openSettings,
             onContentHandOff: handOffToContent,
-            onExit: selectedRoot == .home ? nil : returnHomeInBar,
+            // A closure, not the bare method: with complete concurrency
+            // checking the compiler can't type-check a method reference here.
+            onExit: selectedRoot == .home ? nil : { returnHomeInBar() },
             isCovered: !router.path.isEmpty || router.presentedPlayer != nil
         )
     }

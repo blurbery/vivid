@@ -24,14 +24,17 @@ final class HomeViewModel {
     @ObservationIgnored private var fetchGeneration = 0
     @ObservationIgnored private var hasEnteredHome = false
 
+    // The `VividAPI` defaults are `@Sendable` because complete concurrency
+    // checking rejects a non-Sendable default that calls another actor from
+    // a main-actor initialiser. They stay nonisolated, as they were before.
     init(
-        dismissContinueWatching: @escaping (_ contentId: String, _ progressUpdatedAt: String) async throws -> Void = {
+        dismissContinueWatching: @escaping (_ contentId: String, _ progressUpdatedAt: String) async throws -> Void = { @Sendable in
             try await VividAPI.shared.dismissContinueWatchingItem(contentId: $0, progressUpdatedAt: $1)
         },
-        dismissNextUp: @escaping (_ contentId: String, _ seriesId: String) async throws -> Void = {
+        dismissNextUp: @escaping (_ contentId: String, _ seriesId: String) async throws -> Void = { @Sendable in
             try await VividAPI.shared.dismissNextUpItem(contentId: $0, seriesId: $1)
         },
-        setWatched: @escaping (_ contentId: String, _ played: Bool) async throws -> Void = {
+        setWatched: @escaping (_ contentId: String, _ played: Bool) async throws -> Void = { @Sendable in
             try await VividAPI.shared.setWatched(contentId: $0, played: $1)
         },
         fetchHomeSections: @escaping () async throws -> SectionsResponse = {
