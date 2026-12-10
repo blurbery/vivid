@@ -6,8 +6,14 @@ VividMPVPlayer is split across Playback/MPV/VividMPVPlayer*.swift. Swift's
 adapter was split, and the compiler no longer stops other app code from
 writing them. This check puts that rule back: it fails if any Swift file
 outside VividMPVPlayer*.swift writes one of them through a VividMPVPlayer
-(or VividEngine) reference, mutates it in place, or forms a key path to it.
-Reading them, and their `$` publishers, stays allowed everywhere.
+(or VividEngine) reference. That covers assigning it (`engine.state = x`,
+`+=` and the like), assigning into it (`engine.errorInfo?.message = x`,
+`engine.subtitleCues[0] = x`), calling a mutating method on it
+(`engine.audioTracks.append(x)`), passing it inout (`&engine.duration`), and
+writing it through a key path: one rooted at the player
+(`\VividEngine.state`), `assign(to: \.state, on: ...)`, or a
+`[keyPath:]` assignment on the player. Reading them, and their `$`
+publishers, stays allowed everywhere.
 
 It reads source text, not types, so it looks for writes through the names the
 player goes by: `vividEngine` and `boundEngine` anywhere, `engine` in files
@@ -67,11 +73,21 @@ def violations(text):
     names = receivers(text)
     recv = "|".join(sorted(re.escape(name) for name in names))
     access = rf"\b(?:{recv})[?!]?\.({PROPS})\b"
+    # Members and subscripts after the property, as in `?.message` or `[0]`.
+    chain = r"(?:[?!]?\.\w+|[?!]?\[[^\]]*\])*"
     patterns = [
-        re.compile(access + r"\s*(?:[-+*/]?=)(?!=)"),
-        re.compile(access + rf"[?!]?\.{MUTATING}\("),
-        re.compile(access + r"\[[^\]]*\]\s*=(?!=)"),
+        # Assigning it or into it: `engine.state = x`, `engine.errorInfo?.message = x`.
+        re.compile(access + chain + r"\s*(?:[-+*/]?=)(?!=)"),
+        # A mutating method on it or on a member of it.
+        re.compile(access + chain + rf"[?!]?\.{MUTATING}\("),
+        # Passing it, or a member of it, inout.
+        # Swift's inout `&` sits right against its operand; `&&` and a spaced `&` are operators.
+        re.compile(r"(?<!&)&(?![&\s])" + access),
+        # A key path rooted at the player.
         re.compile(rf"\\{TYPES}\.({PROPS})\b"),
+        # assign(to:on:) with an inferred root, and [keyPath:] writes on the player.
+        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\b"),
+        re.compile(rf"\b(?:{recv})[?!]?\[keyPath:[^\]]*\]\s*(?:[-+*/]?=)(?!=)()"),
     ]
     found = []
     for number, raw in enumerate(text.splitlines(), 1):
@@ -95,6 +111,12 @@ def self_test():
         "engine.subtitleCues[0] = cue": "let engine = try VividEngine()\n",
         "let path = \\VividEngine.isSeeking": "",
         "controller.engine.errorInfo = nil": "// VividPlaybackController\n",
+        "engine.errorInfo?.message = text": "let engine: VividEngine\n",
+        "vividEngine.startupProgress?.checkpoint = 2": "",
+        "engine.subtitleCues[0].text += \"!\"": "let engine: VividEngine\n",
+        "swap(&vividEngine.isSeeking, &flag)": "",
+        "publisher.assign(to: \\.state, on: engine)": "let engine: VividEngine\n",
+        "vividEngine[keyPath: path] = value": "",
     }
     clean = {
         "if engine.state == .idle {}": "let engine: VividEngine\n",
@@ -104,6 +126,11 @@ def self_test():
         "engine.state = .idle": "",  # no player in this file: another engine
         "// engine.state = .idle": "let engine: VividEngine\n",
         "engine.currentAVPlayer = nil": "let engine: VividEngine\n",  # still private(set)
+        "if engine.audioTracks.first?.id == id {}": "let engine: VividEngine\n",
+        "let names = engine.mediaChapters.map(\\.title)": "let engine: VividEngine\n",
+        "let value = vividEngine[keyPath: path]": "",
+        "label.text = engine.errorInfo?.message ?? \"\"": "let engine: VividEngine\n",
+        "if ready && engine.videoRoute == .sampleBuffer {}": "let engine: VividEngine\n",
     }
     failures = []
     for line, header in flagged.items():
