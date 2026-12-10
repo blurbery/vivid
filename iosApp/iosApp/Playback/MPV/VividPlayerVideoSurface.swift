@@ -6,11 +6,19 @@ import UIKit
 
 /// One core's video surface: a black container at the bottom of the adapter's
 /// host view, holding the layer Lucid draws into, plus the cover view the iOS
-/// device shows while video is on an external screen. Main thread only.
+/// device shows while video is on an external screen. Main actor only.
 ///
 /// Lucid sizes its output and subtitles from the layer's bounds and scale, so
 /// those are only ever written with final values and without animation. Only
 /// the container moves between parents; the layer never leaves it.
+///
+/// `@preconcurrency` because `VividPlayerCore` can't be main-actor isolated
+/// (bridge spec 4.2): parts of it run on the event queue, and its `deinit`
+/// disposes on whichever thread lets go of it. Its calls in here stay plain
+/// synchronous calls, with no hop and no runtime check, and Swift 5 mode
+/// reports them as warnings in that file, as it does for UIKit. Clearing
+/// those needs a change to the spec.
+@preconcurrency @MainActor
 final class VividPlayerVideoSurface {
     /// Kept after teardown, so a later display clear can still find the TV.
     private(set) weak var window: UIWindow?

@@ -4,21 +4,30 @@
 import UIKit
 
 /// Shows Lucid's video on an external screen when iOS gives Vivid an
-/// external-display scene. One per process, main thread only. It looks for
+/// external-display scene. One per process, main actor only. It looks for
 /// such a scene only when a core attaches, once per load.
+///
+/// `@preconcurrency` for the same reason as `VividPlayerVideoSurface`: the
+/// core's calls stay plain synchronous calls, reported as warnings in
+/// Swift 5 mode, because the bridge spec keeps the core nonisolated.
+@preconcurrency @MainActor
 final class VividExternalDisplay {
-    nonisolated(unsafe) static let shared = VividExternalDisplay()
+    /// `nonisolated` so `VividPlayerCore`, which isn't main-actor isolated
+    /// (bridge spec 4.2), can reach it. It's a constant reference to a
+    /// main-actor type, so it's safe to share.
+    nonisolated static let shared = VividExternalDisplay()
 
     private weak var activeCore: VividPlayerCore?
     private var scene: UIWindowScene?
     private var window: UIWindow?
     private var rootController: UIViewController?
 
-    private init() {}
+    private nonisolated init() {}
 
     /// Only the role counts, never the screen: an iPad window dragged to an
-    /// extended display is an application scene.
-    static func isExternalDisplayRole(_ role: UISceneSession.Role) -> Bool {
+    /// extended display is an application scene. Pure, so callable from any
+    /// isolation (bridge spec 9.1).
+    nonisolated static func isExternalDisplayRole(_ role: UISceneSession.Role) -> Bool {
         role.rawValue == "UIWindowSceneSessionRoleExternalDisplay"
             || role.rawValue == "UIWindowSceneSessionRoleExternalDisplayNonInteractive"
     }
