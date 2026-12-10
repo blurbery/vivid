@@ -8,7 +8,7 @@ import MetricKit
 ///
 /// The system delivers payloads roughly once a day, and straight away in
 /// Xcode with Debug → Simulate MetricKit Payloads on a device.
-final class MetricKitReportSubscriber: NSObject, MXMetricManagerSubscriber {
+final class MetricKitReportSubscriber: NSObject, MXMetricManagerSubscriber, Sendable {
     /// MetricKit holds subscribers weakly.
     private static let shared = MetricKitReportSubscriber()
     private static let queue = DispatchQueue(label: "com.blurbery.vivid.health.metrickit", qos: .utility)
@@ -23,6 +23,9 @@ final class MetricKitReportSubscriber: NSObject, MXMetricManagerSubscriber {
     }
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        // MetricKit's payload classes are immutable but not marked
+        // `Sendable`. They're handed to `queue` unchanged and only read there.
+        nonisolated(unsafe) let payloads = payloads
         Self.queue.async { self.ingest(payloads) }
     }
 

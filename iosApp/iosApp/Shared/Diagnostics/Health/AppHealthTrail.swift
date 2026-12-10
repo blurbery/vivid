@@ -8,6 +8,12 @@ enum AppHealthTrail {
     static let queue = DispatchQueue(label: "com.blurbery.vivid.health.trail", qos: .utility)
 
     /// Turned on once by the health monitor at launch, never under tests.
+    /// Gates both this trail and app-error reports (see `DiagTrace`).
+    ///
+    /// `nonisolated(unsafe)`: written once, from `VividApp.init` on the main
+    /// thread, and only read after that, on every line kept for reports.
+    /// That launch order is what keeps it race-free; anything that logs from
+    /// another thread before `AppHealthMonitor.install()` would race it.
     nonisolated(unsafe) static var isEnabled = false
 
     static let capacity = 60
@@ -15,7 +21,7 @@ enum AppHealthTrail {
     static let messageLimit = 300
     static let saveDelay: TimeInterval = 3
 
-    // Touched only on `queue`.
+    // Touched only on `queue`, which the compiler can't check.
     nonisolated(unsafe) private static var lines: [String] = []
     nonisolated(unsafe) private static var saveScheduled = false
 
@@ -33,7 +39,7 @@ enum AppHealthTrail {
         let message = String(message.prefix(messageLimit))
         var attrs = attrs
         attrs.removeValue(forKey: "session_id")
-        queue.async {
+        queue.async { [attrs] in
             guard let rendered = DiagLog.renderedLine(
                 level: level, category: category, tag: tag, message: message, attrs: attrs,
                 timestamp: timestamp, captureSessionID: "-"),

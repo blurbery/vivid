@@ -33,7 +33,10 @@ enum AppHealthMonitor {
     /// started the next one. Nil only if the system refuses the suite, which
     /// leaves exit detection off rather than falling back to the standard
     /// store.
-    static let store = UserDefaults(suiteName: "com.blurbery.vivid.health")
+    ///
+    /// `nonisolated(unsafe)` only because the SDK doesn't mark `UserDefaults`
+    /// `Sendable`. It's documented as thread-safe, and this is a constant.
+    nonisolated(unsafe) static let store = UserDefaults(suiteName: "com.blurbery.vivid.health")
 
     /// A run of hangs is one problem; cap how many one session can record.
     private static let maxWatchdogReportsPerSession = 10

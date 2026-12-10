@@ -4,6 +4,9 @@ import Foundation
 /// counts: it never cancels, reprioritises or holds on to image work. Flight
 /// and waiter ids stay in memory, and the output is aggregate counts and
 /// durations only.
+///
+/// `@unchecked Sendable`: its counters and timings are guarded by `lock`,
+/// which several fields share.
 final class VividImageDiagnostics: @unchecked Sendable {
     static let shared = VividImageDiagnostics()
 
@@ -186,7 +189,7 @@ final class VividImageDiagnostics: @unchecked Sendable {
 
 /// Splits URLSession's transport timings into queueing and connection setup
 /// versus the response. Records no URLs, headers or account data.
-final class VividImageMetricsDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class VividImageMetricsDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     static let shared = VividImageMetricsDelegate()
 
     func urlSession(
