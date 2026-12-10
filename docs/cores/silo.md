@@ -106,6 +106,18 @@ During an AirPlay hand-off there is no replan: the receiver's stream is restarte
 While the catalogue is listed, the Info panel's audio badge and Apple TV's Audio details describe the ticked catalogue track, which is the source track rather than the stream Silo converted it to; Stats shows what the engine plays.
 This is covered by unit tests, was read against Silo's server source and was checked in the iPad simulator against a live Silo server; it has not been checked on a physical device or Apple TV hardware.
 
+A `server_remux_progressive` stream is piped with no byte ranges, so its URL always starts at the plan's origin: where playback started, or the last seek or skip that re-anchored it.
+The plan says so with `can_seek_anywhere` false, and Lucid can't seek forward from that origin.
+So when such a stream ends early or drops its connection, Vivid doesn't reopen the same URL, which would rewind playback by everything played since the origin.
+It asks Silo to re-anchor the same route at the playback position instead (`seek_reanchor`), within the same limits as a reopen, and restores a second subtitle once a new plan commits, as a reopen does.
+A re-anchor that can't start, such as during an AirPlay hand-off, falls back to the reopen.
+If Silo refuses the re-anchor or answers with another route, Vivid sends the failure replan a failed reopen sends, so the route ladder still applies.
+When Silo refuses that one too the item ends on the original failure; a plan the engine turns down ends on its own error, as with any replan.
+An expired token keeps the reopen, which checks that the token really changed and stops at Retry when it didn't, so on a remux that recovery can still resume at the origin.
+A server that doesn't offer re-anchoring (`seek_reanchor_v1`) keeps the reopen too.
+A plan whose timeline can seek to the position, such as the original file, keeps the same-route reopen, and so do Silo's HLS streams, whose segments the engine can reach one by one.
+This is covered by unit tests; the re-anchor after a real dropped remux hasn't been checked against a live server or on Apple TV hardware.
+
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
 Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.

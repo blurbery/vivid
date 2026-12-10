@@ -7,7 +7,9 @@ import OSLog
 ///
 /// 1. **Reopen the same route.** Load the committed Silo plan again at the
 ///    current position with fresh request headers. This covers an expired
-///    bearer, a dropped connection and a stream that stopped early.
+///    bearer, a dropped connection and a stream that stopped early. A source
+///    that can't seek back to the position (Silo's progressive remux) is
+///    re-anchored there instead, since reopening it starts at its origin.
 /// 2. **Replan.** Ask Silo for a different route
 ///    (`attemptProtocolV3Replan`). Track, quality, output route and seek
 ///    re-anchor changes travel the same way. A reopen that doesn't recover
@@ -201,6 +203,10 @@ extension PlayerViewModel {
     /// - Otherwise: an expired bearer. Limited by
     ///   `authenticationRecoveryBudget`, and only reloads when the refresh
     ///   changed the Authorization header.
+    ///
+    /// An early end or a dropped connection on a source a reopen would
+    /// restart earlier than the playback position (Silo's progressive
+    /// remux) is re-anchored there by Silo instead, within the same limits.
     @discardableResult
     func beginProtocolV3SameRouteReload(
         fallbackClassification: String,
@@ -239,6 +245,19 @@ extension PlayerViewModel {
         if attempt.renewsCredential, !authenticationRecoveryBudget.begin(generation: attempt.episode) {
             progressTask?.cancel()
             finalizeTerminalPlaybackError(fallbackMessage)
+            return true
+        }
+        // An early end or a dropped connection on a source that a reopen
+        // would restart at its origin is re-anchored instead. The limit above
+        // still applies, so a stream that keeps failing can't loop. An
+        // expired bearer keeps the reopen, which checks that the credential
+        // really changed, and so does a server that can't re-anchor.
+        if !attempt.renewsCredential,
+           !Self.sameRouteReopenResumesInPlace(
+               opened.timeline, at: attempt.startPosition, serverHLS: opened.options.nativeRemoteHLS
+           ),
+           prepared.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature),
+           reanchorInsteadOfReopening(attempt, classification: fallbackClassification, message: fallbackMessage) {
             return true
         }
 
@@ -300,6 +319,61 @@ extension PlayerViewModel {
                 )
             }
         }
+        return true
+    }
+
+    /// Whether reopening the loaded source lands where playback was.
+    ///
+    /// Only a source that can seek there locally does. Silo's progressive
+    /// remux can't: it's a piped stream with no byte ranges, so its URL
+    /// starts again at the plan's origin (where playback started, or the
+    /// last seek or skip) and the engine can't move forward from there.
+    /// Reopening it rewinds by everything played since the origin.
+    ///
+    /// A server HLS stream keeps the reopen whatever its timeline says: its
+    /// segments are addressed one by one, so the engine reaches any position
+    /// the playlist holds, as it always has.
+    static func sameRouteReopenResumesInPlace(
+        _ timeline: PlaybackTimelineMapper,
+        at position: Double,
+        serverHLS: Bool
+    ) -> Bool {
+        if serverHLS { return true }
+        if case .local = timeline.seekDisposition(forSourceTime: position) { return true }
+        return false
+    }
+
+    /// Asks Silo to start the same route again at the playback position,
+    /// for a source that a reopen would restart at its origin.
+    ///
+    /// It ends the way a reopen does. A re-anchor Silo refuses, or answers
+    /// with another route, takes the failure replan a failed reopen takes
+    /// (`fallBackFromSameRouteReload`), so the route ladder still has its
+    /// say. A second subtitle comes back once a plan from either commits, as
+    /// it does after a reopen. `message` is the failure being recovered, so
+    /// a replan Silo refuses ends the item on it; a plan the engine turns
+    /// down ends on its own error, as with any replan.
+    private func reanchorInsteadOfReopening(_ attempt: SameRouteReload, classification: String, message: String) -> Bool {
+        let position = attempt.startPosition
+        let routeCannotHelp = classification == "authentication"
+            || classification == PlaybackErrorKind.audioSessionUnavailable.rawValue
+        guard attemptProtocolV3Replan(
+            position: position,
+            classification: "seek_reanchor",
+            message: message,
+            operation: PlaybackProtocolV3.ReplanOperation.seekReanchor,
+            onCommitted: { [weak self] in
+                guard let self else { return }
+                self.applySecondarySubtitleTrackSelection(self.selectedSecondarySubtitleId)
+            },
+            failureFallback: routeCannotHelp ? nil : (classification, message)
+        ) else { return false }
+        Self.logger.warning(
+            "Stream recovery position=\(position, privacy: .public) outcome=reanchor reason=source_restarts_at_origin"
+        )
+        #if DEBUG
+        testRecorder?.record(.recoveryReanchor(position: position))
+        #endif
         return true
     }
 
@@ -613,7 +687,9 @@ extension PlayerViewModel {
         completesQualitySwitch: Bool = false,
         requeueWhenBusy: Bool = false,
         trackTarget: QueuedProtocolV3TrackTarget? = nil,
-        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil
+        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil,
+        onCommitted: (@MainActor () -> Void)? = nil,
+        failureFallback: (classification: String, message: String)? = nil
     ) -> Bool {
         // A track change has to have a stable server ordinal before it's
         // queued or sent. Using the engine's current selection instead would
@@ -669,6 +745,12 @@ extension PlayerViewModel {
             guard let self, !self.isDisposed else { return }
             let undo = ReplanUndo(of: self)
             var candidate: PreparedPlayback?
+            // Whether Silo answered with a plan. A fallback replaces only a
+            // request that failed, never a plan the engine turned down or one
+            // that has already committed.
+            var answered = false
+            // The next rung of the route ladder. It keeps this replan's
+            // `onCommitted`, so whatever plan finally commits runs it.
             var nextRoute: (position: Double, classification: String, message: String)?
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
@@ -681,7 +763,8 @@ extension PlayerViewModel {
                         self.attemptProtocolV3Replan(
                             position: nextRoute.position,
                             classification: nextRoute.classification,
-                            message: nextRoute.message
+                            message: nextRoute.message,
+                            onCommitted: onCommitted
                         )
                     } else {
                         let canIssue = !self.isDisposed && self.activePreparedProtocolV3 != nil
@@ -707,11 +790,17 @@ extension PlayerViewModel {
                 )
                 guard let replacement = answer else {
                     // Silo refused: that ends the item, if it's still the
-                    // current one.
+                    // current one, unless the caller has a replan to fall
+                    // back on.
                     try self.requireCurrentStreamLoad(generation)
+                    if let failureFallback {
+                        nextRoute = (position, failureFallback.classification, failureFallback.message)
+                        return
+                    }
                     self.finalizeTerminalPlaybackError(message)
                     return
                 }
+                answered = true
                 candidate = replacement
                 try self.requireCurrentStreamLoad(generation)
                 try await self.loadReplanReplacement(
@@ -719,7 +808,10 @@ extension PlayerViewModel {
                     subtitleBeforeReplan: subtitleBeforeReplan,
                     generation: generation,
                     completesQualitySwitch: completesQualitySwitch,
-                    onCommit: { candidate = nil }
+                    onCommit: {
+                        candidate = nil
+                        onCommitted?()
+                    }
                 )
             } catch is CancellationError {
                 // As with a fresh load, an abandoned replacement mustn't leave
@@ -756,6 +848,10 @@ extension PlayerViewModel {
                 Self.logger.error("Protocol V3 replan failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if PlaybackSessionBridge.isPlaybackSessionMissing(error),
                    self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session", observedPosition: position) {
+                    return
+                }
+                if !answered, let failureFallback {
+                    nextRoute = (position, failureFallback.classification, failureFallback.message)
                     return
                 }
                 self.finalizeTerminalPlaybackError(
