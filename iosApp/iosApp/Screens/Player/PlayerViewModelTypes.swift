@@ -208,6 +208,9 @@ final class PlayerTestRecorder {
         /// An early end asked to reopen the same route. Whether the reopen
         /// started shows in what follows it.
         case sameRouteReopenRequest
+        /// A reload that couldn't resume in place asked Silo to re-anchor
+        /// the route at this source position instead.
+        case recoveryReanchor(position: Double)
         /// A replan about to be sent, with the audio ordinal it asks for.
         case serverReplan(classification: String, audioTrackIndex: Int?)
         case terminalError(String)

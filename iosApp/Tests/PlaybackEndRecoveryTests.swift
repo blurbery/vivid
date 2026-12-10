@@ -593,6 +593,75 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         newWork.cancel()
     }
 
+    // MARK: 18. A source that restarts at its origin is re-anchored, not reopened
+
+    /// Silo's progressive remux is a piped stream with no byte ranges:
+    /// reopening it starts again at the plan's origin, and the engine can't
+    /// seek forward from there. Its timeline says so (`can_seek_anywhere`
+    /// false, the origin as its offset), which is what the reload checks.
+    func testOnlyALocallySeekableSourceResumesInPlaceWhenReopened() throws {
+        let remux = try PlaybackTimelineMapper(validating: PlaybackV3Timeline(
+            sourceStartSeconds: 309, streamOriginSeconds: 308.3, playerStartSeconds: 0.7,
+            timelineOffsetSeconds: 308.3, seekWindowStartSeconds: 308.3, seekWindowEndSeconds: nil,
+            canSeekAnywhere: false, seekRestoration: "source_position"
+        ))
+        for position in [309.0, 1_200, 2_005] {
+            XCTAssertFalse(PlayerViewModel.sameRouteReopenResumesInPlace(remux, at: position), "remux at \(position)")
+        }
+        let original = PlaybackTimelineMapper(directStartSeconds: 451)
+        for position in [0.0, 451, 1_200, 2_005] {
+            XCTAssertTrue(PlayerViewModel.sameRouteReopenResumesInPlace(original, at: position), "original at \(position)")
+        }
+    }
+
+    func testEarlyEndOfANonSeekableSourceReanchorsAtThePlaybackPosition() async throws {
+        let fixture = try makeFixture(.silo, reopen: .accepted, position: 1_200, canSeekAnywhere: false, reanchors: true)
+        let model = fixture.model
+
+        deliverEnd(fixture)
+
+        XCTAssertEqual(fixture.recorder.entries.prefix(2), [
+            .sameRouteReopenRequest,
+            .recoveryReanchor(position: 1_200),
+        ])
+        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
+        XCTAssertNotNil(model.protocolV3ReplanTask)
+        await settleRecovery(model)
+
+        let entries = fixture.recorder.entries
+        XCTAssertEqual(entries.filter { $0 == .sameRouteReopenRequest }.count, 1)
+        XCTAssertEqual(seekReanchorReplans(entries), 1)
+        XCTAssertEqual(serverReplans(entries), 1)
+        XCTAssertEqual(postrolls(entries), 0)
+        XCTAssertNil(model.completedPlaybackContentId)
+        XCTAssertFalse(model.hasReachedEndOfFile)
+    }
+
+    func testEarlyEndOfANonSeekableSourceWithoutReanchorTakesAFailureReplan() async throws {
+        let fixture = try makeFixture(.silo, reopen: .accepted, position: 1_200, canSeekAnywhere: false)
+        let model = fixture.model
+
+        deliverEnd(fixture)
+        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
+        await settleRecovery(model)
+
+        let entries = fixture.recorder.entries
+        XCTAssertFalse(entries.contains(.recoveryReanchor(position: 1_200)))
+        XCTAssertEqual(serverReplans(entries), 1)
+        XCTAssertEqual(seekReanchorReplans(entries), 0)
+    }
+
+    func testEarlyEndOfASeekableSourceStillReopensTheSameRoute() async throws {
+        let fixture = try makeFixture(.silo, reopen: .accepted, position: 1_200, reanchors: true)
+        let model = fixture.model
+
+        deliverEnd(fixture)
+
+        XCTAssertTrue(sameRouteReopenStarted(model))
+        await settleRecovery(model)
+        XCTAssertEqual(fixture.recorder.entries, [.sameRouteReopenRequest])
+    }
+
     // MARK: - Fixture
 
     private func makeFixture(
@@ -601,7 +670,9 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         committed: Bool = true,
         position: Double = 1_200,
         duration: Double = 3_600,
-        offline: Bool = false
+        offline: Bool = false,
+        canSeekAnywhere: Bool = true,
+        reanchors: Bool = false
     ) throws -> Fixture {
         let settings = PlayerSettings.shared
         let savedAutoPlay = settings.autoPlayNextEpisode
@@ -628,9 +699,11 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         let spec: VividLoadSpec
         switch provider {
         case .silo:
-            let plan = PlaybackEndFixtures.plan(sessionId: sessionId, durationSeconds: itemDuration)
+            let plan = PlaybackEndFixtures.plan(sessionId: sessionId, durationSeconds: itemDuration,
+                                                canSeekAnywhere: canSeekAnywhere)
             var features = [PlaybackProtocolV3.planFeature]
             if reopen != .unavailable { features.append(PlaybackProtocolV3.headerAuthenticatedMediaFeature) }
+            if reanchors { features.append(PlaybackProtocolV3.seekReanchorFeature) }
             model.activePreparedProtocolV3 = PreparedPlaybackV3(
                 playbackAttemptId: "apple:fixture-attempt",
                 planAttemptId: "apple-plan:fixture-attempt",
@@ -641,7 +714,7 @@ final class PlaybackEndRecoveryTests: XCTestCase {
                 serverFeatures: features,
                 plan: plan
             )
-            spec = try siloSpec()
+            spec = try siloSpec(canSeekAnywhere: canSeekAnywhere)
         case .other where offline:
             spec = try VividLoadSpec(
                 offlineURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("fixture-episode.mp4"),
@@ -690,9 +763,10 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         return Fixture(model: model, recorder: recorder, epoch: epoch)
     }
 
-    private func siloSpec() throws -> VividLoadSpec {
+    private func siloSpec(canSeekAnywhere: Bool = true) throws -> VividLoadSpec {
         try VividLoadSpec(
-            validating: PlaybackEndFixtures.plan(sessionId: sessionId, durationSeconds: itemDuration),
+            validating: PlaybackEndFixtures.plan(sessionId: sessionId, durationSeconds: itemDuration,
+                                                 canSeekAnywhere: canSeekAnywhere),
             sessionID: sessionId,
             matchContentEnabled: false,
             sourceURLOverride: URL(string: "https://media.example.invalid/stream/\(sessionId)"),
@@ -798,6 +872,13 @@ final class PlaybackEndRecoveryTests: XCTestCase {
     private func postrolls(_ entries: [PlayerTestRecorder.Entry]) -> Int {
         entries.filter { entry in
             guard case .postroll = entry else { return false }
+            return true
+        }.count
+    }
+
+    private func seekReanchorReplans(_ entries: [PlayerTestRecorder.Entry]) -> Int {
+        entries.filter { entry in
+            guard case .serverReplan("seek_reanchor", _) = entry else { return false }
             return true
         }.count
     }

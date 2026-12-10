@@ -7,7 +7,9 @@ import OSLog
 ///
 /// 1. **Reopen the same route.** Load the committed Silo plan again at the
 ///    current position with fresh request headers. This covers an expired
-///    bearer, a dropped connection and a stream that stopped early.
+///    bearer, a dropped connection and a stream that stopped early. A source
+///    that can't seek back to the position (Silo's progressive remux) is
+///    re-anchored there instead, since reopening it starts at its origin.
 /// 2. **Replan.** Ask Silo for a different route
 ///    (`attemptProtocolV3Replan`). Track, quality, output route and seek
 ///    re-anchor changes travel the same way. A reopen that doesn't recover
@@ -201,6 +203,10 @@ extension PlayerViewModel {
     /// - Otherwise: an expired bearer. Limited by
     ///   `authenticationRecoveryBudget`, and only reloads when the refresh
     ///   changed the Authorization header.
+    ///
+    /// A source a reopen would restart earlier than the playback position
+    /// (Silo's progressive remux) is re-anchored there by Silo instead,
+    /// within the same limits.
     @discardableResult
     func beginProtocolV3SameRouteReload(
         fallbackClassification: String,
@@ -240,6 +246,11 @@ extension PlayerViewModel {
             progressTask?.cancel()
             finalizeTerminalPlaybackError(fallbackMessage)
             return true
+        }
+        // Every limit above still applies to a re-anchor, so a source that
+        // keeps failing can't loop through them.
+        if !Self.sameRouteReopenResumesInPlace(opened.timeline, at: attempt.startPosition) {
+            return reanchorInsteadOfReopening(attempt)
         }
 
         progressTask?.cancel()
@@ -301,6 +312,40 @@ extension PlayerViewModel {
             }
         }
         return true
+    }
+
+    /// Whether reopening the loaded source lands where playback was.
+    ///
+    /// Only a source that can seek there locally does. Silo's progressive
+    /// remux can't: it's a piped stream with no byte ranges, so its URL
+    /// starts again at the plan's origin (where playback started, or the
+    /// last seek or skip) and the engine can't move forward from there.
+    /// Reopening it rewinds by everything played since the origin.
+    static func sameRouteReopenResumesInPlace(_ timeline: PlaybackTimelineMapper, at position: Double) -> Bool {
+        if case .local = timeline.seekDisposition(forSourceTime: position) { return true }
+        return false
+    }
+
+    /// Asks Silo to start the same route again at the playback position,
+    /// for a source that a reopen would restart at its origin. The reload's
+    /// own limit has already been taken, so a stream that keeps ending early
+    /// doesn't loop. False when the server can't re-anchor: the caller then
+    /// takes its next option, a replan from the same position.
+    private func reanchorInsteadOfReopening(_ attempt: SameRouteReload) -> Bool {
+        guard attempt.prepared.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature) else { return false }
+        let position = attempt.startPosition
+        Self.logger.warning(
+            "Stream recovery position=\(position, privacy: .public) outcome=reanchor reason=source_restarts_at_origin"
+        )
+        #if DEBUG
+        testRecorder?.record(.recoveryReanchor(position: position))
+        #endif
+        return attemptProtocolV3Replan(
+            position: position,
+            classification: "seek_reanchor",
+            message: "Reanchor the stream at the playback position after the source stopped.",
+            operation: PlaybackProtocolV3.ReplanOperation.seekReanchor
+        )
     }
 
     /// Everything a same-route reload needs, fixed when it starts.
