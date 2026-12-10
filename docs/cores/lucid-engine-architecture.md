@@ -540,7 +540,7 @@ The build then uses those resolved packages from the same derived data path.
   </tbody>
 </table>
 
-The [player code checks workflow](../../.github/workflows/player-code-checks.yml) runs `check-no-previous-player-code.py` and `check-engine-package-pin.py` again on every pull request and every push to `main`, on `ubuntu-latest`, whatever the change, because the player regression workflow only builds for the paths above.
+The [player code checks workflow](../../.github/workflows/player-code-checks.yml) runs `check-no-previous-player-code.py` and `check-engine-package-pin.py` again, along with `check-silo-direct.sh` and `check-mpv-player-state.py`, on every pull request and every push to `main`, on `ubuntu-latest`, whatever the change, because the player regression workflow only builds for the paths above.
 
 ### Engine host tests and checks
 
