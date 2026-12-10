@@ -191,7 +191,8 @@ Pull requests that change those files run the complete iOS suite as a normal Deb
 Pull requests that can't be compared with their base commit run the iOS suite, the tvOS suite and the device builds.
 After a merge to main that changes those files, player regression runs the complete iOS suite only as a build compiled with the Release optimiser (`-O`, whole-module), with no Debug or tvOS suite, because some faults only appear in optimised TestFlight and App Store builds.
 Manual runs can add the optimised build with the `optimised` input.
-Each suite step allows 20 minutes, which includes the simulator installing and launching the tests (several minutes on a fresh runner), and each test is limited to 60 seconds, so a hung test still fails quickly; the iOS and Apple TV jobs allow 50 minutes in all.
+Each suite step allows 20 minutes, which includes the simulator installing and launching the tests (several minutes on a fresh runner), and each test is limited to 60 seconds, so a hung test still fails quickly.
+The iOS job allows 65 minutes in all, because its optimised build alone takes 24 to 40 minutes, and the Apple TV job allows 50.
 Each iOS test run also checks the adapter's track ID translation and teardown (`scripts/tests/mpv-track-tests.py`); the tvOS job does not run that check.
 Each iOS job, except a `baseline_ref` comparison run, also checks that both apps pin the Lucid Engine package (`scripts/ci/check-engine-package-pin.py`) and that no tracked file names the previous third-party player code or engine package (`scripts/ci/check-no-previous-player-code.py`).
 Player regression's iOS test runs also run `scripts/ci/check-introdb-client.sh`, `scripts/ci/check-mdblist-sync.sh` and `scripts/ci/check-simkl-sync.sh` (a simulated Simkl and media server that the real Simkl client and sync store sign in to and sync with), and Claude Code Review runs `scripts/ci/claude-review.py`.

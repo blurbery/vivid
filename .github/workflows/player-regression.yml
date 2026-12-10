@@ -230,7 +230,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: macos-15
-    timeout-minutes: 50
+    # The optimised entry's whole-module -O build alone takes 24 to 40
+    # minutes, so the job needs more than the 50 minutes the Apple TV job has.
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
