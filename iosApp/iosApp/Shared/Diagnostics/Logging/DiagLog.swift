@@ -1,4 +1,5 @@
 import Foundation
+import os
 import OSLog
 
 /// Turns a log call into one redacted JSON line, for the debug build's local
@@ -10,15 +11,14 @@ enum DiagLog {
     // MARK: - Sensitive hosts
 
     private static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
-    private static let hostLock = NSLock()
-    nonisolated(unsafe) private static var sensitiveHosts: [String] = []
+    private static let sensitiveHosts = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     /// Replaces this host with its salted token wherever it appears in later
     /// lines, even outside a URL.
     static func registerSensitiveHost(_ host: String) {
         let normalised = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalised.isEmpty, !loopbackHosts.contains(normalised) else { return }
-        hostLock.withLock {
+        sensitiveHosts.withLock { sensitiveHosts in
             guard !sensitiveHosts.contains(normalised) else { return }
             sensitiveHosts.append(normalised)
             sensitiveHosts.sort { $0.count > $1.count }
@@ -26,7 +26,7 @@ enum DiagLog {
     }
 
     static func resetSensitiveHostsForTesting() {
-        hostLock.withLock { sensitiveHosts.removeAll() }
+        sensitiveHosts.withLock { $0.removeAll() }
     }
 
     /// Random bytes made once per launch and kept only in memory. Mixing them
@@ -129,7 +129,7 @@ enum DiagLog {
 
     /// One pass from left to right. Replacements are never scanned again.
     private static func replaceSensitiveHosts(in text: String) -> String {
-        let hosts = hostLock.withLock { sensitiveHosts }
+        let hosts = sensitiveHosts.withLock { $0 }
         guard !hosts.isEmpty else { return text }
         let characters = Array(text)
         let lowered = characters.map { $0.lowercased() }

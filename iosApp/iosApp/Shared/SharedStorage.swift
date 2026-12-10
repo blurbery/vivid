@@ -124,6 +124,9 @@ enum SharedKeychainPolicy {
 
 /// Reads prefer the App Group and fall back to the standard defaults; writes
 /// go to both.
+///
+/// `@unchecked Sendable` only because the SDK doesn't mark `UserDefaults`
+/// `Sendable`. It's documented as thread-safe, and both stores are constants.
 struct SharedDefaults: @unchecked Sendable {
     static let shared = SharedDefaults()
 

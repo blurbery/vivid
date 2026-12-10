@@ -3,6 +3,7 @@
 import CoreImage
 import Foundation
 import ImageIO
+import os
 import SwiftUI
 import UIKit
 
@@ -50,10 +51,15 @@ struct VividImageRequest: Hashable, Sendable {
     /// in use, so it still loads and shares a cache entry with links made
     /// now. The app sets it once at launch; Top Shelf compiles this file
     /// without the server list, so it keeps links as they are.
+    ///
+    /// `nonisolated(unsafe)`: written once at launch, before any artwork
+    /// loads, then only read, on every request. Checking it would mean
+    /// taking a lock to build every request.
     nonisolated(unsafe) static var rebasedURL: (URL) -> URL = { $0 }
 
     /// A link as it reads at each of its server's addresses, for removing
-    /// what was cached while any of them was in use. Set with `rebasedURL`.
+    /// what was cached while any of them was in use. Set with `rebasedURL`,
+    /// and `nonisolated(unsafe)` for the same reason.
     nonisolated(unsafe) static var addressVariants: (URL) -> Set<URL> = { [$0] }
 
     init(url: URL, priority: Priority = .normal, cacheScope: String = VividCacheScope.artwork) {
@@ -110,7 +116,7 @@ struct VividImageRequest: Hashable, Sendable {
     }
 }
 
-final class VividImageContainer: @unchecked Sendable {
+final class VividImageContainer: Sendable {
     let image: UIImage
     init(_ image: UIImage) { self.image = image }
 }
@@ -119,6 +125,9 @@ final class VividImageContainer: @unchecked Sendable {
 
 /// Decoded images in memory, and downloaded bytes on disk in one URL cache
 /// per scope.
+///
+/// `@unchecked Sendable`: `NSCache` is thread-safe but not marked
+/// `Sendable`, and its scope caches and generation are guarded by its locks.
 final class VividImageCache: @unchecked Sendable {
     enum Caches { case memory }
 
@@ -215,13 +224,24 @@ final class VividImageCache: @unchecked Sendable {
 /// shared transfer holds one priority, taken from its first request and
 /// raised when a more urgent request joins, so a poster that was being
 /// prefetched is promoted once it's visible. Also forwards diagnostics metrics.
+///
+/// `@unchecked Sendable`: URLSession calls it on its delegate queue while
+/// the data-flight actor raises it; its task and value are guarded by
+/// `lock`.
 final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var task: URLSessionTask?
-    private(set) var value: Float
+    private var storedValue: Float
+
+    /// Read under `lock`, as `raise(to:)` can change it from another thread.
+    var value: Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedValue
+    }
 
     init(_ priority: VividImageRequest.Priority) {
-        value = Self.value(for: priority)
+        storedValue = Self.value(for: priority)
     }
 
     static func value(for priority: VividImageRequest.Priority) -> Float {
@@ -237,8 +257,8 @@ final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked 
         let wanted = Self.value(for: priority)
         lock.lock()
         defer { lock.unlock() }
-        guard wanted > value else { return }
-        value = wanted
+        guard wanted > storedValue else { return }
+        storedValue = wanted
         task?.priority = wanted
     }
 
@@ -246,7 +266,7 @@ final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked 
         lock.lock()
         defer { lock.unlock() }
         self.task = task
-        task.priority = value
+        task.priority = storedValue
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
@@ -263,8 +283,26 @@ final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked 
 
 // MARK: - Pipeline
 
+/// `@unchecked Sendable`: its sessions are guarded by `sessionLock`, and its
+/// session-configuration closure, called from any thread, isn't `Sendable`.
 final class VividImagePipeline: @unchecked Sendable {
-    static var shared = VividImagePipeline()
+    /// The app replaces it once at launch, before any artwork loads, with one
+    /// built from the platform's decoded-image budget (fixed on iOS, set by
+    /// the device's memory on tvOS). Read from any thread, so it's behind a
+    /// lock.
+    static var shared: VividImagePipeline {
+        get { sharedStorage.withLock { $0 } }
+        set {
+            // Hands back the pipeline it replaces, so that one is released
+            // after the lock, not while it's held.
+            _ = sharedStorage.withLock { current in
+                let replaced = current
+                current = newValue
+                return replaced
+            }
+        }
+    }
+    private static let sharedStorage = OSAllocatedUnfairLock(initialState: VividImagePipeline())
 
     private static let maxDownloadBytes = 32 * 1024 * 1024
     private static let maxDecodedEdge = 4096.0
@@ -822,20 +860,15 @@ private actor VividImageFlights {
 
 /// OperationQueue doesn't see Swift task cancellation. This flag lets a
 /// queued decode resume its continuation without doing abandoned work.
-private final class VividImageDecodeCancellation: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
+private final class VividImageDecodeCancellation: Sendable {
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
     func cancel() {
-        lock.lock()
-        defer { lock.unlock() }
-        cancelled = true
+        cancelled.withLock { $0 = true }
     }
 
     func check() throws {
-        lock.lock()
-        defer { lock.unlock() }
-        if cancelled { throw CancellationError() }
+        if cancelled.withLock({ $0 }) { throw CancellationError() }
     }
 }
 
@@ -843,6 +876,9 @@ private final class VividImageDecodeCancellation: @unchecked Sendable {
 
 /// Warms artwork into memory or onto disk, a few requests at a time, in the
 /// order asked. Failures are ignored.
+///
+/// `@unchecked Sendable`: its priority, queue of requests and running tasks
+/// are guarded by `lock`, which they share.
 final class VividImagePrefetcher: @unchecked Sendable {
     enum Destination { case memoryCache, diskCache }
 
@@ -1031,7 +1067,9 @@ struct VividLazyImage<Content: View>: View {
                 }
                 do {
                     let image = try await withTaskCancellationHandler {
-                        try await VividImageRetry.recover {
+                        // Explicitly main-actor isolated, as it was by
+                        // inference, so it can be sent to `recover`.
+                        try await VividImageRetry.recover { @MainActor @Sendable in
                             try await VividImagePipeline.shared.image(for: request)
                         }
                     } onCancel: {

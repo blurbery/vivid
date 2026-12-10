@@ -366,7 +366,7 @@ enum SiloAPICompatibility {
         object[target] = value
     }
 
-    private static let itemAliases: [(matches: (String) -> Bool, key: String)] = [
+    private static let itemAliases: [(matches: @Sendable (String) -> Bool, key: String)] = [
         ({ $0 == "/api/v1/profiles" }, "profiles"),
         ({ $0.hasSuffix("/seasons") }, "seasons"),
         ({ $0.hasSuffix("/episodes") }, "episodes"),

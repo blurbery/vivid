@@ -4,7 +4,11 @@ import Foundation
 /// Pings the main queue from a utility queue and measures how long the main
 /// thread takes to answer. One timer wake-up every half second while the app
 /// is active; stopped in the background.
-final class MainThreadWatchdog {
+///
+/// `@unchecked Sendable` because its mutable state is confined to `queue`,
+/// which the compiler can't check. A lock would add a second way of
+/// serialising the same state.
+final class MainThreadWatchdog: @unchecked Sendable {
     static let interval: DispatchTimeInterval = .milliseconds(500)
     /// Stalls at least this long are recorded as hangs.
     static let hangThresholdMs = 1_000
@@ -16,10 +20,10 @@ final class MainThreadWatchdog {
     static let suspensionGapMs = 2_000
 
     private let queue = DispatchQueue(label: "com.blurbery.vivid.health.watchdog", qos: .utility)
-    private let onStall: (Int) -> Void
+    private let onStall: @Sendable (Int) -> Void
     /// Called when a stall ends: with its duration when it reached the hang
     /// threshold, otherwise `nil` (only after a stall was reported).
-    private let onRecovered: (Int?) -> Void
+    private let onRecovered: @Sendable (Int?) -> Void
 
     // Confined to `queue`.
     private var timer: DispatchSourceTimer?
@@ -31,7 +35,7 @@ final class MainThreadWatchdog {
     private var lastTick: UInt64 = 0
     private var reportedStall = false
 
-    init(onStall: @escaping (Int) -> Void, onRecovered: @escaping (Int?) -> Void) {
+    init(onStall: @escaping @Sendable (Int) -> Void, onRecovered: @escaping @Sendable (Int?) -> Void) {
         self.onStall = onStall
         self.onRecovered = onRecovered
     }
@@ -94,7 +98,7 @@ final class MainThreadWatchdog {
         let expectedGeneration = generation
         DispatchQueue.main.async { [weak self] in
             let answeredAt = DispatchTime.now().uptimeNanoseconds
-            self?.queue.async { self?.acknowledge(generation: expectedGeneration, answeredAt: answeredAt) }
+            self?.queue.async { [weak self] in self?.acknowledge(generation: expectedGeneration, answeredAt: answeredAt) }
         }
     }
 

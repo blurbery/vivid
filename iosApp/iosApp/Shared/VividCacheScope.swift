@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// Names who owns a disposable media cache: a server, its server user and a
 /// profile. A scope is a hash, never a credential.
@@ -74,17 +75,16 @@ enum VividCacheScope {
     /// Artwork asks for the same scope over and over, so the last one is kept.
     /// The defaults are still read on every lookup, so an account change never
     /// needs this cleared.
-    private final class LastKey: @unchecked Sendable {
-        private let lock = NSLock()
-        private var last: (identity: Identity, key: String)?
+    private final class LastKey: Sendable {
+        private let last = OSAllocatedUnfairLock<(identity: Identity, key: String)?>(initialState: nil)
 
         func key(for identity: Identity) -> String {
-            lock.lock()
-            defer { lock.unlock() }
-            if let last, last.identity.matches(identity) { return last.key }
-            let key = identity.hashedKey
-            last = (identity, key)
-            return key
+            last.withLock { last in
+                if let cached = last, cached.identity.matches(identity) { return cached.key }
+                let key = identity.hashedKey
+                last = (identity, key)
+                return key
+            }
         }
     }
 }
