@@ -27,7 +27,8 @@ compiler. It looks for writes through the names the player goes by:
 `vividEngine` and `boundEngine` anywhere, `engine` in files that mention the
 player, and any property, local or parameter typed or created as a
 VividMPVPlayer or VividEngine. It joins a line that starts with `.` onto the
-one before it, and ignores comments and string contents. A write through
+one before it (skipping blank and comment-only lines), and ignores `//` and
+`/* */` comments and string contents, multi-line strings included. A write through
 another name, an alias, a helper that returns the player, or a subscript
 nested more than one level deep can still get past it. Run with --self-test
 to check the matcher.
@@ -121,15 +122,66 @@ def strip_comment(line):
     return "".join(out)
 
 
+def blank_blocks(text):
+    """Blanks `/* ... */` comments (nested ones included) and the body of
+    multi-line `\"\"\"` strings, keeping newlines so line numbers stay right."""
+    out = []
+    index = 0
+    depth = 0
+    in_block_string = False
+    while index < len(text):
+        if in_block_string:
+            if text.startswith('\"\"\"', index):
+                in_block_string = False
+                out.append("   ")  # the delimiters too, so strip_comment sees no quotes
+                index += 3
+            else:
+                out.append("\n" if text[index] == "\n" else " ")
+                index += 1
+        elif depth:
+            if text.startswith("/*", index):
+                depth += 1
+                out.append("  ")
+                index += 2
+            elif text.startswith("*/", index):
+                depth -= 1
+                out.append("  ")
+                index += 2
+            else:
+                out.append("\n" if text[index] == "\n" else " ")
+                index += 1
+        elif text.startswith("//", index):
+            end = text.find("\n", index)
+            end = len(text) if end < 0 else end
+            out.append(text[index:end])  # strip_comment drops it later
+            index = end
+        elif text.startswith("/*", index):
+            depth = 1
+            out.append("  ")
+            index += 2
+        elif text.startswith('\"\"\"', index):
+            in_block_string = True
+            out.append("   ")  # the delimiters too, so strip_comment sees no quotes
+            index += 3
+        else:
+            out.append(text[index])
+            index += 1
+    return "".join(out)
+
+
 def logical_lines(text):
     """Joins a line that starts with `.` or `?.` onto the one before it, so
     `vividEngine` followed by `    .state = x` reads as one expression. Each
     joined line keeps the number of its first physical line."""
     joined = []
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = strip_comment(raw)
+    raws = text.splitlines()
+    for number, blanked in enumerate(blank_blocks(text).splitlines(), 1):
+        raw = raws[number - 1] if number <= len(raws) else blanked
+        line = strip_comment(blanked)
         stripped = line.strip()
-        if stripped.startswith("///") or stripped.startswith("*"):
+        # Blank and comment-only lines are whitespace to Swift: skip them so a
+        # `.member` line still joins the expression above them.
+        if not stripped:
             continue
         if joined and re.match(r"[?!]?\.(?!\.)", stripped):
             start, text_so_far, first_raw = joined[-1]
@@ -206,6 +258,9 @@ def self_test():
         "func reset(player: VividMPVPlayer) { player.state = .idle }": "",
         "let text = \"\\\"//\"; vividEngine.state = .idle": "",
         "vividEngine\n    .state = .idle": "",
+        "vividEngine\n    // Update the state.\n\n    .state = .idle": "",
+        "vividEngine\n    /* note */\n    .isSeeking = true": "",
+        "let note = \"\"\"\n    text\n    \"\"\"; vividEngine.state = .idle": "",
         "engine.subtitleCues[indexes[0]] = cue": "let engine: VividEngine\n",
         "publisher.assign(to: \\.state, on: controller.engine)": "// VividPlaybackController\n",
         "publisher.assign(to: \\.isBuffering, on: self.vividEngine)": "",
@@ -231,6 +286,9 @@ def self_test():
         "if engine.duration >= 5 && engine.state != .idle {}": "let engine: VividEngine\n",
         "func show(player: VividMPVPlayer) { let state = player.state }": "",
         "let phase = vividEngine\n    .playbackPhase": "",
+        "/* vividEngine.state = .idle */": "",
+        "/*\n vividEngine.state = .idle\n */": "",
+        "let note = \"\"\"\n    vividEngine.state = .idle\n    \"\"\"": "",
         "let text = \"// vividEngine.state = .idle\"": "",
         "label.text = engine.errorInfo?.message ?? \"\"": "let engine: VividEngine\n",
         "if ready && engine.videoRoute == .sampleBuffer {}": "let engine: VividEngine\n",
@@ -244,7 +302,7 @@ def self_test():
             failures.append(f"flagged by mistake: {line}")
     if failures:
         sys.exit("self-test failed:\n" + "\n".join(failures))
-    print(f"Self-test passed: {len(flagged)} writes caught, {len(clean)} reads left alone.")
+    print(f"Self-test passed: {len(flagged)} violations caught, {len(clean)} reads left alone.")
 
 
 def main():
