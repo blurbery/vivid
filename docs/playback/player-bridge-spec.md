@@ -157,6 +157,7 @@ No other file, script, plist or workflow names anything the bridge declares.
 | The delegate protocol is class-bound (`AnyObject`), has exactly two requirements with no default implementations, no actor annotation and no `Sendable` requirement. | `VividMPVDelegate` and the test recorder conform; the core holds the delegate weakly. |
 | The video layer type is a subclass of `AVSampleBufferDisplayLayer` with no members of its own. | The adapter wraps it in `SampleBufferPiPSource(layer:engine:)`, which takes an `AVSampleBufferDisplayLayer`, and AVKit builds `AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer:playbackDelegate:)` from it. |
 | The external-display type exists on iOS and exposes the static role test. | `PlaybackSessionRecorder`, inside `#if os(iOS)`. |
+| The video surface and the external-display coordinator are `@preconcurrency @MainActor`. The coordinator's shared instance and its role test (a section 4.3 member) are `nonisolated`. | Only the core calls the surface and the coordinator's instance, on main (section 5.1). The role test stays `nonisolated` because callers use it from any isolation: `PlaybackSessionRecorder` on main and `VividPlayerCoreTests` off main (section 9.1). Without `@preconcurrency`, the nonisolated core's calls would be errors even in Swift 5 mode. With it they stay direct synchronous calls, reported as warnings, with no hop and no runtime isolation check. The one path that can leave main is the core's `deinit`, which disposes on whichever thread releases the core last; if the adapter hasn't already disposed it, that reaches the coordinator's detach (even for a core that was never initialised), the surface's teardown and, on tvOS, the display-criteria clear on that thread, as before. |
 | No global-actor annotation (`@MainActor` or other) on the base, the core, the delegate protocol or any member in section 4.3. | Off-main callers exist: `LucidSubtitleInventory` (detached task), the coalescing tests (background queue) and the bridge's own event queue (`preloadedAudioTrackID`). |
 | The base is `@unchecked Sendable`, and the core and every subclass restate it, as Swift requires. The delegate protocol, request completions and delivered values stay non-`Sendable`. | The event queue, main and off-main callers share one instance. The compiler can't check the locks and thread rules in section 5, so the conformance records that design without proving it. It changes nothing at run time. |
 
@@ -193,7 +194,7 @@ Every signature, label, default, optionality and return type is exact.
 | async get | `func getPropertyAsync(_ name: String, completion: @escaping (Result<String?, Error>) -> Void)` | core | Adapter, main (diagnostic sampling) | Section 6.13. |
 | error check | `func checkError(_ status: CInt, option: String? = nil, file: StaticString = #fileID, line: UInt = #line)` | core | `VividMPVCore.configurePlatformMpvOptions`, main, with and without `option:` | Section 10.2. Never throws, never aborts, no return value. |
 | dispose | `func dispose(preserveDisplayCriteria: Bool = false, completion: (@Sendable () -> Void)? = nil)` | core | Adapter, main, once per core, right after clearing `delegate` | Section 6.17. |
-| role test | `static func isExternalDisplayRole(_ role: UISceneSession.Role) -> Bool` | external-display type (iOS) | `PlaybackSessionRecorder`, main | Section 9.1. |
+| role test | `nonisolated static func isExternalDisplayRole(_ role: UISceneSession.Role) -> Bool` | external-display type (iOS) | `PlaybackSessionRecorder`, main | Section 9.1. |
 
 ### 4.4 Overridable hooks
 
@@ -308,7 +309,8 @@ The implementer chooses the locks, but these properties must hold.
 | Coalescing state: the ordered list of pending coalesced values and the token of the one flush allowed to deliver them | Event queue (and tests' background queue), main | Guarded. Never held while calling the delegate. |
 | Remembered source id | Event queue only | No guard needed: only the event queue reads or writes it, and each delivery captures the value current when the delivery is created. |
 | Wakeup relay's weak core reference | mpv's wakeup thread, caller thread (detach) | Guarded by the relay itself. |
-| View, layer and placement state, `isPipActive`, `matchContentEnabled`, `onEnterBackground`, the initialised mark | Main | Main only by convention. `matchContentEnabled` is also read on the event queue (set once before `initialize`). |
+| View and layer state, and the external-display coordinator's state | Main, except the core's `deinit` (section 4.2) | Held by the video surface and the external-display coordinator, which are main-actor isolated, so the compiler checks their own code. The core's calls into them are main by convention; its `deinit` can reach the surface's teardown and the coordinator's detach on whichever thread releases the core last. |
+| The core's visible flag and lifecycle observer, `isPipActive`, `matchContentEnabled`, `onEnterBackground`, the initialised mark | Main | Main only by convention. `matchContentEnabled` is also read on the event queue (set once before `initialize`). |
 
 ### 5.3 Ordering and deadlock rules
 
@@ -1324,7 +1326,9 @@ Only the role decides, never which screen a scene is on.
 
 ### 9.2 The external-display coordinator (iOS only)
 
-A final class with a single process-wide instance (private initialiser), used only on main, with no locks, no actor annotation, no notifications observed or posted, and no timers.
+A final `@preconcurrency @MainActor` class with a single process-wide instance, used on main by convention, with no locks, no notifications observed or posted, and no timers.
+The one exception is the core's `deinit`, which can reach `detach` on whichever thread releases the core last (section 4.2).
+The shared instance (`nonisolated static let shared`), its private initialiser and the role test are `nonisolated`, so the nonisolated core can reach the instance and any isolation can call the role test (section 4.2).
 
 State: a weak reference to the active core (one at a time), and strong references to the adopted external window scene, the window created on it and that window's root view controller.
 
@@ -2276,6 +2280,8 @@ Where this section differs from an earlier one, this section wins.
 Coordinator decision: the implementation may add internal top-level types prefixed `VividPlayer`, in extra files, to split the bridge into a centre plus outer components (video surface, display criteria, external display, lifecycle observation).
 This overrides the top-level rule in section 3 in that respect only.
 Everything else in that rule still applies: no top-level functions, variables or constants, no extensions on system types, no explicit `@objc(...)` runtime names, and, while the previous bridge was still compiled, no clash with its files.
+The video surface (`VividPlayerVideoSurface`) and the external-display coordinator are `@preconcurrency @MainActor` (sections 4.2, 5.2 and 9.2).
+The core stays nonisolated, so Swift 5 mode reports its synchronous calls into them as warnings; clearing those needs a change to section 4.2.
 
 ### 17.2 Wakeup callback and guard nesting
 

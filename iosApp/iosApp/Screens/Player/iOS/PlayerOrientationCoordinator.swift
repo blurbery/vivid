@@ -108,7 +108,9 @@ struct PlayerRotationState {
 /// Which orientations the iPhone and iPad app allows, during browsing and in
 /// the player. Playback code doesn't know about it: the coordinator only sets
 /// UIKit's orientation masks and, while the full-screen player is up, asks
-/// the scene to turn.
+/// the scene to turn. Main actor only: SwiftUI views, the app delegate and
+/// main-queue callbacks are its only callers.
+@MainActor
 @Observable
 final class PlayerOrientationCoordinator {
     static let shared = PlayerOrientationCoordinator()
@@ -227,13 +229,16 @@ final class PlayerOrientationCoordinator {
 
     private init() {
         let center = NotificationCenter.default
+        // The SDK types these blocks as `@Sendable`, so they aren't main-actor
+        // isolated, but `queue: .main` always runs them on the main thread.
+        // `assumeIsolated` states that without adding a hop.
         appStateObservers.append(
             center.addObserver(
                 forName: UIApplication.didEnterBackgroundNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                self?.endMotionTracking()
+                MainActor.assumeIsolated { self?.endMotionTracking() }
             }
         )
         appStateObservers.append(
@@ -242,7 +247,7 @@ final class PlayerOrientationCoordinator {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                self?.beginMotionTracking()
+                MainActor.assumeIsolated { self?.beginMotionTracking() }
             }
         )
     }
