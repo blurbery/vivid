@@ -266,6 +266,9 @@ final class SimklClientTests: XCTestCase {
 
     private func runAsync(_ operation: @escaping () async throws -> Void) {
         let done = expectation(description: "request finished")
+        // The operation runs in the task while this thread waits for it, so
+        // nothing else uses what it captures until it's finished.
+        nonisolated(unsafe) let operation = operation
         Task {
             do { try await operation() } catch { XCTFail("Unexpected error: \(error)") }
             done.fulfill()
@@ -274,13 +277,15 @@ final class SimklClientTests: XCTestCase {
     }
 }
 
-private final class SimklTestTransport: @unchecked Sendable {
+private final class SimklTestTransport {
     var handler: ((URLRequest) -> (Int, String, [String: String]))!
     var requests: [URLRequest] = []
 }
 
-private final class SimklStubProtocol: URLProtocol, @unchecked Sendable {
-    static var transport: SimklTestTransport!
+private final class SimklStubProtocol: URLProtocol {
+    // Each test sets this before its first request and reads it once its
+    // requests have finished, so URLSession orders every access to it.
+    nonisolated(unsafe) static var transport: SimklTestTransport!
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {

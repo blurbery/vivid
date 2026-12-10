@@ -491,6 +491,7 @@ final class SettingsConformanceTests: XCTestCase {
 
     // MARK: - The cases
 
+    @MainActor
     func testEveryCaseResolvesToItsExpectedEffectiveValues() throws {
         let manifest = try loadManifest()
         let fixture = try loadFixture()

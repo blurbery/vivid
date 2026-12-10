@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -517,35 +518,32 @@ private enum DiscoveryStubs {
 }
 
 /// A clock the discovery tests move by hand.
-private final class FixedClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current = Date(timeIntervalSince1970: 1_000_000)
+private final class FixedClock: Sendable {
+    private let current = Mutex(Date(timeIntervalSince1970: 1_000_000))
 
-    var now: Date { lock.withLock { current } }
+    var now: Date { current.withLock { $0 } }
 
     func advance(_ seconds: TimeInterval) {
-        lock.withLock { current = current.addingTimeInterval(seconds) }
+        current.withLock { $0 = $0.addingTimeInterval(seconds) }
     }
 }
 
 /// Answers every probe with the current status and a body that claims v2, so
 /// only the status decides. Counts the probes it sees.
 private final class CountingDiscoveryStub: URLProtocol {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var currentStatus = 404
-    nonisolated(unsafe) private static var probes = 0
+    private static let state = Mutex((currentStatus: 404, probes: 0))
 
     static var status: Int {
-        get { lock.withLock { currentStatus } }
-        set { lock.withLock { currentStatus = newValue } }
+        get { state.withLock { $0.currentStatus } }
+        set { state.withLock { $0.currentStatus = newValue } }
     }
 
-    static var count: Int { lock.withLock { probes } }
+    static var count: Int { state.withLock { $0.probes } }
 
     static func reset() {
-        lock.withLock {
-            currentStatus = 404
-            probes = 0
+        state.withLock {
+            $0.currentStatus = 404
+            $0.probes = 0
         }
     }
 
@@ -553,9 +551,9 @@ private final class CountingDiscoveryStub: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let status = Self.lock.withLock {
-            Self.probes += 1
-            return Self.currentStatus
+        let status = Self.state.withLock {
+            $0.probes += 1
+            return $0.currentStatus
         }
         DiscoveryStubs.reply(to: request, status: status, from: self)
     }

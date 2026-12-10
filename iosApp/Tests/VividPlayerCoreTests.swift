@@ -2,6 +2,7 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import AVFoundation
 import UIKit
+import Synchronization
 import XCTest
 #if os(tvOS)
 import AVKit
@@ -41,8 +42,12 @@ private final class StubCore: VividPlayerCore, @unchecked Sendable {
         startedWids.append(wid)
         createdLayer = sampleBufferDisplayLayer
         if let layer = sampleBufferDisplayLayer, let host = expectedHost {
-            layerWasMountedAtStart = layer.superlayer?.superlayer === host.layer
-                && host.subviews.first?.layer === layer.superlayer
+            // The core starts its context on the caller's thread. Only tests
+            // that set `expectedHost` reach this, and they all run on main.
+            layerWasMountedAtStart = MainActor.assumeIsolated {
+                layer.superlayer?.superlayer === host.layer
+                    && host.subviews.first?.layer === layer.superlayer
+            }
         }
         return startsContext
     }
@@ -342,12 +347,14 @@ final class VividPlayerCoreTests: XCTestCase {
         let arrived = expectation(description: "completions")
         arrived.expectedFulfillmentCount = 3
         let submitted = DispatchSemaphore(value: 0)
+        // Guarded by `lock`. `finish` runs on whichever thread a completion
+        // arrives on, which is what this test checks.
         let lock = NSLock()
-        var returned = false
-        var order: [String] = []
-        var inline: [Bool] = []
-        var onMain: [Bool] = []
-        func finish(_ name: String) {
+        nonisolated(unsafe) var returned = false
+        nonisolated(unsafe) var order: [String] = []
+        nonisolated(unsafe) var inline: [Bool] = []
+        nonisolated(unsafe) var onMain: [Bool] = []
+        @Sendable func finish(_ name: String) {
             lock.lock()
             order.append(name)
             inline.append(!returned)
@@ -903,9 +910,8 @@ final class VividPlayerCoreTests: XCTestCase {
 }
 
 /// A thread-safe call counter for completions that run off main.
-private final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
-    func increment() { lock.lock(); count += 1; lock.unlock() }
+private final class Counter: Sendable {
+    private let count = Mutex(0)
+    var value: Int { count.withLock { $0 } }
+    func increment() { count.withLock { $0 += 1 } }
 }

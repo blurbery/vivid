@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Synchronization
 import UIKit
 import XCTest
 #if os(tvOS)
@@ -1927,28 +1928,26 @@ private final class Watch: KeyframeStillNetworkWatch {
     }
 }
 
-private final class Count: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
+private final class Count: Sendable {
+    private let count = Mutex(0)
 
-    var value: Int { lock.withLock { count } }
+    var value: Int { count.withLock { $0 } }
 
     func add() {
-        lock.withLock { count += 1 }
+        count.withLock { $0 += 1 }
     }
 }
 
-private final class Shared<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held: Value
+private final class Shared<Value: Sendable>: Sendable {
+    private let held: Mutex<Value>
 
     init(_ value: Value) {
-        held = value
+        held = Mutex(value)
     }
 
     var value: Value {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
+        get { held.withLock { $0 } }
+        set { held.withLock { $0 = newValue } }
     }
 }
 
@@ -1988,24 +1987,30 @@ private final class FrameReader: ScrubStillSource {
 /// A keyframe reader with a made-up index: a keyframe every four seconds.
 /// It records what it is asked and can hold its answers back, with one
 /// read running and one waiting, as the real reader does.
-private final class ScriptedReader: KeyframeStillReading, @unchecked Sendable {
-    private let lock = NSLock()
+private final class ScriptedReader: KeyframeStillReading, Sendable {
+    private typealias Waiter = (time: Double, continuation: CheckedContinuation<KeyframeStillResult, Never>)
+    private typealias Opener = CheckedContinuation<KeyframeStillInfo?, Never>
+
+    private struct State {
+        var isOpen = false
+        var isShutDown = false
+        var requests: [(time: Double, urgent: Bool)] = []
+        var waiting: [Waiter] = []
+        var pictures: [Int: CGImage] = [:]
+        var seen: [[String: String]] = []
+        var counts = (prepares: 0, decoderCloses: 0, shutdowns: 0, superseded: 0, late: 0, cancels: 0)
+        var settings = (holds: false, bytes: 1_000, answersWhenShutDown: false)
+        var opening: [Opener] = []
+        var extras = (holdsPrepare: false, fetchedPerStill: nil as Int?, fetchedTotal: 0,
+                      stoppedResult: KeyframeStillResult.cancelled)
+        var script: (@Sendable (Int) -> KeyframeStillResult)?
+        var lateBytes = 0
+        var box: KeyframeStillHeaders?
+    }
+
     private let entries: [KeyframeIndexEntry]
     private let facts: KeyframeStillInfo?
-    private var isOpen = false
-    private var isShutDown = false
-    private var requests: [(time: Double, urgent: Bool)] = []
-    private var waiting: [(time: Double, continuation: CheckedContinuation<KeyframeStillResult, Never>)] = []
-    private var pictures: [Int: CGImage] = [:]
-    private var seen: [[String: String]] = []
-    private var counts = (prepares: 0, decoderCloses: 0, shutdowns: 0, superseded: 0, late: 0, cancels: 0)
-    private var settings = (holds: false, bytes: 1_000, answersWhenShutDown: false)
-    private var opening: [CheckedContinuation<KeyframeStillInfo?, Never>] = []
-    private var extras = (holdsPrepare: false, fetchedPerStill: nil as Int?, fetchedTotal: 0,
-                          stoppedResult: KeyframeStillResult.cancelled)
-    private var script: (@Sendable (Int) -> KeyframeStillResult)?
-    private var lateBytes = 0
-    private var box: KeyframeStillHeaders?
+    private let state = Mutex(State())
 
     init(seconds: Double = 7200, lastIsReadable: Bool = true, info: KeyframeStillInfo? = nil) {
         let count = Int(seconds / 4)
@@ -2026,204 +2031,207 @@ private final class ScriptedReader: KeyframeStillReading, @unchecked Sendable {
 
     /// Holds the opening of the file back until `releasePrepare()`.
     var holdsPrepare: Bool {
-        get { lock.withLock { extras.holdsPrepare } }
-        set { lock.withLock { extras.holdsPrepare = newValue } }
+        get { state.withLock { $0.extras.holdsPrepare } }
+        set { state.withLock { $0.extras.holdsPrepare = newValue } }
     }
 
     /// What the source fetches for each still, where that is more than the
     /// reader is handed. Nil for a source that doesn't count it.
     var fetchedPerStill: Int? {
-        get { lock.withLock { extras.fetchedPerStill } }
-        set { lock.withLock { extras.fetchedPerStill = newValue } }
+        get { state.withLock { $0.extras.fetchedPerStill } }
+        set { state.withLock { $0.extras.fetchedPerStill = newValue } }
     }
 
-    var countsFetched: Bool { lock.withLock { extras.fetchedPerStill != nil } }
+    var countsFetched: Bool { state.withLock { $0.extras.fetchedPerStill != nil } }
 
     /// Bytes the source fetched for a read that hasn't finished.
     func addFetched(_ bytes: Int) {
-        lock.withLock { extras.fetchedTotal += bytes }
+        state.withLock { $0.extras.fetchedTotal += bytes }
     }
 
     /// Bytes that land once the reader is told to stop, before it has.
     var fetchedWhenStopped: Int {
-        get { lock.withLock { lateBytes } }
-        set { lock.withLock { lateBytes = newValue } }
+        get { state.withLock { $0.lateBytes } }
+        set { state.withLock { $0.lateBytes = newValue } }
     }
-    var fetched: Int { lock.withLock { extras.fetchedTotal } }
+    var fetched: Int { state.withLock { $0.extras.fetchedTotal } }
 
     /// How a read that is told to stop ends. The real reader says
     /// `.cancelled`; a failure here stands for one that lost the race.
     var stoppedResult: KeyframeStillResult {
-        get { lock.withLock { extras.stoppedResult } }
-        set { lock.withLock { extras.stoppedResult = newValue } }
+        get { state.withLock { $0.extras.stoppedResult } }
+        set { state.withLock { $0.extras.stoppedResult = newValue } }
     }
 
-    var cancels: Int { lock.withLock { counts.cancels } }
+    var cancels: Int { state.withLock { $0.counts.cancels } }
 
     func cancel() {
-        lock.lock()
-        counts.cancels += 1
-        extras.fetchedTotal += lateBytes
-        lateBytes = 0
-        // A reader that answers late ignores being told to stop.
-        guard !settings.answersWhenShutDown else { return lock.unlock() }
-        let stale = waiting
-        waiting = []
-        let openers = opening
-        opening = []
-        let result = extras.stoppedResult
-        lock.unlock()
-        stale.forEach { $0.continuation.resume(returning: result) }
-        openers.forEach { $0.resume(returning: nil) }
+        let stopped = state.withLock { state -> (stale: [Waiter], openers: [Opener], result: KeyframeStillResult)? in
+            state.counts.cancels += 1
+            let late = state.lateBytes
+            state.extras.fetchedTotal += late
+            state.lateBytes = 0
+            // A reader that answers late ignores being told to stop.
+            guard !state.settings.answersWhenShutDown else { return nil }
+            let stale = state.waiting
+            state.waiting = []
+            let openers = state.opening
+            state.opening = []
+            return (stale, openers, state.extras.stoppedResult)
+        }
+        guard let stopped else { return }
+        stopped.stale.forEach { $0.continuation.resume(returning: stopped.result) }
+        stopped.openers.forEach { $0.resume(returning: nil) }
     }
 
     func releasePrepare() {
-        let openers = lock.withLock { () -> [CheckedContinuation<KeyframeStillInfo?, Never>] in
-            defer { opening = [] }
-            isOpen = true
-            return opening
+        let openers = state.withLock { state -> [Opener] in
+            defer { state.opening = [] }
+            state.isOpen = true
+            return state.opening
         }
         openers.forEach { $0.resume(returning: facts) }
     }
 
     var holds: Bool {
-        get { lock.withLock { settings.holds } }
-        set { lock.withLock { settings.holds = newValue } }
+        get { state.withLock { $0.settings.holds } }
+        set { state.withLock { $0.settings.holds = newValue } }
     }
 
     var bytesPerStill: Int {
-        get { lock.withLock { settings.bytes } }
-        set { lock.withLock { settings.bytes = newValue } }
+        get { state.withLock { $0.settings.bytes } }
+        set { state.withLock { $0.settings.bytes = newValue } }
     }
 
     var answersWhenShutDown: Bool {
-        get { lock.withLock { settings.answersWhenShutDown } }
-        set { lock.withLock { settings.answersWhenShutDown = newValue } }
+        get { state.withLock { $0.settings.answersWhenShutDown } }
+        set { state.withLock { $0.settings.answersWhenShutDown = newValue } }
     }
 
     var outcome: (@Sendable (Int) -> KeyframeStillResult)? {
-        get { lock.withLock { script } }
-        set { lock.withLock { script = newValue } }
+        get { state.withLock { $0.script } }
+        set { state.withLock { $0.script = newValue } }
     }
 
     var headers: KeyframeStillHeaders? {
-        get { lock.withLock { box } }
-        set { lock.withLock { box = newValue } }
+        get { state.withLock { $0.box } }
+        set { state.withLock { $0.box = newValue } }
     }
 
-    var asked: [(time: Double, urgent: Bool)] { lock.withLock { requests } }
-    var heldTimes: [Double] { lock.withLock { waiting.map(\.time) } }
-    var headersSeen: [[String: String]] { lock.withLock { seen } }
-    var prepares: Int { lock.withLock { counts.prepares } }
-    var decoderCloses: Int { lock.withLock { counts.decoderCloses } }
-    var shutdowns: Int { lock.withLock { counts.shutdowns } }
-    var superseded: Int { lock.withLock { counts.superseded } }
-    var answeredLate: Int { lock.withLock { counts.late } }
+    var asked: [(time: Double, urgent: Bool)] { state.withLock { $0.requests } }
+    var heldTimes: [Double] { state.withLock { $0.waiting.map(\.time) } }
+    var headersSeen: [[String: String]] { state.withLock { $0.seen } }
+    var prepares: Int { state.withLock { $0.counts.prepares } }
+    var decoderCloses: Int { state.withLock { $0.counts.decoderCloses } }
+    var shutdowns: Int { state.withLock { $0.counts.shutdowns } }
+    var superseded: Int { state.withLock { $0.counts.superseded } }
+    var answeredLate: Int { state.withLock { $0.counts.late } }
 
-    var info: KeyframeStillInfo? { lock.withLock { isOpen ? facts : nil } }
-    var index: [KeyframeIndexEntry] { lock.withLock { isOpen ? entries : [] } }
+    var info: KeyframeStillInfo? { state.withLock { $0.isOpen ? facts : nil } }
+    var index: [KeyframeIndexEntry] { state.withLock { $0.isOpen ? entries : [] } }
 
     func prepare() async -> KeyframeStillInfo? {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            counts.prepares += 1
-            if extras.holdsPrepare {
-                opening.append(continuation)
-                lock.unlock()
-                return
+        await withCheckedContinuation { (continuation: Opener) in
+            let held = state.withLock { state -> Bool in
+                state.counts.prepares += 1
+                if state.extras.holdsPrepare {
+                    state.opening.append(continuation)
+                    return true
+                }
+                state.isOpen = true
+                return false
             }
-            isOpen = true
-            lock.unlock()
-            continuation.resume(returning: facts)
+            if !held { continuation.resume(returning: facts) }
         }
     }
 
     func result(at seconds: Double, maxWidth: Int, urgent: Bool) async -> KeyframeStillResult {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            requests.append((seconds, urgent))
-            if let box { seen.append(box.current) }
-            if isShutDown {
-                lock.unlock()
-                continuation.resume(returning: .cancelled)
-                return
+        await withCheckedContinuation { (continuation: CheckedContinuation<KeyframeStillResult, Never>) in
+            let (answer, replaced) = state.withLock {
+                state -> (KeyframeStillResult?, CheckedContinuation<KeyframeStillResult, Never>?) in
+                state.requests.append((seconds, urgent))
+                if let box = state.box { state.seen.append(box.current) }
+                if state.isShutDown { return (.cancelled, nil) }
+                guard state.settings.holds else { return (made(at: seconds, in: &state), nil) }
+                var replaced: CheckedContinuation<KeyframeStillResult, Never>?
+                if state.waiting.count >= 2 {
+                    replaced = state.waiting.removeLast().continuation
+                    state.counts.superseded += 1
+                }
+                state.waiting.append((seconds, continuation))
+                return (nil, replaced)
             }
-            guard settings.holds else {
-                let result = made(at: seconds)
-                lock.unlock()
-                continuation.resume(returning: result)
-                return
-            }
-            var replaced: CheckedContinuation<KeyframeStillResult, Never>?
-            if waiting.count >= 2 {
-                replaced = waiting.removeLast().continuation
-                counts.superseded += 1
-            }
-            waiting.append((seconds, continuation))
-            lock.unlock()
+            if let answer { continuation.resume(returning: answer) }
             replaced?.resume(returning: .superseded)
         }
     }
 
     /// Lets the read that is running finish with its still.
     func release() {
-        lock.lock()
-        guard !waiting.isEmpty else { return lock.unlock() }
-        let next = waiting.removeFirst()
-        let result = made(at: next.time)
-        lock.unlock()
-        next.continuation.resume(returning: result)
+        let next = state.withLock {
+            state -> (continuation: CheckedContinuation<KeyframeStillResult, Never>, result: KeyframeStillResult)? in
+            guard !state.waiting.isEmpty else { return nil }
+            let next = state.waiting.removeFirst()
+            let result = made(at: next.time, in: &state)
+            return (next.continuation, result)
+        }
+        guard let next else { return }
+        next.continuation.resume(returning: next.result)
     }
 
     func cancelHeld() {
-        let stale = lock.withLock { () -> [CheckedContinuation<KeyframeStillResult, Never>] in
-            defer { waiting = [] }
-            return waiting.map(\.continuation)
+        let stale = state.withLock { state -> [CheckedContinuation<KeyframeStillResult, Never>] in
+            defer { state.waiting = [] }
+            return state.waiting.map(\.continuation)
         }
         stale.forEach { $0.resume(returning: .cancelled) }
     }
 
     func closeDecoder() {
-        lock.withLock { counts.decoderCloses += 1 }
+        state.withLock { $0.counts.decoderCloses += 1 }
     }
 
     func shutdown() async {
-        let answers = lock.withLock { () -> [(CheckedContinuation<KeyframeStillResult, Never>, KeyframeStillResult)] in
-            counts.shutdowns += 1
-            isShutDown = true
-            let stale = waiting
-            waiting = []
-            let openers = opening
-            opening = []
+        let answers = state.withLock { state -> [(CheckedContinuation<KeyframeStillResult, Never>, KeyframeStillResult)] in
+            state.counts.shutdowns += 1
+            state.isShutDown = true
+            let stale = state.waiting
+            state.waiting = []
+            let openers = state.opening
+            state.opening = []
             openers.forEach { $0.resume(returning: nil) }
-            let late = settings.answersWhenShutDown
-            if late { counts.late += stale.count }
-            return stale.map { ($0.continuation, late ? made(at: $0.time) : .cancelled) }
+            let late = state.settings.answersWhenShutDown
+            if late { state.counts.late += stale.count }
+            var answers: [(CheckedContinuation<KeyframeStillResult, Never>, KeyframeStillResult)] = []
+            for waiter in stale {
+                answers.append((waiter.continuation, late ? made(at: waiter.time, in: &state) : .cancelled))
+            }
+            return answers
         }
         for (continuation, result) in answers { continuation.resume(returning: result) }
     }
 
     func image(_ position: Int) -> CGImage? {
-        lock.withLock { picture(position) }
+        state.withLock { picture(position, in: &$0) }
     }
 
     /// Call with the lock held.
-    private func made(at seconds: Double) -> KeyframeStillResult {
+    private func made(at seconds: Double, in state: inout State) -> KeyframeStillResult {
         guard let position = entries.lastIndex(where: { $0.time <= seconds }) else { return .notPossible }
-        if let script { return script(position) }
+        if let script = state.script { return script(position) }
         guard entries[position].isReadable else { return .lastCue }
-        guard let image = picture(position) else { return .notPossible }
-        if let fetchedPerStill = extras.fetchedPerStill { extras.fetchedTotal += fetchedPerStill }
+        guard let image = picture(position, in: &state) else { return .notPossible }
+        if let fetchedPerStill = state.extras.fetchedPerStill { state.extras.fetchedTotal += fetchedPerStill }
         return .still(KeyframeStill(image: image, time: entries[position].time, indexPosition: position,
-                                    bytesRead: settings.bytes, readCount: 1, keyframeBytes: settings.bytes,
+                                    bytesRead: state.settings.bytes, readCount: 1, keyframeBytes: state.settings.bytes,
                                     packetsDecoded: 1, elapsed: 0.012))
     }
 
     /// Call with the lock held. The same picture every time for a position.
-    private func picture(_ position: Int) -> CGImage? {
-        if let made = pictures[position] { return made }
+    private func picture(_ position: Int, in state: inout State) -> CGImage? {
+        if let made = state.pictures[position] { return made }
         let made = Self.picture(level: 20 + position % 200)
-        pictures[position] = made
+        state.pictures[position] = made
         return made
     }
 
@@ -2240,31 +2248,31 @@ private final class ScriptedReader: KeyframeStillReading, @unchecked Sendable {
 }
 
 /// Something a test opens when it is ready, for work that has to wait.
-private final class Gate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var isOpen = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+private final class Gate: Sendable {
+    private struct State {
+        var isOpen = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
 
-    var waiting: Int { lock.withLock { waiters.count } }
+    private let state = Mutex(State())
+
+    var waiting: Int { state.withLock { $0.waiters.count } }
 
     func wait() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            lock.lock()
-            if isOpen {
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
+            let isOpen = state.withLock { state in
+                if !state.isOpen { state.waiters.append(continuation) }
+                return state.isOpen
             }
+            if isOpen { continuation.resume() }
         }
     }
 
     func open() {
-        let woken = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
-            isOpen = true
-            defer { waiters = [] }
-            return waiters
+        let woken = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.isOpen = true
+            defer { state.waiters = [] }
+            return state.waiters
         }
         woken.forEach { $0.resume() }
     }
@@ -2272,19 +2280,22 @@ private final class Gate: @unchecked Sendable {
 
 /// Serves a file held in memory to range requests, and remembers them.
 private final class StillRangeStub: URLProtocol {
-    private static let lock = NSLock()
-    private static var file = Data()
-    private static var recorded: [URLRequest] = []
+    private struct State {
+        var file = Data()
+        var recorded: [URLRequest] = []
+    }
+
+    private static let state = Mutex(State())
 
     static func serve(_ data: Data) {
-        lock.withLock {
-            file = data
-            recorded = []
+        state.withLock {
+            $0.file = data
+            $0.recorded = []
         }
     }
 
     static func requests() -> [URLRequest] {
-        lock.withLock { recorded }
+        state.withLock { $0.recorded }
     }
 
     static func session() -> URLSession {
@@ -2298,9 +2309,10 @@ private final class StillRangeStub: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let file = Self.lock.withLock { () -> Data in
-            Self.recorded.append(request)
-            return Self.file
+        let request = request
+        let file = Self.state.withLock { state -> Data in
+            state.recorded.append(request)
+            return state.file
         }
         guard let url = request.url, let header = request.value(forHTTPHeaderField: "Range"), header.hasPrefix("bytes=") else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))

@@ -2030,6 +2030,8 @@ final class VividPlaybackBoundaryTests: XCTestCase {
 
 // A real loopback server exercises Lucid's native HTTP transport, including
 // full requests and the bounded or open-ended ranges used by media readers.
+// Unchecked because `connections` is a plain array; it's only touched on
+// `queue`, where the listener and its connections deliver their callbacks.
 private final class CredentialPlaybackServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "VividTests.credentialPlayback")
@@ -2045,7 +2047,9 @@ private final class CredentialPlaybackServer: @unchecked Sendable {
 
     func start() async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            var waiting = true
+            // Only read and written on `queue`, where the listener reports
+            // its state, so the continuation resumes once.
+            nonisolated(unsafe) var waiting = true
             listener.stateUpdateHandler = { [weak self] state in
                 guard let self, waiting else { return }
                 switch state {

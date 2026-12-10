@@ -813,7 +813,9 @@ final class PlayerSettingsTests: XCTestCase {
 @MainActor
 final class PlayerSettingsHarness {
     let settings: PlayerSettings
-    let defaults: UserDefaults
+    // Unsafe only so the nonisolated deinit can clear the suite; UserDefaults
+    // is thread-safe, and the reference itself never changes.
+    nonisolated(unsafe) let defaults: UserDefaults
     private let suiteName: String
     init() throws {
         suiteName = "vivid-local-settings-tests-" + UUID().uuidString

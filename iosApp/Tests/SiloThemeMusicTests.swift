@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -167,19 +168,22 @@ final class SiloThemeMusicTests: XCTestCase {
 
 private final class SiloThemeStub: URLProtocol {
     typealias Reply = (Int, String)
-    private static let lock = NSLock()
-    private static var handler: ((URLRequest) throws -> Reply)?
-    private static var recorded: [URLRequest] = []
+    private struct State {
+        var handler: (@Sendable (URLRequest) throws -> Reply)?
+        var recorded: [URLRequest] = []
+    }
 
-    static func configure(_ body: @escaping (URLRequest) throws -> Reply) {
-        lock.lock(); defer { lock.unlock() }
-        handler = body
-        recorded = []
+    private static let state = Mutex(State())
+
+    static func configure(_ body: @escaping @Sendable (URLRequest) throws -> Reply) {
+        state.withLock {
+            $0.handler = body
+            $0.recorded = []
+        }
     }
 
     static func requests() -> [URLRequest] {
-        lock.lock(); defer { lock.unlock() }
-        return recorded
+        state.withLock { $0.recorded }
     }
 
     /// A URLProtocol sees an uploaded body as a stream, not `httpBody`.
@@ -199,10 +203,10 @@ private final class SiloThemeStub: URLProtocol {
     }
 
     private static func response(for request: URLRequest) throws -> Reply {
-        lock.lock()
-        recorded.append(request)
-        let body = handler
-        lock.unlock()
+        let body = state.withLock { state -> (@Sendable (URLRequest) throws -> Reply)? in
+            state.recorded.append(request)
+            return state.handler
+        }
         guard let body else { throw URLError(.badServerResponse) }
         return try body(request)
     }

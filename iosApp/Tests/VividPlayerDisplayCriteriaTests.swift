@@ -99,10 +99,13 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
     /// Whether `work` finishes on another thread within `seconds`. A timed-out
     /// probe is left to finish on its own once the lock it waits for is free.
     private nonisolated func finishes(within seconds: Double, _ work: @escaping () -> Void) -> Bool {
+        // The probe runs `work` on another thread on purpose. Callers only
+        // look at what it touched after the wait below.
+        nonisolated(unsafe) let probe = work
         let group = DispatchGroup()
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            work()
+            probe()
             group.leave()
         }
         return group.wait(timeout: .now() + seconds) == .success

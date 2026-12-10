@@ -6,7 +6,11 @@ import XCTest
 @MainActor
 final class BrowseLibraryModelTests: XCTestCase {
     override func tearDown() {
-        ResponseCache.shared.remove(CacheKey.userLibraries)
+        // XCTest calls setUp and tearDown on the main thread, but they
+        // override nonisolated methods, so they can't be marked @MainActor.
+        MainActor.assumeIsolated {
+            ResponseCache.shared.remove(CacheKey.userLibraries)
+        }
         super.tearDown()
     }
 

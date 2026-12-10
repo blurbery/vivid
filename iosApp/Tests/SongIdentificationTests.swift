@@ -312,7 +312,9 @@ final class SongIdentificationTests: XCTestCase {
         let reference = try await Self.catalog(Self.melodyReference, title: "Test melody")
         let url = try Self.fixtureURL(Self.melody)
         let saved = SavedItems()
-        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: CustomSongCatalog(catalog: reference)) },
+        // The wrapper is Sendable; the ShazamKit catalogue inside it isn't.
+        let catalog = CustomSongCatalog(catalog: reference)
+        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: catalog) },
                                             addToLibrary: { item in await saved.add(item.value.title) })
         XCTAssertFalse(model.canSaveToShazam)
         model.availability = { .ready(.init(sourceURL: url, headers: [:], streamIndex: nil, transportSeconds: 9)) }
@@ -338,7 +340,8 @@ final class SongIdentificationTests: XCTestCase {
     @MainActor
     func testThePanelRedrawsWhenPlaybackStarts() {
         let model = SongIdentificationModel()
-        var changed = false
+        // `onChange` runs synchronously inside `loadDidStart()`, on this thread.
+        nonisolated(unsafe) var changed = false
         withObservationTracking { _ = model.blockingReason } onChange: { changed = true }
         model.loadDidStart()
         XCTAssertTrue(changed, "the player's own start marker isn't observed, so the model's revision has to be")
@@ -348,7 +351,9 @@ final class SongIdentificationTests: XCTestCase {
     func testASeekStopsTheSecondStep() async throws {
         let reference = try await Self.catalog(Self.melodyReference, title: "Test melody")
         let url = try Self.fixtureURL(Self.melody)
-        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: CustomSongCatalog(catalog: reference)) })
+        // The wrapper is Sendable; the ShazamKit catalogue inside it isn't.
+        let catalog = CustomSongCatalog(catalog: reference)
+        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: catalog) })
         // At 9 seconds the first step can't match and the second would. By
         // the second step the viewer has jumped to a minute in.
         var asked = 0
@@ -365,7 +370,9 @@ final class SongIdentificationTests: XCTestCase {
     func testASongWithoutAShazamIDCantBeSaved() async throws {
         let reference = try await Self.catalog(Self.melodyReference, title: "Test melody", shazamID: nil)
         let url = try Self.fixtureURL(Self.melody)
-        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: CustomSongCatalog(catalog: reference)) },
+        // The wrapper is Sendable; the ShazamKit catalogue inside it isn't.
+        let catalog = CustomSongCatalog(catalog: reference)
+        let model = SongIdentificationModel(identifier: { SongIdentifier(catalog: catalog) },
                                             addToLibrary: { _ in XCTFail("nothing should be saved") })
         model.availability = { .ready(.init(sourceURL: url, headers: [:], streamIndex: nil, transportSeconds: 16)) }
         model.identify()
@@ -497,7 +504,7 @@ final class SongIdentificationTests: XCTestCase {
 
 /// A file whose reads start failing, as a dropped connection's do, once
 /// told to.
-private final class BreakableSource: StillByteSource, @unchecked Sendable {
+private final class BreakableSource: StillByteSource {
     private let file: FileStillByteSource
     private let broken = OSAllocatedUnfairLock(initialState: false)
 

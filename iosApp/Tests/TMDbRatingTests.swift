@@ -11,6 +11,7 @@ final class TMDbRatingTests: XCTestCase {
         XCTAssertNil(TVTMDbStore.displayRating(average: 8.0, count: nil))
     }
 
+    @MainActor
     func testBadgeLabelKeepsOneDecimal() {
         XCTAssertEqual(TMDbRatingBadge.label(for: 8.3), "8.3")
         XCTAssertEqual(TMDbRatingBadge.label(for: 10), "10.0")
