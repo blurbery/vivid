@@ -18,8 +18,10 @@ the player. Reading them, their `$` publishers and read-only key paths such as
 `.map(\VividEngine.state)` stays allowed everywhere.
 
 The members and helper types that were fully `private` (PRIVATE_MEMBERS and
-PRIVATE_TYPES) were unreachable outside the adapter, so any use of them through
-the player fails, reads included. So does an `extension VividMPVPlayer` in any
+PRIVATE_TYPES) were unreachable outside the adapter, so any use of them fails,
+reads included: instance members through the player, and its static ones
+(such as `audioSessionOwner` and `dynamicRangeToken`) through the
+`VividMPVPlayer` or `VividEngine` type name. So does an `extension VividMPVPlayer` in any
 other file, which could reach all of it.
 
 It reads source text, not types, so it is not a full replacement for the
