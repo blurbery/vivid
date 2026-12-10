@@ -760,7 +760,7 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
     <tr><td><a href="../iosApp/iosApp/Networking/HTTPClient.swift">HTTPClient</a></td><td>Requests and request-identity boundaries</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/VividAPI.swift">VividAPI</a></td><td>Typed library and app-facing API calls</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/ResponseCache.swift">ResponseCache</a></td><td>Cached responses</td></tr>
-    <tr><td><a href="../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift">PlaybackSessionBridge</a></td><td>Server playback sessions, with each area in a <code>PlaybackSessionBridge+&lt;Area&gt;.swift</code> extension beside it</td></tr>
+    <tr><td><a href="../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift">PlaybackSessionBridge</a></td><td>Server playback sessions. The main file keeps session state, native start reporting and the Emby and Jellyfin stream helpers; start, planning, progress, stopping and the other workflows are in the <code>PlaybackSessionBridge+&lt;Area&gt;.swift</code> extensions beside it</td></tr>
   </tbody>
 </table>
 
