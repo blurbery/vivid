@@ -11,11 +11,16 @@ outside VividMPVPlayer*.swift writes one of them through a VividMPVPlayer
 `engine.subtitleCues[0] = x`) with `=` or any compound assignment
 operator, calling one of the mutating methods in MUTATING on it
 (`engine.audioTracks.append(x)`, `popLast()`, `replaceSubrange`, ...),
-passing it inout (`&engine.duration`), and
-writing it through a key path: one rooted at the player
-(`\VividEngine.state`), `assign(to: \.state, on: engine)`, or a
-`[keyPath:]` assignment on the player. Reading them, and their `$`
-publishers, stays allowed everywhere.
+passing it inout (`&engine.duration`), and writing it through a key path:
+`assign(to: \.state, on: engine)` (or `\VividEngine.state`), a declared
+`ReferenceWritableKeyPath<VividEngine, ...>`, or a `[keyPath:]` assignment on
+the player. Reading them, their `$` publishers and read-only key paths such as
+`.map(\VividEngine.state)` stays allowed everywhere.
+
+The members and helper types that were fully `private` (PRIVATE_MEMBERS and
+PRIVATE_TYPES) were unreachable outside the adapter, so any use of them through
+the player fails, reads included. So does an `extension VividMPVPlayer` in any
+other file, which could reach all of it.
 
 It reads source text, not types, so it is not a full replacement for the
 compiler. It looks for writes through the names the player goes by:
@@ -33,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "iosApp"
-ADAPTER = re.compile(r"(^|/)Playback/MPV/VividMPVPlayer[^/]*\.swift$")
+ADAPTER = re.compile(r"(^|/)Playback/MPV/(?:VividMPVPlayer[^/]*|VividMPVSurface)\.swift$")
 
 # The properties that were `private(set)` before the split. Keep this list in
 # step with VividMPVPlayer.swift; currentAVPlayer and currentAVPlayerItem are
@@ -48,6 +53,28 @@ PROTECTED = [
     "sourceVideoPixelAspectRatio", "sourceVideoFrameRate", "sourceVideoBitrate",
     "sourceDVProfile", "sourceVideoFormat", "videoFormat",
 ]
+# Members and types that were fully `private` before the split. No code outside
+# the adapter could read or write them, so any use of them through the player
+# fails, reads included. `stop(resetDisplayCriteria:endsSessionRecording:)` is
+# matched by its label, because the other `stop` overload was always internal.
+PRIVATE_MEMBERS = [
+    "appleRenderingMode", "applyInitialAudioSelection", "audioDecoder", "audioEnhancement",
+    "audioSessionOwner", "audioSessionToken", "audioTeardown", "audioTraceTask",
+    "avSyncPublishInterval", "avSyncPublishTask", "cacheSnapshot", "cancelEndConfirmation",
+    "core", "delegateProxy", "dynamicRangeToken", "endConfirmationTask", "event",
+    "externalCues", "externalTracks", "fail", "failure", "generation", "initialAudioApplied",
+    "keyframeResumePending", "lastAvSyncPublishUptime", "managedSource", "managedSourceURL",
+    "nativeExternalFiles", "nextExternalID", "outputAudioFormat", "outputChannels",
+    "pendingAvSyncGapMs", "pictureInPictureCopying", "pictureInPictureFiles",
+    "pictureInPictureTexts", "primaryCuePublication", "property", "rateTask", "rawTracks",
+    "readTracks", "recordSourceVideo", "refreshSubtitleGeometry", "requestedRate",
+    "secondaryCuePublication", "secondarySubtitleDelaySeconds", "secondarySubtitleID",
+    "seekGeneration", "sessionSampler", "source", "sourceDisplaySize", "sourceTrackID",
+    "startAudioTrace", "startSessionSampler", "subtitleAppearance", "subtitleDelaySeconds",
+    "subtitleGeometry", "subtitleStyleOptions", "subtitleTasks", "trace",
+    "updateExternalCues", "updatePhase", "videoDecoder", "videoTrack", "wantsPlay",
+]
+PRIVATE_TYPES = ["CuePublication", "LoadedSource", "VividMPVCore", "VividMPVDelegate"]
 TYPES = r"(?:VividMPVPlayer|VividEngine)"
 ALWAYS = ["vividEngine", "boundEngine"]
 MUTATING = (r"(?:append|insert|remove|removeAll|removeFirst|removeLast|removeSubrange|popFirst|popLast"
@@ -119,26 +146,35 @@ def violations(text):
     # Members and subscripts after the property, as in `?.message` or `[0]`.
     subscript = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]"  # one level of nesting, as in `[indexes[0]]`
     chain = rf"(?:[?!]?\.\w+|[?!]?{subscript})*"
+    members = "|".join(PRIVATE_MEMBERS)
+    # Each pattern's first group names what was touched; the message says how.
     patterns = [
         # Assigning it or into it: `engine.state = x`, `engine.errorInfo?.message = x`.
-        re.compile(access + chain + ASSIGN),
+        (re.compile(access + chain + ASSIGN), "writes VividMPVPlayer.{}"),
         # A mutating method on it or on a member of it.
-        re.compile(access + chain + rf"[?!]?\.{MUTATING}\("),
+        (re.compile(access + chain + rf"[?!]?\.{MUTATING}\("), "mutates VividMPVPlayer.{}"),
         # Passing it, or a member of it, inout.
         # Swift's inout `&` sits right against its operand; `&&` and a spaced `&` are operators.
-        re.compile(r"(?<!&)&(?![&\s])" + access),
-        # A key path rooted at the player.
-        re.compile(rf"\\{TYPES}\.({PROPS})\b"),
-        # assign(to:on:) with an inferred root, and [keyPath:] writes on the player.
-        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\s*,\s*on:\s*(?:(?:self|\w+)[?!]?\.)*(?:{recv})\b"),
-        re.compile(rf"\b(?:{recv})[?!]?\[keyPath:[^\]]*\]" + ASSIGN + "()"),
+        (re.compile(r"(?<!&)&(?![&\s])" + access), "passes VividMPVPlayer.{} inout"),
+        # assign(to:on:) onto the player, with an inferred or explicit root.
+        (re.compile(rf"\bassign\(\s*to:\s*\\(?:{TYPES})?\.({PROPS})\s*,\s*on:\s*(?:(?:self|\w+)[?!]?\.)*(?:{recv})\b"),
+         "assigns to VividMPVPlayer.{} with assign(to:on:)"),
+        # A writable key path into the player, and [keyPath:] writes on it.
+        (re.compile(rf"\b((?:Reference)?WritableKeyPath)\s*<\s*{TYPES}\s*,"), "declares a {} into VividMPVPlayer"),
+        (re.compile(rf"\b(?:{recv})[?!]?(\[keyPath:)[^\]]*\]" + ASSIGN), "writes VividMPVPlayer through a {}] subscript"),
+        # Anything that was fully private: members through the player, and the helper types.
+        (re.compile(rf"\b(?:{recv})[?!]?\.({members})\b"), "uses VividMPVPlayer.{}, which was private"),
+        (re.compile(rf"\b(?:{recv})[?!]?\.(stop)\([^)]*\bendsSessionRecording:"), "calls the private VividMPVPlayer.{}(resetDisplayCriteria:endsSessionRecording:)"),
+        (re.compile(rf"\b({'|'.join(PRIVATE_TYPES)})\b"), "uses {}, which was private to the adapter"),
+        # Another file extending the player can reach everything, `self.state` included.
+        (re.compile(rf"\bextension\s+({TYPES})\b"), "extends {} outside the adapter files"),
     ]
     found = []
     for number, line, raw in logical_lines(text):
-        for pattern in patterns:
+        for pattern, message in patterns:
             match = pattern.search(line)
             if match:
-                found.append((number, match.group(1), raw))
+                found.append((number, message.format(match.group(1)), raw))
                 break
     return found
 
@@ -150,7 +186,13 @@ def self_test():
         "boundEngine?.isBuffering = true": "",
         "player.duration += 1": "let player = VividMPVPlayer()\n",
         "engine.subtitleCues[0] = cue": "let engine = try VividEngine()\n",
-        "let path = \\VividEngine.isSeeking": "",
+        "let path: ReferenceWritableKeyPath<VividEngine, Bool> = \\.isSeeking": "",
+        "publisher.assign(to: \\VividEngine.state, on: engine)": "let engine: VividEngine\n",
+        "engine.core?.command(\"stop\")": "let engine: VividEngine\n",
+        "let token = vividEngine.audioSessionOwner": "",
+        "engine.stop(resetDisplayCriteria: true, endsSessionRecording: false)": "let engine: VividEngine\n",
+        "let core = VividMPVCore()": "",
+        "extension VividMPVPlayer { func reset() { state = .idle } }": "",
         "controller.engine.errorInfo = nil": "// VividPlaybackController\n",
         "engine.errorInfo?.message = text": "let engine: VividEngine\n",
         "vividEngine.startupProgress?.checkpoint = 2": "",
@@ -181,6 +223,10 @@ def self_test():
         "if engine.audioTracks.first?.id == id {}": "let engine: VividEngine\n",
         "let names = engine.mediaChapters.map(\\.title)": "let engine: VividEngine\n",
         "let value = vividEngine[keyPath: path]": "",
+        "let states = players.map(\\VividEngine.state)": "",
+        "engine.stop()": "let engine: VividEngine\n",
+        "engine.stop(finalTeardown: true)": "let engine: VividEngine\n",
+        "let source = item.source": "let engine: VividEngine\n",
         "publisher.assign(to: \\.state, on: viewModel)": "let engine: VividEngine\n",
         "if engine.duration >= 5 && engine.state != .idle {}": "let engine: VividEngine\n",
         "func show(player: VividMPVPlayer) { let state = player.state }": "",
@@ -211,12 +257,13 @@ def main():
         if ADAPTER.search(relative):
             continue
         for number, prop, line in violations(path.read_text(encoding="utf-8")):
-            failures.append(f"{relative}:{number}: writes VividMPVPlayer.{prop} outside the adapter: {line[:160]}")
+            failures.append(f"{relative}:{number}: {prop}: {line[:160]}")
     if failures:
         print("\n".join(failures))
         sys.exit(f"{len(failures)} write(s) to VividMPVPlayer state outside Playback/MPV/VividMPVPlayer*.swift. "
                  "Change it through a VividMPVPlayer method instead.")
-    print(f"Only the adapter writes VividMPVPlayer state ({len(PROTECTED)} properties checked).")
+    print(f"Only the adapter writes VividMPVPlayer state or uses its private members "
+          f"({len(PROTECTED)} state properties, {len(PRIVATE_MEMBERS)} members and {len(PRIVATE_TYPES)} types checked).")
 
 
 if __name__ == "__main__":
