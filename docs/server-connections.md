@@ -760,7 +760,7 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
     <tr><td><a href="../iosApp/iosApp/Networking/HTTPClient.swift">HTTPClient</a></td><td>Requests and request-identity boundaries</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/VividAPI.swift">VividAPI</a></td><td>Typed library and app-facing API calls</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/ResponseCache.swift">ResponseCache</a></td><td>Cached responses</td></tr>
-    <tr><td><a href="../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift">PlaybackSessionBridge</a></td><td>Server playback sessions</td></tr>
+    <tr><td><a href="../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift">PlaybackSessionBridge</a></td><td>Server playback sessions, with each area in a <code>PlaybackSessionBridge+&lt;Area&gt;.swift</code> extension beside it</td></tr>
   </tbody>
 </table>
 
@@ -832,7 +832,7 @@ See [reporting and completion](playback/architecture.md#downloads-and-external-p
 
 For Silo, `PlayerViewModel` runs a periodic progress report every ten seconds from the first frame.
 A new item (or a Play from Beginning) that never reaches its first frame reports position zero, which the Silo server ignores; reloads of an item that has already played report its real position.
-`PlaybackSessionBridge` posts position and pause state to `/api/v1/playback/{session_id}/progress`, sends Protocol V3 route events, and flushes final progress before stopping the session.
+`PlaybackSessionBridge` posts position and pause state to `/api/v1/playback/{session_id}/progress` ([`+Progress`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+Progress.swift)), sends Protocol V3 route events ([`+ProtocolV3Events`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+ProtocolV3Events.swift)), and flushes final progress before stopping the session ([`+Stop`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+Stop.swift)).
 The Silo server owns playback persistence and watch history; its backend handlers do not belong in the Apple app.
 Playback reporting is separate from Vivid's own diagnostics: problem reports and the latest playback record stay on the device unless someone sends them from Settings → Diagnostics, which posts them to the [diagnostics relay](diagnostics-relay.md), not to the media server.
 
