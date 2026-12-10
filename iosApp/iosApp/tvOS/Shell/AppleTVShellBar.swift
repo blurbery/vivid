@@ -683,7 +683,10 @@ extension TVMainTabView {
             /// Menu in that same outage goes to tvOS.
             private var isUnrecovered = false
             private var outageWatch: Task<Void, Never>?
-            private var focusObserver: NSObjectProtocol?
+            /// Unchecked so `deinit` can remove it: the token isn't Sendable.
+            /// It's only set and cleared on the main actor, and `deinit` runs
+            /// once nothing else holds the coordinator.
+            nonisolated(unsafe) private var focusObserver: NSObjectProtocol?
 
             deinit {
                 outageWatch?.cancel()

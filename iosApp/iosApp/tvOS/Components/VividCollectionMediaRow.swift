@@ -7,7 +7,11 @@ import SwiftUI
 /// reuse. The cards' own buttons own focus. Focus enters, returns from a
 /// detail page and moves on from a removed card through explicit requests,
 /// which only the row that owns restoration consumes.
-struct VividCollectionMediaRow: View, Equatable {
+///
+/// `@preconcurrency` because `==` checks whether the action closures are set,
+/// and they aren't Sendable, so it stays on the main actor, where SwiftUI
+/// compares views.
+struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     let section: ResolvedSection
     let onSelect: (String) -> Void
     let onPlay: (SectionItem) -> Void

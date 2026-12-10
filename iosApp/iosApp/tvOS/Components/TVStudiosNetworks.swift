@@ -155,7 +155,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
     /// Matches TVCatalogGrid's row spacing.
     private static let gridRowSpacing: CGFloat = 60
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.brandId == rhs.brandId && lhs.brand == rhs.brand && lhs.logoURL == rhs.logoURL
             && lhs.rows == rhs.rows && lhs.all == rhs.all && lhs.railPosterSize == rhs.railPosterSize
             && lhs.gridPosterSize == rhs.gridPosterSize

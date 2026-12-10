@@ -286,7 +286,7 @@ private struct PosterRow: View, Equatable {
     let onPlay: (BrowseItem) -> Void
     let onCardAppear: (Int) -> Void
 
-    static func == (lhs: PosterRow, rhs: PosterRow) -> Bool {
+    nonisolated static func == (lhs: PosterRow, rhs: PosterRow) -> Bool {
         lhs.start == rhs.start
             && lhs.items == rhs.items
             && lhs.artworkFlags == rhs.artworkFlags

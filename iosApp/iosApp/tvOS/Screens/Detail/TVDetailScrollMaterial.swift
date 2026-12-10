@@ -308,9 +308,9 @@ enum TVDetailCurvedBlurBand {
     /// Where the material's edge meets the sides of the screen, as a
     /// fraction of the height. It only rises a little from its lowest point
     /// in the middle, so the frosting stays low and doesn't climb the sides.
-    static let sideEdge: CGFloat = 0.70
+    nonisolated static let sideEdge: CGFloat = 0.70
     /// The curve's lowest point, in the middle of the screen.
-    static let lowestEdge: CGFloat = 0.885
+    nonisolated static let lowestEdge: CGFloat = 0.885
     /// How soft the edge is, as a fraction of the height: wide enough that
     /// the frosting comes in gradually instead of reading as a blurred band.
     static let softness: CGFloat = 0.11

@@ -5,9 +5,14 @@ import Foundation
 /// a save already running always finishes. Reads, deletions and `sync` seal
 /// the queued saves, so nothing submitted later can be folded into work that
 /// runs before them.
+///
+/// Unchecked because the queued saves are guarded by `lock`, not by the
+/// type system, and the work closures callers pass in aren't Sendable.
 final class HomeMetadataWriter: @unchecked Sendable {
     /// A queued save whose work can still be swapped for a newer one.
-    private final class QueuedSave {
+    /// Unchecked because `work` isn't Sendable: it's only read or replaced
+    /// while holding `lock`, and runs on `queue`.
+    private final class QueuedSave: @unchecked Sendable {
         var work: () -> Void
         init(_ work: @escaping () -> Void) { self.work = work }
     }
@@ -44,6 +49,9 @@ final class HomeMetadataWriter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         queuedSaves.removeAll()
+        // Callers' closures aren't Sendable; the writer runs each one once,
+        // in order, on its own queue.
+        nonisolated(unsafe) let operation = operation
         queue.async { operation() }
     }
 

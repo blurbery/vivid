@@ -118,7 +118,7 @@ final class TVHomeMetadataCache {
             preparation?.task.cancel()
             let url = fileURL(for: scope)
             task = Task { [writer] in
-                await writer.read { Self.readSnapshot(at: url) }
+                await writer.read { @Sendable in Self.readSnapshot(at: url) }
             }
             preparation = (scope, task)
         }

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// TMDb requests never follow a redirect.
-private final class TMDbRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class TMDbRedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
@@ -246,7 +246,7 @@ final class TVTMDbStore {
     private func movieSummary(id: Int, context: String) async throws -> MovieSummary {
         let cacheKey = context + "|movie|" + String(id)
         if let cached = movieCache.value(for: cacheKey) { return cached }
-        let movie = try await movieFlights.value(for: cacheKey) { [self] in
+        let movie = try await movieFlights.value(for: cacheKey) { @Sendable @MainActor [self] in
             try await request("movie/\(id)") as MovieSummary
         }
         try checkContext(context)
@@ -258,7 +258,7 @@ final class TVTMDbStore {
     private func seriesSummary(id: Int, context: String) async throws -> Series {
         let cacheKey = context + "|tv|" + String(id)
         if let cached = seriesCache.value(for: cacheKey) { return cached }
-        let series = try await seriesFlights.value(for: cacheKey) { [self] in
+        let series = try await seriesFlights.value(for: cacheKey) { @Sendable @MainActor [self] in
             try await request("tv/\(id)") as Series
         }
         try checkContext(context)

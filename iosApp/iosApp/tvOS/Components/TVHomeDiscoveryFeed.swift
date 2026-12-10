@@ -403,7 +403,7 @@ final class TVHomeFocusOwnership {
 }
 
 private struct TVHomeFocusOwnershipKey: EnvironmentKey {
-    static let defaultValue: TVHomeFocusOwnership? = nil
+    static var defaultValue: TVHomeFocusOwnership? { nil }
 }
 
 private struct TVHomeScrollDiagnosticsKey: EnvironmentKey {

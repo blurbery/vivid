@@ -16,7 +16,7 @@ struct TVHomeSpotlightCarousel: View {
     let onSelect: (TVHomeSpotlightSlide, Int) -> Void
 
     /// The space either side of the centred card.
-    private static let sideMargin: CGFloat = 60
+    nonisolated private static let sideMargin: CGFloat = 60
     /// The gap between cards. As wide as the side margin, so the cards
     /// either side of the centred one rest just off screen and only show
     /// while the carousel slides.
@@ -24,7 +24,7 @@ struct TVHomeSpotlightCarousel: View {
     /// The card fills the first screen with the side margin on every edge,
     /// which leaves a small gap under the tab bar.
     static let cardHeight: CGFloat = 1080 - sideMargin * 2
-    static let topInset: CGFloat = sideMargin
+    nonisolated static let topInset: CGFloat = sideMargin
     /// The picture is a wide band at the top of the card's space (2.5:1),
     /// and the logo, details and overview sit under it on the backdrop.
     static let pictureHeight: CGFloat = 720
@@ -55,15 +55,15 @@ struct TVHomeSpotlightCarousel: View {
     /// are ready.
     static let arrival: TimeInterval = 0.4
     /// How far Home scrolls from the Spotlight to the rows.
-    static let pullTravel: CGFloat = 990
+    nonisolated static let pullTravel: CGFloat = 990
     /// The pictures the pull blurs are drawn at one over this.
     static let pullShrink: CGFloat = 4
     /// The backdrop's blur and shade at rest.
-    static let restRadius: CGFloat = 18
-    static let restShade: Double = 0.28
-    private static let farRadius: CGFloat = 96
+    nonisolated static let restRadius: CGFloat = 18
+    nonisolated static let restShade: Double = 0.28
+    nonisolated private static let farRadius: CGFloat = 96
     /// The copy over the card is fully in by this share of the scroll.
-    private static let coverShare: CGFloat = 0.05
+    nonisolated private static let coverShare: CGFloat = 0.05
 
     // The pull follows the scroll's position, and Home's scroll starts
     // fast and slows to a stop in both directions. Going up, the picture
@@ -75,12 +75,12 @@ struct TVHomeSpotlightCarousel: View {
 
     /// The share of the scroll by which the blur has reached its far end,
     /// and the shares across which it then fades into the page.
-    private static func blurShare(down: Bool) -> CGFloat { down ? 0.9 : 0.5 }
-    private static func fadeShare(down: Bool) -> CGFloat { down ? 0.66 : 0.6 }
-    private static let goneShare: CGFloat = 0.97
+    nonisolated private static func blurShare(down: Bool) -> CGFloat { down ? 0.9 : 0.5 }
+    nonisolated private static func fadeShare(down: Bool) -> CGFloat { down ? 0.66 : 0.6 }
+    nonisolated private static let goneShare: CGFloat = 0.97
 
     /// The blur at this point in the scroll.
-    static func pullRadius(travelled: CGFloat, down: Bool) -> CGFloat {
+    nonisolated static func pullRadius(travelled: CGFloat, down: Bool) -> CGFloat {
         let span = pullTravel * (blurShare(down: down) - coverShare)
         let u = min(1, max(0, (travelled - pullTravel * coverShare) / span))
         // Going down the scroll's own slowing shapes it; a little extra
@@ -90,39 +90,39 @@ struct TVHomeSpotlightCarousel: View {
     }
     /// The backdrop is already blurred to `restRadius`. Blurs add as the
     /// root of the sum of their squares, so this is the extra it needs.
-    static func backdropExtraRadius(travelled: CGFloat, down: Bool) -> CGFloat {
+    nonisolated static func backdropExtraRadius(travelled: CGFloat, down: Bool) -> CGFloat {
         let radius = pullRadius(travelled: travelled, down: down)
         guard radius > restRadius else { return 0 }
         return (radius * radius - restRadius * restRadius).squareRoot()
     }
     /// The copy over the card: in at once, gone the moment it matches the
     /// backdrop, which carries on from there.
-    static func pullOpacity(travelled: CGFloat, down: Bool) -> Double {
+    nonisolated static func pullOpacity(travelled: CGFloat, down: Bool) -> Double {
         guard travelled > 0, pullRadius(travelled: travelled, down: down) < restRadius else { return 0 }
         return Double(min(1, travelled / (pullTravel * coverShare)))
     }
     /// Its shade, reaching the backdrop's as its blur does.
-    static func pullShade(travelled: CGFloat, down: Bool) -> Double {
+    nonisolated static func pullShade(travelled: CGFloat, down: Bool) -> Double {
         restShade * Double(min(1, pullRadius(travelled: travelled, down: down) / restRadius))
     }
     /// The card: there until the copy has covered it, then not drawn.
-    static func cardOpacity(travelled: CGFloat) -> Double {
+    nonisolated static func cardOpacity(travelled: CGFloat) -> Double {
         travelled < pullTravel * coverShare ? 1 : 0
     }
     /// The logo, details and overview: they stay sharp and go up with the
     /// page while the picture is held behind them and goes out of focus,
     /// then fade before they reach the top.
-    static func textOpacity(travelled: CGFloat) -> Double {
+    nonisolated static func textOpacity(travelled: CGFloat) -> Double {
         let start = pullTravel * 0.3
         let u = Double(min(1, max(0, (travelled - start) / (pullTravel * 0.55 - start))))
         return 1 - u * u * (3 - 2 * u)
     }
     /// The text comes towards the screen as it goes up.
-    static func advance(travelled: CGFloat) -> CGFloat {
+    nonisolated static func advance(travelled: CGFloat) -> CGFloat {
         1 + 0.1 * min(1, travelled / (pullTravel * 0.55))
     }
     /// The backdrop fading into the page, once it is well out of focus.
-    static func leavingOpacity(travelled: CGFloat, down: Bool) -> Double {
+    nonisolated static func leavingOpacity(travelled: CGFloat, down: Bool) -> Double {
         let start = pullTravel * fadeShare(down: down)
         return Double(1 - min(1, max(0, (travelled - start) / (pullTravel * goneShare - start))))
     }
@@ -248,6 +248,11 @@ struct TVHomeSpotlightCarousel: View {
                     HStack(spacing: Self.cardSpacing) {
                         ForEach(renderedPositions, id: \.self) { position in
                             let slide = slide(at: position)
+                            // The centring check below reads the reader's size
+                            // when SwiftUI measures, as before. GeometryProxy
+                            // isn't Sendable; this is the same proxy that check
+                            // captured before, so nothing about it changes.
+                            nonisolated(unsafe) let geometry = geometry
                             Button { selectCard(slide, at: position) } label: {
                                 Group {
                                     if abs(position - visualPosition) <= 3 {
@@ -299,7 +304,7 @@ struct TVHomeSpotlightCarousel: View {
                             }
                             .buttonStyle(TVSpotlightButtonStyle())
                             .focused(focus, equals: position)
-                            .onGeometryChange(for: Bool.self) { proxy in
+                            .onGeometryChange(for: Bool.self) { [carouselSpace] proxy in
                                 let frame = proxy.frame(in: .named(carouselSpace))
                                 return abs(frame.midX - geometry.size.width / 2) <= 2
                             } action: { centred in
