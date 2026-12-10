@@ -242,8 +242,12 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 
 // MARK: - The load's core
 
-/// The bridge's core with the options one load starts with.
-final class VividMPVCore: VividPlayerCore {
+/// The bridge's core with the options one load starts with. It restates the
+/// core's `@unchecked Sendable`: the adapter sets these options on main,
+/// once, before `initialize`. After that the core reads them on main, and
+/// reads `plannedAudio` on the event queue too.
+/// `managedStreamsRegistered` is written inside `initialize`, on main.
+final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var headers: [String: String] = [:]
     var registersManagedStreams = false
     private(set) var managedStreamsRegistered = false
@@ -421,7 +425,10 @@ enum VividMPVAudio {
 
 /// Passes the core's deliveries to the adapter through a main-actor task,
 /// tagged with the load they belong to, so a stopped load's arrive stale.
-final class VividMPVDelegate: VividPlayerCoreDelegate {
+///
+/// `@unchecked Sendable`: `owner` is set once in `init` and never changes.
+/// It stays `weak var` because CI's Swift 6.2 doesn't have `weak let`.
+final class VividMPVDelegate: VividPlayerCoreDelegate, @unchecked Sendable {
     weak var owner: VividMPVPlayer?
     let generation: UInt64
 
@@ -431,6 +438,8 @@ final class VividMPVDelegate: VividPlayerCoreDelegate {
     }
 
     func onPropertyChange(name: String, value: Any?, sourceId: Int64?) {
+        // Unchecked: the core's values are plain data nothing changes later.
+        nonisolated(unsafe) let value = value
         Task { @MainActor [weak self] in
             guard let self else { return }
             owner?.property(name, value: value, token: generation)
@@ -438,6 +447,8 @@ final class VividMPVDelegate: VividPlayerCoreDelegate {
     }
 
     func onEvent(name: String, data: [String: Any]?) {
+        // Unchecked: the core's payloads are plain data nothing changes later.
+        nonisolated(unsafe) let data = data
         Task { @MainActor [weak self] in
             guard let self else { return }
             owner?.event(name, data: data, token: generation)

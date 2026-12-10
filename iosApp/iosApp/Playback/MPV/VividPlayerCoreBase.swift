@@ -35,7 +35,15 @@ struct VividPlayerCoreError: LocalizedError {
 ///
 /// Members left overridable are the adapter's hooks, the core's display
 /// hooks and the documented test seams; everything else is final.
-class VividPlayerCoreBase: NSObject {
+///
+/// `@unchecked Sendable`: the event queue, main and the caller's thread all
+/// use one core, following the design in the bridge spec's section 5, which
+/// the compiler can't check. Liveness, requests, the pause tracker, display
+/// caches and coalescing are behind their own locks. The source id belongs
+/// to the event queue. `delegate` is read on main, and the core's view,
+/// layer and placement state belongs to main. The spec also rules out an
+/// actor annotation, because bare instances are used off main.
+class VividPlayerCoreBase: NSObject, @unchecked Sendable {
     final weak var delegate: VividPlayerCoreDelegate?
 
     final let eventQueue = DispatchQueue(label: "mpv", qos: .userInitiated)
@@ -55,7 +63,10 @@ class VividPlayerCoreBase: NSObject {
     private let livenessLock = NSLock()
     private var liveness = Liveness()
 
-    private struct PendingProperty {
+    /// `@unchecked Sendable`: `value` comes from `VividPlayerMPVConversion`,
+    /// a tree of strings, numbers, flags, arrays and dictionaries that nothing
+    /// changes once it's built. It's typed `Any?` for the delegate protocol.
+    private struct PendingProperty: @unchecked Sendable {
         let name: String
         let value: Any?
         let sourceId: Int64?
@@ -256,10 +267,14 @@ class VividPlayerCoreBase: NSObject {
     /// queues captures plain values only, because it can run in `deinit`.
     final func shutDownEngine(completion: (@Sendable () -> Void)?) {
         // Terminal before the table is emptied, so nothing registers afterwards.
+        // The destroy step below takes over the handle and the relay: the
+        // liveness state stops holding them here, so nothing new can take
+        // them. A drain already running on the event queue finishes before
+        // the destroy step, and the relay is detached before it's queued.
         livenessLock.lock()
         liveness.terminal = true
-        let handle = liveness.handle
-        let relay = liveness.relay
+        nonisolated(unsafe) let handle = liveness.handle
+        nonisolated(unsafe) let relay = liveness.relay
         liveness.handle = nil
         liveness.relay = nil
         livenessLock.unlock()
@@ -404,7 +419,9 @@ class VividPlayerCoreBase: NSObject {
         if Thread.isMainThread {
             completion()
         } else {
-            DispatchQueue.main.async(execute: completion)
+            // Unchecked: the caller's completion is only moved to main.
+            nonisolated(unsafe) let completion = completion
+            DispatchQueue.main.async { completion() }
         }
     }
 
@@ -495,14 +512,18 @@ class VividPlayerCoreBase: NSObject {
         // A reply of the wrong kind still removes its request, without completing it.
         guard let request = requests.take(event.reply_userdata) else { return }
         let failure: Error? = event.error < 0 ? VividPlayerMPVConversion.error(event.error) : nil
+        // Unchecked: each completion has left the table, so it is only moved to main.
         switch (event.event_id, request) {
-        case (MPV_EVENT_SET_PROPERTY_REPLY, .set(let completion)):
+        case (MPV_EVENT_SET_PROPERTY_REPLY, .set(let taken)):
+            nonisolated(unsafe) let completion = taken
             let result: Result<Void, Error> = failure.map { .failure($0) } ?? .success(())
             DispatchQueue.main.async { completion(result) }
-        case (MPV_EVENT_GET_PROPERTY_REPLY, .get(let completion)):
+        case (MPV_EVENT_GET_PROPERTY_REPLY, .get(let taken)):
+            nonisolated(unsafe) let completion = taken
             let result: Result<String?, Error> = failure.map { .failure($0) } ?? .success(Self.replyString(event.data))
             DispatchQueue.main.async { completion(result) }
-        case (MPV_EVENT_COMMAND_REPLY, .command(let completion)):
+        case (MPV_EVENT_COMMAND_REPLY, .command(let taken)):
+            nonisolated(unsafe) let completion = taken
             // The result is freed by the next mpv_wait_event, so read it now.
             let result: Result<Int64?, Error> = failure.map { .failure($0) } ?? .success(Self.playlistEntryID(event.data))
             DispatchQueue.main.async { completion(result) }
@@ -706,11 +727,14 @@ class VividPlayerCoreBase: NSObject {
             withSource["sourceId"] = sourceId
             payload = withSource
         }
+        // Unchecked for the same reason as `PendingProperty`: the payload is
+        // built from plain values and nothing changes it after this point.
+        nonisolated(unsafe) let delivered = payload
         let pending = takePendingCoalescedProperties()
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isTerminal else { return }
             self.deliver(pending)
-            self.delegate?.onEvent(name: name, data: payload)
+            self.delegate?.onEvent(name: name, data: delivered)
         }
     }
 

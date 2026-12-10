@@ -133,7 +133,10 @@ final class JellyfinPlayback {
 
     // MARK: - Preparing a session
 
-    struct Metadata {
+    /// `@unchecked Sendable` for the playback session bridge, which loads it
+    /// on main and keeps it: `raw` is the item's JSON from
+    /// `JSONSerialization`, which nothing changes once it's loaded.
+    struct Metadata: @unchecked Sendable {
         let connection: JellyfinConnection
         let raw: [String: Any]
         let detail: WatchDetail

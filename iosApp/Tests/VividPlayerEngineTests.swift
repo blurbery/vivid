@@ -37,7 +37,7 @@ private final class EngineRecorder: VividPlayerCoreDelegate {
 }
 
 /// Records the preload hook's calls, which arrive on the event queue.
-private final class PreloadCore: VividPlayerCore {
+private final class PreloadCore: VividPlayerCore, @unchecked Sendable {
     private let lock = NSLock()
     private let queueKey = DispatchSpecificKey<Bool>()
     var selects = true
