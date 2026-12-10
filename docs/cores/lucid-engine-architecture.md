@@ -108,9 +108,12 @@ All of them run on the main actor.
 ### The adapter
 
 [`VividMPVPlayer`](../../iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift) (aliased as `VividEngine`) is a main-actor class that turns Vivid's load options into one engine session per load.
+`VividMPVPlayer.swift` holds its state, the load's core (`VividMPVCore`) with the engine options, and the delegate proxy.
+The rest of the class is in extensions beside it: `VividMPVPlayer+Loading.swift` (loading and the audio session), `VividMPVPlayer+EngineEvents.swift` (property changes and events), `VividMPVPlayer+Transport.swift` (play, pause, rate and seek), `VividMPVPlayer+Tracks.swift` (audio tracks and subtitles), `VividMPVPlayer+Lifecycle.swift` (header updates, reloads and stopping) and `VividMPVPlayer+PlaybackReport.swift` (the latest-playback sampler).
+`VividMPVSurface.swift` holds the host view and its SwiftUI wrapper.
 
 - **One core per load.**
-  Each load creates a `VividMPVCore`, a private subclass of the bridge's `VividPlayerCore`, sets its options, calls `initialize(in:hostView:)`, registers 21 property observations and issues `loadfile`.
+  Each load creates a `VividMPVCore`, a subclass of the bridge's `VividPlayerCore`, sets its options, calls `initialize(in:hostView:)`, registers 21 property observations and issues `loadfile`.
   The previous core is disposed with `preserveDisplayCriteria: true`, so consecutive episodes of one format keep the TV's mode; the final stop disposes with `false` (bridge 8.13).
 - **Engine options.**
   Its options hook, `configurePlatformMpvOptions(mpv:)`, runs inside `initialize`, after the bridge's own options and before `mpv_initialize`: `ao=avfoundation`, `audio-spdif`, `ao-avfoundation-manage-audio-session=no`, `volume-gain` and `af` while Volume Boost or Enhanced Dialogue is on, the packet cache limits, `cache-secs` on tvOS, the six `ao-avfoundation-*` AirPlay options on tvOS, `http-header-fields` as a typed string list, `tls-verify` through `LucidTLS`, and the `vividstream` protocol when Vivid's managed reader is used (bridge 6.3, 6.19).
@@ -527,6 +530,9 @@ The build then uses those resolved packages from the same derived data path.
   <tbody>
     <tr><td><code>scripts/ci/check-engine-package-pin.py</code></td><td><code>validate</code></td><td>Both platform specs pin <code>LucidEngine</code> to the same full commit of <code>https://github.com/blurbery/lucid-engine</code> and depend on its <code>LucidEngine</code> product, and every tracked <code>Package.resolved</code> has exactly one <code>lucid-engine</code> pin at that revision and no previous engine package. Skipped for a baseline comparison run, and with the job when a pull request is known to change nothing it covers (player code checks still runs it).</td></tr>
     <tr><td><code>scripts/ci/check-no-previous-player-code.py</code></td><td><code>validate</code></td><td>No tracked path or file content names the previous third-party bridge or engine package (Git history is not checked). Skipped for a baseline comparison run, and with the job when a pull request is known to change nothing it covers (player code checks still runs it).</td></tr>
+    <tr><td><code>scripts/ci/check-mpv-player-state.py</code></td><td>Player code checks</td><td>Catches writes to the adapter's state properties, and any use of the members that were fully <code>private</code>, from outside <code>VividMPVPlayer*.swift</code> and <code>VividMPVSurface.swift</code>, through the names the player goes by, or through its type name for static members.
+    Those members lost the compiler's protection when the adapter was split across files, and this text-based check doesn't catch every route (see <a href="../release/versioning.md">Versioning</a>).
+    Runs on every pull request and every push to <code>main</code>.</td></tr>
     <tr><td><code>scripts/tests/mpv-track-tests.py</code></td><td><code>validate</code></td><td>The adapter's track ID translation, and its <code>retireCore(resetDisplayCriteria:)</code> teardown (called by <code>stop()</code>), which it runs against a stand-in.</td></tr>
     <tr><td>Complete iOS suite (<code>VividTests</code>)</td><td><code>validate</code></td><td>Debug on pull requests that change the paths above, or that can't be compared with their base commit; compiled with the Release optimiser (<code>-O</code>, whole module) on pushes to <code>main</code>; Debug on manual runs, plus the optimised build when asked.</td></tr>
     <tr><td>tvOS suite (<code>VividTVTests</code>)</td><td><code>tvos-tests</code></td><td>Pull requests that change the paths above, unless every changed app file is iOS-only (those scripts never count; <code>scripts/xcode/</code> and the workflow always do; source in <code>iOS/</code> folders counts, because the tvOS target compiles it); pull requests that can't be compared with their base commit; and manual runs not limited to iOS.</td></tr>
@@ -534,7 +540,7 @@ The build then uses those resolved packages from the same derived data path.
   </tbody>
 </table>
 
-The [player code checks workflow](../../.github/workflows/player-code-checks.yml) runs `check-no-previous-player-code.py` and `check-engine-package-pin.py` again on every pull request and every push to `main`, on `ubuntu-latest`, whatever the change, because the player regression workflow only builds for the paths above.
+The [player code checks workflow](../../.github/workflows/player-code-checks.yml) runs `check-no-previous-player-code.py` and `check-engine-package-pin.py` again, along with `check-silo-direct.sh` and `check-mpv-player-state.py`, on every pull request and every push to `main`, on `ubuntu-latest`, whatever the change, because the player regression workflow only builds for the paths above.
 
 ### Engine host tests and checks
 
