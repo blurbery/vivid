@@ -231,7 +231,8 @@ def violations(text):
         (re.compile(rf"\b((?:Reference)?WritableKeyPath)\s*<\s*{TYPES}\s*,"), "declares a {} into VividMPVPlayer"),
         (re.compile(rf"\b(?:{recv})[?!]?(\[keyPath:)[^\]]*\]" + ASSIGN), "writes VividMPVPlayer through a {}] subscript"),
         # Anything that was fully private: members through the player, and the helper types.
-        (re.compile(rf"\b(?:{recv})[?!]?\.({members})\b"), "uses VividMPVPlayer.{}, which was private"),
+        # Instance members through the player, and static ones through its type name.
+        (re.compile(rf"\b(?:{recv}|VividMPVPlayer|VividEngine)[?!]?\.({members})\b"), "uses VividMPVPlayer.{}, which was private"),
         (re.compile(rf"\b(?:{recv})[?!]?\.(stop)\([^)]*\bendsSessionRecording:"), "calls the private VividMPVPlayer.{}(resetDisplayCriteria:endsSessionRecording:)"),
         (re.compile(rf"\b({'|'.join(PRIVATE_TYPES)})\b"), "uses {}, which was private to the adapter"),
         # Another file extending the player can reach everything, `self.state` included.
@@ -257,7 +258,9 @@ def self_test():
         "let path: ReferenceWritableKeyPath<VividEngine, Bool> = \\.isSeeking": "",
         "publisher.assign(to: \\VividEngine.state, on: engine)": "let engine: VividEngine\n",
         "engine.core?.command(\"stop\")": "let engine: VividEngine\n",
-        "let token = vividEngine.audioSessionOwner": "",
+        "let owner = VividMPVPlayer.audioSessionOwner": "",
+        "VividEngine.audioTeardown.enter()": "",
+        "let mode = VividMPVPlayer.dynamicRangeToken(format)": "",
         "engine.stop(resetDisplayCriteria: true, endsSessionRecording: false)": "let engine: VividEngine\n",
         "let core = VividMPVCore()": "",
         "extension VividMPVPlayer { func reset() { state = .idle } }": "",
