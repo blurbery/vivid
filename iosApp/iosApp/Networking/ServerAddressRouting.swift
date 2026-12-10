@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Synchronization
 
 /// What one of a server's addresses answered when it was checked.
 enum ServerAddressAnswer: Equatable, Sendable {
@@ -254,7 +255,7 @@ final class ServerRouteCoordinator {
     private var wasInBackground = false
 
     init(registry: ServerRegistry = .shared,
-         probe: @escaping @Sendable (String, MediaServerProvider) async -> ServerAddressAnswer = ServerAddressProbe.check,
+         probe: @escaping @Sendable (String, MediaServerProvider) async -> ServerAddressAnswer = { await ServerAddressProbe.check($0, provider: $1) },
          addressesChanged: @escaping @MainActor (String) -> Void = { TVSavedAccountStore.shared.serverAddressesChanged(serverID: $0) }) {
         self.registry = registry
         self.probe = probe
@@ -648,16 +649,15 @@ enum ServerAddressSignIn {
 }
 
 /// Resumes a continuation once, from whichever caller comes first.
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Void, Never>?
+private final class ResumeOnce: Sendable {
+    private let continuation: Mutex<CheckedContinuation<Void, Never>?>
 
     init(_ continuation: CheckedContinuation<Void, Never>) {
-        self.continuation = continuation
+        self.continuation = Mutex(continuation)
     }
 
     func resume() {
-        let pending = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+        let pending = continuation.withLock { continuation -> CheckedContinuation<Void, Never>? in
             defer { continuation = nil }
             return continuation
         }

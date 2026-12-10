@@ -206,7 +206,7 @@ actor SiloThemeCapabilityCache {
     private var answers: [Key: (playable: Bool, at: Date)] = [:]
     private let now: @Sendable () -> Date
 
-    init(now: @escaping @Sendable () -> Date = Date.init) {
+    init(now: @escaping @Sendable () -> Date = { Date() }) {
         self.now = now
     }
 

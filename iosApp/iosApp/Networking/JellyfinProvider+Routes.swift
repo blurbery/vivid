@@ -7,7 +7,10 @@ import Foundation
 extension JellyfinAdapter {
     func route(method: String, path: String, query: [String: String], body: Any?) async throws -> Any {
         let route = JellyfinRoute(path)
-        let payload = body as? [String: Any] ?? [:]
+        // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`. This is
+        // the request's parsed JSON body, which nothing changes, so handing it
+        // to the preferences and downloads actors is safe.
+        nonisolated(unsafe) let payload = body as? [String: Any] ?? [:]
 
         switch path {
         case "/api/v1/auth/logout":

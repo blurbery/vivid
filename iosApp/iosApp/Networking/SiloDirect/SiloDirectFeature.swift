@@ -10,7 +10,8 @@ import Foundation
 enum SiloDirectFeature {
     static let defaultsKey = "player.siloDirectConnectionsEnabled"
 
-    /// Tests point this at their own store.
+    /// Tests point this at their own store. `nonisolated(unsafe)`: only
+    /// tests change it, before the code they check reads it.
     nonisolated(unsafe) static var defaults: UserDefaults = .standard
 
     /// Whether this build carries the engine. A build without it can't use

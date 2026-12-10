@@ -384,7 +384,8 @@ struct EmbyAdapter {
 
     func libraryViews() async throws -> [String: Any] {
         let result = try await connection.object("GET", "/Users/\(userID)/Views")
-        await EmbyServerDirectory.shared.rememberLibraries(result["Items"] as? [[String: Any]] ?? [], connection: connection)
+        let libraryIDs = (result["Items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
+        await EmbyServerDirectory.shared.rememberLibraries(ids: libraryIDs, connection: connection)
         try await connection.validate()
         return result
     }

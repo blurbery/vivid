@@ -13,6 +13,9 @@ extension EmbyAdapter {
         let load: () async throws -> [String: Any]
     }
 
+    /// `@unchecked Sendable`: a task group's results must be `Sendable`, and
+    /// `[String: Any]` can't be. Each result is made by one child task and
+    /// read once by the group, never shared.
     struct HomeRowResult: @unchecked Sendable {
         let index: Int
         let result: Result<[String: Any], Error>
