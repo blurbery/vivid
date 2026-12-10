@@ -349,9 +349,10 @@ extension PlayerViewModel {
     /// It ends the way a reopen does. A re-anchor Silo refuses, or answers
     /// with another route, takes the failure replan a failed reopen takes
     /// (`fallBackFromSameRouteReload`), so the route ladder still has its
-    /// say. A second subtitle comes back once the new plan commits, as it
-    /// does after a reopen. `message` is the failure being recovered, so
-    /// whatever ends the item ends on what really went wrong.
+    /// say. A second subtitle comes back once a plan from either commits, as
+    /// it does after a reopen. `message` is the failure being recovered, so
+    /// a replan Silo refuses ends the item on it; a plan the engine turns
+    /// down ends on its own error, as with any replan.
     private func reanchorInsteadOfReopening(_ attempt: SameRouteReload, classification: String, message: String) -> Bool {
         let position = attempt.startPosition
         let routeCannotHelp = classification == "authentication"
@@ -748,6 +749,8 @@ extension PlayerViewModel {
             // request that failed, never a plan the engine turned down or one
             // that has already committed.
             var answered = false
+            // The next rung of the route ladder. It keeps this replan's
+            // `onCommitted`, so whatever plan finally commits runs it.
             var nextRoute: (position: Double, classification: String, message: String)?
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
@@ -760,7 +763,8 @@ extension PlayerViewModel {
                         self.attemptProtocolV3Replan(
                             position: nextRoute.position,
                             classification: nextRoute.classification,
-                            message: nextRoute.message
+                            message: nextRoute.message,
+                            onCommitted: onCommitted
                         )
                     } else {
                         let canIssue = !self.isDisposed && self.activePreparedProtocolV3 != nil

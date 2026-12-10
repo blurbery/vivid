@@ -109,7 +109,8 @@ This is covered by unit tests, was read against Silo's server source and was che
 A `server_remux_progressive` stream is piped with no byte ranges, so its URL always starts at the plan's origin: where playback started, or the last seek or skip that re-anchored it.
 The plan says so with `can_seek_anywhere` false, and Lucid can't seek forward from that origin.
 So when such a stream ends early or drops its connection, Vivid doesn't reopen the same URL, which would rewind playback by everything played since the origin.
-It asks Silo to re-anchor the same route at the playback position instead (`seek_reanchor`), within the same limits as a reopen, and restores a second subtitle once the new plan commits, as a reopen does.
+It asks Silo to re-anchor the same route at the playback position instead (`seek_reanchor`), within the same limits as a reopen, and restores a second subtitle once a new plan commits, as a reopen does.
+A re-anchor that can't start, such as during an AirPlay hand-off, falls back to the reopen.
 If Silo refuses the re-anchor or answers with another route, Vivid sends the failure replan a failed reopen sends, so the route ladder still applies.
 When Silo refuses that one too the item ends on the original failure; a plan the engine turns down ends on its own error, as with any replan.
 An expired token keeps the reopen, which checks that the token really changed and stops at Retry when it didn't, so on a remux that recovery can still resume at the origin.
