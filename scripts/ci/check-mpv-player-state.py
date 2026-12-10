@@ -8,10 +8,12 @@ writing them. This check puts that rule back: it fails if any Swift file
 outside VividMPVPlayer*.swift writes one of them through a VividMPVPlayer
 (or VividEngine) reference. That covers assigning it (`engine.state = x`,
 `+=` and the like), assigning into it (`engine.errorInfo?.message = x`,
-`engine.subtitleCues[0] = x`), calling a mutating method on it
-(`engine.audioTracks.append(x)`), passing it inout (`&engine.duration`), and
+`engine.subtitleCues[0] = x`) with `=` or any compound assignment
+operator, calling one of the mutating methods in MUTATING on it
+(`engine.audioTracks.append(x)`, `popLast()`, `replaceSubrange`, ...),
+passing it inout (`&engine.duration`), and
 writing it through a key path: one rooted at the player
-(`\VividEngine.state`), `assign(to: \.state, on: ...)`, or a
+(`\VividEngine.state`), `assign(to: \.state, on: engine)`, or a
 `[keyPath:]` assignment on the player. Reading them, and their `$`
 publishers, stays allowed everywhere.
 
@@ -43,7 +45,11 @@ PROTECTED = [
 ]
 TYPES = r"(?:VividMPVPlayer|VividEngine)"
 ALWAYS = ["vividEngine", "boundEngine"]
-MUTATING = r"(?:append|append\(contentsOf|removeAll|removeFirst|removeLast|insert|remove|sort|reverse|swapAt|merge|toggle)"
+MUTATING = (r"(?:append|insert|remove|removeAll|removeFirst|removeLast|removeSubrange|popFirst|popLast"
+            r"|replaceSubrange|sort|reverse|shuffle|swapAt|merge|formUnion|formIntersection"
+            r"|formSymmetricDifference|subtract|update|updateValue|removeValue|toggle|negate)")
+# Assignment and every compound assignment Swift has (`??=` included for custom operators).
+ASSIGN = r"\s*(?:[-+*/%&|^]|<<|>>|&[-+*]|\?\?)?=(?!=)"
 PROPS = "|".join(PROTECTED)
 
 
@@ -77,7 +83,7 @@ def violations(text):
     chain = r"(?:[?!]?\.\w+|[?!]?\[[^\]]*\])*"
     patterns = [
         # Assigning it or into it: `engine.state = x`, `engine.errorInfo?.message = x`.
-        re.compile(access + chain + r"\s*(?:[-+*/]?=)(?!=)"),
+        re.compile(access + chain + ASSIGN),
         # A mutating method on it or on a member of it.
         re.compile(access + chain + rf"[?!]?\.{MUTATING}\("),
         # Passing it, or a member of it, inout.
@@ -86,8 +92,8 @@ def violations(text):
         # A key path rooted at the player.
         re.compile(rf"\\{TYPES}\.({PROPS})\b"),
         # assign(to:on:) with an inferred root, and [keyPath:] writes on the player.
-        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\b"),
-        re.compile(rf"\b(?:{recv})[?!]?\[keyPath:[^\]]*\]\s*(?:[-+*/]?=)(?!=)()"),
+        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\s*,\s*on:\s*(?:{recv})\b"),
+        re.compile(rf"\b(?:{recv})[?!]?\[keyPath:[^\]]*\]" + ASSIGN + "()"),
     ]
     found = []
     for number, raw in enumerate(text.splitlines(), 1):
@@ -117,6 +123,10 @@ def self_test():
         "swap(&vividEngine.isSeeking, &flag)": "",
         "publisher.assign(to: \\.state, on: engine)": "let engine: VividEngine\n",
         "vividEngine[keyPath: path] = value": "",
+        "engine.isSeeking |= other": "let engine: VividEngine\n",
+        "engine.duration %= 60": "let engine: VividEngine\n",
+        "_ = vividEngine.subtitleCues.popLast()": "",
+        "vividEngine.mediaChapters.replaceSubrange(0..<1, with: [])": "",
     }
     clean = {
         "if engine.state == .idle {}": "let engine: VividEngine\n",
@@ -129,6 +139,8 @@ def self_test():
         "if engine.audioTracks.first?.id == id {}": "let engine: VividEngine\n",
         "let names = engine.mediaChapters.map(\\.title)": "let engine: VividEngine\n",
         "let value = vividEngine[keyPath: path]": "",
+        "publisher.assign(to: \\.state, on: viewModel)": "let engine: VividEngine\n",
+        "if engine.duration >= 5 && engine.state != .idle {}": "let engine: VividEngine\n",
         "label.text = engine.errorInfo?.message ?? \"\"": "let engine: VividEngine\n",
         "if ready && engine.videoRoute == .sampleBuffer {}": "let engine: VividEngine\n",
     }
