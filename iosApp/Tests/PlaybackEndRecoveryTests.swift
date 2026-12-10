@@ -629,11 +629,12 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         XCTAssertNotNil(model.protocolV3ReplanTask)
         await settleRecovery(model)
 
-        // These tests' bridge refuses every replan, which ends the item on
-        // the failure being recovered, not on the re-anchor's own wording.
+        // These tests' bridge refuses every replan. A refused re-anchor takes
+        // the failure replan a failed reopen takes, and only that one's
+        // refusal ends the item, on the failure being recovered.
         let entries = fixture.recorder.entries
-        XCTAssertEqual(seekReanchorReplans(entries), 1)
-        XCTAssertEqual(serverReplans(entries), 1)
+        XCTAssertEqual(replanClassifications(entries),
+                       ["seek_reanchor", PlaybackErrorKind.softwarePipelineFailed.rawValue])
         XCTAssertEqual(terminalErrors(entries), [earlyEndMessage])
         XCTAssertEqual(postrolls(entries), 0)
         XCTAssertNil(model.completedPlaybackContentId)
@@ -653,11 +654,12 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.recorder.entries, [.recoveryReanchor(position: 1_200)])
         XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
         await settleRecovery(model)
-        XCTAssertEqual(seekReanchorReplans(fixture.recorder.entries), 1)
+        XCTAssertEqual(replanClassifications(fixture.recorder.entries),
+                       ["seek_reanchor", PlaybackErrorKind.sourceRefused.rawValue])
         XCTAssertEqual(terminalErrors(fixture.recorder.entries), [dropped.message])
     }
 
-    func testExpiredTokenOnANonSeekableSourceReanchorsWithinItsAllowance() async throws {
+    func testExpiredTokenOnANonSeekableSourceKeepsTheReopen() async throws {
         let fixture = try makeFixture(.silo, position: 1_200, canSeekAnywhere: false, reanchors: true)
         let model = fixture.model
         let expired = PlaybackErrorInfo(kind: .sourceRefused, message: "HTTP 401",
@@ -665,15 +667,13 @@ final class PlaybackEndRecoveryTests: XCTestCase {
 
         model.handleVividFailure(expired)
 
-        XCTAssertEqual(fixture.recorder.entries, [.recoveryReanchor(position: 1_200)])
-        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
+        // The reopen checks that the credential really changed and stops at
+        // Retry when it didn't, so an expired token never re-anchors.
+        XCTAssertTrue(sameRouteReopenStarted(model))
+        XCTAssertFalse(fixture.recorder.entries.contains(.recoveryReanchor(position: 1_200)))
         await settleRecovery(model)
-
-        XCTAssertEqual(seekReanchorReplans(fixture.recorder.entries), 1)
-        XCTAssertEqual(terminalErrors(fixture.recorder.entries), [expired.message])
-        // The re-anchor never committed (this bridge refuses it), so the
-        // load's allowance stays spent; only a committed plan gives it back.
-        XCTAssertFalse(model.authenticationRecoveryBudget.begin(generation: model.freshLoadGeneration))
+        XCTAssertFalse(fixture.recorder.entries.contains(.recoveryReanchor(position: 1_200)))
+        XCTAssertEqual(seekReanchorReplans(fixture.recorder.entries), 0)
     }
 
     func testEarlyEndOfANonSeekableSourceWithoutServerReanchorKeepsTheReopen() async throws {
@@ -910,6 +910,13 @@ final class PlaybackEndRecoveryTests: XCTestCase {
             guard case .postroll = entry else { return false }
             return true
         }.count
+    }
+
+    private func replanClassifications(_ entries: [PlayerTestRecorder.Entry]) -> [String] {
+        entries.compactMap { entry -> String? in
+            guard case .serverReplan(let classification, _) = entry else { return nil }
+            return classification
+        }
     }
 
     private func seekReanchorReplans(_ entries: [PlayerTestRecorder.Entry]) -> Int {
