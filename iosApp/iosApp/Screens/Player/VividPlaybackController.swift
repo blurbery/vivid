@@ -775,7 +775,9 @@ final class VividPlaybackController {
             .sink { [weak self] _ in self?.routeMayHaveChanged() }
             .store(in: &engineObservers)
         #if os(iOS) || os(tvOS)
+        // The audio session posts route changes on a secondary thread.
         NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateExternalPlaybackStatus() }
             .store(in: &engineObservers)
         #endif
