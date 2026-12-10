@@ -88,7 +88,7 @@ Sections 6.19 and 7 are therefore the single interface both rewrites share: the 
 
 | Source | Notes |
 | --- | --- |
-| `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift` | The adapter and its subclass of the core. The main caller. |
+| `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift`, its `VividMPVPlayer+*.swift` extension files and `VividMPVSurface.swift` | The adapter and its subclass of the core. The main caller. |
 | `iosApp/iosApp/Playback/MPV/LucidSubtitleInventory.swift` | Uses a bare base instance to convert a `track-list` node. |
 | `iosApp/iosApp/Shared/Diagnostics/Playback/PlaybackSessionRecorder.swift` | Uses the external-display role test. |
 | Everything under `iosApp/Tests/` | Includes `VividPlayerCoreTests.swift` and `PlayerSurfaceLayoutTests.swift`. |
@@ -135,7 +135,7 @@ Do not look at the previous bridge's code or the previous engine's patches to se
 
 | Caller | Uses |
 | --- | --- |
-| `VividMPVPlayer.swift` | Declares `private final class VividMPVCore` as a subclass of the core and overrides three hooks (section 4.4). Declares `private final class VividMPVDelegate`, which conforms to the delegate protocol. `VividMPVHostView` holds `fileprivate weak var core` typed as the core and calls `updateFrame()` from `layoutSubviews`. Calls the members in section 4.3. Is `@MainActor`, so all its calls arrive on the main thread. |
+| `VividMPVPlayer.swift`, its `VividMPVPlayer+*.swift` extension files and `VividMPVSurface.swift` | `VividMPVPlayer.swift` declares `final class VividMPVCore` as a subclass of the core and overrides three hooks (section 4.4), and declares `final class VividMPVDelegate`, which conforms to the delegate protocol. `VividMPVHostView` (in `VividMPVSurface.swift`) holds `weak var core` typed as the core and calls `updateFrame()` from `layoutSubviews`. Calls the members in section 4.3. Is `@MainActor`, so all its calls arrive on the main thread. |
 | `LucidSubtitleInventory.swift` | Inside `Task.detached(priority: .utility)`, creates a bare base instance with no arguments and calls `convertNode(_:)` on a `track-list` node fetched from its own throwaway mpv handle, then casts the result to `[[String: Any]]`. |
 | `PlaybackSessionRecorder.swift` | iOS only, on the main actor: calls the static external-display role test on every connected scene's session role to fill the latest-playback report's `externalScreen` field. |
 | `iosApp/Tests/VividPlayerCoreTests.swift` | Among its tests, conforms a recorder to the delegate protocol, creates bare base instances, assigns `delegate`, calls `dispatchDelegateProperty` and `dispatchDelegateEvent` from a private serial queue entered with `sync` from the main actor, and calls `beginDisposal()`. |
@@ -232,7 +232,7 @@ The switch-over removed the file and the condition, and callers now name the new
 
 | File | Uses |
 | --- | --- |
-| `VividMPVPlayer.swift` | `VividMPVCore` subclasses `VividPlayerCore`; `VividMPVDelegate` conforms to `VividPlayerCoreDelegate`; `VividMPVHostView.core` is a `VividPlayerCore?`. The bridge switch-over changed nothing in `stop()`; its teardown later moved into `retireCore(resetDisplayCriteria:)`. |
+| `VividMPVPlayer.swift` and `VividMPVSurface.swift` | `VividMPVCore` subclasses `VividPlayerCore`; `VividMPVDelegate` conforms to `VividPlayerCoreDelegate`; `VividMPVHostView.core` (in `VividMPVSurface.swift`) is a `VividPlayerCore?`. The bridge switch-over changed nothing in `stop()`; its teardown later moved into `retireCore(resetDisplayCriteria:)`. |
 | `LucidSubtitleInventory.swift` | Converts the track list with a bare `VividPlayerCoreBase()`. |
 | `PlaybackSessionRecorder.swift` | Calls the role test on `VividExternalDisplay`. |
 

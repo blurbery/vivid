@@ -17,6 +17,9 @@ name: Player code checks
 #   (or the other way round). Player regression runs it again on each app it
 #   builds, where it also fails an app that doesn't carry the engine its spec
 #   asks for, or carries it where it shouldn't.
+# - check-mpv-player-state.py fails if any Swift file outside
+#   Playback/MPV/VividMPVPlayer*.swift writes the adapter's state, which lost
+#   private(set) when the adapter was split across files.
 on:
   pull_request:
   push:
@@ -44,3 +47,7 @@ jobs:
         run: python3 scripts/ci/check-engine-package-pin.py
       - name: Check the boundaries of Silo direct connections
         run: scripts/ci/check-silo-direct.sh
+      - name: Check that only the adapter writes VividMPVPlayer state
+        run: |
+          python3 scripts/ci/check-mpv-player-state.py --self-test
+          python3 scripts/ci/check-mpv-player-state.py

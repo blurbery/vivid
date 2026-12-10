@@ -5,10 +5,15 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift').read_text()
+# The adapter is VividMPVPlayer.swift plus its VividMPVPlayer+<Area>.swift extensions.
+source = '\n'.join(path.read_text() for path in
+                   sorted((root / 'iosApp/iosApp/Playback/MPV').glob('VividMPVPlayer*.swift')))
 
 def method(name, prefix='    private func '):
-    start = source.index(prefix + name + '(')
+    # A method another adapter file calls is declared without `private`.
+    start = source.find(prefix + name + '(')
+    if start < 0:
+        start = source.index(prefix.replace('private ', '') + name + '(')
     brace = source.index('{', start)
     depth = 1
     end = brace + 1
