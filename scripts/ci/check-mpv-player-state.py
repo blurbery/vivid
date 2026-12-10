@@ -49,7 +49,7 @@ MUTATING = (r"(?:append|insert|remove|removeAll|removeFirst|removeLast|removeSub
             r"|replaceSubrange|sort|reverse|shuffle|swapAt|merge|formUnion|formIntersection"
             r"|formSymmetricDifference|subtract|update|updateValue|removeValue|toggle|negate)")
 # Assignment and every compound assignment Swift has (`??=` included for custom operators).
-ASSIGN = r"\s*(?:[-+*/%&|^]|<<|>>|&[-+*]|\?\?)?=(?!=)"
+ASSIGN = r"\s*(?:[-+*/%&|^]|<<|>>|&<<|&>>|&[-+*]|\?\?)?=(?!=)"
 PROPS = "|".join(PROTECTED)
 
 
@@ -92,7 +92,7 @@ def violations(text):
         # A key path rooted at the player.
         re.compile(rf"\\{TYPES}\.({PROPS})\b"),
         # assign(to:on:) with an inferred root, and [keyPath:] writes on the player.
-        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\s*,\s*on:\s*(?:{recv})\b"),
+        re.compile(rf"\bassign\(\s*to:\s*\\\.({PROPS})\s*,\s*on:\s*(?:(?:self|\w+)[?!]?\.)*(?:{recv})\b"),
         re.compile(rf"\b(?:{recv})[?!]?\[keyPath:[^\]]*\]" + ASSIGN + "()"),
     ]
     found = []
@@ -125,6 +125,9 @@ def self_test():
         "vividEngine[keyPath: path] = value": "",
         "engine.isSeeking |= other": "let engine: VividEngine\n",
         "engine.duration %= 60": "let engine: VividEngine\n",
+        "engine.sourceVideoWidth &<<= 1": "let engine: VividEngine\n",
+        "publisher.assign(to: \\.state, on: controller.engine)": "// VividPlaybackController\n",
+        "publisher.assign(to: \\.isBuffering, on: self.vividEngine)": "",
         "_ = vividEngine.subtitleCues.popLast()": "",
         "vividEngine.mediaChapters.replaceSubrange(0..<1, with: [])": "",
     }
