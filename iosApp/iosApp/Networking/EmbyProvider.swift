@@ -503,12 +503,11 @@ actor EmbyServerDirectory {
     }
 
     /// Remembers each library's Emby ID under the number Vivid uses for it.
-    func rememberLibraries(_ rows: [[String: Any]], connection: EmbyConnection, now: Date = Date()) {
+    /// Takes the IDs rather than the library rows, so the caller's rows
+    /// never cross into the actor.
+    func rememberLibraries(ids: [String], connection: EmbyConnection, now: Date = Date()) {
         guard let key = Self.key(connection) else { return }
-        let pairs = rows.compactMap { row -> (String, String)? in
-            guard let id = row["Id"] as? String else { return nil }
-            return (String(EmbyAdapter.numberID(id)), id)
-        }
+        let pairs = ids.map { id in (String(EmbyAdapter.numberID(id)), id) }
         let byNumber = Dictionary(pairs) { first, _ in first }
         Self.store(byNumber, for: key, lifetime: 300, in: &libraries, now: now)
     }

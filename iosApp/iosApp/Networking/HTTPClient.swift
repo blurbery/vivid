@@ -193,13 +193,16 @@ actor HTTPClient {
         return decoder
     }
 
-    private static let isoFractional: ISO8601DateFormatter = {
+    // `nonisolated(unsafe)`: Foundation's date formatters are thread-safe,
+    // but the SDK doesn't mark them `Sendable`. Both are set up once here and
+    // only parse dates after that.
+    nonisolated(unsafe) private static let isoFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
 
-    private static let isoWhole: ISO8601DateFormatter = {
+    nonisolated(unsafe) private static let isoWhole: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter

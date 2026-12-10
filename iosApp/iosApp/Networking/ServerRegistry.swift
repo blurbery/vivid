@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Synchronization
 
 /// A server the user has added to the device. Its tokens live in Keychain
 /// under `id`, never in the entry, and its name is the one the server
@@ -146,38 +147,41 @@ enum ServerRegistryError: LocalizedError {
 
 /// A lock-protected copy of every saved server's addresses, by server ID,
 /// for code off the main actor.
-private final class ServerAddressesSnapshot: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: [String: [String]] = [:]
-    /// Addresses removed from each server since launch. Links and queued
-    /// requests made while one was in use still move onto the route.
-    private var former: [String: [String]] = [:]
-    /// The saved routes, read from defaults once and kept here after that.
-    private var routes: [String: String]?
+private final class ServerAddressesSnapshot: Sendable {
+    private struct State {
+        var value: [String: [String]] = [:]
+        /// Addresses removed from each server since launch. Links and queued
+        /// requests made while one was in use still move onto the route.
+        var former: [String: [String]] = [:]
+        /// The saved routes, read from defaults once and kept here after that.
+        var routes: [String: String]?
+    }
+
+    private let state = Mutex(State())
 
     func readRoutes(loading load: () -> [String: String]) -> [String: String] {
-        lock.withLock {
-            if let routes { return routes }
+        state.withLock { state in
+            if let routes = state.routes { return routes }
             let loaded = load()
-            routes = loaded
+            state.routes = loaded
             return loaded
         }
     }
 
     func writeRoutes(_ newValue: [String: String]) {
-        lock.withLock { routes = newValue }
+        state.withLock { $0.routes = newValue }
     }
 
     func read(_ id: String) -> [String]? {
-        lock.withLock { value[id] }
+        state.withLock { $0.value[id] }
     }
 
     func readAll() -> [String: [String]] {
-        lock.withLock { value }
+        state.withLock { $0.value }
     }
 
     func readFormer(_ id: String) -> [String] {
-        lock.withLock { former[id] ?? [] }
+        state.withLock { $0.former[id] ?? [] }
     }
 
     func write(_ entries: [ServerEntry]) {
@@ -185,31 +189,30 @@ private final class ServerAddressesSnapshot: @unchecked Sendable {
         // An address now saved for any server, this one or another, is no
         // longer a former one.
         let savedKeys = Set(addresses.values.joined().map(ServerRegistry.comparisonKey(for:)))
-        lock.withLock {
+        state.withLock { state in
             var updated: [String: [String]] = [:]
             for id in addresses.keys {
                 var seen = savedKeys
-                let removed = (former[id] ?? []) + (value[id] ?? [])
+                let removed = (state.former[id] ?? []) + (state.value[id] ?? [])
                 let kept = removed.filter { seen.insert(ServerRegistry.comparisonKey(for: $0)).inserted }
                 if !kept.isEmpty { updated[id] = kept }
             }
-            former = updated
-            value = addresses
+            state.former = updated
+            state.value = addresses
         }
     }
 }
 
 /// A lock-protected copy of the active server ID for code off the main actor.
-private final class ActiveServerIDSnapshot: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: String?
+private final class ActiveServerIDSnapshot: Sendable {
+    private let value = Mutex<String?>(nil)
 
     func read() -> String? {
-        lock.withLock { value }
+        value.withLock { $0 }
     }
 
     func write(_ newValue: String?) {
-        lock.withLock { value = newValue }
+        value.withLock { $0 = newValue }
     }
 }
 

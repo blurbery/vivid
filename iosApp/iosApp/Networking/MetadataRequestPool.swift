@@ -7,7 +7,7 @@ import Foundation
 /// caller starts a new request, a failure can be retried at once, and code
 /// that must see the server's latest answer (writes, polling) goes straight
 /// to `VividAPI` instead.
-actor MetadataSingleFlight<Key: Hashable & Sendable, Value> {
+actor MetadataSingleFlight<Key: Hashable & Sendable, Value: Sendable> {
     /// One running request and the callers waiting on it. Each caller holds
     /// a ticket, so a cancellation only ever withdraws the caller it belongs
     /// to, even if a newer request has since started under the same key.
@@ -18,9 +18,12 @@ actor MetadataSingleFlight<Key: Hashable & Sendable, Value> {
 
     private var inFlight: [Key: Shared] = [:]
 
+    /// `operation` keeps the isolation of the code that wrote it (as a
+    /// `Task` closure does), so a main-actor caller's closure still runs on
+    /// the main actor.
     func value(
         for key: Key,
-        operation: @escaping () async throws -> Value
+        @_inheritActorContext operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
         let ticket = UUID()
@@ -38,7 +41,7 @@ actor MetadataSingleFlight<Key: Hashable & Sendable, Value> {
     private func join(
         _ key: Key,
         ticket: UUID,
-        startingWith operation: @escaping () async throws -> Value
+        startingWith operation: @escaping @Sendable () async throws -> Value
     ) -> Task<Value, Error> {
         var shared = inFlight[key] ?? Shared(work: Task { try await operation() })
         shared.tickets.insert(ticket)
@@ -69,7 +72,7 @@ actor MetadataSingleFlight<Key: Hashable & Sendable, Value> {
 /// whose freshness depends on something outside it passes that revision as
 /// `freshnessDiscriminator`. Pollers waiting on a write call `VividAPI`
 /// directly.
-final class MetadataRequestPool: @unchecked Sendable {
+final class MetadataRequestPool: Sendable {
     static let shared = MetadataRequestPool()
 
     /// A request target tied to the identity it was asked for.

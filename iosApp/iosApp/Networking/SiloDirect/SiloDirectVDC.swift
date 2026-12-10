@@ -79,6 +79,10 @@ enum SiloDirectEngineLoader {
 }
 
 /// A value behind a lock, for the few flags read from any thread.
+///
+/// `@unchecked Sendable`: `lock` guards `value`, and `withLock` hands it to
+/// `body` only while the lock is held. `Value` isn't required to be
+/// `Sendable`, so keep to values that are, as every current use does.
 final class SiloDirectLocked<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Value
@@ -111,6 +115,10 @@ private typealias VDCFree = @convention(c) (VDCString) -> Void
 private typealias VDCEvents = @convention(c) (Int64, UInt64) -> VDCString
 
 /// The twelve functions of `vdc.h`.
+///
+/// `@unchecked Sendable`: C function pointers aren't `Sendable` in Swift.
+/// These are the engine library's exported functions, found once when it
+/// loads and never changed, and the engine makes every call thread-safe.
 private struct VDCSymbols: @unchecked Sendable {
     let start: VDCStart
     let lastStartError: VDCNoArgumentString
@@ -178,7 +186,7 @@ private struct VDCSymbols: @unchecked Sendable {
     }
 }
 
-private final class VDCEngine: SiloDirectEngine, @unchecked Sendable {
+private final class VDCEngine: SiloDirectEngine, Sendable {
     private let symbols: VDCSymbols
     let version: SiloDirectEngineVersion
 
@@ -221,7 +229,7 @@ private final class VDCEngine: SiloDirectEngine, @unchecked Sendable {
     }
 }
 
-private final class VDCSession: SiloDirectEngineSession, @unchecked Sendable {
+private final class VDCSession: SiloDirectEngineSession, Sendable {
     private let symbols: VDCSymbols
     private let handle: Int64
     let baseURL: String
@@ -280,6 +288,8 @@ enum SiloDirectVDCFormat {
     /// test only: a test build of the engine takes `test_ca_pem`, which lets
     /// it reach a stand-in server on this Mac. Not compiled into a release
     /// build, and a release build of the engine ignores the key anyway.
+    /// `nonisolated(unsafe)`: only the smoke tests write it, before they
+    /// start the engine and again in teardown, never while a start runs.
     nonisolated(unsafe) static var debugExtraStartConfiguration: [String: Any] = [:]
     #endif
 

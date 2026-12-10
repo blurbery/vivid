@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // The Jellyfin connection: errors, the signed transport (with Jellyfin's
 // older per-user routes as a fallback), sign-in (username and password or
@@ -46,6 +47,10 @@ final class JellyfinRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked
 /// per server and user (stored under `<partition>.people`) instead of a
 /// defaults key per person. Older per-person keys (`<partition>.person.<id>`)
 /// move in on first use so existing links keep working.
+///
+/// `@unchecked Sendable`: `lock` guards the dictionaries. `load` runs with
+/// the lock already held and changes them, so moving to `Mutex` would mean
+/// restructuring it.
 final class JellyfinPeopleStore: @unchecked Sendable {
     static let shared = JellyfinPeopleStore()
 
@@ -123,26 +128,25 @@ final class JellyfinPeopleStore: @unchecked Sendable {
 
 /// Servers seen to need Jellyfin's pre-12 user routes during this launch.
 /// In memory only, so each launch checks again once.
-final class JellyfinLegacyRoutes: @unchecked Sendable {
+final class JellyfinLegacyRoutes: Sendable {
     static let shared = JellyfinLegacyRoutes()
 
-    private let lock = NSLock()
-    private var servers = Set<String>()
+    private let servers = Mutex(Set<String>())
 
     func prefersLegacy(_ server: String) -> Bool {
-        lock.withLock { servers.contains(server) }
+        servers.withLock { $0.contains(server) }
     }
 
     func remember(_ server: String) {
-        lock.withLock { _ = servers.insert(server) }
+        servers.withLock { _ = $0.insert(server) }
     }
 
     func forget(_ server: String) {
-        lock.withLock { _ = servers.remove(server) }
+        servers.withLock { _ = $0.remove(server) }
     }
 
     func reset() {
-        lock.withLock { servers.removeAll() }
+        servers.withLock { $0.removeAll() }
     }
 }
 
@@ -527,13 +531,16 @@ actor JellyfinLibraryDirectory {
     private var entries: [Key: Entry] = [:]
 
     func remember(_ rows: [[String: Any]], connection: JellyfinConnection, now: Date = Date()) {
+        remember(ids: rows.compactMap { $0["Id"] as? String }, connection: connection, now: now)
+    }
+
+    /// `remember` with the libraries' IDs rather than their rows, so the
+    /// caller's rows never cross into the actor.
+    func remember(ids: [String], connection: JellyfinConnection, now: Date = Date()) {
         guard let key = Self.key(connection) else { return }
         entries = entries.filter { $0.value.expires > now }
         if entries.count >= 8, entries[key] == nil { entries.removeAll() }
-        let pairs = rows.compactMap { row -> (String, String)? in
-            guard let id = row["Id"] as? String else { return nil }
-            return (String(JellyfinAdapter.numberID(id)), id)
-        }
+        let pairs = ids.map { id in (String(JellyfinAdapter.numberID(id)), id) }
         entries[key] = Entry(expires: now.addingTimeInterval(300), ids: Dictionary(pairs) { first, _ in first })
     }
 

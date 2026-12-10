@@ -104,6 +104,10 @@ enum SiloDirectRedactor {
 }
 
 /// The record itself. One per process, safe from any thread.
+///
+/// `@unchecked Sendable`: `lock` guards `state`. Some methods lock and
+/// unlock by hand around early returns, so moving to `Mutex` would mean
+/// restructuring them.
 final class SiloDirectDiagnostics: @unchecked Sendable {
     static let shared = SiloDirectDiagnostics()
 

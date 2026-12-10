@@ -168,7 +168,11 @@ extension SiloDirectConnection {
 
         // 4. Enrollment, with one new key if another device holds this one.
         var replacedKey = false
-        func enrollForStart() async -> SiloDirectEnrollment? {
+        // The explicit `isolated` parameter (always `self`) doesn't change
+        // where this runs: it already runs on this actor. Without it the
+        // compiler's region check treats the local function as concurrent
+        // and warns about the `var`s it shares with this method.
+        func enrollForStart(_ isolation: isolated SiloDirectConnection) async -> SiloDirectEnrollment? {
             var tries = 0
             while true {
                 tries += 1
@@ -214,7 +218,7 @@ extension SiloDirectConnection {
         var started: (session: any SiloDirectEngineSession, plan: SiloDirectPlan, expiresAt: Date)?
         var enrolledAgain = false
         while started == nil {
-            guard let enrollment = await enrollForStart() else { return }
+            guard let enrollment = await enrollForStart(self) else { return }
             // The enrollment's own coordination URL wins when it gives a
             // usable one.
             var enginePlan = plan

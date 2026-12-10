@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The server's image size capability, which decides whether catalogue,
 /// section and detail requests may ask for a larger image variant.
@@ -16,7 +17,7 @@ import Foundation
 /// Image URLs stay opaque. The server builds the chosen size into the URLs it
 /// returns and the app never rewrites them, so a larger variant is just a
 /// different URL that the image caches store separately.
-final class ImageSizeCapability: @unchecked Sendable {
+final class ImageSizeCapability: Sendable {
     static let shared = ImageSizeCapability()
 
     /// Whether this platform wants larger images. tvOS draws full-screen
@@ -50,11 +51,14 @@ final class ImageSizeCapability: @unchecked Sendable {
 
     private let fetchCapability: @Sendable () async throws -> ImageSizeCapabilityResponse
     private let prefersLargeImages: Bool
-    private let lock = NSLock()
-    private var storedCapability: ImageSizeCapabilityResponse?
-    private var generation = 0
-    private var nextProbeID = 0
-    private var inFlightProbe: Probe?
+    private struct State {
+        var storedCapability: ImageSizeCapabilityResponse?
+        var generation = 0
+        var nextProbeID = 0
+        var inFlightProbe: Probe?
+    }
+
+    private let state = Mutex(State())
 
     init(
         api: VividAPI = .shared,
@@ -76,7 +80,7 @@ final class ImageSizeCapability: @unchecked Sendable {
 
     /// The probe result, or nil before it arrives and after `reset()`.
     var capability: ImageSizeCapabilityResponse? {
-        lock.withLock { storedCapability }
+        state.withLock { $0.storedCapability }
     }
 
     /// Query entries for this platform and probe state: empty before the
@@ -97,29 +101,29 @@ final class ImageSizeCapability: @unchecked Sendable {
     /// Platforms that wouldn't send the parameter skip the request.
     func refresh() async {
         guard prefersLargeImages else { return }
-        guard let probe = lock.withLock({ () -> Probe? in
-            if storedCapability != nil { return nil }
-            if let inFlightProbe, inFlightProbe.generation == generation {
+        guard let probe = state.withLock({ state -> Probe? in
+            if state.storedCapability != nil { return nil }
+            if let inFlightProbe = state.inFlightProbe, inFlightProbe.generation == state.generation {
                 return inFlightProbe
             }
-            nextProbeID &+= 1
+            state.nextProbeID &+= 1
             let probe = Probe(
-                id: nextProbeID,
-                generation: generation,
+                id: state.nextProbeID,
+                generation: state.generation,
                 task: Task { [fetchCapability] in try? await fetchCapability() }
             )
-            inFlightProbe = probe
+            state.inFlightProbe = probe
             return probe
         }) else { return }
 
         let probed = await probe.task.value
-        lock.withLock {
+        state.withLock { state in
             // Drop the result if a reset or a newer probe came along meanwhile.
             // A nil result stays retryable; a successful one is kept.
-            guard generation == probe.generation,
-                  inFlightProbe?.id == probe.id else { return }
-            inFlightProbe = nil
-            storedCapability = probed
+            guard state.generation == probe.generation,
+                  state.inFlightProbe?.id == probe.id else { return }
+            state.inFlightProbe = nil
+            state.storedCapability = probed
         }
     }
 
@@ -127,11 +131,11 @@ final class ImageSizeCapability: @unchecked Sendable {
     /// account or server. The generation moves first, so a probe still
     /// running can't overwrite the reset.
     func reset() {
-        let task = lock.withLock { () -> Task<ImageSizeCapabilityResponse?, Never>? in
-            generation &+= 1
-            storedCapability = nil
-            let task = inFlightProbe?.task
-            inFlightProbe = nil
+        let task = state.withLock { state -> Task<ImageSizeCapabilityResponse?, Never>? in
+            state.generation &+= 1
+            state.storedCapability = nil
+            let task = state.inFlightProbe?.task
+            state.inFlightProbe = nil
             return task
         }
         task?.cancel()

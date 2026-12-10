@@ -20,7 +20,10 @@ actor EmbyLocalPreferences {
 
     /// The contract's default values, which also answer Silo's on-device
     /// interface settings.
-    static let contractDefaults = (try? JSONSerialization.jsonObject(with: Data(#"""
+    // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`, but this is
+    // parsed once from the literal below into immutable JSON values and is
+    // only read after that.
+    nonisolated(unsafe) static let contractDefaults = (try? JSONSerialization.jsonObject(with: Data(#"""
 {
   "catalog.metadata_language": null,
   "catalog.metadata_language_overrides": {},
@@ -89,7 +92,7 @@ actor EmbyLocalPreferences {
 }
 """#.utf8))) as? [String: Any] ?? [:]
 
-    func route(connection: EmbyConnection, method: String, path: [String], query: [String: String], body: [String: Any]) async throws -> Any {
+    func route(connection: EmbyConnection, method: String, path: [String], query: [String: String], body: sending [String: Any]) async throws -> sending Any {
         try await connection.validate()
         guard let account = connection.identity?.account, let user = connection.userID else { throw EmbyError.signInRequired }
         let storageKey = "vivid.emby.preferences." + account.serverId + "." + user
@@ -97,7 +100,7 @@ actor EmbyLocalPreferences {
     }
 
     /// The account's subtitle and audio settings, for watch details.
-    func playbackValues(connection: EmbyConnection) async throws -> [String: Any] {
+    func playbackValues(connection: EmbyConnection) async throws -> sending [String: Any] {
         let keys = "playback.subtitle_language,playback.subtitle_mode,playback.show_forced_subtitles,playback.audio_language"
         let result = try await route(
             connection: connection, method: "GET", path: ["api", "v1", "settings", "values", "effective"],
@@ -110,7 +113,7 @@ actor EmbyLocalPreferences {
         return Dictionary(pairs) { _, last in last }
     }
 
-    func apply(storageKey: String, user: String, method: String, path: [String], query: [String: String], body: [String: Any]) throws -> Any {
+    func apply(storageKey: String, user: String, method: String, path: [String], query: [String: String], body: sending [String: Any]) throws -> sending Any {
         var rows = try loadRows(storageKey)
         switch path.last {
         case "capabilities":

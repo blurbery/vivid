@@ -156,7 +156,7 @@ actor VividAPI {
 
     /// A catalogue page decoded into the caller's own shape, for fields
     /// `BrowseItem` doesn't keep, such as provider IDs.
-    func catalog<Page: Decodable>(query: [String: String], as _: Page.Type) async throws -> Page {
+    func catalog<Page: Decodable & Sendable>(query: [String: String], as _: Page.Type) async throws -> Page {
         try await http.get("/api/v1/catalog", query: await withImageSize(query))
     }
 

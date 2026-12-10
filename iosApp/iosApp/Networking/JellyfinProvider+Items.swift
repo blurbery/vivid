@@ -414,7 +414,8 @@ struct JellyfinAdapter {
 
     func libraryViews() async throws -> [String: Any] {
         let result = try await connection.object("GET", "/UserViews")
-        await JellyfinLibraryDirectory.shared.remember(result["Items"] as? [[String: Any]] ?? [], connection: connection)
+        let libraryIDs = (result["Items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
+        await JellyfinLibraryDirectory.shared.remember(ids: libraryIDs, connection: connection)
         try await connection.validate()
         return result
     }
