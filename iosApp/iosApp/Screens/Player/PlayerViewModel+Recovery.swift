@@ -248,11 +248,13 @@ extension PlayerViewModel {
             return true
         }
         // Every limit above still applies to a re-anchor, so a source that
-        // keeps failing can't loop through them.
+        // keeps failing can't loop through them. A server that can't
+        // re-anchor keeps the reopen, as before.
         if !Self.sameRouteReopenResumesInPlace(
             opened.timeline, at: attempt.startPosition, serverHLS: opened.options.nativeRemoteHLS
-        ) {
-            return reanchorInsteadOfReopening(attempt)
+        ), prepared.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature),
+           reanchorInsteadOfReopening(attempt, message: fallbackMessage) {
+            return true
         }
 
         progressTask?.cancel()
@@ -338,25 +340,35 @@ extension PlayerViewModel {
     }
 
     /// Asks Silo to start the same route again at the playback position,
-    /// for a source that a reopen would restart at its origin. The reload's
-    /// own limit has already been taken, so a stream that keeps ending early
-    /// doesn't loop. False when the server can't re-anchor: the caller then
-    /// takes its next option, a replan from the same position.
-    private func reanchorInsteadOfReopening(_ attempt: SameRouteReload) -> Bool {
-        guard attempt.prepared.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature) else { return false }
+    /// for a source that a reopen would restart at its origin. The caller
+    /// has already taken the reload's limit, so a stream that keeps ending
+    /// early doesn't loop. `message` is the failure being recovered, so a
+    /// re-anchor that fails ends on what really went wrong.
+    ///
+    /// An expired bearer's allowance is given back once the re-anchored
+    /// plan commits, as a reopen gives it back once it plays: a long title
+    /// can outlive several tokens.
+    private func reanchorInsteadOfReopening(_ attempt: SameRouteReload, message: String) -> Bool {
         let position = attempt.startPosition
+        let episode = attempt.episode
+        let givesAllowanceBack = attempt.renewsCredential
+        guard attemptProtocolV3Replan(
+            position: position,
+            classification: "seek_reanchor",
+            message: message,
+            operation: PlaybackProtocolV3.ReplanOperation.seekReanchor,
+            onCommitted: { [weak self] in
+                guard givesAllowanceBack else { return }
+                self?.authenticationRecoveryBudget.recovered(generation: episode)
+            }
+        ) else { return false }
         Self.logger.warning(
             "Stream recovery position=\(position, privacy: .public) outcome=reanchor reason=source_restarts_at_origin"
         )
         #if DEBUG
         testRecorder?.record(.recoveryReanchor(position: position))
         #endif
-        return attemptProtocolV3Replan(
-            position: position,
-            classification: "seek_reanchor",
-            message: "Reanchor the stream at the playback position after the source stopped.",
-            operation: PlaybackProtocolV3.ReplanOperation.seekReanchor
-        )
+        return true
     }
 
     /// Everything a same-route reload needs, fixed when it starts.
@@ -669,7 +681,8 @@ extension PlayerViewModel {
         completesQualitySwitch: Bool = false,
         requeueWhenBusy: Bool = false,
         trackTarget: QueuedProtocolV3TrackTarget? = nil,
-        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil
+        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil,
+        onCommitted: (@MainActor () -> Void)? = nil
     ) -> Bool {
         // A track change has to have a stable server ordinal before it's
         // queued or sent. Using the engine's current selection instead would
@@ -775,7 +788,10 @@ extension PlayerViewModel {
                     subtitleBeforeReplan: subtitleBeforeReplan,
                     generation: generation,
                     completesQualitySwitch: completesQualitySwitch,
-                    onCommit: { candidate = nil }
+                    onCommit: {
+                        candidate = nil
+                        onCommitted?()
+                    }
                 )
             } catch is CancellationError {
                 // As with a fresh load, an abandoned replacement mustn't leave

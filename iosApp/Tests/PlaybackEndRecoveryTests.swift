@@ -624,35 +624,67 @@ final class PlaybackEndRecoveryTests: XCTestCase {
 
         deliverEnd(fixture)
 
-        XCTAssertEqual(fixture.recorder.entries.prefix(2), [
-            .sameRouteReopenRequest,
-            .recoveryReanchor(position: 1_200),
-        ])
+        XCTAssertEqual(fixture.recorder.entries, [.sameRouteReopenRequest, .recoveryReanchor(position: 1_200)])
         XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
         XCTAssertNotNil(model.protocolV3ReplanTask)
         await settleRecovery(model)
 
+        // These tests' bridge refuses every replan, which ends the item on
+        // the failure being recovered, not on the re-anchor's own wording.
         let entries = fixture.recorder.entries
-        XCTAssertEqual(entries.filter { $0 == .sameRouteReopenRequest }.count, 1)
         XCTAssertEqual(seekReanchorReplans(entries), 1)
         XCTAssertEqual(serverReplans(entries), 1)
+        XCTAssertEqual(terminalErrors(entries), [earlyEndMessage])
         XCTAssertEqual(postrolls(entries), 0)
         XCTAssertNil(model.completedPlaybackContentId)
         XCTAssertFalse(model.hasReachedEndOfFile)
     }
 
-    func testEarlyEndOfANonSeekableSourceWithoutReanchorTakesAFailureReplan() async throws {
+    func testDroppedConnectionOnANonSeekableSourceReanchors() async throws {
+        let fixture = try makeFixture(.silo, position: 1_200, canSeekAnywhere: false, reanchors: true)
+        let model = fixture.model
+        let dropped = PlaybackErrorInfo(kind: .sourceRefused, message: "The network connection was lost.",
+                                        underlyingDomain: NSURLErrorDomain,
+                                        underlyingCode: NSURLErrorNetworkConnectionLost)
+        XCTAssertNotNil(dropped.transientSourceCode)
+
+        model.handleVividFailure(dropped)
+
+        XCTAssertEqual(fixture.recorder.entries, [.recoveryReanchor(position: 1_200)])
+        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
+        await settleRecovery(model)
+        XCTAssertEqual(seekReanchorReplans(fixture.recorder.entries), 1)
+        XCTAssertEqual(terminalErrors(fixture.recorder.entries), [dropped.message])
+    }
+
+    func testExpiredTokenOnANonSeekableSourceReanchorsWithinItsAllowance() async throws {
+        let fixture = try makeFixture(.silo, position: 1_200, canSeekAnywhere: false, reanchors: true)
+        let model = fixture.model
+        let expired = PlaybackErrorInfo(kind: .sourceRefused, message: "HTTP 401",
+                                        underlyingDomain: NSURLErrorDomain, underlyingCode: 401)
+
+        model.handleVividFailure(expired)
+
+        XCTAssertEqual(fixture.recorder.entries, [.recoveryReanchor(position: 1_200)])
+        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
+        await settleRecovery(model)
+
+        XCTAssertEqual(seekReanchorReplans(fixture.recorder.entries), 1)
+        XCTAssertEqual(terminalErrors(fixture.recorder.entries), [expired.message])
+        // The re-anchor never committed (this bridge refuses it), so the
+        // load's allowance stays spent; only a committed plan gives it back.
+        XCTAssertFalse(model.authenticationRecoveryBudget.begin(generation: model.freshLoadGeneration))
+    }
+
+    func testEarlyEndOfANonSeekableSourceWithoutServerReanchorKeepsTheReopen() async throws {
         let fixture = try makeFixture(.silo, reopen: .accepted, position: 1_200, canSeekAnywhere: false)
         let model = fixture.model
 
         deliverEnd(fixture)
-        XCTAssertNil(model.authenticationReloadGeneration, "no reopen of the same URL")
-        await settleRecovery(model)
 
-        let entries = fixture.recorder.entries
-        XCTAssertFalse(entries.contains(.recoveryReanchor(position: 1_200)))
-        XCTAssertEqual(serverReplans(entries), 1)
-        XCTAssertEqual(seekReanchorReplans(entries), 0)
+        XCTAssertTrue(sameRouteReopenStarted(model))
+        await settleRecovery(model)
+        XCTAssertEqual(fixture.recorder.entries, [.sameRouteReopenRequest])
     }
 
     func testEarlyEndOfASeekableSourceStillReopensTheSameRoute() async throws {
