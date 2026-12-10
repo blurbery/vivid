@@ -5,7 +5,7 @@ import Observation
 /// loaded. None of them is sent to a server.
 @Observable
 final class DownloadSettings {
-    static let shared = DownloadSettings()
+    @MainActor static let shared = DownloadSettings()
 
     private enum Key {
         static let wifiOnly = "downloads.wifiOnly"

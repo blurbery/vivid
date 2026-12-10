@@ -9,7 +9,7 @@ enum UICustomizationCapabilityState: Equatable, Sendable {
 
 /// What the interface preferences store needs from the settings service.
 /// The live one is `VividUICustomizationTransport`; tests supply their own.
-protocol InterfaceSettingsTransport {
+protocol InterfaceSettingsTransport: Sendable {
     func contractCapabilities(requestIdentity: HTTPRequestIdentity) async -> SettingsCapabilitiesResult
     func effectiveValues(for keys: [SettingKey], requestIdentity: HTTPRequestIdentity) async throws -> EffectiveSettingValuesResponse
     func putValue(_ value: SettingJSONValue, for key: SettingKey, scope: SettingScopeIdentity, mutationId: String, requestIdentity: HTTPRequestIdentity) async throws

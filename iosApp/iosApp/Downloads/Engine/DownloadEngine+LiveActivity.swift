@@ -1,5 +1,5 @@
 #if os(iOS)
-import ActivityKit
+@preconcurrency import ActivityKit
 import Foundation
 
 /// One Live Activity for the whole download queue, on the lock screen and

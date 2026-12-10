@@ -223,7 +223,7 @@ extension SettingsView {
         }
 
         var body: some View {
-            Picker(selection: Binding(get: { selection }, set: choose)) {
+            Picker(selection: Binding(get: { selection }, set: { choose($0) })) {
                 ForEach(options.indices, id: \.self) { index in
                     let option = options[index]
                     HStack(spacing: 10) {

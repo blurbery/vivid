@@ -1,5 +1,5 @@
 #if os(iOS)
-import BackgroundTasks
+@preconcurrency import BackgroundTasks
 import Foundation
 import UserNotifications
 

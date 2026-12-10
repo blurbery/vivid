@@ -221,7 +221,7 @@ enum StartupContentPrefetcher {
 
     /// Joins the fetch in flight for `key` or starts it, then applies the
     /// reset rules. Only the caller that started the request records it.
-    private static func joinFetch<Value>(
+    private static func joinFetch<Value: Sendable>(
         _ fetches: SharedFetches<Value>,
         key: String = "",
         scope: ResetScope,
@@ -265,7 +265,7 @@ extension Notification.Name {
 /// One request per key at a time. A request stops being shared the moment it
 /// ends, so the next caller starts a fresh one.
 @MainActor
-private final class SharedFetches<Value> {
+private final class SharedFetches<Value: Sendable> {
     private var flights: [String: (id: UUID, task: Task<Value, Error>)] = [:]
 
     func join(_ key: String, request: @escaping @MainActor () async throws -> Value) -> (task: Task<Value, Error>, started: Bool) {
