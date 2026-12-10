@@ -397,7 +397,7 @@ struct TVProfileOrbit: View {
     // MARK: Touch
 
     #if os(iOS)
-    private static let space = "vivid.profileOrbit"
+    nonisolated private static let space = "vivid.profileOrbit"
 
     /// A finger on the page: where the arc stood when it came down, whether
     /// it has started turning the arc, and how many places it has carried
@@ -839,7 +839,7 @@ struct TVProfileOrbitRing: View, Animatable {
     var heldOffset: CGSize = .zero
     var heldScale: CGFloat = 1
 
-    var animatableData: Double {
+    nonisolated var animatableData: Double {
         get { rotation }
         set { rotation = newValue }
     }

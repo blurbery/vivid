@@ -83,7 +83,9 @@ enum TVSpotlightCrop {
         await preparation.prepare(image, key: key)
     }
 
-    private static let subjects: NSCache<NSString, NSValue> = {
+    /// Unchecked because NSCache isn't marked Sendable, though it's safe to
+    /// use from any thread.
+    nonisolated(unsafe) private static let subjects: NSCache<NSString, NSValue> = {
         let cache = NSCache<NSString, NSValue>()
         cache.countLimit = 40
         return cache

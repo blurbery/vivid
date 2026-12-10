@@ -17,7 +17,7 @@ final class TVHomeRowArtworkGate {
 }
 
 private struct TVHomeRowArtworkGateKey: EnvironmentKey {
-    static let defaultValue: TVHomeRowArtworkGate? = nil
+    static var defaultValue: TVHomeRowArtworkGate? { nil }
 }
 
 extension EnvironmentValues {

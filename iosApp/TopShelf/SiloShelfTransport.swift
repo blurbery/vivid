@@ -153,7 +153,7 @@ actor SiloAccessTokens {
 
 /// Follows a redirect only when it stays on the same server, so the bearer
 /// and profile tokens never travel to another host or down to plain http.
-private final class SameServerRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class SameServerRedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

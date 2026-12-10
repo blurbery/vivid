@@ -34,15 +34,19 @@ enum PosterImageCache {
         return prefetcher
     }()
 
-    /// Registered once, the first time `install()` runs.
-    private static let memoryWarningObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
-        forName: UIApplication.didReceiveMemoryWarningNotification,
-        object: nil,
-        queue: .main
-    ) { _ in
-        VividImageDiagnostics.shared.count("memory.warning")
-        PosterImageCache.trimDecodedMemory()
-    }
+    /// Registered once, the first time `install()` runs. Notification Center
+    /// keeps the observer until it's removed, and it never is, so the token
+    /// isn't kept.
+    private static let memoryWarningObserver: Void = {
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            VividImageDiagnostics.shared.count("memory.warning")
+            PosterImageCache.trimDecodedMemory()
+        }
+    }()
 
     static func install() {
         let budget = decodedBudget

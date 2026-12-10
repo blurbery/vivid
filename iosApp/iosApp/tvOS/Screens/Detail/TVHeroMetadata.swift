@@ -235,7 +235,9 @@ enum TVHeroMetadata {
 
     // MARK: Episode counts
 
-    private static let airDateParser: ISO8601DateFormatter = {
+    /// Unchecked because ISO8601DateFormatter isn't marked Sendable. It's
+    /// set up once here and afterwards only parses, as it always has.
+    nonisolated(unsafe) private static let airDateParser: ISO8601DateFormatter = {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withFullDate]
         return parser

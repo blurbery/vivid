@@ -18,7 +18,7 @@ struct TVSeerrError: LocalizedError {
 
 /// Seerr gets its own session and cookie jar per account, never the media
 /// server's session or headers, and redirects are never followed.
-private final class TVSeerrRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class TVSeerrRedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,

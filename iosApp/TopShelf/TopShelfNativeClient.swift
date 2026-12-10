@@ -173,7 +173,7 @@ struct TopShelfNativeClient {
 }
 
 /// Refuses every redirect.
-private final class TopShelfNativeRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class TopShelfNativeRedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

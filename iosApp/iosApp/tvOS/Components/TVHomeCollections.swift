@@ -356,7 +356,7 @@ private struct TVCollectionPickCarousel: View, Equatable {
     static let posterWidth: CGFloat = (TVSettingsLayout.contentWidth - spacing * 7) / 8
 
     /// The closures are left out: they never change what the carousel shows.
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.index == rhs.index && lhs.entries == rhs.entries && lhs.picked == rhs.picked
             && lhs.isFull == rhs.isFull && lhs.loadsArtwork == rhs.loadsArtwork
     }
