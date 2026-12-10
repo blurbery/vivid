@@ -129,8 +129,20 @@ def blank_blocks(text):
     index = 0
     depth = 0
     in_block_string = False
+    in_string = False  # an ordinary "..." literal, which ends at its line
     while index < len(text):
-        if in_block_string:
+        char = text[index]
+        if in_string:
+            # Copied as is: strip_comment blanks single-line string contents later.
+            if char == "\\" and index + 1 < len(text) and text[index + 1] != "\n":
+                out.append(text[index:index + 2])
+                index += 2
+                continue
+            if char in '"\n':
+                in_string = False
+            out.append(char)
+            index += 1
+        elif in_block_string:
             if text.startswith('\"\"\"', index):
                 in_block_string = False
                 out.append("   ")  # the delimiters too, so strip_comment sees no quotes
@@ -163,8 +175,12 @@ def blank_blocks(text):
             in_block_string = True
             out.append("   ")  # the delimiters too, so strip_comment sees no quotes
             index += 3
+        elif char == '"':
+            in_string = True
+            out.append(char)
+            index += 1
         else:
-            out.append(text[index])
+            out.append(char)
             index += 1
     return "".join(out)
 
@@ -261,6 +277,9 @@ def self_test():
         "vividEngine\n    // Update the state.\n\n    .state = .idle": "",
         "vividEngine\n    /* note */\n    .isSeeking = true": "",
         "let note = \"\"\"\n    text\n    \"\"\"; vividEngine.state = .idle": "",
+        "let a = \"*/*\"; vividEngine.state = .idle": "",
+        "route.capture(\"library/*/sections\")\nvividEngine.isBuffering = false": "",
+        "let quote = \"\\\"/*\"\nvividEngine.isSeeking = true": "",
         "engine.subtitleCues[indexes[0]] = cue": "let engine: VividEngine\n",
         "publisher.assign(to: \\.state, on: controller.engine)": "// VividPlaybackController\n",
         "publisher.assign(to: \\.isBuffering, on: self.vividEngine)": "",
