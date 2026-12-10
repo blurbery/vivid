@@ -606,11 +606,15 @@ final class PlaybackEndRecoveryTests: XCTestCase {
             canSeekAnywhere: false, seekRestoration: "source_position"
         ))
         for position in [309.0, 1_200, 2_005] {
-            XCTAssertFalse(PlayerViewModel.sameRouteReopenResumesInPlace(remux, at: position), "remux at \(position)")
+            XCTAssertFalse(PlayerViewModel.sameRouteReopenResumesInPlace(remux, at: position, serverHLS: false),
+                           "remux at \(position)")
+            XCTAssertTrue(PlayerViewModel.sameRouteReopenResumesInPlace(remux, at: position, serverHLS: true),
+                          "HLS at \(position)")
         }
         let original = PlaybackTimelineMapper(directStartSeconds: 451)
         for position in [0.0, 451, 1_200, 2_005] {
-            XCTAssertTrue(PlayerViewModel.sameRouteReopenResumesInPlace(original, at: position), "original at \(position)")
+            XCTAssertTrue(PlayerViewModel.sameRouteReopenResumesInPlace(original, at: position, serverHLS: false),
+                          "original at \(position)")
         }
     }
 

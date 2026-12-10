@@ -249,7 +249,9 @@ extension PlayerViewModel {
         }
         // Every limit above still applies to a re-anchor, so a source that
         // keeps failing can't loop through them.
-        if !Self.sameRouteReopenResumesInPlace(opened.timeline, at: attempt.startPosition) {
+        if !Self.sameRouteReopenResumesInPlace(
+            opened.timeline, at: attempt.startPosition, serverHLS: opened.options.nativeRemoteHLS
+        ) {
             return reanchorInsteadOfReopening(attempt)
         }
 
@@ -321,7 +323,16 @@ extension PlayerViewModel {
     /// starts again at the plan's origin (where playback started, or the
     /// last seek or skip) and the engine can't move forward from there.
     /// Reopening it rewinds by everything played since the origin.
-    static func sameRouteReopenResumesInPlace(_ timeline: PlaybackTimelineMapper, at position: Double) -> Bool {
+    ///
+    /// A server HLS stream keeps the reopen whatever its timeline says: its
+    /// segments are addressed one by one, so the engine reaches any position
+    /// the playlist holds, as it always has.
+    static func sameRouteReopenResumesInPlace(
+        _ timeline: PlaybackTimelineMapper,
+        at position: Double,
+        serverHLS: Bool
+    ) -> Bool {
+        if serverHLS { return true }
         if case .local = timeline.seekDisposition(forSourceTime: position) { return true }
         return false
     }

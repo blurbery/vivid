@@ -110,7 +110,7 @@ A `server_remux_progressive` stream is piped with no byte ranges, so its URL alw
 The plan says so with `can_seek_anywhere` false, and Lucid can't seek forward from that origin.
 So when such a stream ends early, drops its connection or needs a fresh token, Vivid doesn't reopen the same URL, which would rewind playback by everything played since the origin.
 It asks Silo to re-anchor the same route at the playback position instead (`seek_reanchor`), within the same limits as a reopen, or replans from that position when the server doesn't offer re-anchoring.
-A plan whose timeline can seek to the position, such as the original file, keeps the same-route reopen.
+A plan whose timeline can seek to the position, such as the original file, keeps the same-route reopen, and so do Silo's HLS streams, whose segments the engine can reach one by one.
 This is covered by unit tests; the re-anchor after a real dropped remux hasn't been checked against a live server or on Apple TV hardware.
 
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
