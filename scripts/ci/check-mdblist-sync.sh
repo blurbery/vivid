@@ -20,7 +20,7 @@ api=(root/'iosApp/iosApp/Networking/VividAPI.swift').read_text()
 method=api[api.index('    func setWatched('):api.index('    // --- Collections')]
 assert method.index('try await http.requestData') < method.index('completedWatch(')
 assert 'requestIdentity: identity' in method
-bridge=(root/'iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift').read_text()
+bridge=(root/'iosApp/iosApp/Screens/Player/PlaybackSessionBridge+Progress.swift').read_text()
 assert 'completedWatch(contentID: contentId, expected: connection.identity)' in bridge
 PY
 cat > "$test_dir/Checks.swift" <<'SWIFT'
