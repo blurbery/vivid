@@ -5,7 +5,9 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift').read_text()
+player = root / 'iosApp/iosApp/Screens/Player'
+source = ''.join((player / f'PlaybackSessionBridge{part}.swift').read_text()
+                 for part in ['', '+Start', '+Progress', '+Stop'])
 
 def method(marker):
     start = source.index(marker)
@@ -16,11 +18,11 @@ def method(marker):
         end += 1
     return source[start:end].replace(', privacy: .public', '')
 
-state = source[source.index('    private var embyPlayback:'):source.index('    func reportNativePlaybackStarted(')]
+state = source[source.index('    var embyPlayback:'):source.index('    func reportNativePlaybackStarted(')]
 methods = '\n'.join(method(marker) for marker in [
     '    func startSession(', '    func stopSession(', '    func reportProgress(',
-    '    private func adoptSession(', '    private static func usableResumePosition(',
-    '    private func initialVersion(', '    private func adoptJellyfinPlayback('])
+    '    func adoptSession(', '    private static func usableResumePosition(',
+    '    private func initialVersion(', '    func adoptJellyfinPlayback('])
 
 swift = r'''
 import Foundation

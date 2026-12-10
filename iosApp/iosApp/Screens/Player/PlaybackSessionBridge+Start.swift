@@ -1,0 +1,326 @@
+import Foundation
+import OSLog
+
+extension PlaybackSessionBridge {
+    // MARK: - Starting
+
+    func startSession(
+        contentId: String,
+        preferredFileId: Int? = nil,
+        preferredAudioTrackIndex: Int? = nil,
+        viewingAudioLanguage: String? = nil,
+        preferredSubtitleTrackIndex: Int? = nil,
+        preferredProtocolV3SubtitleIndex: Int? = nil,
+        initialSubtitlePreferences: InitialProtocolV3SubtitlePreferences? = nil,
+        startFromBeginning: Bool,
+        resumePosition: Double? = nil,
+        allowNearEndResume: Bool = false,
+        prefersLastUsedVersion: Bool = false,
+        preferredQualityOverride: String? = nil,
+        carriedBandwidthCap: CarriedBandwidthCap? = nil,
+        serverBurnInSubtitleIndex: Int? = nil
+    ) async throws -> PreparedPlayback {
+        // A newer start or a stop replaces this token, which is how a
+        // Jellyfin start still in progress finds out it has lost.
+        let attempt = UUID()
+        jellyfinStartAttempt = attempt
+        logger.info("Fetching watch detail for \(contentId, privacy: .public)")
+
+        let detail: WatchDetail
+        var embyMetadata: EmbyPlayback.Metadata?
+        var jellyfinMetadata: JellyfinPlayback.Metadata?
+        switch MediaServerProvider.active {
+        case .silo:
+            detail = try await VividAPI.shared.watchDetail(contentId: contentId)
+        case .emby:
+            let loaded = try await EmbyPlayback.loadMetadata(contentID: contentId)
+            embyMetadata = loaded
+            detail = loaded.detail
+        case .jellyfin:
+            let loaded = try await JellyfinPlayback.loadMetadata(contentID: contentId)
+            jellyfinMetadata = loaded
+            detail = loaded.detail
+        }
+        logger.info("Got \(detail.versions.count) versions, type=\(detail.type, privacy: .public)")
+        if detail.versions.isEmpty {
+            throw APIError.httpError(statusCode: 404)
+        }
+
+        // An explicit choice made in the player (going back to Auto, say)
+        // beats the saved setting.
+        let settings = PlayerSettings.shared
+        let rememberedQuality = prefersLastUsedVersion
+            ? normalizedQualityPreference(detail.userData?.lastResolution)
+            : nil
+        let quality = preferredQualityOverride.map { ApplePlaybackQuality.protocolV3QualityId($0) }
+            ?? settings.fallbackMode?.rawValue
+            ?? rememberedQuality
+            ?? normalizedQualityPreference(settings.preferredQuality)
+        // A carried choice repeats the cap its playback ran with. Only a
+        // fresh choice in the player takes its cap from the chosen tier.
+        let bitrateCap = AppleQualityAxes.resolvedBitrateCap(
+            qualityOverride: preferredQualityOverride,
+            carriedCap: carriedBandwidthCap,
+            fallbackBitrateKbps: settings.maxBitrateKbps
+        )
+        let version = initialVersion(
+            in: detail,
+            preferredFileId: preferredFileId,
+            prefersLastUsedVersion: prefersLastUsedVersion,
+            preferredQuality: quality
+        )
+
+        // The viewer's pick, else the language chosen earlier in this
+        // viewing, else Settings > Playback > Audio Language.
+        let audioTracks = version.audioTracks ?? []
+        let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
+            viewing: viewingAudioLanguage,
+            settings: settings.audioLanguage,
+            tracks: audioTracks
+        )
+        let audioOrdinal = VividInitialAudioPreference.selectedOrdinal(
+            manual: preferredAudioTrackIndex,
+            tracks: audioTracks,
+            preferredLanguage: audioLanguagePreference
+        )
+        let startingAudioLanguage = audioOrdinal.flatMap { ordinal in
+            audioTracks.indices.contains(ordinal) ? audioTracks[ordinal].language : nil
+        }
+
+        // Only preferences the caller passes in choose subtitles. A server's
+        // remembered subtitle mode or track never does: with no preferences
+        // the plan starts without subtitles and the player picks from
+        // Settings > Subtitles once the file is open.
+        let subtitlePrefs = initialSubtitlePreferences
+        let subtitles = Self.initialProtocolV3SubtitleIntent(
+            version: version,
+            explicitFFmpegIndex: preferredSubtitleTrackIndex,
+            explicitCombinedIndex: preferredProtocolV3SubtitleIndex,
+            preferredLanguage: subtitlePrefs?.preferredLanguage,
+            additionalPreferredLanguages: subtitlePrefs?.additionalPreferredLanguages ?? [],
+            mode: subtitlePrefs == nil ? .off : subtitlePrefs?.mode,
+            showForced: subtitlePrefs?.showForced ?? false,
+            forcedOnly: subtitlePrefs?.forcedOnly ?? false,
+            preferAccessibilityTracks: subtitlePrefs?.preferAccessibilityTracks ?? false,
+            disableWhenNoLanguageMatch: subtitlePrefs?.disableWhenNoLanguageMatch ?? false,
+            trackSignature: subtitlePrefs?.trackSignature,
+            currentAudioLanguage: startingAudioLanguage
+        )
+        let startAt = resolvedStartPosition(
+            startFromBeginning: startFromBeginning,
+            explicitResumePosition: Self.usableResumePosition(resumePosition),
+            storedResumePosition: Self.usableResumePosition(detail.userData?.positionSeconds),
+            watchDetail: detail,
+            selectedVersion: version,
+            allowNearEndResume: allowNearEndResume
+        )
+        logger.info(
+            "Selected version fileId=\(version.fileId, privacy: .public) resolution=\(version.resolution ?? "unknown", privacy: .public) codec=\(version.codecVideo ?? "unknown", privacy: .public) bitrate=\(version.bitrate ?? 0)"
+        )
+
+        // The server plans from this quality. An explicit choice in the player
+        // goes as it is, not as a rung worked out from the chosen file.
+        let sendsQualityAsIs = preferredQualityOverride != nil || PlaybackFallbackMode.matching(quality) != nil
+        let fileWasChosen = preferredFileId != nil
+            || (prefersLastUsedVersion && version.fileId == detail.userData?.lastFileId)
+        let planningQuality = sendsQualityAsIs
+            ? quality
+            : requestedQualityPreference(preferredQuality: quality, selectedVersion: version, hasManualSelection: fileWasChosen)
+
+        let profileId = await TokenStore.shared.getProfileId() ?? ""
+        if profileId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw PlaybackV3TerminalFailure(
+                reason: "profile_required",
+                message: "Select a profile before starting playback.",
+                retryable: false
+            )
+        }
+        // Emby and Jellyfin only: the server draws a chosen bitmap subtitle
+        // into a transcode. Silo's plan and subtitle intent don't use it.
+        let burnIn = ServerSubtitleBurnIn.bitmapStreamIndex(serverBurnInSubtitleIndex, in: version)
+
+        if let jellyfinMetadata {
+            try validateJellyfinStart(attempt)
+            let (prepared, playback) = try await JellyfinPlayback.prepare(
+                metadata: jellyfinMetadata, detail: detail, version: version,
+                start: startAt ?? 0, audioOrdinal: audioOrdinal,
+                subtitleIndex: subtitles.ffmpegStreamIndex, bitrateKbps: bitrateCap,
+                quality: planningQuality, burnInSubtitleIndex: burnIn
+            )
+            try await adoptJellyfinPlayback(playback, prepared: prepared, metadata: jellyfinMetadata, attempt: attempt)
+            return prepared
+        }
+        if let embyMetadata {
+            let (prepared, playback) = try await EmbyPlayback.prepare(
+                metadata: embyMetadata, detail: detail, version: version,
+                start: startAt ?? 0, audioOrdinal: audioOrdinal,
+                subtitleIndex: subtitles.ffmpegStreamIndex, bitrateKbps: bitrateCap,
+                quality: planningQuality, burnInSubtitleIndex: burnIn
+            )
+            embyPlayback = playback
+            adoptSession(prepared.session)
+            return prepared
+        }
+        // Silo only plays through Protocol V3: `/api/v1/playback/start`
+        // turns down every other `protocol_version`, so there's no older
+        // path to fall back on. The audio is the viewer's pick or the
+        // Settings language chosen above, never the server's remembered one.
+        return try await startProtocolV3(
+            watchDetail: detail,
+            selectedVersion: version,
+            profileId: profileId,
+            qualityPreference: planningQuality,
+            bandwidthCapKbps: bitrateCap,
+            startPosition: startAt,
+            audioTrackIndex: audioOrdinal,
+            subtitleTrackIndex: subtitles.ffmpegStreamIndex,
+            subtitleCombinedIndex: subtitles.combinedIndex
+        )
+    }
+
+    /// The position if it's finite and not negative, otherwise nil.
+    private static func usableResumePosition(_ position: Double?) -> Double? {
+        position.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    }
+
+    /// The version the request asks for: the file asked for, else the one
+    /// used last time (when the caller wants that), else the best fit for
+    /// the quality preference.
+    private func initialVersion(
+        in detail: WatchDetail,
+        preferredFileId: Int?,
+        prefersLastUsedVersion: Bool,
+        preferredQuality: String?
+    ) -> FileVersion {
+        let versions = detail.versions
+        let lastFileId = detail.userData?.lastFileId
+        if let wanted = preferredFileId, let chosen = versions.first(where: { $0.fileId == wanted }) {
+            logger.info("Using manually selected version fileId=\(chosen.fileId, privacy: .public)")
+            return chosen
+        }
+        if prefersLastUsedVersion, let lastFileId, let previous = versions.first(where: { $0.fileId == lastFileId }) {
+            logger.info("Resuming last-used version fileId=\(previous.fileId, privacy: .public)")
+            return previous
+        }
+        if let wanted = preferredFileId {
+            logger.warning("Requested fileId=\(wanted, privacy: .public) is unavailable; falling back to automatic selection")
+        }
+        return Self.selectVersion(from: versions, lastFileId: lastFileId, preferredQuality: preferredQuality)
+    }
+
+    /// Makes a prepared Jellyfin playback the current one and retires the
+    /// one it replaces. PlaybackInfo doesn't open a stream
+    /// (AutoOpenLiveStream is false), so a candidate that loses is simply
+    /// dropped: a Jellyfin Stopped report would end this client's current
+    /// playback, not just the candidate.
+    ///
+    /// `retiringAt` stops the outgoing playback at that position rather than
+    /// its last report, for an AirPlay hand-off that moves on from where
+    /// Lucid is right now. A playback that never reported still stops
+    /// without a position, so it saves no resume point.
+    func adoptJellyfinPlayback(
+        _ playback: JellyfinPlayback,
+        prepared: PreparedPlayback,
+        metadata: JellyfinPlayback.Metadata,
+        attempt: UUID,
+        retiringAt position: Double? = nil
+    ) async throws {
+        try validateJellyfinStart(attempt)
+        await waitForJellyfinTransition()
+        try validateJellyfinStart(attempt)
+
+        jellyfinTransitionInProgress = true
+        jellyfinTransitionPlayback = jellyfinPlayback
+        defer { finishJellyfinTransition() }
+
+        /// Re-checks the sign-in, then that this start is still wanted.
+        func confirmSignIn() async throws {
+            try await metadata.connection.validate()
+            try validateJellyfinStart(attempt)
+        }
+
+        // New progress waits for the transition, so this lets the last write
+        // land before the old playback stops.
+        _ = await progressWriteTail?.value
+        try validateJellyfinStart(attempt)
+        try await confirmSignIn()
+
+        // Let go of the old playback before retiring it, so a cancelled
+        // replacement can never leave the bridge holding one that's stopped.
+        let outgoing = jellyfinPlayback
+        jellyfinPlayback = nil
+        sessionId = nil
+        currentSession = nil
+        if let outgoing {
+            // A separate task, so cancelling this start can't cut the stop
+            // short.
+            let stopsAtPosition = position != nil && outgoing === reportedJellyfinPlayback
+            let stop = Task {
+                if stopsAtPosition, let position {
+                    try await outgoing.report(position: position, isPaused: true, stopping: true)
+                } else {
+                    try await outgoing.retireForReplacement()
+                }
+            }
+            if case .failure(let error) = await stop.result {
+                logger.warning("Jellyfin replacement stop failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+            }
+            try validateJellyfinStart(attempt)
+        }
+        try await confirmSignIn()
+        jellyfinPlayback = playback
+        adoptSession(prepared.session)
+    }
+
+    func adoptSession(_ session: PlaybackSessionResponse) {
+        sessionId = session.sessionId
+        currentSession = session
+        consecutiveProgressFailures = 0
+        #if os(iOS) || os(tvOS)
+        AppHealthMonitor.playMethodChanged(session.playMethod)
+        DiagTrace.breadcrumb(
+            .essential,
+            category: .playback,
+            tag: "PlaybackSession",
+            message: "playback session adopted",
+            attrs: ["session_id": .string(session.sessionId), "play_method": .string(session.playMethod)]
+        )
+        #endif
+    }
+
+    /// Where playback starts: 0 when starting over, otherwise the explicit or
+    /// stored resume point. Measured against the shorter of the two duration
+    /// hints, a resume point in the last five seconds starts again from 0,
+    /// unless `allowNearEndResume` is set, in which case a point at or past
+    /// the end is moved just inside it.
+    private func resolvedStartPosition(
+        startFromBeginning: Bool,
+        explicitResumePosition: Double?,
+        storedResumePosition: Double?,
+        watchDetail: WatchDetail,
+        selectedVersion: FileVersion,
+        allowNearEndResume: Bool
+    ) -> Double? {
+        if startFromBeginning { return 0 }
+        guard let wanted = explicitResumePosition ?? storedResumePosition else { return nil }
+        let hints: [Double?] = [watchDetail.userData?.durationSeconds, selectedVersion.duration]
+        guard let length = hints.compactMap({ $0 }).filter({ $0.isFinite && $0 > 0 }).min() else {
+            return wanted
+        }
+
+        if allowNearEndResume {
+            if wanted < length { return wanted }
+            let inside = max(0, length - Self.pastEndBackoff)
+            logger.warning(
+                "Resume position \(wanted, privacy: .public) reached/passed duration hint \(length, privacy: .public); clamping transient resume to \(inside, privacy: .public)"
+            )
+            return inside
+        }
+
+        if wanted < max(0, length - Self.nearEndRestartWindow) { return wanted }
+        logger.info(
+            "Suppressing resume position \(wanted, privacy: .public) near duration hint \(length, privacy: .public); restarting from beginning"
+        )
+        return 0
+    }
+}
