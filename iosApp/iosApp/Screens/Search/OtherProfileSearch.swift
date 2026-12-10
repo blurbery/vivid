@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Synchronization
 
 /// One other saved profile's titles for the current search, shown as a row
 /// under the active profile's results.
@@ -376,38 +377,36 @@ private actor RefreshedAccess {
 }
 
 /// A value set once, by whichever of several racers gets there first.
-private final class Outcome<Value: Sendable>: @unchecked Sendable {
+private final class Outcome<Value: Sendable>: Sendable {
     private enum State {
         case waiting(CheckedContinuation<Value, Never>?)
         case finished(Value)
     }
 
-    private let lock = NSLock()
-    private var state = State.waiting(nil)
+    private let state = Mutex(State.waiting(nil))
 
     func finish(_ value: Value) {
-        lock.lock()
-        guard case .waiting(let waiter) = state else {
-            lock.unlock()
-            return
+        let waiter = state.withLock { state -> CheckedContinuation<Value, Never>? in
+            guard case .waiting(let waiter) = state else { return nil }
+            state = .finished(value)
+            return waiter
         }
-        state = .finished(value)
-        lock.unlock()
         waiter?.resume(returning: value)
     }
 
     /// Waits for the value. Called once.
     func value() async -> Value {
         await withCheckedContinuation { continuation in
-            lock.lock()
-            switch state {
-            case .finished(let value):
-                lock.unlock()
-                continuation.resume(returning: value)
-            case .waiting:
-                state = .waiting(continuation)
-                lock.unlock()
+            let finished = state.withLock { state -> Value? in
+                switch state {
+                case .finished(let value):
+                    return value
+                case .waiting:
+                    state = .waiting(continuation)
+                    return nil
+                }
             }
+            if let finished { continuation.resume(returning: finished) }
         }
     }
 }

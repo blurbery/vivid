@@ -300,7 +300,8 @@ final class PersonPageModel {
 /// Server dates for people: a calendar day, optionally with a time, shown
 /// as the day written, never shifted through a time zone.
 enum PersonDates {
-    private static let pattern = #/\d{4}-\d{2}-\d{2}(T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)?)?/#
+    // An immutable regex, read only by the person page. Regex isn't Sendable.
+    nonisolated(unsafe) private static let pattern = #/\d{4}-\d{2}-\d{2}(T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)?)?/#
 
     private static var utcGregorian: Calendar {
         var calendar = Calendar(identifier: .gregorian)

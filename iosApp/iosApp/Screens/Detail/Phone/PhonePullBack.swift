@@ -17,7 +17,7 @@ extension View {
 
 #if os(iOS)
 private struct DetailPullBackActionKey: EnvironmentKey {
-    static let defaultValue: (() -> Void)? = nil
+    static var defaultValue: (() -> Void)? { nil }
 }
 
 extension EnvironmentValues {

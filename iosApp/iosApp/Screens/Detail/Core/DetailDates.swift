@@ -31,7 +31,8 @@ enum DetailDateFormatting {
         init(_ value: String?) { self.value = value }
     }
 
-    private static let abbreviatedCache: NSCache<NSString, CachedText> = {
+    // NSCache is thread-safe but isn't marked Sendable.
+    nonisolated(unsafe) private static let abbreviatedCache: NSCache<NSString, CachedText> = {
         let cache = NSCache<NSString, CachedText>()
         cache.countLimit = 2_000
         return cache
@@ -51,7 +52,10 @@ enum DetailDateFormatting {
         fullDateParser.date(from: text) ?? plainDateParser.date(from: text)
     }
 
-    private static let fullDateParser: ISO8601DateFormatter = {
+    // Set up once here and never changed after. ISO8601DateFormatter isn't
+    // Sendable. Every app caller is a SwiftUI view on the main actor, but
+    // nothing enforces that.
+    nonisolated(unsafe) private static let fullDateParser: ISO8601DateFormatter = {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withFullDate]
         parser.timeZone = .gmt

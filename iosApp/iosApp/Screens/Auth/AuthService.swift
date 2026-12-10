@@ -3,6 +3,9 @@ import Foundation
 /// Server checks, sign-in, session installation, viewing profiles and
 /// sign-out. Every change to the request identity holds the HTTP client's
 /// identity transition for its whole length and releases it on every exit.
+// Unchecked because `ServerRegistry` and `ProfileLaunchPreferences` aren't
+// Sendable. Its own stored properties are constants, but its async methods
+// use both from off the main actor, and nothing yet checks that's safe.
 final class AuthService: @unchecked Sendable {
     static let shared = AuthService()
 

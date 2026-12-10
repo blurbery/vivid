@@ -71,7 +71,10 @@ enum DetailPlaybackFormatting {
         ]
     }
 
-    private static let fileSizeFormatter: ByteCountFormatter = {
+    // Set up once here and never changed after. ByteCountFormatter isn't
+    // Sendable. Every current caller is a SwiftUI view on the main actor,
+    // but nothing enforces that.
+    nonisolated(unsafe) private static let fileSizeFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useMB, .useGB]
         formatter.countStyle = .file

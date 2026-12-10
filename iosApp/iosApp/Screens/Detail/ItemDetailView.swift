@@ -31,7 +31,7 @@ struct ItemDetailView: View {
 }
 
 private struct SeasonWatchedActionKey: EnvironmentKey {
-    static let defaultValue: ((String, Bool) async -> Bool)? = nil
+    static var defaultValue: ((String, Bool) async -> Bool)? { nil }
 }
 
 extension EnvironmentValues {
@@ -96,7 +96,7 @@ struct SeasonWatchedContextMenu: ViewModifier {
 
 #if !os(tvOS)
 private struct MobileEpisodeWatchedActionKey: EnvironmentKey {
-    static let defaultValue: ((String, Bool) async -> Bool)? = nil
+    static var defaultValue: ((String, Bool) async -> Bool)? { nil }
 }
 
 extension EnvironmentValues {

@@ -177,7 +177,7 @@ extension PhoneSavedProfilesScreen {
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        private static let space = "vivid.accountCards"
+        nonisolated private static let space = "vivid.accountCards"
 
         private struct CardDrag {
             let id: String

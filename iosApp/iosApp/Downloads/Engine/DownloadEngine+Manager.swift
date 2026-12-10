@@ -477,7 +477,7 @@ extension DownloadEngine {
         let id: UUID
         let task: Task<Void, Never>
 
-        init(_ operation: @escaping @MainActor (UUID) async -> Void) {
+        init(_ operation: @escaping @MainActor @Sendable (UUID) async -> Void) {
             let id = UUID()
             self.id = id
             task = Task { @MainActor in await operation(id) }
