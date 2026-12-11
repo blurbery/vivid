@@ -125,6 +125,7 @@ Prefer existing CI for full builds and use local device checks when native behav
 
 Use Swift 5 and SwiftUI naming conventions.
 The app builds in Swift 5 language mode with complete concurrency checking (`SWIFT_STRICT_CONCURRENCY: complete` in `iosApp/project-common.yml`), so most data-race problems show as warnings.
+The Downloads Live Activity extension (`VividDownloadsActivity`) builds in Swift 6 language mode, set on its target in `iosApp/project-ios.yml`, so its data-race problems are errors.
 New code should not add concurrency warnings; [issue #66](https://github.com/blurbery/vivid/issues/66) is clearing the existing ones one area at a time.
 Types use `PascalCase`; functions and properties use `camelCase`.
 Keep platform-specific code under the existing `iOS` or `tvOS` folders and update the relevant platform spec or `project-common.yml` instead of hand-editing generated `.xcodeproj` files.
