@@ -165,6 +165,7 @@ Download permissions still apply when the page opens.
 Calendar is on by default and always sits just before Downloads.
 
 Search and Profile/Settings are full-screen themed pages that slide up from the bottom and slide down when closed.
+On the iPhone Duo the slide looks the same but is drawn differently, so the page doesn't jump as it lands; see [iPhone Duo](#iphone-duo).
 Each has one round glass X at the top left.
 Dragging down closes Search or the Settings overview; Settings subpages keep their own back navigation.
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
@@ -639,6 +640,11 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
+- **Search and Settings slide:** on the Duo iOS lays a navigation bar out differently unless its page stands exactly where it rests: 14 points higher, with a 20-point wider trailing margin on the cover screen.
+  A slide that really moves the page therefore ended with the title and search field jumping into place.
+  On the Duo, Search and Settings stay at their resting position through the open and close slides, and the whole drawn page slides as one layer in a 0.34-second Core Animation.
+  Pulling a page down to dismiss it still moves the page itself, as before, so the bar's layout may shift while it's dragged; that hasn't been looked at.
+  Other iPhones and iPad keep the usual move from the bottom.
 - **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass under a 30% black shade, with no colour tint, to sit close to the platter behind the camera and status icons.
   On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; the shade brings Vivid's surfaces down towards that.
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
