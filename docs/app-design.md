@@ -674,7 +674,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
 No physical iPhone Duo has been tested.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
-Edge swipe back, the player's motion-based rotation on the inner screen, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working, still need a device.
+The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
+Edge swipe back, the player turning with the device on the inner screen, its lock release on a fold, the Rotate button followed by a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.
 Artwork across a fold was checked by folding and unfolding with Home showing; an iPad turning or resizing its window and a new size failing to load are described from the code and haven't been run, and the blurred spotlight never showed in the simulator before the change.
 
