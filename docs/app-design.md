@@ -625,6 +625,10 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Folding or unfolding only asks iOS to re-check the supported orientations; Vivid sends no rotation request, because iOS replays one after the next unfold and pins the inner screen in portrait.
   Opening or closing Search or Settings follows the same rule on the Duo, so a page opened on the cover screen leaves the inner screen free to rotate after an unfold, and it comes up the way the device is held.
   Other iPhones still get a portrait request when one of these pages opens.
+  The player follows the same rule: on the Duo it opens the way the device is held instead of locked to landscape, whatever the saved lock, and sends no rotation request to open, to follow the device or to lock.
+  So a video started on the cover screen in portrait plays in portrait, unfolding shows it in landscape on the inner screen, and folding again brings it back to portrait on the cover.
+  A fold releases the player's lock, and the Duo's lock isn't saved for the next video.
+  Only the Rotate button sends a request there.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
   The tab bar stands vertically in that strip on the status icons' line, only as tall as its tabs, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.

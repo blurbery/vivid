@@ -99,6 +99,11 @@ struct PlayerRotationState {
         lockedOrientation = lockedOrientation == nil ? orientation : nil
     }
 
+    /// Drops the lock without ending the session.
+    mutating func releaseLock() {
+        lockedOrientation = nil
+    }
+
     mutating func manuallyRotate(to orientation: UIInterfaceOrientationMask) {
         if !isPlayerActive || !isLocked { return }
         lockedOrientation = orientation
@@ -165,6 +170,24 @@ final class PlayerOrientationCoordinator {
     /// the orientations are only queried again, and iOS holds the cover
     /// screen in portrait by itself.
     static func browsingChangeRequestsGeometry(isDuo: Bool) -> Bool {
+        !isDuo
+    }
+
+    /// Whether a player session opens locked to landscape. Never on the
+    /// iPhone Duo: its player opens the way the device is held, so a video
+    /// started on the cover screen in portrait stays portrait, and unfolding
+    /// shows it on the inner screen the way that screen then faces.
+    static func playerOpensLandscapeLocked(mode: PlayerOrientationMode, isDuo: Bool) -> Bool {
+        mode.isLandscapeLocked && !isDuo
+    }
+
+    /// Whether the player asks the scene to turn when it opens, when the
+    /// device turns and when its lock changes. Not on the iPhone Duo: iOS
+    /// replays the last request after the next fold or unfold, which would
+    /// hold the other screen the wrong way up. There the player only has the
+    /// orientations queried again and iOS turns the screen with the device.
+    /// The rotate button still asks on every device.
+    static func playerFollowsDeviceWithGeometryRequests(isDuo: Bool) -> Bool {
         !isDuo
     }
 
@@ -259,9 +282,16 @@ final class PlayerOrientationCoordinator {
         // `player.orientation_mode` is the saved lock. A landscape lock opens
         // the session locked to the preferred landscape side; rotate freely
         // opens it unlocked.
-        let opensLocked = PlayerSettings.shared.playerOrientationMode.isLandscapeLocked
+        let opensLocked = Self.playerOpensLandscapeLocked(
+            mode: PlayerSettings.shared.playerOrientationMode,
+            isDuo: PhoneDuo.isDuo
+        )
         let savedLock = opensLocked ? landscapeSideToUse() : nil
         rotationState.activate(lockedOrientation: savedLock)
+        guard requestsGeometryToFollowDevice else {
+            invalidateAllScenes()
+            return
+        }
         beginMotionTracking()
         applyPolicy(preferring: savedLock ?? currentDeviceMask())
     }
@@ -309,14 +339,18 @@ final class PlayerOrientationCoordinator {
     }
 
     /// Folding or unfolding the iPhone Duo moves the scene to the other
-    /// screen. The orientations are only queried again: iOS turns the cover
+    /// screen, under the player too. The orientations are only queried again: iOS turns the cover
     /// screen to portrait by itself and the inner screen follows the device.
     /// A geometry request here would be replayed after the next unfold and
     /// pin the inner screen in portrait.
     func duoScreenDidChange(portraitPagePresented: Bool) {
         guard PhoneDuo.isDuo else { return }
         isPortraitPagePresented = portraitPagePresented
-        if isPlayerActive { return }
+        // Under the player a lock belongs to the screen it was set on, so a
+        // fold releases it and the video comes up the way the other screen
+        // faces: landscape after opening from portrait, and portrait again
+        // after closing.
+        if isPlayerActive { rotationState.releaseLock() }
         invalidateAllScenes()
     }
 
@@ -353,12 +387,25 @@ final class PlayerOrientationCoordinator {
         let lockAt = interfaceOrientation?.exactMask ?? observedOrientation.mask
         rotationState.toggleLock(at: lockAt)
         saveRotationLock()
+        // The lock holds the orientation the screen already has, so the Duo
+        // needs no request for it.
+        guard requestsGeometryToFollowDevice else {
+            invalidateAllScenes()
+            return
+        }
         applyPolicy(preferring: rotationState.lockedOrientation ?? currentDeviceMask())
+    }
+
+    private var requestsGeometryToFollowDevice: Bool {
+        Self.playerFollowsDeviceWithGeometryRequests(isDuo: PhoneDuo.isDuo)
     }
 
     /// Writes the lock back to `player.orientation_mode`, so it outlasts the
     /// session and matches Android and the settings contract.
     private func saveRotationLock() {
+        // The Duo's player never opens from the saved lock, so it doesn't
+        // change it for the other devices either.
+        if PhoneDuo.isDuo { return }
         guard let wanted = rotationState.persistedOrientationMode else { return }
         if PlayerSettings.shared.playerOrientationMode != wanted {
             PlayerSettings.shared.setPlayerOrientationMode(wanted)
@@ -374,6 +421,7 @@ final class PlayerOrientationCoordinator {
 
     private func beginMotionTracking() {
         guard isPlayerActive,
+              requestsGeometryToFollowDevice,
               motionManager.isDeviceMotionAvailable,
               !motionManager.isDeviceMotionActive else { return }
         motionManager.deviceMotionUpdateInterval = 0.2
