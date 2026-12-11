@@ -12,8 +12,9 @@ import XCTest
 /// there too, including from their async methods. Code off the main thread
 /// reads the registry's snapshots instead, which have to agree with it.
 ///
-/// Each test uses its own defaults, Keychain service and server IDs, and none
-/// switches the active server, so the shared token store is left alone.
+/// Each test uses its own defaults, Keychain service and server IDs. None
+/// changes the shared token store's active server; removing a server or
+/// signing out of one only deletes tokens there for IDs the test made up.
 @MainActor
 final class ServerRegistryIsolationTests: XCTestCase {
     func testRemovingAServerSavesOnTheMainThread() async throws {
