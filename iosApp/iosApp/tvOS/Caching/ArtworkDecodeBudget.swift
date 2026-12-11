@@ -1,11 +1,33 @@
+import os
 import UIKit
 
 /// Request shapes, warming and decoded-memory budgets for artwork. The request
 /// and warming helpers can be called from any thread; `install()` runs once at
-/// launch, before any artwork loads.
+/// launch, on main, before any artwork loads.
 enum PosterImageCache {
-    /// The main screen's scale, never below 1.
-    static let displayScale: CGFloat = max(1, UIScreen.main.scale)
+    /// The main screen's scale, never below 1. UIKit only gives the scale out
+    /// on the main actor, so `install()` copies it at launch and this reads
+    /// the copy from any thread.
+    static var displayScale: CGFloat {
+        if let recorded = recordedDisplayScale.withLock({ $0 }) { return recorded }
+        // Nothing asks before `install()`, but if something did, this reads
+        // UIKit on main and waits.
+        if Thread.isMainThread { return MainActor.assumeIsolated { readDisplayScale() } }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { readDisplayScale() } }
+    }
+
+    private static let recordedDisplayScale = OSAllocatedUnfairLock<CGFloat?>(initialState: nil)
+
+    /// Reads the scale once; later calls keep the first value.
+    @MainActor
+    private static func readDisplayScale() -> CGFloat {
+        let scale = max(1, UIScreen.main.scale)
+        return recordedDisplayScale.withLock { recorded in
+            if let recorded { return recorded }
+            recorded = scale
+            return scale
+        }
+    }
 
     private static let mebibyte = 1_048_576
 
@@ -48,7 +70,9 @@ enum PosterImageCache {
         }
     }()
 
+    @MainActor
     static func install() {
+        _ = readDisplayScale()
         let budget = decodedBudget
         VividImagePipeline.shared = VividImagePipeline(costLimit: budget.cost, countLimit: budget.count)
         VividImageRequest.rebasedURL = { ServerRegistry.rebasedOntoRoute($0) }

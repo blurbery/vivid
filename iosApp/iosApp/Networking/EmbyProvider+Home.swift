@@ -8,7 +8,10 @@ extension EmbyAdapter {
     /// Concurrent Home row requests, small enough not to crowd a home server.
     static let homeRowConcurrency = 3
 
-    struct HomeRowLoad {
+    /// `@unchecked Sendable`: a child task's closure must be sendable, and
+    /// a row's `load` isn't marked `@Sendable`. Each load is handed to one
+    /// child task and called once there, as it always has been.
+    struct HomeRowLoad: @unchecked Sendable {
         let index: Int
         let load: () async throws -> [String: Any]
     }

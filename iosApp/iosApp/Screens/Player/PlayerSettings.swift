@@ -98,7 +98,10 @@ final class PlayerSettings {
         case refreshed
     }
 
-    static let shared = PlayerSettings()
+    /// Unchecked because `PlayerSettings` isn't isolated: the screens use it
+    /// on main, and some playback code reads it from wherever it runs, as it
+    /// always has. Isolating the type is a separate change.
+    nonisolated(unsafe) static let shared = PlayerSettings()
 
     private let defaults: UserDefaults
 

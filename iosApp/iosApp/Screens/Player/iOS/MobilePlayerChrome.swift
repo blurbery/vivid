@@ -6,7 +6,9 @@ import SwiftUI
 // rotation buttons themselves.
 
 private struct MobilePlayerControlPressKey: EnvironmentKey {
-    static let defaultValue: (Bool) -> Void = { _ in }
+    // Computed, so there's no shared closure to keep: each read gets an
+    // empty one.
+    static var defaultValue: (Bool) -> Void { { _ in } }
 }
 
 extension EnvironmentValues {

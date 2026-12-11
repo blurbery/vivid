@@ -41,7 +41,11 @@ actor EmbyDownloads {
 
     // MARK: Routes
 
-    func route(connection: EmbyConnection, method: String, path: [String], body: [String: Any]) async throws -> Any {
+    /// `sending`, so the JSON reply can leave the actor. Every reply is made
+    /// for this call: the actor stores nothing itself, and its records live
+    /// in `UserDefaults`. The compiler doesn't look inside the helpers to
+    /// prove that. `body` is `sending` because some replies are built from it.
+    func route(connection: EmbyConnection, method: String, path: [String], body: sending [String: Any]) async throws -> sending Any {
         try await connection.validate()
         guard let user = connection.userID else { throw EmbyError.signInRequired }
         if path.last == "capability" {
