@@ -140,6 +140,7 @@ final class ProfileLaunchPolicyTests: XCTestCase {
                                         knownProfileIDs: ["profile-b"]), .needsSelection)
     }
 
+    @MainActor
     func testRememberPersistsAndClearsPendingSwitch() throws {
         let suite = try ThrowawaySuite(prefix: "ProfileLaunchPolicyTests")
         defer { suite.remove() }
@@ -156,6 +157,7 @@ final class ProfileLaunchPolicyTests: XCTestCase {
         XCTAssertNil(restored.state.backgroundedAt)
     }
 
+    @MainActor
     func testBackgroundMarkerPersistsAndClearsAcrossProcessRestores() throws {
         let suite = try ThrowawaySuite(prefix: "ProfileLaunchPolicyTests")
         defer { suite.remove() }
@@ -167,6 +169,7 @@ final class ProfileLaunchPolicyTests: XCTestCase {
         XCTAssertNil(ProfileLaunchPreferences(defaults: suite.defaults).state.backgroundedAt)
     }
 
+    @MainActor
     func testBehaviorRollsBackWhenPersistenceFails() throws {
         let suite = try ThrowawaySuite(prefix: "ProfileLaunchPolicyTests")
         defer { suite.remove() }

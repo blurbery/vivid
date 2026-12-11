@@ -9,6 +9,8 @@ import TVServices
 /// used on each server. Every change is written straight back to shared
 /// defaults; a change that can't be saved is undone, except clearing a
 /// server's selection-required mark, which stays cleared in memory either way.
+/// Main actor only, because SwiftUI reads it there.
+@MainActor
 @Observable
 final class ProfileLaunchPreferences {
     static let shared = ProfileLaunchPreferences()

@@ -33,9 +33,11 @@ struct TVSavedAccount: Codable, Identifiable, Hashable {
 
     /// The server label this profile shows: its own name for the server, or
     /// the server's.
+    @MainActor
     var serverLabel: String { serverName ?? defaultServerLabel }
 
     /// "Admin · Emby", or the server label alone while the role isn't known.
+    @MainActor
     var roleAndServerLabel: String {
         guard let roleLabel else { return serverLabel }
         return String(localized: "\(roleLabel) · \(serverLabel)", comment: "A saved profile's role and server, for example Admin · Emby")
@@ -43,6 +45,7 @@ struct TVSavedAccount: Codable, Identifiable, Hashable {
 
     /// The label under this saved profile when it has no server name: "Emby"
     /// or "Jellyfin", or the Silo server's own name.
+    @MainActor
     var defaultServerLabel: String {
         let provider = MediaServerProvider.forServerID(serverID)
         if provider.usesNativeUser { return provider.name }

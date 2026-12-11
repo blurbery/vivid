@@ -77,6 +77,7 @@ struct SavedAccountAvatarStack: View {
 extension TVSavedAccount {
     /// "blur", "blur and blurbery", or "blur, blurbery and 2 more", for the
     /// Profiles row under the signed-in profile.
+    @MainActor
     static func namesSummary(_ accounts: [TVSavedAccount]) -> String {
         // Profiles sharing a name are told apart by their server.
         let counts = Dictionary(accounts.map { ($0.displayName, 1) }, uniquingKeysWith: +)

@@ -145,10 +145,12 @@ enum ServerRegistryError: LocalizedError {
     }
 }
 
-/// A lock-protected copy of every saved server's addresses, by server ID,
-/// for code off the main actor.
-private final class ServerAddressesSnapshot: Sendable {
+/// A registry's lock-protected copies of the active server ID and every saved
+/// server's addresses, by server ID, for code off the main actor. One lock
+/// covers both, so the active server and its addresses are read together.
+private final class RegistrySnapshots: Sendable {
     private struct State {
+        var activeServerID: String?
         var value: [String: [String]] = [:]
         /// Addresses removed from each server since launch. Links and queued
         /// requests made while one was in use still move onto the route.
@@ -158,6 +160,20 @@ private final class ServerAddressesSnapshot: Sendable {
     }
 
     private let state = Mutex(State())
+
+    func readActiveServerID() -> String? {
+        state.withLock { $0.activeServerID }
+    }
+
+    /// The active server's ID and its current addresses, main first, from one
+    /// moment.
+    func readActiveServer() -> (id: String?, addresses: [String]?) {
+        state.withLock { state in (state.activeServerID, state.activeServerID.flatMap { state.value[$0] }) }
+    }
+
+    func writeActiveServerID(_ newValue: String?) {
+        state.withLock { $0.activeServerID = newValue }
+    }
 
     func readRoutes(loading load: () -> [String: String]) -> [String: String] {
         state.withLock { state in
@@ -203,19 +219,6 @@ private final class ServerAddressesSnapshot: Sendable {
     }
 }
 
-/// A lock-protected copy of the active server ID for code off the main actor.
-private final class ActiveServerIDSnapshot: Sendable {
-    private let value = Mutex<String?>(nil)
-
-    func read() -> String? {
-        value.withLock { $0 }
-    }
-
-    func write(_ newValue: String?) {
-        value.withLock { $0 = newValue }
-    }
-}
-
 /// The servers the user has added and which one is active, observed by
 /// SwiftUI.
 ///
@@ -225,28 +228,72 @@ private final class ActiveServerIDSnapshot: Sendable {
 /// native user's list is in their own Keychain and the active ID in their
 /// defaults. Switching servers writes the active ID and address, then
 /// retargets `TokenStore` at the new server's Keychain slot.
+///
+/// Main actor only, async methods included: SwiftUI reads it on main, so it
+/// changes and saves there too. Code off the main actor uses the nonisolated
+/// statics, which read lock-protected snapshots.
+@MainActor
 @Observable
 final class ServerRegistry {
-    static let shared = ServerRegistry()
+    static let shared = ServerRegistry(snapshots: sharedSnapshots)
 
-    private let activeServerSnapshot = ActiveServerIDSnapshot()
-    private let addressesSnapshot = ServerAddressesSnapshot()
+    /// The shared registry's snapshots. They're kept outside it, so code off
+    /// the main actor reads them without touching `shared`, which only the
+    /// main actor can create. They start from the saved registry, in case
+    /// that code asks first.
+    private nonisolated static let sharedSnapshots = savedSnapshots()
+
+    private let snapshots: RegistrySnapshots
 
     /// The active server ID for background code, which can't read the
     /// observable property safely.
-    static var activeServerIDSnapshot: String? {
-        shared.activeServerSnapshot.read()
+    nonisolated static var activeServerIDSnapshot: String? {
+        sharedSnapshots.readActiveServerID()
     }
 
-    private static let defaultsKey = "vividServerRegistry.v1"
-    private static let sharedTVRegistryAccount = "com.blurbery.vivid.serverRegistry.v2"
-    private static let currentTVRegistryAccount = "com.blurbery.vivid.serverRegistry.currentUser.v1"
+    /// `activeServerUrl` for code off the main actor, read from the
+    /// snapshots. Reading it doesn't observe the registry.
+    nonisolated static var activeServerURLSnapshot: String {
+        activeServerURL(in: sharedSnapshots)
+    }
+
+    /// `activeServerRoute` for code off the main actor, read from the
+    /// snapshots. Reading it doesn't observe the registry.
+    nonisolated static var activeServerRouteSnapshot: String {
+        activeServerRoute(in: sharedSnapshots, defaults: .shared)
+    }
+
+    /// This registry's `activeServerURLSnapshot`, so tests can check the
+    /// snapshots against the observed values.
+    nonisolated var snapshotActiveServerURL: String {
+        Self.activeServerURL(in: snapshots)
+    }
+
+    /// This registry's `activeServerRouteSnapshot`, for the same tests.
+    nonisolated var snapshotActiveServerRoute: String {
+        Self.activeServerRoute(in: snapshots, defaults: defaults)
+    }
+
+    private nonisolated static func activeServerURL(in snapshots: RegistrySnapshots) -> String {
+        snapshots.readActiveServer().addresses?.first ?? ""
+    }
+
+    private nonisolated static func activeServerRoute(in snapshots: RegistrySnapshots, defaults: SharedDefaults) -> String {
+        let active = snapshots.readActiveServer()
+        guard let id = active.id, let addresses = active.addresses, let main = addresses.first else { return "" }
+        let stored = storedRoutes(in: snapshots, defaults: defaults)[id].map(comparisonKey(for:))
+        return addresses.first { comparisonKey(for: $0) == stored } ?? main
+    }
+
+    private nonisolated static let defaultsKey = "vividServerRegistry.v1"
+    private nonisolated static let sharedTVRegistryAccount = "com.blurbery.vivid.serverRegistry.v2"
+    private nonisolated static let currentTVRegistryAccount = "com.blurbery.vivid.serverRegistry.currentUser.v1"
 
     private struct SavedAccountServerReference: Decodable { let serverID: String }
 
     /// The servers an Apple TV user's saved accounts (and active server)
     /// use, so moving off the shared legacy registry only takes their own.
-    static func ownedLegacyServerIDs(savedAccounts: Data?, activeServerID: String?) -> Set<String> {
+    nonisolated static func ownedLegacyServerIDs(savedAccounts: Data?, activeServerID: String?) -> Set<String> {
         let accounts = savedAccounts.flatMap {
             try? JSONDecoder().decode([SavedAccountServerReference].self, from: $0)
         } ?? []
@@ -263,10 +310,10 @@ final class ServerRegistry {
     /// Every change goes through `persist()`, so saved and observed state
     /// stay together.
     private(set) var entries: [ServerEntry] = [] {
-        didSet { addressesSnapshot.write(entries) }
+        didSet { snapshots.write(entries) }
     }
     private(set) var activeServerId: String? {
-        didSet { activeServerSnapshot.write(activeServerId) }
+        didSet { snapshots.writeActiveServerID(activeServerId) }
     }
 
     private let defaults: SharedDefaults
@@ -278,21 +325,92 @@ final class ServerRegistry {
     private var hasUndecodableRegistry = false
     private var needsProfileMigrationRetry = false
 
-    init(
+    /// A registry with snapshots of its own.
+    convenience init(
         defaults: SharedDefaults = .shared,
         keychain: SharedKeychain = SharedKeychain(),
         launchPreferences: ProfileLaunchPreferences = .shared,
         persistenceOverride: (([ServerEntry], String?) -> Bool)? = nil
     ) {
+        self.init(defaults: defaults, keychain: keychain, launchPreferences: launchPreferences,
+                  persistenceOverride: persistenceOverride, snapshots: RegistrySnapshots())
+    }
+
+    private init(
+        defaults: SharedDefaults = .shared,
+        keychain: SharedKeychain = SharedKeychain(),
+        launchPreferences: ProfileLaunchPreferences = .shared,
+        persistenceOverride: (([ServerEntry], String?) -> Bool)? = nil,
+        snapshots: RegistrySnapshots
+    ) {
         self.defaults = defaults
         self.keychain = keychain
         self.launchPreferences = launchPreferences
         self.persistenceOverride = persistenceOverride
+        self.snapshots = snapshots
         load()
         do { try migrateLegacyProfileMappingsIfNeeded() }
         catch { needsProfileMigrationRetry = true }
-        activeServerSnapshot.write(activeServerId)
-        addressesSnapshot.write(entries)
+        snapshots.writeActiveServerID(activeServerId)
+        snapshots.write(entries)
+    }
+
+    /// Snapshots of the saved registry: the list and active server `load()`
+    /// would find, read the same way, without saving anything back.
+    private nonisolated static func savedSnapshots() -> RegistrySnapshots {
+        let saved = savedState()
+        // As loading does, so diagnostics lines never name a saved server's
+        // host, even before the shared registry exists.
+        Self.registerDiagnosticsSensitiveHosts(saved.entries)
+        let snapshots = RegistrySnapshots()
+        snapshots.write(saved.entries)
+        snapshots.writeActiveServerID(saved.activeServerID)
+        return snapshots
+    }
+
+    /// The saved list and active server as `load()` reads them, from the same
+    /// places in the same order. Like `load()`, it finds nothing while the
+    /// Apple TV Keychain can't be read, and its Keychain reads can move an
+    /// item out of an older Keychain location, as `load()`'s would.
+    nonisolated static func savedState(
+        defaults: SharedDefaults = .shared,
+        keychain: SharedKeychain = SharedKeychain()
+    ) -> (entries: [ServerEntry], activeServerID: String?) {
+        var entries: [ServerEntry] = []
+        var activeID: String?
+        #if os(tvOS)
+        do {
+            let current = try keychain.withAudience(.currentUser).getChecked(currentTVRegistryAccount)
+            if let current, let data = current.data(using: .utf8),
+               let state = try? JSONDecoder().decode(SharedRegistryState.self, from: data) {
+                entries = state.entries
+                activeID = defaults.string(forKey: SharedStorage.activeServerIdKey)
+            } else if let data = defaults.data(forKey: defaultsKey),
+                      let legacy = try? JSONDecoder().decode(RegistryState.self, from: data) {
+                entries = legacy.entries
+                activeID = legacy.activeServerId
+            } else if let encoded = try keychain.withAudience(.userIndependent).getChecked(sharedTVRegistryAccount),
+                      let data = encoded.data(using: .utf8),
+                      let state = try? JSONDecoder().decode(SharedRegistryState.self, from: data) {
+                activeID = defaults.string(forKey: SharedStorage.activeServerIdKey)
+                let owned = ownedLegacyServerIDs(savedAccounts: defaults.data(forKey: "vivid.accounts.v1"),
+                                                 activeServerID: activeID)
+                entries = state.entries.filter { owned.contains($0.id) }
+            }
+        } catch {
+            return ([], nil)
+        }
+        if activeID == nil || !entries.contains(where: { $0.id == activeID }) {
+            activeID = entries.sorted { $0.lastUsedAt > $1.lastUsedAt }.first?.id
+        }
+        #else
+        if let data = defaults.data(forKey: defaultsKey),
+           let state = try? JSONDecoder().decode(RegistryState.self, from: data) {
+            entries = state.entries
+            activeID = state.activeServerId
+        }
+        #endif
+        return (entries, activeID)
     }
 
     // MARK: - Reading
@@ -364,7 +482,7 @@ final class ServerRegistry {
         }
         // Logged after the host is registered, so no line is written while
         // the redactor doesn't know it yet.
-        registerDiagnosticsSensitiveHosts([merged])
+        Self.registerDiagnosticsSensitiveHosts([merged])
         recordRegistryEvent(phase: "addServer", outcome: "succeeded", reason: index == nil ? "addedNew" : "updatedExisting")
         if !preservingProfile {
             launchPreferences.clearRememberedProfile(for: entry.id)
@@ -457,7 +575,7 @@ final class ServerRegistry {
             Self.logger.error("switchTo target was removed while waiting for transition")
             return false
         }
-        await AuthService.shared.clearCachesForServerChange()
+        AuthService.shared.clearCachesForServerChange()
         if abortIfCancelled, Task.isCancelled { return false }
 
         let snapshot = routingSnapshot()
@@ -526,7 +644,7 @@ final class ServerRegistry {
             // Stop the old server's responses and clear every cache before
             // the fallback is published.
             await HTTPClient.shared.cancelInFlightRequests()
-            await AuthService.shared.clearCachesForServerChange()
+            AuthService.shared.clearCachesForServerChange()
             guard !Task.isCancelled else {
                 await HTTPClient.shared.endIdentityTransition(lease)
                 Self.logger.error("removeServer cancelled after clearing caches")
@@ -535,12 +653,14 @@ final class ServerRegistry {
         }
 
         let snapshot = routingSnapshot()
-        entries.removeAll { $0.id == serverId }
+        // The fallback becomes active before the list drops the removed
+        // server, so the active ID always names a server in the list.
         if removesActiveServer {
-            let fallback = entries.sorted { $0.lastUsedAt > $1.lastUsedAt }.first
+            let fallback = entries.filter { $0.id != serverId }.sorted { $0.lastUsedAt > $1.lastUsedAt }.first
             mirror(fallback)
             activeServerId = fallback?.id
         }
+        entries.removeAll { $0.id == serverId }
         guard persist() else {
             restore(snapshot)
             await HTTPClient.shared.endIdentityTransition(lease)
@@ -634,12 +754,16 @@ final class ServerRegistry {
     /// Which of each server's addresses this device last used, by server ID.
     /// Kept per device and never synced: a phone and an Apple TV reach the
     /// same server differently.
-    private static let routesKey = "vivid.serverRoutes.v1"
-    static let maximumAlternateAddresses = 4
+    private nonisolated static let routesKey = "vivid.serverRoutes.v1"
+    nonisolated static let maximumAlternateAddresses = 4
 
-    private func storedRoutes() -> [String: String] {
-        addressesSnapshot.readRoutes {
-            guard let data = defaults.data(forKey: Self.routesKey),
+    private nonisolated func storedRoutes() -> [String: String] {
+        Self.storedRoutes(in: snapshots, defaults: defaults)
+    }
+
+    private nonisolated static func storedRoutes(in snapshots: RegistrySnapshots, defaults: SharedDefaults) -> [String: String] {
+        snapshots.readRoutes {
+            guard let data = defaults.data(forKey: routesKey),
                   let routes = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
             return routes
         }
@@ -648,7 +772,7 @@ final class ServerRegistry {
     private func storeRoute(_ address: String?, for serverID: String) {
         var routes = storedRoutes().filter { id, _ in entries.contains { $0.id == id } }
         routes[serverID] = address
-        addressesSnapshot.writeRoutes(routes)
+        snapshots.writeRoutes(routes)
         if let data = try? JSONEncoder().encode(routes) { defaults.set(data, forKey: Self.routesKey) }
         routeRevision &+= 1
     }
@@ -678,19 +802,25 @@ final class ServerRegistry {
     /// Without `serverID` the link is taken to be the active server's,
     /// unless it sits more specifically under another saved server's
     /// address (two servers behind one host, told apart by path).
-    static func rebasedOntoRoute(_ url: URL, serverID: String? = nil) -> URL {
-        shared.rebasedOntoRoute(url, serverID: serverID ?? activeServerIDSnapshot, checkingOtherServers: serverID == nil)
+    nonisolated static func rebasedOntoRoute(_ url: URL, serverID: String? = nil) -> URL {
+        rebasedOntoRoute(url, serverID: serverID ?? activeServerIDSnapshot, checkingOtherServers: serverID == nil,
+                         snapshots: sharedSnapshots, defaults: .shared)
     }
 
     /// `url` as it reads at each address of the saved server it belongs to,
     /// including addresses removed since launch, itself included. For
     /// removing everything cached for a link, whichever address was in use
     /// when it was fetched. Safe off the main actor.
-    static func addressVariants(of url: URL) -> Set<URL> {
-        shared.addressVariants(of: url)
+    nonisolated static func addressVariants(of url: URL) -> Set<URL> {
+        addressVariants(of: url, in: sharedSnapshots)
     }
 
-    func addressVariants(of url: URL) -> Set<URL> {
+    nonisolated func addressVariants(of url: URL) -> Set<URL> {
+        Self.addressVariants(of: url, in: snapshots)
+    }
+
+    private nonisolated static func addressVariants(of url: URL, in snapshots: RegistrySnapshots) -> Set<URL> {
+        let addressesSnapshot = snapshots
         var best: (id: String, addresses: [String], length: Int)?
         for (id, current) in addressesSnapshot.readAll() {
             let addresses = current + addressesSnapshot.readFormer(id)
@@ -699,17 +829,26 @@ final class ServerRegistry {
             best = (id, addresses, length)
         }
         guard let best, best.addresses.count > 1 else { return [url] }
-        return Set([url] + best.addresses.map { Self.rebase(url, serverID: best.id, from: best.addresses, onto: $0) })
+        return Set([url] + best.addresses.map { rebase(url, serverID: best.id, from: best.addresses, onto: $0) })
     }
 
     /// `rebasedOntoRoute(_:serverID:)` for this registry. Addresses removed
     /// since launch still count as the server's, so what was queued while
     /// one was in use still moves.
-    func rebasedOntoRoute(_ url: URL, serverID id: String?, checkingOtherServers: Bool) -> URL {
+    nonisolated func rebasedOntoRoute(_ url: URL, serverID id: String?, checkingOtherServers: Bool) -> URL {
+        Self.rebasedOntoRoute(url, serverID: id, checkingOtherServers: checkingOtherServers,
+                              snapshots: snapshots, defaults: defaults)
+    }
+
+    private nonisolated static func rebasedOntoRoute(
+        _ url: URL, serverID id: String?, checkingOtherServers: Bool,
+        snapshots: RegistrySnapshots, defaults: SharedDefaults
+    ) -> URL {
+        let addressesSnapshot = snapshots
         guard let id, let current = addressesSnapshot.read(id) else { return url }
         let addresses = current + addressesSnapshot.readFormer(id)
         guard addresses.count > 1 else { return url }
-        let stored = storedRoutes()[id].map(Self.comparisonKey(for:))
+        let stored = storedRoutes(in: snapshots, defaults: defaults)[id].map(Self.comparisonKey(for:))
         let route = current.first { Self.comparisonKey(for: $0) == stored } ?? current[0]
         if checkingOtherServers {
             let own = Self.matchedBase(url, among: Self.requestBases(addresses, serverID: id))?.basePath.count ?? -1
@@ -724,12 +863,12 @@ final class ServerRegistry {
     /// `rebase(_:from:onto:)` with each address as the server's requests
     /// use it: Emby's API sits under `/emby`, which its links carry even
     /// when an address was saved without it.
-    static func rebase(_ url: URL, serverID: String, from addresses: [String], onto route: String) -> URL {
+    nonisolated static func rebase(_ url: URL, serverID: String, from addresses: [String], onto route: String) -> URL {
         let bases = requestBases(addresses, serverID: serverID)
         return rebase(url, from: bases, onto: requestBases([route], serverID: serverID)[0])
     }
 
-    private static func requestBases(_ addresses: [String], serverID: String) -> [String] {
+    private nonisolated static func requestBases(_ addresses: [String], serverID: String) -> [String] {
         guard MediaServerProvider.forServerID(serverID) == .emby else { return addresses }
         return addresses.map { address in
             let normalized = normalize(url: address)
@@ -745,14 +884,15 @@ final class ServerRegistry {
     }
 
     /// A saved server's addresses, main first. Safe off the main actor.
-    static func addresses(forServerID id: String) -> [String]? {
-        shared.addressesSnapshot.read(id)
+    nonisolated static func addresses(forServerID id: String) -> [String]? {
+        sharedSnapshots.read(id)
     }
 
     /// `addresses(forServerID:)` followed by those removed since launch, for
     /// moving links saved while one of them was in use.
-    static func addressesIncludingRemoved(forServerID id: String) -> [String]? {
-        shared.addressesSnapshot.read(id).map { $0 + shared.addressesSnapshot.readFormer(id) }
+    nonisolated static func addressesIncludingRemoved(forServerID id: String) -> [String]? {
+        let addresses = sharedSnapshots
+        return addresses.read(id).map { $0 + addresses.readFormer(id) }
     }
 
     /// `url` with the address it starts with, when that's one of `addresses`
@@ -761,7 +901,7 @@ final class ServerRegistry {
     /// must be a whole-segment prefix of the URL's path. When several
     /// addresses match, the one with the longest path is the one it starts
     /// with; when that's `route` itself, the URL is already there.
-    static func rebase(_ url: URL, from addresses: [String], onto route: String) -> URL {
+    nonisolated static func rebase(_ url: URL, from addresses: [String], onto route: String) -> URL {
         guard let target = URLComponents(string: normalize(url: route)),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
               let match = matchedBase(url, among: addresses + [route]),
@@ -776,7 +916,7 @@ final class ServerRegistry {
 
     /// The address among `addresses` that `url` sits under with the longest
     /// path, and that path.
-    private static func matchedBase(_ url: URL, among addresses: [String]) -> (address: String, basePath: String)? {
+    private nonisolated static func matchedBase(_ url: URL, among addresses: [String]) -> (address: String, basePath: String)? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
               let origin = originKey(components) else { return nil }
         let path = components.percentEncodedPath
@@ -791,7 +931,7 @@ final class ServerRegistry {
     }
 
     /// The scheme, host and effective port, compared without case.
-    private static func originKey(_ components: URLComponents) -> String? {
+    private nonisolated static func originKey(_ components: URLComponents) -> String? {
         guard let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = components.percentEncodedHost?.lowercased(), !host.isEmpty else { return nil }
         let port = components.port ?? (scheme == "https" ? 443 : 80)
@@ -883,7 +1023,7 @@ final class ServerRegistry {
             recordRegistryEvent(phase: "setAddresses", outcome: "failed", reason: "persistFailed")
             return false
         }
-        registerDiagnosticsSensitiveHosts([entries[index]])
+        Self.registerDiagnosticsSensitiveHosts([entries[index]])
         if let stored = storedRoutes()[id], savedAddress(stored, forServerID: id) == nil {
             storeRoute(nil, for: id)
         }
@@ -922,13 +1062,13 @@ final class ServerRegistry {
     /// The key two spellings of one address share: the scheme and host
     /// lowercased and a default port dropped. An address that isn't http or
     /// https keeps its trimmed spelling.
-    static func comparisonKey(for url: String) -> String {
+    nonisolated static func comparisonKey(for url: String) -> String {
         canonicalComparisonURL(for: url) ?? normalize(url: url)
     }
 
     /// The registry key for an address. The exact normalised spelling is
     /// kept, because this value already scopes credentials and local data.
-    static func serverId(for url: String) -> String {
+    nonisolated static func serverId(for url: String) -> String {
         Data(normalize(url: url).utf8).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
@@ -937,7 +1077,7 @@ final class ServerRegistry {
 
     /// The address a server ID was made from, with or without its Emby or
     /// Jellyfin prefix. Nil when the ID isn't one `serverId(for:)` makes.
-    static func address(forServerID id: String) -> String? {
+    nonisolated static func address(forServerID id: String) -> String? {
         let provider = MediaServerProvider.forServerID(id)
         let prefix = provider.usesNativeUser ? provider.rawValue + ":" : ""
         guard id.hasPrefix(prefix) else { return nil }
@@ -998,7 +1138,7 @@ final class ServerRegistry {
 
     /// A typed address trimmed, with its scheme and host lowercased and the
     /// path's case kept.
-    static func lowercasedAddress(_ input: String) -> String {
+    nonisolated static func lowercasedAddress(_ input: String) -> String {
         let trimmed = normalize(url: input)
         guard var components = URLComponents(string: trimmed), components.host != nil else { return trimmed }
         components.scheme = components.scheme?.lowercased()
@@ -1008,7 +1148,7 @@ final class ServerRegistry {
     }
 
     /// Trimmed, with trailing slashes removed.
-    static func normalize(url: String) -> String {
+    nonisolated static func normalize(url: String) -> String {
         var normalized = url.trimmingCharacters(in: .whitespacesAndNewlines)
         while normalized.hasSuffix("/") { normalized.removeLast() }
         return normalized
@@ -1016,7 +1156,7 @@ final class ServerRegistry {
 
     /// An http or https address with its scheme and host lowercased and a
     /// default port dropped, for comparing addresses.
-    private static func canonicalComparisonURL(for url: String) -> String? {
+    private nonisolated static func canonicalComparisonURL(for url: String) -> String? {
         guard var components = URLComponents(string: normalize(url: url)),
               let scheme = components.scheme?.lowercased(),
               ["http", "https"].contains(scheme),
@@ -1063,29 +1203,37 @@ final class ServerRegistry {
             try? JSONDecoder().decode(SharedRegistryState.self, from: $0)
         }
         hasUndecodableRegistry = currentEncoded != nil && currentState == nil
+        var loadedEntries = entries
+        var loadedActiveID = activeServerId
+        var savesLoadedList = false
         if let state = currentState {
-            entries = state.entries
-            activeServerId = defaults.string(forKey: SharedStorage.activeServerIdKey)
+            loadedEntries = state.entries
+            loadedActiveID = defaults.string(forKey: SharedStorage.activeServerIdKey)
         } else if let data = defaults.data(forKey: Self.defaultsKey),
                   let legacy = try? JSONDecoder().decode(RegistryState.self, from: data) {
-            entries = legacy.entries
-            activeServerId = legacy.activeServerId
-            persist()
+            loadedEntries = legacy.entries
+            loadedActiveID = legacy.activeServerId
+            savesLoadedList = true
         } else if let encoded = try legacyKeychain.getChecked(Self.sharedTVRegistryAccount),
                   let data = encoded.data(using: .utf8),
                   let state = try? JSONDecoder().decode(SharedRegistryState.self, from: data) {
-            activeServerId = defaults.string(forKey: SharedStorage.activeServerIdKey)
+            loadedActiveID = defaults.string(forKey: SharedStorage.activeServerIdKey)
             let owned = Self.ownedLegacyServerIDs(
                 savedAccounts: defaults.data(forKey: "vivid.accounts.v1"),
-                activeServerID: activeServerId
+                activeServerID: loadedActiveID
             )
-            entries = state.entries.filter { owned.contains($0.id) }
-            if !entries.isEmpty { persist() }
+            loadedEntries = state.entries.filter { owned.contains($0.id) }
+            savesLoadedList = !loadedEntries.isEmpty
         }
-        if activeServerId == nil || !entries.contains(where: { $0.id == activeServerId }) {
-            activeServerId = entries.sorted { $0.lastUsedAt > $1.lastUsedAt }.first?.id
+        if loadedActiveID == nil || !loadedEntries.contains(where: { $0.id == loadedActiveID }) {
+            loadedActiveID = loadedEntries.sorted { $0.lastUsedAt > $1.lastUsedAt }.first?.id
         }
-        registerDiagnosticsSensitiveHosts(entries)
+        // The list first, then an active ID from it, so code off the main
+        // actor never reads an active server that isn't in the list.
+        entries = loadedEntries
+        activeServerId = loadedActiveID
+        if savesLoadedList { persist() }
+        Self.registerDiagnosticsSensitiveHosts(entries)
         mirrorActiveServer()
     }
     #endif
@@ -1100,7 +1248,7 @@ final class ServerRegistry {
             let state = try JSONDecoder().decode(RegistryState.self, from: data)
             entries = state.entries
             activeServerId = state.activeServerId
-            registerDiagnosticsSensitiveHosts(state.entries)
+            Self.registerDiagnosticsSensitiveHosts(state.entries)
         } catch {
             Self.logger.error("Registry decode failed: \(error.localizedDescription, privacy: .public). Starting empty.")
             return
@@ -1145,7 +1293,7 @@ final class ServerRegistry {
 
     /// Every saved server's host, not just the active one's, is hashed in
     /// diagnostics lines.
-    private func registerDiagnosticsSensitiveHosts(_ entries: [ServerEntry]) {
+    private nonisolated static func registerDiagnosticsSensitiveHosts(_ entries: [ServerEntry]) {
         #if os(iOS) || os(tvOS)
         for entry in entries {
             for address in entry.addresses {
