@@ -141,7 +141,12 @@ struct MobileGlassNavigationBar: View {
     /// places rather than swap. Swapping the utilities puts Search last.
     @ViewBuilder
     private func compactArrangement(spacing: CGFloat) -> some View {
-        let shown = isCollapsed ? items.filter { $0.id == selectedID }.prefix(1).map { $0 } : items
+        // Minimised, the selected tab shows. If the selection isn't one of
+        // the tabs, as when a hidden tab is selected, the first tab stands
+        // in without the highlight, so there is always something to tap to
+        // open the bar.
+        let current = items.first { $0.id == selectedID } ?? items.first
+        let shown = isCollapsed ? [current].compactMap { $0 } : items
         // Search shows minimised too; the profile only when the bar is open.
         if !swapsUtilities {
             searchButton

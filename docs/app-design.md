@@ -151,12 +151,12 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 
 The bottom bar is one continuous glass capsule, centred and capped at 420 points so it does not stretch across iPad.
 On iPad in landscape the same capsule stands vertically on the right, centred, and pages lay out beside it while rows scroll under it.
-Beside the iPhone Duo's side status bar it stands vertically in the strip instead; see [iPhone Duo](#iphone-duo).
+Beside the iPhone Duo's side status bar it stands vertically in the strip instead, and on the Duo's inner screen in portrait a compact bar lies in the bottom trailing corner in place of the centred one; see [iPhone Duo](#iphone-duo).
 Icons occupy fixed, evenly spaced slots with a white selected pill; they do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Calendar and Downloads when they are on.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
-The bottom bar hides on downward scrolling and returns when scrolling upward; the vertical iPad and iPhone Duo bars stay put.
+The bottom bar hides on downward scrolling and returns when scrolling upward; the vertical iPad bar and both iPhone Duo bars stay put.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 Tab Bar configuration uses the same component and icon definitions, provides a grey “Swap Search and Profile” button, and includes Downloads and Calendar visibility controls.
@@ -629,6 +629,7 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
   It rests minimised, showing only Search and, under it, the current tab's symbol in its highlight.
+  If the selected tab isn't in the bar, the first tab's symbol stands in without the highlight, so the bar can always be opened.
   Tapping that symbol opens the bar to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again.
   The bar grows upward from its bottom end, so Search slides up as it opens.
   With the menu utilities swapped in Settings, the profile leads the open bar and Search ends it, and Search still shows minimised.
