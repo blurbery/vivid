@@ -42,6 +42,7 @@ struct CalendarView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
+    @Environment(\.duoTabBarLength) private var duoTabBarLength
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -117,8 +118,8 @@ struct CalendarView: View {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button { page = item; chromeScrollState.reset() } label: {
                         Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                            .frame(maxWidth: .infinity).padding(.vertical, usesDuoSideTabBar ? 0 : 12)
-                            .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
+                            .frame(maxWidth: .infinity).padding(.vertical, PhoneDuo.isDuo ? 0 : 12)
+                            .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
                             .foregroundStyle(page == item ? Color.black : .white)
                             .background(page == item ? Color.white : .clear, in: Capsule())
                     }
@@ -129,6 +130,7 @@ struct CalendarView: View {
             .padding(5)
             .vividGlass(in: Capsule())
             .frame(maxWidth: isPad ? 520 : .infinity)
+            .frame(maxWidth: duoTabBarLength)
             Button {
                 showsMonth = true
             } label: {

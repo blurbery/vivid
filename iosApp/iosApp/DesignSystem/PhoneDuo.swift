@@ -230,6 +230,9 @@ extension EnvironmentValues {
     /// Where X and back buttons stand on the Duo, beside or under the status
     /// icons.
     @Entry var duoControlCorner: PhoneDuo.ControlCorner? = nil
+    /// The open tab bar's length beside the Duo's side strip. A page's own
+    /// tabs are capped to it there, so the two pills are the same size.
+    @Entry var duoTabBarLength: CGFloat? = nil
     /// Set by a page that hides its back button, so the strip shows none.
     @Entry var duoStripBackHidden = false
 }

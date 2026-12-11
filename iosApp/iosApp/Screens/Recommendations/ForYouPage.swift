@@ -48,6 +48,7 @@ struct RecommendationsView: View {
     @State private var filters: [ForYouList: PersonalListFilter] = [:]
     @State private var chromeScroll = PageChromeScrollState()
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
+    @Environment(\.duoTabBarLength) private var duoTabBarLength
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
@@ -139,8 +140,8 @@ struct RecommendationsView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, usesDuoSideTabBar ? 0 : 12)
-                        .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
+                        .padding(.vertical, PhoneDuo.isDuo ? 0 : 12)
+                        .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
                 }
@@ -150,6 +151,7 @@ struct RecommendationsView: View {
         .padding(5)
         .vividGlass(in: Capsule())
         .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 520 : .infinity)
+        .frame(maxWidth: duoTabBarLength)
     }
 
     private var filterMenu: some View {
