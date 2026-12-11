@@ -651,6 +651,7 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Builds without the iOS 27.1 SDK keep the usual positions.
 - **Scroll bars:** no page shows a scroll bar on the Duo.
   They're hidden once, at the app's root view, so every scrolling page inherits it; other devices keep theirs.
+  The player's quality, chapters and Song lists and its track sheet, which ask for a visible scroll bar on other devices, hide theirs on the Duo too.
 - **Grids:** Library-page, Search, Watchlist, Favourites and collection grids fit posters to the inner screen: six across in landscape and four in portrait.
   The cover keeps three.
 - **Detail pages:** the inner screen keeps the iPhone portrait design in both orientations, with its parallax and artwork glass, and no glass bar or title fading in while scrolling.

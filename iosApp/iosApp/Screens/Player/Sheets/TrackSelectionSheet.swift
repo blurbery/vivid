@@ -40,7 +40,7 @@ struct TrackSelectionSheet: View {
                 }
                 .padding(.horizontal)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
         }
         .task { OpenSubtitlesStore.shared.reload() }
         .sheet(isPresented: $showOpenSubtitles) {
