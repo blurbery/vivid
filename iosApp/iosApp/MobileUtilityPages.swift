@@ -165,7 +165,12 @@ private struct MobilePageSlideHost<Page: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: MobilePageSlideController, context: Context) {
         controller.host.rootView = rootView(context)
-        if context.environment.mobilePageSlidesOut { controller.slideOut() }
+        if context.environment.mobilePageSlidesOut {
+            controller.slideOut()
+        } else {
+            // The page was asked for again before its slide out finished.
+            controller.slideBackIn()
+        }
     }
 
     /// A hosting controller starts a fresh environment, so the page gets
@@ -236,6 +241,17 @@ private final class MobilePageSlideController: UIViewController {
         animation.fillMode = .forwards
         animation.isRemovedOnCompletion = false
         slideView.layer.add(animation, forKey: "slide")
+    }
+
+    /// Undoes a slide out that was reversed part-way, when the page is opened
+    /// again before it has gone. Without this the page would stay off screen
+    /// under the finished slide out, with the tabs behind it disabled.
+    func slideBackIn() {
+        guard isSlidingOut else { return }
+        isSlidingOut = false
+        let start = slideView.layer.presentation()?.affineTransform().ty ?? travel
+        // Replaces the slide out, and leaves the layer at rest when it ends.
+        slideView.layer.add(slide(from: start, to: 0), forKey: "slide")
     }
 
     private final class SlideView: UIView {
