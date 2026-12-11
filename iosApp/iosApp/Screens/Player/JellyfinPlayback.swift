@@ -174,12 +174,19 @@ final class JellyfinPlayback {
                                     quality: quality, device: .current)
         let itemPathID = try JellyfinConnection.id(detail.contentId)
         let infoPath = "/Items/\(itemPathID)/PlaybackInfo"
-        let info = try await connection.object("POST", infoPath, body: body)
+        // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`. This
+        // request body is plain JSON built here, and nothing changes it after
+        // it's handed to the request. Typed as the request's `Any?`, so the
+        // value sent is this one rather than a converted copy.
+        nonisolated(unsafe) let infoBody: Any? = body
+        let info = try await connection.object("POST", infoPath, body: infoBody)
         guard let offer = ServerSubtitleBurnIn.Offer(info, sourceID: sourceID) else { throw JellyfinError.playbackUnavailable }
         let (chosen, transcodeSubtitles) = try await ServerSubtitleBurnIn.negotiate(
             offer, burnIn: burnInSubtitleIndex, sourceVideoCodec: version.codecVideo, body: body, sourceID: sourceID
-        ) {
-            try await connection.object("POST", infoPath, body: $0)
+        ) { burnBody in
+            // `nonisolated(unsafe)`: the same body with the subtitle added.
+            nonisolated(unsafe) let burnBody: Any? = burnBody
+            return try await connection.object("POST", infoPath, body: burnBody)
         }
         let playable = chosen.playable
         let playSessionID = chosen.playSessionID

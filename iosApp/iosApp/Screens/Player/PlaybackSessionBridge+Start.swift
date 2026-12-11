@@ -48,7 +48,10 @@ extension PlaybackSessionBridge {
 
         // An explicit choice made in the player (going back to Auto, say)
         // beats the saved setting.
-        let settings = PlayerSettings.shared
+        // `nonisolated(unsafe)`: `PlayerSettings` isn't `Sendable`, and this
+        // actor reads it off the main actor, as it always has. Isolating
+        // `PlayerSettings` is a separate change (issue #66).
+        nonisolated(unsafe) let settings = PlayerSettings.shared
         let rememberedQuality = prefersLastUsedVersion
             ? normalizedQualityPreference(detail.userData?.lastResolution)
             : nil

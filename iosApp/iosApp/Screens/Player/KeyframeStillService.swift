@@ -73,10 +73,15 @@ final class KeyframeStillService {
     private let carryKey: String
     private let headers = KeyframeStillHeaders()
 
-    private var watch: KeyframeStillNetworkWatch?
+    /// `nonisolated(unsafe)`, like `observers`, only so `deinit` can cancel
+    /// it. Everything else uses it on the main actor.
+    nonisolated(unsafe) private var watch: KeyframeStillNetworkWatch?
     private var ticker: Task<Void, Never>?
     private var tickerIsFast = false
-    private var observers: [NSObjectProtocol] = []
+    /// `nonisolated(unsafe)`: notification tokens aren't `Sendable`.
+    /// `deinit`, which runs once nothing else holds the service, is the only
+    /// use off the main actor.
+    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
     private var tasks: [UInt64: Task<Void, Never>] = [:]
     private var nextTask: UInt64 = 0
     /// Readers on their way out: one for each time the app went to the
@@ -245,7 +250,8 @@ final class KeyframeStillService {
     deinit {
         ticker?.cancel()
         windowCheck?.cancel()
-        observers.forEach { notifications.removeObserver($0) }
+        // A loop rather than `forEach`, so no closure captures `self`.
+        for observer in observers { notifications.removeObserver(observer) }
         watch?.cancel()
         if let reader = source?.reader {
             reader.cancel()

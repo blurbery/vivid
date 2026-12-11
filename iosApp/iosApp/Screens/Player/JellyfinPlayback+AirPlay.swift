@@ -106,7 +106,11 @@ extension JellyfinPlayback {
         let audioStreams = (source["MediaStreams"] as? [[String: Any]] ?? []).filter { $0["Type"] as? String == "Audio" }
         let audioIndex = audioOrdinal.flatMap { audioStreams.indices.contains($0) ? audioStreams[$0]["Index"] as? Int : nil }
 
-        let body = airPlayPlaybackInfoBody(userID: userID, sourceID: sourceID, audioIndex: audioIndex,
+        // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`. This
+        // request body is plain JSON built here, and nothing changes it after
+        // it's handed to the request. Typed as the request's `Any?`, so the
+        // value sent is this one rather than a converted copy.
+        nonisolated(unsafe) let body: Any? = airPlayPlaybackInfoBody(userID: userID, sourceID: sourceID, audioIndex: audioIndex,
                                            subtitleIndex: subtitleIndex, bitrateKbps: bitrateKbps, source: source)
         let itemPathID = try JellyfinConnection.id(detail.contentId)
         let info = try await connection.object("POST", "/Items/\(itemPathID)/PlaybackInfo", body: body)

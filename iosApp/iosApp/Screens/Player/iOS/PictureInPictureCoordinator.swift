@@ -708,7 +708,9 @@ private extension CMTimeRange {
 /// The AVKit delegate for both protocols. AVKit calls them on the main
 /// thread, and handing each straight to the coordinator with
 /// `assumeIsolated` keeps will-start synchronous. A separate object keeps
-/// the observable coordinator free of `NSObject`.
+/// the observable coordinator free of `NSObject`. Each closure captures the
+/// coordinator, which is main-actor isolated, rather than this bridge, which
+/// isn't `Sendable`.
 private final class AVKitBridge: NSObject,
     AVPictureInPictureControllerDelegate,
     AVPictureInPictureSampleBufferPlaybackDelegate
@@ -722,26 +724,26 @@ private final class AVKitBridge: NSObject,
     func pictureInPictureControllerWillStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated { target?.pictureWillStart() }
+        MainActor.assumeIsolated { [target] in target?.pictureWillStart() }
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated { target?.pictureDidStart() }
+        MainActor.assumeIsolated { [target] in target?.pictureDidStart() }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated { target?.pictureDidStop() }
+        MainActor.assumeIsolated { [target] in target?.pictureDidStop() }
     }
 
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: Error
     ) {
-        MainActor.assumeIsolated { target?.pictureFailedToStart(error) }
+        MainActor.assumeIsolated { [target] in target?.pictureFailedToStart(error) }
     }
 
     func pictureInPictureController(
@@ -749,7 +751,11 @@ private final class AVKitBridge: NSObject,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler:
             @escaping (Bool) -> Void
     ) {
-        MainActor.assumeIsolated {
+        // AVKit's handler isn't marked `Sendable`. It only moves into the
+        // closure below, which runs at once on this same thread, and it's
+        // only ever called on the main actor, straight away or later.
+        nonisolated(unsafe) let completionHandler = completionHandler
+        MainActor.assumeIsolated { [target] in
             if let target {
                 target.pictureRestoreRequested(completionHandler)
             } else {
@@ -762,13 +768,13 @@ private final class AVKitBridge: NSObject,
         _ pictureInPictureController: AVPictureInPictureController,
         setPlaying playing: Bool
     ) {
-        MainActor.assumeIsolated { target?.sampleSetPlaying(playing) }
+        MainActor.assumeIsolated { [target] in target?.sampleSetPlaying(playing) }
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> CMTimeRange {
-        MainActor.assumeIsolated {
+        MainActor.assumeIsolated { [target] in
             target?.sampleTimeRange ?? .pictureInPictureUnbounded
         }
     }
@@ -776,7 +782,7 @@ private final class AVKitBridge: NSObject,
     func pictureInPictureControllerIsPlaybackPaused(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> Bool {
-        MainActor.assumeIsolated { target?.isSamplePaused ?? true }
+        MainActor.assumeIsolated { [target] in target?.isSamplePaused ?? true }
     }
 
     func pictureInPictureController(
@@ -789,7 +795,7 @@ private final class AVKitBridge: NSObject,
         skipByInterval skipInterval: CMTime,
         completion completionHandler: @escaping () -> Void
     ) {
-        MainActor.assumeIsolated {
+        MainActor.assumeIsolated { [target] in
             target?.sampleSkip(seconds: skipInterval.seconds)
         }
         completionHandler()

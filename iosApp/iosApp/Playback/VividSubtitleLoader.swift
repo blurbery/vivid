@@ -298,6 +298,10 @@ final class FrameExtractor {
         // scrubbing stays available without trying those previews.
         guard (try? await asset.load(.isPlayable)) == true else { return nil }
         generator.maximumSize = CGSize(width: maxWidth, height: maxWidth)
+        // `nonisolated(unsafe)`: AVFoundation doesn't mark the generator
+        // `Sendable`. The scrub preview's single worker asks for one still at
+        // a time, and `shutdown()` only cancels.
+        nonisolated(unsafe) let generator = generator
         return try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
     }
 

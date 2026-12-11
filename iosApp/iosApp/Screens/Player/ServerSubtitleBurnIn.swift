@@ -73,7 +73,10 @@ enum ServerSubtitleBurnIn {
         guard let index else {
             return (offer, ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: nil, copiesVideo: copiesVideo))
         }
-        var burnBody = body
+        // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`. This is
+        // a copy of the request body, plain JSON that nothing changes once
+        // it's handed to `post`.
+        nonisolated(unsafe) var burnBody = body
         burnBody["SubtitleStreamIndex"] = index
         let answer: [String: Any]
         do {
