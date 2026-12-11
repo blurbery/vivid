@@ -6,8 +6,9 @@ import UIKit
 extension View {
     /// Liquid Glass behind the view in `shape`. Before iOS 26 the view sits on
     /// ultra-thin material instead, and the tint and interactivity are ignored.
-    /// On the iPhone Duo every glass surface uses the glass of the platter
-    /// behind the status icons instead; see `duoPlatterGlass(in:interactive:)`.
+    /// On the iPhone Duo every glass surface uses glass shaded towards the
+    /// platter behind the status icons instead; see
+    /// `duoPlatterGlass(in:interactive:)`.
     @ViewBuilder
     func vividGlass(in shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if os(tvOS)
@@ -57,10 +58,11 @@ extension View {
 
 #if os(iOS)
 extension View {
-    /// The glass iOS draws behind the iPhone Duo's camera and status icons:
-    /// UIKit's regular Liquid Glass, untinted. SwiftUI's glass looks clearer
-    /// and darker beside it, so on the Duo every glass surface uses this to
-    /// match the platter. Tints are left out for the same reason.
+    /// Glass close to what iOS draws behind the iPhone Duo's camera and status
+    /// icons: UIKit's regular Liquid Glass under a 30% black shade, which
+    /// brings it down towards the platter's darker body. On the Duo every
+    /// glass surface uses this. Colour tints are left out, so the surfaces
+    /// stay as neutral as the platter.
     @available(iOS 26, *)
     func duoPlatterGlass(in shape: some Shape, interactive: Bool = false) -> some View {
         let corners = DuoPlatterGlass.Corners(shape)

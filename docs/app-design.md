@@ -334,7 +334,7 @@ On the iPhone Duo, closing the player only re-checks the supported orientations,
 
 Next Up uses a top-right preview and bottom-left episode information and actions.
 On iPad and the iPhone Duo the preview grows with the screen, and half folded on the Duo the video keeps the top half, with the panel below the crease; see [iPhone Duo](#iphone-duo).
-Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, the same tinted glass capsule with its bright rim on iPhone and iPad, and the untinted platter glass without the rim on the iPhone Duo) with the countdown beside it, followed by a round glass X that closes the player.
+Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, the same tinted glass capsule with its bright rim on iPhone and iPad, and the shaded platter glass without the rim or a colour tint on the iPhone Duo) with the countdown beside it, followed by a round glass X that closes the player.
 There are no Keep Watching or Back buttons: tapping the preview returns to the episode full screen, or closes the player when there is no playback left to return to (an autoplay failure can end it).
 The series logo (the movie's logo for a movie) takes the place of the name, falling back to the name as text when there's no logo or it hasn't loaded; on Apple TV an episode keeps its heading above the logo (Up Next, or Playing Next once the episode has ended) and its details below, while iPhone and iPad have no heading and show the episode line under the logo.
 A movie shows the logo alone.
@@ -632,9 +632,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
-- **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass, untinted, the glass of the platter behind the camera and status icons, so it matches that platter over any artwork.
-  SwiftUI's glass looks clearer and darker beside it.
-  On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; a 30% black shade over Vivid's glass brings its surfaces down towards that.
+- **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass under a 30% black shade, with no colour tint, to sit close to the platter behind the camera and status icons.
+  On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; the shade brings Vivid's surfaces down towards that.
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
   `vividGlass` and Vivid's glass button styles switch to it on the Duo.
   The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off; the bottom tab bar the inner screen shows in portrait keeps its rim.
