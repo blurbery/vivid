@@ -210,7 +210,7 @@ final class VividVideoNowPlayingCoordinator {
         }
         // Another URL, or a detach, may have come along during the fetch.
         guard url == requestedArtworkURL, currentHandlers != nil else { return }
-        info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
         publish()
         #endif
     }

@@ -5,6 +5,7 @@ import SwiftUI
 /// and then runs the callback (which pauses playback). It lasts for the
 /// session only; nothing is saved. Used on the main thread by the player and
 /// its settings sheet, which shows `remainingSeconds`.
+@MainActor
 @Observable
 final class SleepTimer {
     private(set) var isActive: Bool = false

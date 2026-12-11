@@ -34,7 +34,7 @@ final class DeviceApprovalBrowser: NSObject, ASWebAuthenticationPresentationCont
         // anything else.
         guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return }
         let id = UUID()
-        let session = ASWebAuthenticationSession(url: page, callbackURLScheme: Self.unusedCallbackScheme) { [weak self] _, _ in
+        let session = ASWebAuthenticationSession(url: page, callbackURLScheme: Self.unusedCallbackScheme) { @Sendable [weak self] _, _ in
             // Runs when the sheet is closed by hand or by `close()`.
             Task { @MainActor in
                 guard let self, self.sessionID == id else { return }

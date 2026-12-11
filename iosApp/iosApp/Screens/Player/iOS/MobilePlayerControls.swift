@@ -72,7 +72,9 @@ struct MobilePlayerControls: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
+        // UIKit doesn't say which thread posts brightness changes.
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in
             brightness.refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
