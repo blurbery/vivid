@@ -626,20 +626,21 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Opening or closing Search or Settings follows the same rule on the Duo, so a page opened on the cover screen leaves the inner screen free to rotate after an unfold, and it comes up the way the device is held.
   Other iPhones still get a portrait request when one of these pages opens.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
-  The tab bar stands vertically in that strip on the status icons' line, only as tall as its tabs, with a round highlight on the selected tab.
+  The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
   It rests minimised, showing only Search and, under it, the current tab's symbol in its highlight.
   Tapping that symbol opens the bar to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again.
   The bar grows upward from its bottom end, so Search slides up as it opens.
   With the menu utilities swapped in Settings, the profile leads the open bar and Search ends it, and Search still shows minimised.
   Library, Search and Calendar move their page tabs to the bottom; Library's row of libraries stays at the top.
-  Beside the strip the tabs' pill is capped to the open tab bar's length (308 points with four tabs), so the two pills are the same size.
+  Beside the strip the tabs' pill is capped to the open tab bar's length (308 points with four tabs), so the two pills are the same size while the bar is open.
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
 - **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
   The same minimised tab bar lies across the bottom trailing corner in place of the full-width bottom bar: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
   It opens towards the leading edge, so its trailing end stays put.
+  It floats over the page and stays put while scrolling, as the side bar does; pages keep room under their content for it, so the last row scrolls clear.
   Page tabs stay at the top of their pages there at full width, 50 points tall like the tab bar.
 - **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass, untinted, the glass of the platter behind the camera and status icons, so it matches that platter over any artwork.
   SwiftUI's glass looks clearer and darker beside it.

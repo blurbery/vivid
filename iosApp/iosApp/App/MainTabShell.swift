@@ -18,9 +18,9 @@ struct MainTabView: View {
     @State private var duoSideStrip: PhoneDuo.SideStrip?
     @State private var duoControlCorner: PhoneDuo.ControlCorner?
     @State private var usesPadSideBar = false
-    /// The Duo's side tab bar shows only Search and the current tab's
-    /// symbol until that symbol is tapped, and minimises again once a tab, Search or Settings is
-    /// picked.
+    /// The Duo's tab bar, in the side strip or the portrait corner, shows
+    /// only Search and the current tab's symbol until that symbol is tapped,
+    /// and minimises again once a tab, Search or Settings is picked.
     @State private var duoTabBarExpanded = false
     @State private var selectedID: MainTabDestinationID = .app(.home)
     @State private var librarySnapshot: MainTabLibrarySnapshot
@@ -162,6 +162,13 @@ struct MainTabView: View {
                 .safeAreaInset(edge: .bottom, spacing: duoSideStrip == nil ? 2 : 0) {
                     if router.path.isEmpty, duoSideStrip == nil, !usesDuoCornerTabBar, !usesPadSideBar {
                         bottomTabBar
+                    } else if router.path.isEmpty, usesDuoCornerTabBar {
+                        // The corner bar floats over the page. This keeps as
+                        // much room under the content as the bar takes, so
+                        // the last row scrolls clear of it.
+                        Color.clear
+                            .frame(height: max(0, Self.duoCornerBarClearance - PhoneDuo.windowBottomInset))
+                            .allowsHitTesting(false)
                     }
                 }
                 .safeAreaInset(edge: .trailing, spacing: 2) {
@@ -217,6 +224,10 @@ struct MainTabView: View {
     private var usesDuoCornerTabBar: Bool {
         PhoneDuo.isDuo && duoSideStrip == nil && duoControlCorner != nil
     }
+
+    /// From the bottom of the screen to 8 points above the corner bar.
+    private static let duoCornerBarClearance =
+        PhoneDuo.ControlCorner.centreFromEdge + PhoneDuo.stripControlWidth / 2 + 8
 
     private var duoCornerTabBar: some View {
         let barHeight = PhoneDuo.stripControlWidth

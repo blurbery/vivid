@@ -18,7 +18,7 @@ struct MobileGlassNavigationBar: View {
     let onSearch: () -> Void
     let onProfile: () -> Void
     let isVertical: Bool
-    /// The Duo's side strip: a vertical bar only as tall as its tabs, with
+    /// The Duo's side strip: a vertical bar only as tall as what it shows, with
     /// a round highlight on the selected one. Other vertical bars stretch
     /// their tabs to fill the height they're given.
     let isCompact: Bool
@@ -134,9 +134,9 @@ struct MobileGlassNavigationBar: View {
         divider(width: isVertical ? 24 : 1, height: isVertical ? 1 : 24)
     }
 
-    /// The Duo's compact bar, down the side strip or across the top of the
-    /// inner screen in portrait, in the usual order: Search, the tabs, then
-    /// the profile. Minimised, only Search and the selected tab show. The
+    /// The Duo's compact bar, down the side strip or across the bottom
+    /// trailing corner of the inner screen in portrait, in the usual order:
+    /// Search, the tabs, then the profile. Minimised, only Search and the selected tab show. The
     /// same views stay on screen as the bar opens, so they slide to their
     /// places rather than swap. Swapping the utilities puts Search last.
     @ViewBuilder
