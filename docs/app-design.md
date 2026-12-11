@@ -634,6 +634,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
 - **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass, untinted, the glass of the platter behind the camera and status icons, so it matches that platter over any artwork.
   SwiftUI's glass looks clearer and darker beside it.
+  On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; a 30% black shade over Vivid's glass brings its surfaces down towards that.
+  The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
   `vividGlass` and Vivid's glass button styles switch to it on the Duo.
   The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off; the bottom tab bar the inner screen shows in portrait keeps its rim.
   UIKit's glass can't react to a touch, so the X, back and Play buttons shrink and dim a little while they're held.

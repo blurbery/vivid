@@ -100,6 +100,8 @@ private struct DuoPlatterGlass: UIViewRepresentable {
     let corners: Corners
     let interactive: Bool
 
+    private static let platterShade = UIColor.black.withAlphaComponent(0.3)
+
     func makeUIView(context: Context) -> UIVisualEffectView {
         let view = UIVisualEffectView()
         view.isUserInteractionEnabled = false
@@ -117,11 +119,18 @@ private struct DuoPlatterGlass: UIViewRepresentable {
         let effect = UIGlassEffect(style: .regular)
         effect.isInteractive = interactive
         view.effect = effect
-        switch corners {
-        case .capsule: view.cornerConfiguration = .capsule()
-        case .radius(let radius): view.cornerConfiguration = .uniformCorners(radius: .fixed(radius))
-        case .clipped: view.cornerConfiguration = .uniformCorners(radius: .fixed(0))
+        let configuration: UICornerConfiguration = switch corners {
+        case .capsule: .capsule()
+        case .radius(let radius): .uniformCorners(radius: .fixed(radius))
+        case .clipped: .uniformCorners(radius: .fixed(0))
         }
+        view.cornerConfiguration = configuration
+        // The platter's body is darker than regular glass and has no bright
+        // rim: on a flat dark page it disappears. This shade over the glass
+        // brings Vivid's surfaces down to it.
+        view.contentView.backgroundColor = Self.platterShade
+        view.contentView.cornerConfiguration = configuration
+        view.contentView.clipsToBounds = true
     }
 }
 
