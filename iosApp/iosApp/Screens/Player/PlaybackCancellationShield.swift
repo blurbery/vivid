@@ -5,8 +5,9 @@ import Foundation
 /// Either the caller takes the result or the shielded request keeps it, never
 /// both; otherwise a cancelled start could return a session and also delete
 /// it. A lock rather than an actor, because `withTaskCancellationHandler`'s
-/// cancellation handler is synchronous and can't `await`.
-final class PlaybackCancellationShieldGate<Value>: @unchecked Sendable {
+/// cancellation handler is synchronous and can't `await`. The outcome
+/// crosses from the shielded request's task to the caller, so it's `Sendable`.
+final class PlaybackCancellationShieldGate<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Value, Error>?
     private var bufferedOutcome: Result<Value, Error>?
@@ -79,7 +80,7 @@ enum PlaybackCancellationShield {
     /// it again). The caller still sees its own cancellation and throws
     /// straight away, because the autoplay start timeout has to fire on time;
     /// the request then hands what it allocated to `reclaim`.
-    static func run<Value>(
+    static func run<Value: Sendable>(
         operation: @escaping @Sendable () async throws -> Value,
         reclaim: @escaping @Sendable (Value) async -> Void
     ) async throws -> Value {
