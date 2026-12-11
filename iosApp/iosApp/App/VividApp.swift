@@ -20,6 +20,8 @@ struct VividApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // The Duo shows no scroll bars on any page.
+                .onDuo { $0.scrollIndicators(.hidden) }
         }
     }
 }

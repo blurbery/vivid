@@ -649,6 +649,8 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   When widgets make it longer, the X and back buttons and the Settings avatar bar move down by the same amount.
   The tab bar stays put until the band comes down to about its top, and then its tab rows get shorter so its bottom stays put.
   Builds without the iOS 27.1 SDK keep the usual positions.
+- **Scroll bars:** no page shows a scroll bar on the Duo.
+  They're hidden once, at the app's root view, so every scrolling page inherits it; other devices keep theirs.
 - **Grids:** Library-page, Search, Watchlist, Favourites and collection grids fit posters to the inner screen: six across in landscape and four in portrait.
   The cover keeps three.
 - **Detail pages:** the inner screen keeps the iPhone portrait design in both orientations, with its parallax and artwork glass, and no glass bar or title fading in while scrolling.
