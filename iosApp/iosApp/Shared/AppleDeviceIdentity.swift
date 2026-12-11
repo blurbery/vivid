@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 
 /// How this device introduces itself to servers.
@@ -12,21 +13,30 @@ struct AppleDeviceIdentity: Sendable {
     let appBuild: String
     let channel: String
 
-    /// Made once per process, the first time anything asks.
-    static let current: AppleDeviceIdentity = {
+    /// Made once per process, the first time anything asks, which can be on
+    /// any thread.
+    static var current: AppleDeviceIdentity {
+        // Reads the UIKit copy first, so the fallback's wait for main can
+        // never happen inside `made`'s one-time initialiser.
+        _ = deviceValues
+        return made
+    }
+
+    private static let made: AppleDeviceIdentity = {
+        let device = deviceValues
         #if os(tvOS)
         let platform = "tvOS"
         let family = "tv"
         let clientName = "Vivid Apple TV"
         #else
-        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let isPad = device.isPad
         let platform = "iOS"
         let family = isPad ? "tablet" : "mobile"
         let clientName = isPad ? "Vivid iPad" : "Vivid iPhone"
         #endif
         return AppleDeviceIdentity(
             id: storedDeviceIdentifier(),
-            name: UIDevice.current.name,
+            name: device.name,
             platform: platform,
             clientFamily: family,
             clientName: clientName,
@@ -61,6 +71,48 @@ struct AppleDeviceIdentity: Sendable {
         for (field, value) in headers where !value.isEmpty {
             request.setValue(value, forHTTPHeaderField: field)
         }
+    }
+
+    // MARK: - UIKit values
+
+    /// What UIKit says about this device. UIKit only answers on the main
+    /// actor and `current` can be made on any thread, so the app copies these
+    /// on main at launch, before any request (`recordDeviceValues()`).
+    private struct DeviceValues: Sendable {
+        let name: String
+        let isPad: Bool
+    }
+
+    private static let recordedDeviceValues = OSAllocatedUnfairLock<DeviceValues?>(initialState: nil)
+
+    /// Copies UIKit's device values for `current`. `VividApp` calls this
+    /// first thing at launch; later calls keep the first copy.
+    @MainActor
+    static func recordDeviceValues() {
+        _ = readDeviceValues()
+    }
+
+    @MainActor
+    private static func readDeviceValues() -> DeviceValues {
+        #if os(tvOS)
+        let isPad = false // Apple TV's identity doesn't use the idiom.
+        #else
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+        let values = DeviceValues(name: UIDevice.current.name, isPad: isPad)
+        return recordedDeviceValues.withLock { recorded in
+            if let recorded { return recorded }
+            recorded = values
+            return values
+        }
+    }
+
+    /// The launch copy. Nothing in the app asks before `VividApp` records
+    /// it, but if something did, this reads UIKit on main and waits.
+    private static var deviceValues: DeviceValues {
+        if let recorded = recordedDeviceValues.withLock({ $0 }) { return recorded }
+        if Thread.isMainThread { return MainActor.assumeIsolated { readDeviceValues() } }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { readDeviceValues() } }
     }
 
     // MARK: - Device identifier

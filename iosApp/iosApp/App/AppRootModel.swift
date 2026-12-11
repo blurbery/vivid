@@ -87,7 +87,7 @@ final class AppRootModel {
         let savedAccounts = TVSavedAccountStore.shared
 
         do {
-            try await KeychainReadFailure.retryTemporaryRead {
+            try await KeychainReadFailure.retryTemporaryRead { @MainActor @Sendable in
                 try registry.retryInitialRegistryReadIfNeeded()
                 #if os(tvOS)
                 try await savedAccounts.restoreLocalSessionForLaunch()
@@ -128,7 +128,7 @@ final class AppRootModel {
         if !needsProviderSetup, let serverId = registry.activeServerId, !serverId.isEmpty {
             do {
                 // A server switch during the read makes the answer useless.
-                hasToken = try await KeychainReadFailure.retryTemporaryRead {
+                hasToken = try await KeychainReadFailure.retryTemporaryRead { @MainActor @Sendable in
                     guard registry.activeServerId == serverId else { throw HTTPError.requestIdentityChanged }
                     let found = try await TokenStore.shared.hasAccessTokenForActiveServer(serverId: serverId)
                     guard registry.activeServerId == serverId else { throw HTTPError.requestIdentityChanged }

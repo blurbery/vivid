@@ -7,6 +7,7 @@ struct VividApp: App {
     #endif
 
     init() {
+        AppleDeviceIdentity.recordDeviceValues()
         FreshInstallLocalData.prepare()
         #if os(tvOS)
         TVFrameHitchMonitor.installIfRequested()
