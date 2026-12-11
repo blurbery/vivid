@@ -113,13 +113,13 @@ struct MainTabView: View {
 
                 if showsSearchPage {
                     MobileSearchPage(safeAreaInsets: geometry.safeAreaInsets, seededQuery: $seededSearch, onDismiss: dismissSearch)
-                        .transition(.move(edge: .bottom))
+                        .transition(.mobilePageSlide)
                         .zIndex(10)
                 }
 
                 if showsSettingsPage {
                     MobileSettingsPage(router: router, safeAreaInsets: geometry.safeAreaInsets, onDismiss: dismissSettings)
-                        .transition(.move(edge: .bottom))
+                        .transition(.mobilePageSlide)
                         .zIndex(10)
                 }
             }

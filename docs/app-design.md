@@ -632,6 +632,10 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
+- **Search and Settings slide:** on the Duo iOS lays a navigation bar out differently unless its page stands exactly where it rests: 14 points higher, with a 20-point wider trailing margin on the cover screen.
+  A slide that really moves the page therefore ended with the title and search field jumping into place.
+  On the Duo, Search and Settings stay at their resting position from the first frame and only their picture slides, as a 0.34-second Core Animation on the page's layer, both opening and closing.
+  Other iPhones and iPad keep the usual move from the bottom.
 - **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass, untinted, the glass of the platter behind the camera and status icons, so it matches that platter over any artwork.
   SwiftUI's glass looks clearer and darker beside it.
   `vividGlass` and Vivid's glass button styles switch to it on the Duo.

@@ -19,7 +19,7 @@ struct MobileSearchPage: View {
     @Environment(AppRouter.self) private var appRouter
 
     var body: some View {
-        MobileUtilityPage(safeAreaInsets: safeAreaInsets, onDismiss: dismissPage) {
+        MobileUtilityPage(safeAreaInsets: safeAreaInsets, ignoresKeyboardOnDuo: true, onDismiss: dismissPage) {
             NavigationStack(path: $searchRouter.path) {
                 SearchView(blurRequest: blurRequest, seededQuery: $seededQuery)
                     .toolbar {
@@ -108,27 +108,212 @@ struct MobileSettingsPage: View {
     }
 }
 
-private struct MobileUtilityPage<Content: View>: View {
-    @State private var dragOffset: CGFloat = 0
+/// The slide Search and Settings open and close with.
+///
+/// On the iPhone Duo the page doesn't move at all as far as layout can
+/// tell. There iOS lays a navigation bar out differently unless it stands
+/// exactly where it rests: 14 points higher, with a 20-point wider trailing
+/// margin. Any slide SwiftUI drives moves the bar's real position, so the
+/// title and search field jumped as the slide ended. `MobilePageSlideHost`
+/// keeps the page at rest and runs the slide as a Core Animation on its
+/// layer, which changes only what's on screen. This transition tells it
+/// when to slide out, and keeps the page alive until that has finished.
+private struct MobilePageSlideTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .environment(\.mobilePageSlidesOut, phase == .didDisappear)
+            // Something has to animate for the page to stay through the
+            // removal; this changes nothing that's drawn.
+            .modifier(MobilePageRemovalTimer(progress: phase.isIdentity ? 0 : 1))
+    }
+}
 
+private struct MobilePageRemovalTimer: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View { content }
+}
+
+extension AnyTransition {
+    /// The slide Search and Settings open and close with: the usual move
+    /// from the bottom, and on the iPhone Duo the layer slide above.
+    static var mobilePageSlide: AnyTransition {
+        PhoneDuo.isDuo ? AnyTransition(MobilePageSlideTransition()) : .move(edge: .bottom)
+    }
+}
+
+private extension EnvironmentValues {
+    /// Set by the slide transition once the page is being removed.
+    @Entry var mobilePageSlidesOut = false
+}
+
+/// Holds a page in a view of its own at its resting position, and slides
+/// that view's layer in when it joins the window and out when the page is
+/// removed. The layer animation leaves the view's frame alone, so nothing
+/// inside lays out again during the slide. iPhone Duo only.
+private struct MobilePageSlideHost<Page: View>: UIViewControllerRepresentable {
+    let page: Page
+
+    func makeUIViewController(context: Context) -> MobilePageSlideController {
+        MobilePageSlideController(rootView: rootView(context))
+    }
+
+    func updateUIViewController(_ controller: MobilePageSlideController, context: Context) {
+        controller.host.rootView = rootView(context)
+        if context.environment.mobilePageSlidesOut { controller.slideOut() }
+    }
+
+    /// A hosting controller starts a fresh environment, so the page gets
+    /// this one: the routers, the Duo's strip and corner, and the rest.
+    private func rootView(_ context: Context) -> AnyView {
+        AnyView(page.environment(\.self, context.environment))
+    }
+}
+
+private final class MobilePageSlideController: UIViewController {
+    /// The same timing as the animation the shell opens and closes with.
+    private static let duration: CFTimeInterval = 0.34
+
+    let host: UIHostingController<AnyView>
+    private let slideView = SlideView()
+    private var isSlidingOut = false
+
+    init(rootView: AnyView) {
+        host = UIHostingController(rootView: rootView)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        slideView.frame = view.bounds
+        slideView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        slideView.onJoinWindow = { [weak self] in self?.slideIn() }
+        view.addSubview(slideView)
+        addChild(host)
+        host.view.backgroundColor = .clear
+        host.view.frame = slideView.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        slideView.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    private var travel: CGFloat {
+        view.window?.bounds.height ?? view.bounds.height
+    }
+
+    private func slide(from start: CGFloat, to end: CGFloat) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: "transform.translation.y")
+        animation.fromValue = start
+        animation.toValue = end
+        animation.duration = Self.duration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return animation
+    }
+
+    private func slideIn() {
+        let animation = slide(from: travel, to: 0)
+        // Below the screen from the first frame, before the animation starts.
+        animation.fillMode = .backwards
+        slideView.layer.add(animation, forKey: "slide")
+    }
+
+    func slideOut() {
+        guard !isSlidingOut else { return }
+        isSlidingOut = true
+        // From wherever an unfinished slide in has reached.
+        let start = slideView.layer.presentation()?.affineTransform().ty ?? 0
+        let animation = slide(from: start, to: travel)
+        animation.fillMode = .forwards
+        animation.isRemovedOnCompletion = false
+        slideView.layer.add(animation, forKey: "slide")
+    }
+
+    private final class SlideView: UIView {
+        var onJoinWindow: (() -> Void)?
+        private var hasJoined = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, !hasJoined else { return }
+            hasJoined = true
+            onJoinWindow?()
+        }
+    }
+}
+
+private struct MobileUtilityPage<Content: View>: View {
     private let safeAreaInsets: EdgeInsets
     private let allowsPullToDismiss: Bool
+    private let ignoresKeyboardOnDuo: Bool
     private let onDismiss: () -> Void
     private let content: Content
 
-    init(safeAreaInsets: EdgeInsets, allowsPullToDismiss: Bool = true, onDismiss: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(
+        safeAreaInsets: EdgeInsets,
+        allowsPullToDismiss: Bool = true,
+        ignoresKeyboardOnDuo: Bool = false,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
         self.allowsPullToDismiss = allowsPullToDismiss
+        self.ignoresKeyboardOnDuo = ignoresKeyboardOnDuo
         self.safeAreaInsets = safeAreaInsets
         self.onDismiss = onDismiss
         self.content = content()
     }
 
     var body: some View {
+        if PhoneDuo.isDuo {
+            // The hosted page fills the window and reads its safe areas
+            // from it, so it needs no insets handed down.
+            MobilePageSlideHost(page: MobileUtilityPageBody(
+                safeAreaInsets: nil,
+                allowsPullToDismiss: allowsPullToDismiss,
+                ignoresKeyboard: ignoresKeyboardOnDuo,
+                onDismiss: onDismiss,
+                content: content
+            ))
+            .ignoresSafeArea()
+        } else {
+            MobileUtilityPageBody(
+                safeAreaInsets: safeAreaInsets,
+                allowsPullToDismiss: allowsPullToDismiss,
+                ignoresKeyboard: false,
+                onDismiss: onDismiss,
+                content: content
+            )
+        }
+    }
+}
+
+private struct MobileUtilityPageBody<Content: View>: View {
+    @State private var dragOffset: CGFloat = 0
+
+    /// The insets the page keeps clear, or nil to use the safe areas of the
+    /// view it's in.
+    let safeAreaInsets: EdgeInsets?
+    let allowsPullToDismiss: Bool
+    let ignoresKeyboard: Bool
+    let onDismiss: () -> Void
+    let content: Content
+
+    var body: some View {
         content
-            .safeAreaPadding(safeAreaInsets)
+            .safeAreaPadding(safeAreaInsets ?? EdgeInsets())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
-            .ignoresSafeArea(.container)
+            .background(Color.black.ignoresSafeArea(edges: safeAreaInsets == nil ? .all : []))
+            .ignoresSafeArea(.container, edges: safeAreaInsets == nil ? [] : .all)
+            .ignoresSafeArea(.keyboard, edges: ignoresKeyboard ? .all : [])
             .compositingGroup()
             .offset(y: dragOffset)
             .simultaneousGesture(dismissGesture, including: allowsPullToDismiss ? .all : .subviews)
