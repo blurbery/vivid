@@ -158,7 +158,7 @@ final class TVHomeMetadataCache {
             // Keeps first paint for direct callers. Startup and profile
             // selection prepare on the writer queue instead.
             let url = fileURL(for: scope)
-            saved = writer.sync { Self.readSnapshot(at: url) }
+            saved = writer.sync { @Sendable in Self.readSnapshot(at: url) }
         }
         guard let saved else { return }
         snapshot = saved
@@ -368,7 +368,7 @@ final class TVHomeMetadataCache {
         if loadedScope == scope || preparation?.scope == scope { deactivate() }
         let url = fileURL(for: scope)
         let artwork: Set<URL> = try await withCheckedThrowingContinuation { continuation in
-            writer.async {
+            writer.async { @Sendable in
                 continuation.resume(with: Result { try Self.deleteSnapshot(at: url) })
             }
         }
@@ -637,7 +637,7 @@ final class TVHomeMetadataCache {
         var value = snapshot
         value.spotlightPreparation = preparedSpotlight.isEmpty ? nil : preparedSpotlight
         let url = fileURL(for: scope)
-        writer.write(scope: scope) {
+        writer.write(scope: scope) { @Sendable [weak self, value] in
             let failure: String?
             do {
                 let data = try JSONEncoder().encode(value)

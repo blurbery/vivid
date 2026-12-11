@@ -44,11 +44,10 @@ final class DownloadSettings {
     }
 
     /// Loads the preferences of the player settings' current profile scope.
+    @MainActor
     func reloadForCurrentProfile() {
         #if os(iOS)
-        // Every caller is on the main actor; the scope comes from player settings.
-        let scope = MainActor.assumeIsolated { PlayerSettings.currentScopeIdentifier }
-        load(scope: scope)
+        load(scope: PlayerSettings.currentScopeIdentifier)
         #endif
     }
 

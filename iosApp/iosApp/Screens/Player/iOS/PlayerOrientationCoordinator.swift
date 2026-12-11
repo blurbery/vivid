@@ -427,8 +427,12 @@ final class PlayerOrientationCoordinator {
         guard let target = scenes.first else { return }
         // The handler only runs when the request fails: read back where the
         // screen ended up and have the scene query the orientations again.
-        target.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { [weak self] _ in
-            self?.geometryRequestFailed(in: target)
+        // UIKit doesn't say which thread it calls the handler on.
+        target.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { @Sendable [weak self, weak target] _ in
+            Task { @MainActor in
+                guard let self, let target else { return }
+                self.geometryRequestFailed(in: target)
+            }
         }
     }
 
