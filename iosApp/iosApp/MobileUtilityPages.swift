@@ -110,8 +110,9 @@ struct MobileSettingsPage: View {
 
 /// The slide Search and Settings open and close with.
 ///
-/// On the iPhone Duo the page doesn't move at all as far as layout can
-/// tell. There iOS lays a navigation bar out differently unless it stands
+/// On the iPhone Duo the page stays at rest, as far as layout can tell,
+/// through the open and close slides. (A pull-down drag still moves it.)
+/// There iOS lays a navigation bar out differently unless it stands
 /// exactly where it rests: 14 points higher, with a 20-point wider trailing
 /// margin. Any slide SwiftUI drives moves the bar's real position, so the
 /// title and search field jumped as the slide ended. `MobilePageSlideHost`
