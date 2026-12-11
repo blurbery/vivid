@@ -143,11 +143,16 @@ struct RecommendationsView: View {
                         .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
+                        // The whole segment takes the tap, not only its title.
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(5)
+        // A tap in the gaps stops here. On the Duo the tabs float over the
+        // list, and it would otherwise open the poster behind them.
+        .contentShape(Capsule())
         .vividGlass(in: Capsule())
         .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 520 : .infinity)
     }

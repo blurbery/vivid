@@ -629,6 +629,7 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   The tab bar stands vertically in that strip on the status icons' line, only as tall as its tabs, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
   Library, Search and Calendar move their page tabs to the bottom, keeping their portrait width; Library's row of libraries stays at the top.
+  The tabs float over the page there, so the whole of each tab takes a tap and the gaps between them pass nothing to the posters behind.
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
