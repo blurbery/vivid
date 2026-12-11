@@ -161,7 +161,7 @@ extension MobilePlayerControls {
                     }
                 }
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
         }
     }
 
@@ -203,7 +203,7 @@ extension MobilePlayerControls {
                     }
                 }
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
         }
     }
 }
@@ -237,7 +237,7 @@ struct SongIdentificationPopover: View {
                     }
                 }
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
             .scrollBounceBehavior(.basedOnSize)
         }
     }
