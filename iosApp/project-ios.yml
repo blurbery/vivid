@@ -106,6 +106,13 @@ targets:
     settings:
       base:
         PRODUCT_NAME: VividDownloadsActivity
+        # Swift 6 language mode for this extension only (issue #66). Swift 6
+        # adds run-time isolation checks to its WidgetKit and SwiftUI view
+        # closures, which are expected to run on main; a check that fails
+        # traps, so a change to this target needs a device check of every
+        # presentation. Every other target stays in Swift 5 mode
+        # (project-common.yml).
+        SWIFT_VERSION: "6"
         INFOPLIST_FILE: DownloadsActivity/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         SDKROOT: iphoneos
