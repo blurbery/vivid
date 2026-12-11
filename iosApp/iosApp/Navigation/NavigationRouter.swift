@@ -200,6 +200,7 @@ final class AppRouter {
         setAuthState(.needsServerSetup, reason: "resetToServerSetup")
     }
 
+    @MainActor
     func expiredSession() {
         path = NavigationPath()
         if ServerRegistry.shared.hasActiveServer {
@@ -211,25 +212,25 @@ final class AppRouter {
         }
     }
 
+    @MainActor
     func switchProfile() {
         Task {
             guard await AuthService.shared.beginExplicitProfileSelection() else {
                 recordRefused("switchProfile")
                 return
             }
-            await MainActor.run { showProfileSelection() }
+            showProfileSelection()
         }
     }
 
+    @MainActor
     func signOutAndReset() {
         Task {
             guard await AuthService.shared.signOut() else {
                 recordRefused("signOut")
                 return
             }
-            await MainActor.run {
-                if ServerRegistry.shared.hasActiveServer { resetToLogin() } else { resetToServerSetup() }
-            }
+            if ServerRegistry.shared.hasActiveServer { resetToLogin() } else { resetToServerSetup() }
         }
     }
 

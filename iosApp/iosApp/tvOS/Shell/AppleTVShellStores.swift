@@ -10,6 +10,7 @@ struct TVTrailerReturnStore {
     /// Only the first launch check in a process may restore.
     @MainActor private static var hasConsumed = false
 
+    @MainActor
     func saveHandoff(contentId: String) {
         guard let profileId = AuthService.shared.profileId, !profileId.isEmpty,
               let serverId = ServerRegistry.shared.activeServerId, !serverId.isEmpty else { return }

@@ -70,6 +70,7 @@ final class ServerIdentityResolverTests: XCTestCase {
         XCTAssertEqual(ServerIdentityStubProtocol.requestedPaths(), ["/api/v1/theme/branding"])
     }
 
+    @MainActor
     func testStaleActiveServerResponseDoesNotRenameRegistryEntries() async {
         let previousTokenServerId = await TokenStore.shared.getActiveServerId()
         let suiteName = "ServerIdentityResolverTests.\(UUID().uuidString)"
@@ -131,6 +132,7 @@ final class ServerIdentityResolverTests: XCTestCase {
         )
     }
 
+    @MainActor
     private func waitForRequest(path: String) async {
         for _ in 0..<100 {
             if ServerIdentityStubProtocol.requestedPaths().contains(path) {

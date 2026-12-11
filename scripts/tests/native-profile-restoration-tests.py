@@ -82,7 +82,7 @@ struct Logger { func error(_ message: String) {} }
     init(storage: Storage) { keychain = Keychain(storage: storage) }
     func entry(with id: String) -> Entry? { entries.first { $0.id == id } }
 ''' + persist + r'''
-    func registerDiagnosticsSensitiveHosts(_ entries: [Entry]) {}
+    static func registerDiagnosticsSensitiveHosts(_ entries: [Entry]) {}
     func mirrorActiveServer() { mirrors += 1 }
 ''' + method(registry, 'static func ownedLegacyServerIDs') + '\n' + method(registry, 'private func loadTVRegistry') + '\n' + method(registry, 'private func migrateLegacyProfileMappingsIfNeeded') + r'''
     func load() throws { try loadTVRegistry() }

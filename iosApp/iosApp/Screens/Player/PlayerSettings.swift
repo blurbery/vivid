@@ -491,7 +491,7 @@ final class PlayerSettings {
     /// to, or nil when any part is missing. Existing installs keep their
     /// settings under this partition, so its format can't change.
     static var currentScopeIdentifier: String? {
-        let serverURL = ServerRegistry.shared.activeServerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let serverURL = ServerRegistry.activeServerURLSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
         let profileID = AuthService.shared.profileId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let deviceID = AppleDeviceIdentity.current.id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }

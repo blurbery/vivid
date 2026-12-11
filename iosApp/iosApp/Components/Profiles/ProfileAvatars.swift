@@ -37,10 +37,16 @@ struct ProfileAvatarView: View {
     }
 
     private var resolvedImageURL: String? {
-        if let url = ProfileAvatarResolver.serverResolvedImageURL(imageUrl) { return url }
+        // A relative link reads the address from the registry, so the avatar
+        // updates when the address in use changes.
+        if let url = ProfileAvatarResolver.serverResolvedImageURL(
+            imageUrl, serverBase: ProfileAvatarResolver.serverBase(from: ServerRegistry.shared.activeServerRoute)
+        ) { return url }
         let value = trimmedAvatar
         guard !value.isEmpty, ProfileAvatarResolver.isImage(value) else { return nil }
-        return ProfileAvatarResolver.imageURL(for: value)
+        return ProfileAvatarResolver.imageURL(
+            for: value, serverBase: ProfileAvatarResolver.serverBase(from: ServerRegistry.shared.activeServerRoute)
+        )
     }
 
     /// An emoji or short text chosen as the avatar.
@@ -106,7 +112,7 @@ enum ProfileAvatarResolver {
     /// The server's own avatar URL, made absolute. The image pipeline can't
     /// decode SVG, so Silo's DiceBear presets are asked for as PNG and any
     /// other SVG (Silo's older bundled presets) is left out.
-    static func serverResolvedImageURL(_ value: String?) -> String? {
+    static func serverResolvedImageURL(_ value: String?, serverBase: @autoclosure () -> String? = currentServerBase) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
@@ -116,7 +122,7 @@ enum ProfileAvatarResolver {
         let path = lowered.firstIndex(of: "?").map { String(lowered[..<$0]) } ?? lowered
         if path.hasSuffix(".svg") || path.hasSuffix("/svg") { return nil }
         if absolutePrefixes.contains(where: { lowered.hasPrefix($0) }) { return trimmed }
-        guard trimmed.hasPrefix("/"), let base = serverBase else { return nil }
+        guard trimmed.hasPrefix("/"), let base = serverBase() else { return nil }
         return base + trimmed
     }
 
@@ -127,20 +133,29 @@ enum ProfileAvatarResolver {
         return imageMarkers.contains { lowered.contains($0) }
     }
 
-    static func imageURL(for value: String) -> String? {
+    static func imageURL(for value: String, serverBase: @autoclosure () -> String? = currentServerBase) -> String? {
         let lowered = value.lowercased()
         if lowered.hasPrefix("preset:") { return DiceBearAvatar.pngURL(forPreset: value) }
         if schemePrefixes.contains(where: { lowered.hasPrefix($0) }) { return value }
         guard value.contains("/") else { return value }
-        guard let base = serverBase else { return nil }
+        guard let base = serverBase() else { return nil }
         if value.hasPrefix("/") { return base + value }
         return base + "/" + value.trimmingCharacters(in: slash)
     }
 
     /// The address requests to the active server use, without surrounding
-    /// whitespace or slashes.
-    private static var serverBase: String? {
-        let base = ServerRegistry.shared.activeServerRoute
+    /// whitespace or slashes, from the registry's snapshot, so it can be read
+    /// on any thread (the Apple TV profile glow asks from off the main
+    /// thread). A view passes `serverBase(from:)` of the observed address
+    /// instead, so it updates when the address changes. Either is only read
+    /// for a link that needs it.
+    static var currentServerBase: String? {
+        serverBase(from: ServerRegistry.activeServerRouteSnapshot)
+    }
+
+    /// `route` without surrounding whitespace or slashes, or nil when empty.
+    static func serverBase(from route: String) -> String? {
+        let base = route
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: slash)
         return base.isEmpty ? nil : base

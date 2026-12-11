@@ -3,11 +3,14 @@ import Foundation
 /// Server checks, sign-in, session installation, viewing profiles and
 /// sign-out. Every change to the request identity holds the HTTP client's
 /// identity transition for its whole length and releases it on every exit.
-// Unchecked because `ServerRegistry` and `ProfileLaunchPreferences` aren't
-// Sendable. Its own stored properties are constants, but its async methods
-// use both from off the main actor, and nothing yet checks that's safe.
-final class AuthService: @unchecked Sendable {
-    static let shared = AuthService()
+///
+/// On the main actor, like the server registry and launch preferences it
+/// changes, so every step between its awaits runs there. What touches
+/// neither (the profile ID, the profile list, server probes) stays
+/// nonisolated.
+@MainActor
+final class AuthService {
+    nonisolated static let shared = AuthService()
 
     enum SignOutAuthorization: Equatable, Sendable {
         case allowed(account: RefreshAccountIdentity?)
@@ -15,25 +18,30 @@ final class AuthService: @unchecked Sendable {
     }
 
     private let identityResolver: ServerIdentityResolver
-    private let registry: ServerRegistry
-    private let launchPreferences: ProfileLaunchPreferences
+    private let injectedRegistry: ServerRegistry?
+    private let injectedLaunchPreferences: ProfileLaunchPreferences?
 
-    init(
+    /// Nil uses the shared registry and launch preferences, looked up on the
+    /// main actor when first needed, so `shared` can be made anywhere.
+    nonisolated init(
         serverIdentityResolver: ServerIdentityResolver = ServerIdentityResolver(),
-        serverRegistry: ServerRegistry = .shared,
-        launchPreferences: ProfileLaunchPreferences = .shared
+        serverRegistry: ServerRegistry? = nil,
+        launchPreferences: ProfileLaunchPreferences? = nil
     ) {
         self.identityResolver = serverIdentityResolver
-        self.registry = serverRegistry
-        self.launchPreferences = launchPreferences
+        self.injectedRegistry = serverRegistry
+        self.injectedLaunchPreferences = launchPreferences
     }
+
+    private var registry: ServerRegistry { injectedRegistry ?? .shared }
+    private var launchPreferences: ProfileLaunchPreferences { injectedLaunchPreferences ?? .shared }
 
     // MARK: State
 
     var serverUrl: String { ServerRegistry.shared.activeServerUrl }
 
     /// Read fresh on every access, so it is safe from any thread.
-    var profileId: String? { SharedDefaults.shared.string(forKey: SharedStorage.profileIdKey) }
+    nonisolated var profileId: String? { SharedDefaults.shared.string(forKey: SharedStorage.profileIdKey) }
 
     var hasServer: Bool { ServerRegistry.shared.hasActiveServer }
 
@@ -43,7 +51,7 @@ final class AuthService: @unchecked Sendable {
         return keychain.get(TokenStore.accessTokenKey(for: serverID)) != nil
     }
 
-    var hasProfile: Bool { profileId != nil }
+    nonisolated var hasProfile: Bool { profileId != nil }
 
     // MARK: Servers
 
@@ -74,7 +82,7 @@ final class AuthService: @unchecked Sendable {
         }
     }
 
-    private func probeServer(at url: String, provider: MediaServerProvider, savedID: String?) async throws -> ServerProbe {
+    private nonisolated func probeServer(at url: String, provider: MediaServerProvider, savedID: String?) async throws -> ServerProbe {
         let registryID = ServerRegistry.serverId(for: url)
         switch provider {
         case .jellyfin:
@@ -196,7 +204,7 @@ final class AuthService: @unchecked Sendable {
 
     private func noteSignIn(serverID: String, userID: String) async {
         #if os(iOS) || os(tvOS)
-        await VividCloudAccountSync.shared.noteExplicitAuthentication(serverID: serverID, userID: userID)
+        VividCloudAccountSync.shared.noteExplicitAuthentication(serverID: serverID, userID: userID)
         #endif
     }
 
@@ -225,7 +233,7 @@ final class AuthService: @unchecked Sendable {
         await TokenStore.shared.clearTokens()
         await TokenStore.shared.saveTokens(accessToken: accessToken, refreshToken: refreshToken, nativeUserID: nativeUserID)
         VividCacheScope.recordAccount(cacheAccountID, serverID: account.serverId)
-        await clearCachesForServerChange()
+        clearCachesForServerChange()
         await client.endIdentityTransition(lease)
     }
 
@@ -265,7 +273,7 @@ final class AuthService: @unchecked Sendable {
 
     // MARK: Profiles
 
-    func getProfiles() async throws -> [UserProfile] {
+    nonisolated func getProfiles() async throws -> [UserProfile] {
         #if os(tvOS)
         let requestIdentity = await TokenStore.shared.refreshAccountIdentity()
         let profiles = try await VividAPI.shared.listProfiles()
@@ -302,7 +310,7 @@ final class AuthService: @unchecked Sendable {
             await client.endIdentityTransition(lease)
             throw ProfileTransitionError.accountEpochUnavailable
         }
-        await clearProfileCaches(keepingTrailerReturn: true)
+        clearProfileCaches(keepingTrailerReturn: true)
         await client.endIdentityTransition(lease)
 
         Task { @MainActor in
@@ -345,7 +353,7 @@ final class AuthService: @unchecked Sendable {
                 launchPreferences.clearRememberedProfile(for: serverID)
             }
             if await tokens.deactivateProfile(expectedAccount: account) {
-                await clearProfileCaches(keepingTrailerReturn: true)
+                clearProfileCaches(keepingTrailerReturn: true)
             }
             return false
         case .restore(let remembered):
@@ -360,10 +368,10 @@ final class AuthService: @unchecked Sendable {
             }
             guard launchPreferences.clearBackgroundedAt() else {
                 _ = await tokens.deactivateProfile(expectedAccount: account, expectedProfileID: remembered.profileID)
-                await clearProfileCaches(keepingTrailerReturn: false)
+                clearProfileCaches(keepingTrailerReturn: false)
                 return false
             }
-            await clearProfileCaches(keepingTrailerReturn: true)
+            clearProfileCaches(keepingTrailerReturn: true)
             return true
         }
     }
@@ -403,7 +411,7 @@ final class AuthService: @unchecked Sendable {
             await client.endIdentityTransition(lease)
             return false
         }
-        await clearProfileCaches(keepingTrailerReturn: false)
+        clearProfileCaches(keepingTrailerReturn: false)
         await client.endIdentityTransition(lease)
         return true
     }
@@ -425,7 +433,7 @@ final class AuthService: @unchecked Sendable {
         let left = await TokenStore.shared.deactivateProfile(expectedAccount: account, expectedProfileID: expectedProfileID)
         if left {
             if let serverID { launchPreferences.clearRememberedProfile(for: serverID) }
-            await clearProfileCaches(keepingTrailerReturn: false)
+            clearProfileCaches(keepingTrailerReturn: false)
         }
         await client.endIdentityTransition(lease)
         guard left else { return }
@@ -438,7 +446,7 @@ final class AuthService: @unchecked Sendable {
 
     /// A second Silo session for this device, approved by the active one.
     /// Signing in without a session goes through ``SiloDeviceSignIn``.
-    func approvedSiloSession() async throws -> (accessToken: String, refreshToken: String) {
+    nonisolated func approvedSiloSession() async throws -> (accessToken: String, refreshToken: String) {
         let client = HTTPClient.shared
         let device = AppleDeviceIdentity.current
         let start: DeviceLoginStartResponse = try await client.post(
@@ -465,7 +473,7 @@ final class AuthService: @unchecked Sendable {
 
     // MARK: Sign-out
 
-    static func signOutAuthorization(activeServerId: String?, capturedAuth: CapturedOrdinaryRequestAuth?) -> SignOutAuthorization {
+    nonisolated static func signOutAuthorization(activeServerId: String?, capturedAuth: CapturedOrdinaryRequestAuth?) -> SignOutAuthorization {
         guard let activeServerId, !activeServerId.isEmpty else { return .allowed(account: capturedAuth?.account) }
         guard let capturedAuth else { return .allowed(account: nil) }
         guard capturedAuth.credentialOwner == .persistentServer(serverId: activeServerId),
@@ -506,7 +514,7 @@ final class AuthService: @unchecked Sendable {
         } else {
             await TokenStore.shared.clearTokens()
         }
-        await clearCachesForServerChange()
+        clearCachesForServerChange()
         await client.endIdentityTransition(lease)
         return true
     }

@@ -281,6 +281,7 @@ final class HomeCollectionsStore {
         let server: String
         let profile: String
 
+        @MainActor
         static var current: Scope? {
             guard let server = ServerRegistry.shared.activeServerId,
                   let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }

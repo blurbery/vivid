@@ -2,6 +2,8 @@ import Foundation
 
 /// Each library's remembered sort and filters, per server and profile.
 /// The keys sync through iCloud, so their format must stay as it is.
+/// Main actor only, because its keys use the active server.
+@MainActor
 struct BrowsePrefsStore {
     static let shared = BrowsePrefsStore()
 

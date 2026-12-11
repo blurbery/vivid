@@ -237,6 +237,9 @@ targets:
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
+      # Server registry isolation: saves on main, snapshots and their saved
+      # starting state.
+      - path: Tests/ServerRegistryIsolationTests.swift
       - path: Tests/PlainHTTPRedirectGuardTests.swift
       # Theme music: same-song, start, retry and lookup decisions.
       - path: Tests/ThemeMusicCenterTests.swift

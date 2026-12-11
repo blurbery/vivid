@@ -764,6 +764,12 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
   </tbody>
 </table>
 
+`ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
+`AuthService`'s network-only work, such as fetching the profile list and probing a server, stays off the main actor.
+Code off the main actor reads the registry's lock-protected snapshots instead.
+The request clients read only the active server ID from them; the address each request goes to comes from `TokenStore`, not from the registry's snapshots.
+The image pipeline, downloads, profile avatars and player settings also read each server's addresses and the address in use.
+
 Vivid supports Silo as a third-party media provider.
 Its transport probes the public `/api/v2/system/info` document for each server base URL.
 A supported v2 response selects the native v2 API; a missing discovery endpoint or the older HTML fallback retains v1.
