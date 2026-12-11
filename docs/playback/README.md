@@ -104,7 +104,7 @@ The deck was checked in the iPhone Duo simulator; see [iPhone Duo](../app-design
 The capsule layout, brightness gesture feedback and control visibility were checked in the iPhone simulator.
 Physical brightness, system-volume synchronisation, output-route changes, VoiceOver and iPad layout still need device verification.
 
-Player unlock uses the phone’s physical orientation when a reliable sensor reading is available, except on the iPhone Duo, where iOS turns the screen with the device; see [iPhone Duo](../app-design.md#iphone-duo).
+Player unlock uses the phone’s physical orientation when a reliable sensor reading is available, except on the iPhone Duo, where iOS turns the screen with the device unless its Portrait Orientation Lock is on, when the Rotate button turns it; see [iPhone Duo](../app-design.md#iphone-duo).
 Mobile Next Up places the continuing preview at the top right and episode information and actions at the bottom left.
 Half folded on the iPhone Duo the video keeps filling the top half instead, with the information and actions below the crease.
 Play Now is a glass capsule matching the Apple TV detail pages' Play pill, with the autoplay countdown and a round X that closes the player beside it.
