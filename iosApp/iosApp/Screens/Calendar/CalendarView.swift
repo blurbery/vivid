@@ -121,12 +121,17 @@ struct CalendarView: View {
                             .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
                             .foregroundStyle(page == item ? Color.black : .white)
                             .background(page == item ? Color.white : .clear, in: Capsule())
+                            // The whole segment takes the tap, not only its title.
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(page == item ? .isSelected : [])
                 }
             }
             .padding(5)
+            // A tap in the gaps stops here. On the Duo the tabs float over
+            // the list, and it would otherwise open the title behind them.
+            .contentShape(Capsule())
             .vividGlass(in: Capsule())
             .frame(maxWidth: isPad ? 520 : .infinity)
             Button {
