@@ -63,7 +63,8 @@ enum PlayerScreenOrientation: Equatable {
 /// The rotation lock for one player session. A lock holds the exact
 /// orientation it was set in, landscape side included, and the rotate button
 /// moves a lock instead of releasing it. A landscape lock is saved as
-/// `player.orientation_mode`, so the next session opens locked as well.
+/// `player.orientation_mode`, so the next session opens locked as well,
+/// except on the iPhone Duo, which neither saves the lock nor opens from it.
 struct PlayerRotationState {
     private(set) var isPlayerActive = false
     private(set) var lockedOrientation: UIInterfaceOrientationMask?
@@ -281,7 +282,7 @@ final class PlayerOrientationCoordinator {
         refreshInterfaceOrientation()
         // `player.orientation_mode` is the saved lock. A landscape lock opens
         // the session locked to the preferred landscape side; rotate freely
-        // opens it unlocked.
+        // opens it unlocked. The iPhone Duo always opens unlocked.
         let opensLocked = Self.playerOpensLandscapeLocked(
             mode: PlayerSettings.shared.playerOrientationMode,
             isDuo: PhoneDuo.isDuo
@@ -401,7 +402,8 @@ final class PlayerOrientationCoordinator {
     }
 
     /// Writes the lock back to `player.orientation_mode`, so it outlasts the
-    /// session and matches Android and the settings contract.
+    /// session and matches Android and the settings contract. Not on the
+    /// iPhone Duo.
     private func saveRotationLock() {
         // The Duo's player never opens from the saved lock, so it doesn't
         // change it for the other devices either.
