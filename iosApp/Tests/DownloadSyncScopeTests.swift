@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -167,28 +168,22 @@ final class DownloadSyncScopeTests: XCTestCase {
 /// Records every request and answers 200: `{"registered":2}` for the
 /// monitoring sync and an empty JSON object for anything else.
 private final class SyncScopeStub: URLProtocol {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var recorded: [URLRequest] = []
+    private static let recorded = Mutex<[URLRequest]>([])
 
     static var requests: [URLRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recorded
+        recorded.withLock { $0 }
     }
 
     static func reset() {
-        lock.lock()
-        recorded = []
-        lock.unlock()
+        recorded.withLock { $0 = [] }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        Self.recorded.append(request)
-        Self.lock.unlock()
+        let request = request
+        Self.recorded.withLock { $0.append(request) }
         let body = request.url?.path.hasSuffix("/subscriptions/sync") == true
             ? Data(#"{"registered":2}"#.utf8)
             : Data("{}".utf8)

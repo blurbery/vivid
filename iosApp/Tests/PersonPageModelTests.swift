@@ -121,7 +121,7 @@ private final class HeldRequests<Value> {
         }
     }
 
-    func answer(_ index: Int, with value: Value) {
+    func answer(_ index: Int, with value: sending Value) {
         waiting[index].resume(returning: value)
     }
 

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -1402,37 +1403,39 @@ private enum Patch {
     }
 }
 
-private final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
+private final class Counter: Sendable {
+    private let value = Mutex(0)
 
     func next() -> Int {
-        lock.withLock {
+        value.withLock { value in
             value += 1
             return value
         }
     }
 }
 
-private final class Box<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
+private final class Box<Value: Sendable>: Sendable {
+    private let value: Mutex<Value>
 
     init(_ value: Value) {
-        self.value = value
+        self.value = Mutex(value)
     }
 
     func set(_ new: Value) {
-        lock.withLock { value = new }
+        value.withLock { $0 = new }
     }
 
     func get() -> Value {
-        lock.withLock { value }
+        value.withLock { $0 }
     }
 }
 
 /// A file held in memory that counts what is read from it and can hold a
 /// read until it is cancelled.
+///
+/// Unchecked because a held read waits on `state`, an `NSCondition`, and
+/// `Mutex` can't wait. Every stored `var` is read and written only while
+/// `state` is locked.
 private final class MemorySource: StillByteSource, @unchecked Sendable {
     private let data: Data
     private let state = NSCondition()
@@ -1565,14 +1568,17 @@ private final class RangeStub: URLProtocol {
         case failure(URLError)
     }
 
-    private static let lock = NSLock()
-    private static var handler: ((URLRequest) -> Reply)?
-    private static var recorded: [URLRequest] = []
+    private struct State {
+        var handler: (@Sendable (URLRequest) -> Reply)?
+        var recorded: [URLRequest] = []
+    }
 
-    static func configure(_ body: @escaping (URLRequest) -> Reply) {
-        lock.withLock {
-            handler = body
-            recorded = []
+    private static let state = Mutex(State())
+
+    static func configure(_ body: @escaping @Sendable (URLRequest) -> Reply) {
+        state.withLock {
+            $0.handler = body
+            $0.recorded = []
         }
     }
 
@@ -1582,7 +1588,7 @@ private final class RangeStub: URLProtocol {
     }
 
     static func requests() -> [URLRequest] {
-        lock.withLock { recorded }
+        state.withLock { $0.recorded }
     }
 
     static func rangeReply(for request: URLRequest, from file: Data, total: Int) -> Reply {
@@ -1602,31 +1608,35 @@ private final class RangeStub: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let body = Self.lock.withLock { () -> ((URLRequest) -> Reply)? in
-            Self.recorded.append(request)
-            return Self.handler
+        let request = request
+        let body = Self.state.withLock { state -> (@Sendable (URLRequest) -> Reply)? in
+            state.recorded.append(request)
+            return state.handler
         }
         guard let body, let url = request.url else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
-        Thread.detachNewThread { [self] in
+        // URLProtocol isn't Sendable, but this stub answers from another
+        // thread on purpose and nothing else uses it once it's handed over.
+        nonisolated(unsafe) let stub = self
+        Thread.detachNewThread {
             switch body(request) {
             case let .reply(status, headers, data):
                 var fields = headers
                 fields["Content-Length"] = String(data.count)
                 let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
-                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: data)
-                client?.urlProtocolDidFinishLoading(self)
+                stub.client?.urlProtocol(stub, didReceive: response, cacheStoragePolicy: .notAllowed)
+                stub.client?.urlProtocol(stub, didLoad: data)
+                stub.client?.urlProtocolDidFinishLoading(stub)
             case let .redirect(target):
                 let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                                headerFields: ["Location": target.absoluteString])!
                 var next = request
                 next.url = target
-                client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+                stub.client?.urlProtocol(stub, wasRedirectedTo: next, redirectResponse: response)
             case let .failure(error):
-                client?.urlProtocol(self, didFailWithError: error)
+                stub.client?.urlProtocol(stub, didFailWithError: error)
             }
         }
     }

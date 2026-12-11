@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -2283,19 +2284,21 @@ final class SettingsStubProtocol: URLProtocol {
         var requestCounts: [String: Int] = [:]
     }
 
+    // Read and written only while `lock` is held. Not a `Mutex`, because
+    // they hold requests waiting for an answer, and URLProtocol isn't Sendable.
     private static let lock = NSLock()
-    private static var current = State()
-    private static var pendingConcurrentUnauthorized: [SettingsStubProtocol] = []
-    private static var pendingMixedOrdinaryUnauthorized: SettingsStubProtocol?
-    private static var pendingOrdinaryRefresh: SettingsStubProtocol?
-    private static var pendingOrdinaryUnauthorized: SettingsStubProtocol?
-    private static var pendingMixedRefresh: (
+    nonisolated(unsafe) private static var current = State()
+    nonisolated(unsafe) private static var pendingConcurrentUnauthorized: [SettingsStubProtocol] = []
+    nonisolated(unsafe) private static var pendingMixedOrdinaryUnauthorized: SettingsStubProtocol?
+    nonisolated(unsafe) private static var pendingOrdinaryRefresh: SettingsStubProtocol?
+    nonisolated(unsafe) private static var pendingOrdinaryUnauthorized: SettingsStubProtocol?
+    nonisolated(unsafe) private static var pendingMixedRefresh: (
         request: SettingsStubProtocol,
         status: Int,
         body: String
     )?
-    private static var mixedRefreshStarted = false
-    private static var ordinaryUnauthorizedReleased = false
+    nonisolated(unsafe) private static var mixedRefreshStarted = false
+    nonisolated(unsafe) private static var ordinaryUnauthorizedReleased = false
 
     static func reset(mode: Mode) {
         lock.lock()
@@ -2625,9 +2628,14 @@ final class SettingsStubProtocol: URLProtocol {
             if !holdRefreshForExplicitRelease {
                 // Keep the scoped-owned refresh in flight long enough for the
                 // ordinary 401 to reach HTTPClient's shared account slot.
-                Task { @MainActor [weak self] in
+                // URLProtocol isn't Sendable; nothing else answers this
+                // request once it's handed to the task. Declared, then set,
+                // because `weak let` needs Swift 6.3 and CI builds with 6.2.
+                nonisolated(unsafe) weak var heldRequest: SettingsStubProtocol?
+                heldRequest = self
+                Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
-                    self?.respond(status: refreshStatus, body: refreshBody)
+                    heldRequest?.respond(status: refreshStatus, body: refreshBody)
                 }
             }
 
@@ -2767,20 +2775,15 @@ final class SettingsStubProtocol: URLProtocol {
     }
 }
 
-private final class LockedCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
+private final class LockedCounter: Sendable {
+    private let count = Mutex(0)
 
     func increment() {
-        lock.lock()
-        count += 1
-        lock.unlock()
+        count.withLock { $0 += 1 }
     }
 
     var value: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return count
+        count.withLock { $0 }
     }
 }
 

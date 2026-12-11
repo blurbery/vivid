@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -945,7 +946,9 @@ final class EmbyAdapterTests: XCTestCase {
 
     func testSubtitlePreferencesPersistAndDeviceOverridesCanBeRemoved() async throws {
         let suite = "Vivid.EmbyTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
+        // UserDefaults is thread-safe but not marked Sendable; the test reads
+        // the suite while the preferences actor also holds it.
+        nonisolated(unsafe) let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
         defer { defaults.removePersistentDomain(forName:suite) }
         defaults.set(try JSONSerialization.data(withJSONObject: [
             "nav.shortcuts.profile": ["key": "nav.shortcuts", "value": ["items": []]]
@@ -1582,27 +1585,29 @@ extension XCTestCase {
     }
 }
 
-private final class LoadedRows: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String] = []
-    func append(_ value: String) { lock.lock(); values.append(value); lock.unlock() }
+private final class LoadedRows: Sendable {
+    private let values = Mutex<[String]>([])
+    func append(_ value: String) { values.withLock { $0.append(value) } }
     func take(sorted: Bool = true) -> [String] {
-        lock.lock(); defer { values = []; lock.unlock() }
-        return sorted ? values.sorted() : values
+        values.withLock { values in
+            defer { values = [] }
+            return sorted ? values.sorted() : values
+        }
     }
 }
 
-private final class ConcurrencyTracker: @unchecked Sendable {
-    private let lock = NSLock()
-    private var active = 0
-    private(set) var peak = 0
-    func begin() { lock.lock(); active += 1; peak = max(peak, active); lock.unlock() }
-    func end() { lock.lock(); active -= 1; lock.unlock() }
+private final class ConcurrencyTracker: Sendable {
+    private let counts = Mutex((active: 0, peak: 0))
+    var peak: Int { counts.withLock { $0.peak } }
+    func begin() { counts.withLock { $0.active += 1; $0.peak = max($0.peak, $0.active) } }
+    func end() { counts.withLock { $0.active -= 1 } }
 }
 
 private final class EmbyReviewRequestStub: URLProtocol {
+    // Read and written only while `lock` is held. Not a `Mutex`, because the
+    // handler is a test's closure returning `Any`, which isn't Sendable.
     private static let lock = NSLock()
-    private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
+    nonisolated(unsafe) private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
     static var handler: ((URLRequest) throws -> (Int, Any))? {
         get { lock.lock(); defer { lock.unlock() }; return storedHandler }
         set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }

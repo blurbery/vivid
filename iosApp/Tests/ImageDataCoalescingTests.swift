@@ -30,7 +30,9 @@ final class ImageDataCoalescingTests: XCTestCase {
             var large = small
             large.thumbnail = .init(maxPixelSize: 6)
             let before = ArtworkProtocol.count
-            let first = Task { try await pipeline.image(for: small) }
+            // A copy, since the test reads `small` again below; it isn't
+            // changed after this point.
+            let first = Task { [small] in try await pipeline.image(for: small) }
             let second = Task { try await pipeline.image(for: large) }
             let bytes = Task { try await pipeline.data(for: VividImageRequest(url: url, cacheScope: "test")) }
             defer {
@@ -132,7 +134,9 @@ final class ImageDataCoalescingTests: XCTestCase {
         small.thumbnail = .init(maxPixelSize: 3)
         var large = small
         large.thumbnail = .init(maxPixelSize: 6)
-        let first = Task { try await pipeline.image(for: small) }
+        // A copy, since the test reads `small` again below; it isn't changed
+        // after this point.
+        let first = Task { [small] in try await pipeline.image(for: small) }
         let second = Task { try await pipeline.image(for: large) }
         defer { first.cancel(); second.cancel(); ArtworkProtocol.releaseResponses() }
         try await waitForWaiters(2, in: pipeline, request: small)
@@ -302,12 +306,14 @@ final class ImageDataCoalescingTests: XCTestCase {
 }
 
 /// Synthetic HTTP responses only. No server credentials or real network I/O.
-private final class ArtworkProtocol: URLProtocol, @unchecked Sendable {
+private final class ArtworkProtocol: URLProtocol {
+    // Read and written only while `lock` is held. Not a `Mutex`, because
+    // `pending` holds DispatchWorkItems, which aren't Sendable.
     private static let lock = NSLock()
-    private static var requests = 0
-    private static var stoppedRequests = 0
-    private static var holdingResponses = false
-    private static var pending: [DispatchWorkItem] = []
+    nonisolated(unsafe) private static var requests = 0
+    nonisolated(unsafe) private static var stoppedRequests = 0
+    nonisolated(unsafe) private static var holdingResponses = false
+    nonisolated(unsafe) private static var pending: [DispatchWorkItem] = []
     private var response: DispatchWorkItem?
     static var count: Int { lock.lock(); defer { lock.unlock() }; return requests }
     static var stops: Int { lock.lock(); defer { lock.unlock() }; return stoppedRequests }
@@ -337,8 +343,14 @@ private final class ArtworkProtocol: URLProtocol, @unchecked Sendable {
         Self.lock.lock()
         Self.requests += 1
         Self.lock.unlock()
-        let response = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+        // The reply goes out from a global queue on purpose. URLProtocol
+        // isn't Sendable, so the weak reference opts out of the check. It's
+        // declared, then set, because `weak let` needs Swift 6.3 and CI
+        // builds with 6.2.
+        nonisolated(unsafe) weak var weakSelf: ArtworkProtocol?
+        weakSelf = self
+        let response = DispatchWorkItem {
+            guard let self = weakSelf else { return }
             let context = CGContext(data: nil, width: 8, height: 12, bitsPerComponent: 8,
                                     bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!

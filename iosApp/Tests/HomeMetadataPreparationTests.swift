@@ -1,6 +1,8 @@
 import XCTest
 @testable import Vivid
 
+/// The closures given to `HomeMetadataWriter.read` are marked `@Sendable`:
+/// the writer runs them on its own queue, not on the main actor.
 @MainActor
 final class HomeMetadataPreparationTests: XCTestCase {
     func testPreparedSnapshotIsAvailableBeforeSynchronousHydration() async throws {
@@ -13,7 +15,7 @@ final class HomeMetadataPreparationTests: XCTestCase {
         await cache.prepare()
         XCTAssertEqual(cache.snapshot.spotlightUpdatedAt, date)
         // Once prepared, activation has no dependency on the snapshot file.
-        _ = await writer.read { try? FileManager.default.removeItem(at: directory.appendingPathComponent("test.json")) }
+        _ = await writer.read { @Sendable in try? FileManager.default.removeItem(at: directory.appendingPathComponent("test.json")) }
         cache.activate()
         XCTAssertEqual(cache.snapshot.spotlightUpdatedAt, date)
         cache.deactivate()
@@ -40,7 +42,7 @@ final class HomeMetadataPreparationTests: XCTestCase {
         await cache.prepare()
         XCTAssertEqual(cache.snapshot.spotlightUpdatedAt, expected)
         cache.deactivate()
-        _ = await writer.read { true }
+        _ = await writer.read { @Sendable in true }
     }
 
     func testClearCannotBeUndoneByAnEarlierPreparation() async throws {
@@ -57,7 +59,7 @@ final class HomeMetadataPreparationTests: XCTestCase {
         await cache.prepare()
         await clear.value
         XCTAssertNil(cache.snapshot.spotlightUpdatedAt)
-        let persisted = await writer.read {
+        let persisted = await writer.read { @Sendable in
             try? JSONDecoder().decode(TVHomeMetadataCache.Snapshot.self,
                 from: Data(contentsOf: directory.appendingPathComponent("test.json")))
         }
@@ -81,7 +83,7 @@ final class HomeMetadataPreparationTests: XCTestCase {
         await refresh.value
         XCTAssertNotNil(cache.snapshot.libraries)
         cache.deactivate()
-        _ = await writer.read { true }
+        _ = await writer.read { @Sendable in true }
     }
 
     func testMissingAndCorruptSnapshotsAllowActivation() async throws {
@@ -116,7 +118,7 @@ final class HomeMetadataPreparationTests: XCTestCase {
         }
         await cache.prepare()
         try await deletion.value
-        _ = await writer.read { true }
+        _ = await writer.read { @Sendable in true }
         XCTAssertNil(cache.snapshot.spotlightUpdatedAt)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(scope + ".json").path))
     }

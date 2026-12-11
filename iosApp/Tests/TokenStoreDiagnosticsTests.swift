@@ -30,7 +30,10 @@ final class TokenStoreDiagnosticsTests: XCTestCase {
             TokenStore.refreshTokenKey(for: "b"): "refresh-b",
             TokenStore.profileTokenKey(for: "b"): "profile-b",
         ]
-        let reader = SharedKeychain(service: service, accessGroup: nil,
+        // Not Sendable, because of its read hook, which counts into
+        // `destinationReads`. The store calls the hook only inside the awaited
+        // calls below, and the test reads the count only after they return.
+        nonisolated(unsafe) let reader = SharedKeychain(service: service, accessGroup: nil,
                                    usesUserIndependentKeychain: false, allowsAppLocalFallback: false,
                                    readItem: { query in
             let key = query[kSecAttrAccount as String] as? String ?? ""
@@ -62,7 +65,10 @@ final class TokenStoreDiagnosticsTests: XCTestCase {
         var accessReads = 0
         let service = "vivid.test.read." + UUID().uuidString
         defer { SharedKeychain(service: service, accessGroup: nil).delete(SharedStorage.mirroredAccessTokenAccount) }
-        let keychain = SharedKeychain(
+        // Not Sendable, because of its read hook, which counts into
+        // `accessReads`. The store calls the hook only inside the awaited calls
+        // below, and the test reads the count only after they return.
+        nonisolated(unsafe) let keychain = SharedKeychain(
             service: service, accessGroup: nil,
             allowsAppLocalFallback: false,
             readItem: { query in

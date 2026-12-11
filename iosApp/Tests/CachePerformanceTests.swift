@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 import CryptoKit
 @testable import Vivid
@@ -11,13 +12,15 @@ final class CachePerformanceTests: XCTestCase {
         writer.write(scope: "account") { events.append("before") }
         // This can only run after read() suspends the main actor.
         Task { @MainActor in release.signal() }
-        let observed = await writer.read {
+        // The writer runs this on its own queue, not on the main actor, as
+        // the assertion inside checks.
+        let observed = await writer.read { @Sendable in
             XCTAssertFalse(Thread.isMainThread)
             return events.values
         }
         XCTAssertEqual(observed, ["before"])
         writer.write(scope: "account") { events.append("after") }
-        let final = await writer.read { events.values }
+        let final = await writer.read { @Sendable in events.values }
         XCTAssertEqual(final, ["before", "after"])
     }
 
@@ -44,7 +47,7 @@ final class CachePerformanceTests: XCTestCase {
         for identity in identities {
             let expected = try legacyKey(identity)
             for _ in 0..<3 {
-                XCTAssertEqual(key(identity), expected)
+                XCTAssertEqual(Self.key(identity), expected)
             }
         }
     }
@@ -55,10 +58,10 @@ final class CachePerformanceTests: XCTestCase {
         for component in 0..<3 {
             var changed = original
             changed[component] = "replacement"
-            XCTAssertEqual(key(original), originalKey)
-            XCTAssertEqual(key(changed), try legacyKey(changed))
-            XCTAssertNotEqual(key(changed), originalKey)
-            XCTAssertEqual(key(original), originalKey)
+            XCTAssertEqual(Self.key(original), originalKey)
+            XCTAssertEqual(Self.key(changed), try legacyKey(changed))
+            XCTAssertNotEqual(Self.key(changed), originalKey)
+            XCTAssertEqual(Self.key(original), originalKey)
         }
     }
 
@@ -71,8 +74,8 @@ final class CachePerformanceTests: XCTestCase {
             var decomposed = composed
             decomposed[component] = "cafe\u{0301}"
             XCTAssertNotEqual(try legacyKey(composed), try legacyKey(decomposed))
-            XCTAssertEqual(key(composed), try legacyKey(composed))
-            XCTAssertEqual(key(decomposed), try legacyKey(decomposed))
+            XCTAssertEqual(Self.key(composed), try legacyKey(composed))
+            XCTAssertEqual(Self.key(decomposed), try legacyKey(decomposed))
         }
     }
 
@@ -82,7 +85,7 @@ final class CachePerformanceTests: XCTestCase {
         let failures = Events()
         DispatchQueue.concurrentPerform(iterations: 400) { iteration in
             let index = iteration % identities.count
-            if key(identities[index]) != expected[index] { failures.append("wrong identity") }
+            if Self.key(identities[index]) != expected[index] { failures.append("wrong identity") }
         }
         XCTAssertTrue(failures.values.isEmpty)
     }
@@ -188,7 +191,7 @@ final class CachePerformanceTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: url)), ["latest"])
     }
 
-    private func key(_ identity: [String]) -> String {
+    private static func key(_ identity: [String]) -> String {
         VividCacheScope.key(serverID: identity[0], accountID: identity[1], profileID: identity[2])
     }
 
@@ -220,18 +223,13 @@ final class CachePerformanceTests: XCTestCase {
         catch { XCTFail("Snapshot write failed") }
     }
 
-    private final class Events: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: [String] = []
+    private final class Events: Sendable {
+        private let stored = Mutex<[String]>([])
         func append(_ value: String) {
-            lock.lock()
-            stored.append(value)
-            lock.unlock()
+            stored.withLock { $0.append(value) }
         }
         var values: [String] {
-            lock.lock()
-            defer { lock.unlock() }
-            return stored
+            stored.withLock { $0 }
         }
     }
 }

@@ -1,3 +1,4 @@
+import Synchronization
 import UIKit
 import XCTest
 #if os(tvOS)
@@ -798,75 +799,75 @@ final class ScrubPreviewSheetsTests: XCTestCase {
 
 private final class SheetStub: URLProtocol {
     typealias Reply = (Int, Data)
-    private static let lock = NSLock()
-    private static var handler: ((URLRequest) -> Reply)?
-    private static var recorded: [URLRequest] = []
-    /// When set, the body is this many chunks of zeros, a few milliseconds
-    /// apart, instead of the handler's data.
-    private static var chunkPlan: (count: Int, size: Int)?
-    private static var declaredLength: Int?
-    private static var sent = 0
-    private static var stopped = false
-    private static var finished = 0
-    /// Moves on with every `configure`, so a reply held over from an
-    /// earlier test never counts towards the next one.
-    private static var generation = 0
-    private let stopLock = NSLock()
-    private var isStopped = false
+
+    private struct State {
+        var handler: (@Sendable (URLRequest) -> Reply)?
+        var recorded: [URLRequest] = []
+        /// When set, the body is this many chunks of zeros, a few milliseconds
+        /// apart, instead of the handler's data.
+        var chunkPlan: (count: Int, size: Int)?
+        var declaredLength: Int?
+        var sent = 0
+        var stopped = false
+        var finished = 0
+        /// Moves on with every `configure`, so a reply held over from an
+        /// earlier test never counts towards the next one.
+        var generation = 0
+    }
+
+    private static let state = Mutex(State())
+    private let isStopped = Mutex(false)
 
     static func configure(chunks: Int? = nil, chunkSize: Int = 0, declaredLength: Int? = nil,
-                          _ body: @escaping (URLRequest) -> Reply) {
-        lock.lock(); defer { lock.unlock() }
-        handler = body
-        recorded = []
-        chunkPlan = chunks.map { ($0, chunkSize) }
-        Self.declaredLength = declaredLength
-        sent = 0
-        stopped = false
-        finished = 0
-        generation += 1
+                          _ body: @escaping @Sendable (URLRequest) -> Reply) {
+        state.withLock {
+            $0.handler = body
+            $0.recorded = []
+            $0.chunkPlan = chunks.map { ($0, chunkSize) }
+            $0.declaredLength = declaredLength
+            $0.sent = 0
+            $0.stopped = false
+            $0.finished = 0
+            $0.generation += 1
+        }
     }
 
     static func chunksSent() -> Int {
-        lock.lock(); defer { lock.unlock() }
-        return sent
+        state.withLock { $0.sent }
     }
 
     /// How many replies have been handed over in full.
     static func answered() -> Int {
-        lock.lock(); defer { lock.unlock() }
-        return finished
+        state.withLock { $0.finished }
     }
 
     static func wasStopped() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return stopped
+        state.withLock { $0.stopped }
     }
 
     static func requests() -> [URLRequest] {
-        lock.lock(); defer { lock.unlock() }
-        return recorded
+        state.withLock { $0.recorded }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        Self.recorded.append(request)
-        let body = Self.handler
-        let plan = Self.chunkPlan
-        let declared = Self.declaredLength
-        let generation = Self.generation
-        Self.lock.unlock()
+        let request = request
+        let (body, plan, declared, generation) = Self.state.withLock { state in
+            state.recorded.append(request)
+            return (state.handler, state.chunkPlan, state.declaredLength, state.generation)
+        }
         guard let body, let url = request.url else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
         // Each request is answered on its own thread, so a reply a test
-        // holds back can't hold up the others.
-        Thread.detachNewThread { [self] in
-            respond(body(request), url: url, plan: plan, declared: declared, generation: generation)
+        // holds back can't hold up the others. URLProtocol isn't Sendable,
+        // but this stub answers from other threads on purpose.
+        nonisolated(unsafe) let stub = self
+        Thread.detachNewThread {
+            stub.respond(body(request), url: url, plan: plan, declared: declared, generation: generation)
         }
     }
 
@@ -879,33 +880,27 @@ private final class SheetStub: URLProtocol {
         guard let plan else {
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
-            Self.lock.lock()
-            if generation == Self.generation { Self.finished += 1 }
-            Self.lock.unlock()
+            Self.state.withLock {
+                if generation == $0.generation { $0.finished += 1 }
+            }
             return
         }
-        DispatchQueue.global().async { [self] in
+        // As in `startLoading`, the chunks go out from another thread on purpose.
+        nonisolated(unsafe) let stub = self
+        DispatchQueue.global().async {
             for _ in 0..<plan.count {
                 Thread.sleep(forTimeInterval: 0.02)
-                stopLock.lock()
-                let halted = isStopped
-                stopLock.unlock()
+                let halted = stub.isStopped.withLock { $0 }
                 if halted { return }
-                client?.urlProtocol(self, didLoad: Data(count: plan.size))
-                Self.lock.lock()
-                Self.sent += 1
-                Self.lock.unlock()
+                stub.client?.urlProtocol(stub, didLoad: Data(count: plan.size))
+                Self.state.withLock { $0.sent += 1 }
             }
-            client?.urlProtocolDidFinishLoading(self)
+            stub.client?.urlProtocolDidFinishLoading(stub)
         }
     }
 
     override func stopLoading() {
-        stopLock.lock()
-        isStopped = true
-        stopLock.unlock()
-        Self.lock.lock()
-        Self.stopped = true
-        Self.lock.unlock()
+        isStopped.withLock { $0 = true }
+        Self.state.withLock { $0.stopped = true }
     }
 }

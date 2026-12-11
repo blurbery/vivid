@@ -817,13 +817,16 @@ private final class RangeStub: URLProtocol {
         var body = Data()
     }
 
+    // These are read and written only while `lock` is held. They can't move
+    // into a `Mutex`: the handler is a test's closure, which isn't Sendable
+    // because it captures that test's own lock-guarded state.
     private static let lock = NSLock()
-    private static var handler: ((URLRequest) -> Reply)?
-    private static var recorded: [URLRequest] = []
-    private static var finished = 0
+    nonisolated(unsafe) private static var handler: ((URLRequest) -> Reply)?
+    nonisolated(unsafe) private static var recorded: [URLRequest] = []
+    nonisolated(unsafe) private static var finished = 0
     /// Moves on with every `configure`, so a reply held over from an
     /// earlier test never counts towards the next one.
-    private static var generation = 0
+    nonisolated(unsafe) private static var generation = 0
 
     static func configure(_ handler: @escaping (URLRequest) -> Reply) {
         lock.lock(); defer { lock.unlock() }
@@ -881,18 +884,24 @@ private final class RangeStub: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
-        Thread.detachNewThread { [self] in
-            let reply = handler(request)
+        // The reply goes out from its own thread on purpose. Neither this
+        // URLProtocol nor the test's handler is Sendable. Nothing else uses
+        // this protocol object once it's handed over, and a handler guards
+        // its own state with the test's lock, as every request calls it.
+        nonisolated(unsafe) let stub = self
+        nonisolated(unsafe) let answer = handler
+        Thread.detachNewThread {
+            let reply = answer(stub.request)
             let response = HTTPURLResponse(
                 url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers)!
             if (300..<400).contains(reply.status), let location = reply.headers["Location"].flatMap(URL.init(string:)) {
-                client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: location), redirectResponse: response)
-                client?.urlProtocolDidFinishLoading(self)
+                stub.client?.urlProtocol(stub, wasRedirectedTo: URLRequest(url: location), redirectResponse: response)
+                stub.client?.urlProtocolDidFinishLoading(stub)
                 return
             }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: reply.body)
-            client?.urlProtocolDidFinishLoading(self)
+            stub.client?.urlProtocol(stub, didReceive: response, cacheStoragePolicy: .notAllowed)
+            stub.client?.urlProtocol(stub, didLoad: reply.body)
+            stub.client?.urlProtocolDidFinishLoading(stub)
             Self.lock.lock()
             if generation == Self.generation { Self.finished += 1 }
             Self.lock.unlock()

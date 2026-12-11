@@ -6,12 +6,19 @@ import XCTest
 /// so titles added since show up, without disturbing a grid that has paged.
 @MainActor
 final class TVLibraryGridRefreshTests: XCTestCase {
-    private var libraryIds: [Int] = []
+    // Appended to by the tests and cleared in tearDown, all on the main
+    // thread; tearDown overrides a nonisolated method.
+    nonisolated(unsafe) private var libraryIds: [Int] = []
 
     override func tearDown() {
-        for id in libraryIds {
-            ResponseCache.shared.removeAll(withPrefix: "tvlibrary:\(id):")
-            BrowsePrefsStore.shared.clearState(libraryId: id, mediaScope: "movie")
+        // XCTest calls setUp and tearDown on the main thread, but they
+        // override nonisolated methods, so they can't be marked @MainActor.
+        let ids = libraryIds
+        MainActor.assumeIsolated {
+            for id in ids {
+                ResponseCache.shared.removeAll(withPrefix: "tvlibrary:\(id):")
+                BrowsePrefsStore.shared.clearState(libraryId: id, mediaScope: "movie")
+            }
         }
         libraryIds = []
         super.tearDown()

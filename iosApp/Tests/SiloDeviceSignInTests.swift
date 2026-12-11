@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -42,55 +43,87 @@ final class SiloDeviceSignInTests: XCTestCase {
 
     /// The network calls, scripted. Poll answers are used in order, and the
     /// clock moves only when the wait sleeps.
-    private final class Script: @unchecked Sendable {
-        private let lock = NSLock()
-        private var answers: [Result<DeviceLoginPollResponse, Error>]
-        private(set) var polls: [DeviceLoginPollRequest] = []
-        private(set) var starts: [DeviceLoginStartRequest] = []
-        private(set) var sleeps: [Duration] = []
-        private(set) var now = Date(timeIntervalSince1970: 1_000)
-        var capability: Result<DeviceLoginCapability, Error> = .success(DeviceLoginCapability(state: "available", sessionBinding: true))
-        var startReply: DeviceLoginStartResponse?
-        private(set) var cancels: [String] = []
-        private(set) var signOuts: [String] = []
-        var onCancel: (() -> Void)?
-        var onSignOut: (() -> Void)?
-        /// Holds a poll's answer back, after the poll has been sent.
-        var beforePollAnswers: (() async -> Void)?
+    private final class Script: Sendable {
+        private struct State {
+            var answers: [Result<DeviceLoginPollResponse, Error>]
+            var polls: [DeviceLoginPollRequest] = []
+            var starts: [DeviceLoginStartRequest] = []
+            var sleeps: [Duration] = []
+            var now = Date(timeIntervalSince1970: 1_000)
+            var capability: Result<DeviceLoginCapability, Error> = .success(DeviceLoginCapability(state: "available", sessionBinding: true))
+            var startReply: DeviceLoginStartResponse?
+            var cancels: [String] = []
+            var signOuts: [String] = []
+            var onCancel: (@Sendable () -> Void)?
+            var onSignOut: (@Sendable () -> Void)?
+            var beforePollAnswers: (@MainActor @Sendable () async -> Void)?
+        }
 
-        init(_ answers: [Result<DeviceLoginPollResponse, Error>] = []) { self.answers = answers }
+        private let state: Mutex<State>
+
+        var polls: [DeviceLoginPollRequest] { state.withLock { $0.polls } }
+        var starts: [DeviceLoginStartRequest] { state.withLock { $0.starts } }
+        var sleeps: [Duration] { state.withLock { $0.sleeps } }
+        var now: Date { state.withLock { $0.now } }
+        var capability: Result<DeviceLoginCapability, Error> {
+            get { state.withLock { $0.capability } }
+            set { state.withLock { $0.capability = newValue } }
+        }
+        var startReply: DeviceLoginStartResponse? {
+            get { state.withLock { $0.startReply } }
+            set { state.withLock { $0.startReply = newValue } }
+        }
+        var cancels: [String] { state.withLock { $0.cancels } }
+        var signOuts: [String] { state.withLock { $0.signOuts } }
+        var onCancel: (@Sendable () -> Void)? {
+            get { state.withLock { $0.onCancel } }
+            set { state.withLock { $0.onCancel = newValue } }
+        }
+        var onSignOut: (@Sendable () -> Void)? {
+            get { state.withLock { $0.onSignOut } }
+            set { state.withLock { $0.onSignOut = newValue } }
+        }
+        /// Holds a poll's answer back, after the poll has been sent.
+        /// `@MainActor` because the tests set it from main-actor methods, where
+        /// a plain closure ran on the main actor; `@Sendable` alone would move it.
+        var beforePollAnswers: (@MainActor @Sendable () async -> Void)? {
+            get { state.withLock { $0.beforePollAnswers } }
+            set { state.withLock { $0.beforePollAnswers = newValue } }
+        }
+
+        init(_ answers: [Result<DeviceLoginPollResponse, Error>] = []) { state = Mutex(State(answers: answers)) }
 
         var transport: SiloDeviceSignIn.Transport {
             SiloDeviceSignIn.Transport(
                 capability: { try self.capability.get() },
                 start: { request in
-                    self.lock.withLock { self.starts.append(request) }
+                    self.state.withLock { $0.starts.append(request) }
                     return try XCTUnwrap(self.startReply)
                 },
                 poll: { request in
-                    let answer: Result<DeviceLoginPollResponse, Error> = self.lock.withLock {
-                        self.polls.append(request)
-                        return self.answers.isEmpty ? .failure(HTTPError.invalidResponse) : self.answers.removeFirst()
+                    let answer = self.state.withLock { state -> Result<DeviceLoginPollResponse, Error> in
+                        state.polls.append(request)
+                        return state.answers.isEmpty ? .failure(HTTPError.invalidResponse) : state.answers.removeFirst()
                     }
                     await self.beforePollAnswers?()
                     return try answer.get()
                 },
                 cancel: { deviceCode in
-                    self.lock.withLock { self.cancels.append(deviceCode) }
+                    self.state.withLock { $0.cancels.append(deviceCode) }
                     self.onCancel?()
                 }
             )
         }
 
         func signOut(_ accessToken: String) {
-            lock.withLock { signOuts.append(accessToken) }
+            state.withLock { $0.signOuts.append(accessToken) }
             onSignOut?()
         }
 
         func sleep(_ duration: Duration) {
-            lock.withLock {
-                sleeps.append(duration)
-                now.addTimeInterval(TimeInterval(duration.components.seconds))
+            state.withLock {
+                $0.sleeps.append(duration)
+                $0.now.addTimeInterval(TimeInterval(duration.components.seconds))
             }
         }
 

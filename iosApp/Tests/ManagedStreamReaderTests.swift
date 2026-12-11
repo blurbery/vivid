@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -8,7 +9,7 @@ import XCTest
 /// A scripted origin. Each request is answered by `respond`, which sees the
 /// request and its index and returns a status, headers and body, optionally
 /// cutting the connection after `dropAfter` bytes.
-private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
+private final class ScriptedOrigin: URLProtocol {
     struct Reply {
         var status = 206
         var headers: [String: String] = [:]
@@ -18,6 +19,11 @@ private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
         var redirect: URL?
     }
 
+    // `startLoading` reads `respond` and appends to `requests` while holding
+    // `lock`. Tests set them without the lock: in setUp and before their
+    // requests start, and in tearDown, right after cancelling the session,
+    // while a request could still be finishing. They stay unchecked because `respond`
+    // is a test's closure that captures the test case, which isn't Sendable.
     nonisolated(unsafe) static var respond: ((URLRequest, Int) -> Reply)?
     nonisolated(unsafe) static var requests: [URLRequest] = []
     static let lock = NSLock()
@@ -25,7 +31,8 @@ private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    private var stopped = false
+    private let isStopped = Mutex(false)
+    private var stopped: Bool { isStopped.withLock { $0 } }
 
     override func startLoading() {
         Self.lock.lock()
@@ -33,25 +40,28 @@ private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
         Self.requests.append(request)
         let reply = Self.respond?(request, index) ?? Reply(status: 500)
         Self.lock.unlock()
-        let deliver = { [self] in
-            if let target = reply.redirect, let url = request.url,
+        // A delayed reply goes out from a global queue on purpose. URLProtocol
+        // isn't Sendable, so the capture opts out of the check.
+        nonisolated(unsafe) let origin = self
+        let deliver: @Sendable () -> Void = {
+            if let target = reply.redirect, let url = origin.request.url,
                let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                               headerFields: ["Location": target.absoluteString]) {
-                client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
-                client?.urlProtocolDidFinishLoading(self)
+                origin.client?.urlProtocol(origin, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+                origin.client?.urlProtocolDidFinishLoading(origin)
                 return
             }
-            guard !stopped, let url = request.url,
+            guard !origin.stopped, let url = origin.request.url,
                   let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
                                                  headerFields: reply.headers) else { return }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            origin.client?.urlProtocol(origin, didReceive: response, cacheStoragePolicy: .notAllowed)
             if let dropAfter = reply.dropAfter {
                 // Let the received bytes reach the reader before the drop, as
                 // they would from a real socket.
-                client?.urlProtocol(self, didLoad: reply.body.prefix(dropAfter))
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in
-                    guard !stopped else { return }
-                    client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                origin.client?.urlProtocol(origin, didLoad: reply.body.prefix(dropAfter))
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+                    guard !origin.stopped else { return }
+                    origin.client?.urlProtocol(origin, didFailWithError: URLError(.networkConnectionLost))
                 }
                 return
             }
@@ -59,10 +69,10 @@ private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
             var offset = 0
             while offset < reply.body.count {
                 let end = min(reply.body.count, offset + 64 * 1024)
-                client?.urlProtocol(self, didLoad: reply.body.subdata(in: offset..<end))
+                origin.client?.urlProtocol(origin, didLoad: reply.body.subdata(in: offset..<end))
                 offset = end
             }
-            client?.urlProtocolDidFinishLoading(self)
+            origin.client?.urlProtocolDidFinishLoading(origin)
         }
         if reply.delay > 0 {
             DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay, execute: deliver)
@@ -71,7 +81,7 @@ private final class ScriptedOrigin: URLProtocol, @unchecked Sendable {
         }
     }
 
-    override func stopLoading() { stopped = true }
+    override func stopLoading() { isStopped.withLock { $0 = true } }
 }
 
 final class ManagedStreamReaderTests: XCTestCase {

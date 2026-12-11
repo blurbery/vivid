@@ -223,7 +223,9 @@ final class JellyfinAdapterTests: XCTestCase {
 
     func testLocalSettingsAreIsolatedAndPersistAcrossReload() async throws {
         let suite = "jellyfin-settings-test." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        // UserDefaults is thread-safe but not marked Sendable; both
+        // preferences actors hold this suite, and the test clears it at the end.
+        nonisolated(unsafe) let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = JellyfinLocalPreferences(defaults: defaults)
         for (key, value) in [("playback.subtitle_language", "eng"), ("playback.subtitle_mode", "always"), ("playback.audio_language", "fra")] {
@@ -1524,7 +1526,14 @@ final class JellyfinAdapterTests: XCTestCase {
 }
 
 private final class JellyfinRequestStub: URLProtocol {
-    static var handler: ((URLRequest) throws -> (Int, Any))?
+    // Read and written only while `lock` is held. Not a `Mutex`, because the
+    // handler is a test's closure returning `Any`, which isn't Sendable.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
+    static var handler: ((URLRequest) throws -> (Int, Any))? {
+        get { lock.lock(); defer { lock.unlock() }; return storedHandler }
+        set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {

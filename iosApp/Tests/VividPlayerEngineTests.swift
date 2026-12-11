@@ -130,7 +130,7 @@ final class VividPlayerEngineTests: XCTestCase {
 
     /// Wraps a completion in a checked continuation, which traps if it runs
     /// twice, and reports whether it ran before the call returned.
-    private func complete<T>(_ submit: (@escaping (Result<T, Error>) -> Void) -> Void) async
+    private func complete<T: Sendable>(_ submit: (@escaping (Result<T, Error>) -> Void) -> Void) async
         -> (result: Result<T, Error>, inline: Bool, onMain: Bool) {
         var returned = false
         var inline = false

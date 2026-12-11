@@ -483,8 +483,10 @@ final class AirPlayReceiverStreamTests: XCTestCase {
 }
 
 private final class AirPlayReceiverRequestStub: URLProtocol {
+    // Read and written only while `lock` is held. Not a `Mutex`, because the
+    // handler is a test's closure returning `Any`, which isn't Sendable.
     private static let lock = NSLock()
-    private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
+    nonisolated(unsafe) private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
     static var handler: ((URLRequest) throws -> (Int, Any))? {
         get { lock.lock(); defer { lock.unlock() }; return storedHandler }
         set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }

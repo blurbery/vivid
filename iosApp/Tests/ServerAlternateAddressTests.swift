@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -118,7 +119,10 @@ final class ServerAlternateAddressTests: XCTestCase {
     // MARK: - The address in use
 
     func testRequestsUseTheChosenAddressUntilItIsRemoved() async throws {
-        let (registry, defaults) = makeRegistryWithDefaults()
+        let made = makeRegistryWithDefaults()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let registry = made.0
+        let defaults = made.1
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
         registry.setAlternateAddresses([local], forServerID: id)
@@ -138,7 +142,8 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testAnAddressThatIsNotTheServersIsRefused() async {
-        let (registry, _) = makeRegistry()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
         let moved = await registry.useAddress(local, forServerID: id)
@@ -297,7 +302,8 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testACheckAskedForWhileAnotherRunsFollowsInItsOwnMode() async throws {
-        let (registry, _) = makeRegistry()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
                                          alternateURLs: [local], remoteServerID: "abc"))
@@ -331,7 +337,8 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testRemovingTheAddressInUseGoesBackToTheMainAddress() async throws {
-        let (registry, _) = makeRegistry()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
                                          alternateURLs: [local, vpn], remoteServerID: "abc"))
@@ -474,7 +481,9 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testAnIdentityLearntWhileAddingIsStillChecked() async {
-        let (registry, _) = makeRegistry()
+        // Not Sendable; the probe below captures it and only touches it on
+        // the main actor.
+        nonisolated(unsafe) let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast))
         let main = self.main, local = self.local
@@ -522,7 +531,8 @@ final class ServerAlternateAddressTests: XCTestCase {
             ServerRegistry(defaults: defaults, keychain: SharedKeychain(service: service, accessGroup: nil),
                            launchPreferences: ProfileLaunchPreferences(defaults: defaults))
         }
-        let registry = load()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let registry = load()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
                                          alternateURLs: [local], remoteServerID: "abc"))
@@ -610,7 +620,8 @@ final class ServerAlternateAddressTests: XCTestCase {
     }
 
     func testALateAnswerDoesNotUndoANewerMove() async throws {
-        let (registry, _) = makeRegistry()
+        // Not Sendable; see the note on makeRegistry().
+        nonisolated(unsafe) let (registry, _) = makeRegistry()
         let id = ServerRegistry.serverId(for: main)
         registry.addOrUpdate(ServerEntry(id: id, url: main, fetchedName: nil, lastUsedAt: .distantPast,
                                          alternateURLs: [local, vpn], remoteServerID: "abc"))
@@ -642,23 +653,21 @@ final class ServerAlternateAddressTests: XCTestCase {
         }
     }
 
-    private final class AskedAddresses: @unchecked Sendable {
-        private let lock = NSLock()
-        private var addresses: [String] = []
-        func add(_ address: String) { lock.withLock { addresses.append(address) } }
-        var all: [String] { lock.withLock { addresses } }
+    private final class AskedAddresses: Sendable {
+        private let addresses = Mutex<[String]>([])
+        func add(_ address: String) { addresses.withLock { $0.append(address) } }
+        var all: [String] { addresses.withLock { $0 } }
     }
 
     /// Holds probes until opened.
-    private final class Gate: @unchecked Sendable {
-        private let lock = NSLock()
-        private var isOpen = false
-        func open() { lock.withLock { isOpen = true } }
+    private final class Gate: Sendable {
+        private let isOpen = Mutex(false)
+        func open() { isOpen.withLock { $0 = true } }
         /// Gives up after five seconds, so a probe left waiting can't hang
         /// the test.
         func wait() async {
             let deadline = Date().addingTimeInterval(5)
-            while !lock.withLock({ isOpen }), Date() < deadline {
+            while !isOpen.withLock({ $0 }), Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }
@@ -669,6 +678,12 @@ final class ServerAlternateAddressTests: XCTestCase {
         ServerRouteCoordinator(registry: registry, probe: { address, _ in probe(address) }, addressesChanged: { _ in })
     }
 
+    // `ServerRegistry` isn't Sendable, and its async methods (`switchTo`,
+    // `useAddress`, `remove`) run off the main actor. A test that awaits one
+    // holds the registry in a `nonisolated(unsafe)` local: it uses the
+    // registry again only once that call has returned, so the test and the
+    // call never touch it at once. A route coordinator a test builds on the
+    // registry uses it the same way the app does.
     private func makeRegistry() -> (ServerRegistry, SharedDefaults) {
         makeRegistryWithDefaults()
     }

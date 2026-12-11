@@ -10,8 +10,10 @@ import XCTest
 /// another's searches or keeps them after it's gone.
 @MainActor
 final class RecentSearchesTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName: String!
+    // Set in setUp and cleared in tearDown, which XCTest calls on the main
+    // thread like the tests, but which override nonisolated methods.
+    nonisolated(unsafe) private var defaults: UserDefaults!
+    nonisolated(unsafe) private var suiteName: String!
 
     override func setUp() {
         super.setUp()

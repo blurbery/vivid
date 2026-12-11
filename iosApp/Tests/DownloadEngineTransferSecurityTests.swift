@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -272,48 +273,37 @@ private func unwrapped<T>(_ value: T?, file: StaticString = #filePath, line: UIn
 }
 
 /// Results of the refreshes a request barrier makes.
-private final class RefreshLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [Bool] = []
+private final class RefreshLog: Sendable {
+    private let stored = Mutex<[Bool]>([])
 
     func append(_ value: Bool) {
-        lock.lock()
-        stored.append(value)
-        lock.unlock()
+        stored.withLock { $0.append(value) }
     }
 
     var values: [Bool] {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
+        stored.withLock { $0 }
     }
 }
 
 /// Records every request and answers 200: a manifest for `/manifest`, an
 /// empty body for PATCH and the bytes `artwork` for anything else.
 private final class TransferStub: URLProtocol {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var recorded: [URLRequest] = []
+    private static let recorded = Mutex<[URLRequest]>([])
 
     static var requests: [URLRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recorded
+        recorded.withLock { $0 }
     }
 
     static func reset() {
-        lock.lock()
-        recorded = []
-        lock.unlock()
+        recorded.withLock { $0 = [] }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        Self.recorded.append(request)
-        Self.lock.unlock()
+        let request = request
+        Self.recorded.withLock { $0.append(request) }
         let body: Data
         if request.url?.path.hasSuffix("/manifest") == true {
             body = Data(#"{"download_id":"download-1","content_id":"item-1","type":"movie","quality":"original","media_file_id":1,"title":"Movie"}"#.utf8)

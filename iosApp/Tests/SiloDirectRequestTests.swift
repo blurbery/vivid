@@ -1,4 +1,5 @@
 import Security
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -666,19 +667,22 @@ final class SiloDirectRequestTests: XCTestCase {
 /// included (a session hands a protocol the body as a stream).
 private final class SiloDirectWireStub: URLProtocol {
     typealias Reply = (Int, [String: String], String)
-    private static let lock = NSLock()
-    private static var handler: ((URLRequest) throws -> Reply)?
-    private static var recorded: [(request: URLRequest, body: Data)] = []
+    private struct State {
+        var handler: (@Sendable (URLRequest) throws -> Reply)?
+        var recorded: [(request: URLRequest, body: Data)] = []
+    }
 
-    static func configure(_ body: @escaping (URLRequest) throws -> Reply) {
-        lock.lock(); defer { lock.unlock() }
-        handler = body
-        recorded = []
+    private static let state = Mutex(State())
+
+    static func configure(_ body: @escaping @Sendable (URLRequest) throws -> Reply) {
+        state.withLock {
+            $0.handler = body
+            $0.recorded = []
+        }
     }
 
     static func requests() -> [(request: URLRequest, body: Data)] {
-        lock.lock(); defer { lock.unlock() }
-        return recorded
+        state.withLock { $0.recorded }
     }
 
     private static func body(of request: URLRequest) -> Data {
@@ -700,10 +704,11 @@ private final class SiloDirectWireStub: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        Self.recorded.append((request, Self.body(of: request)))
-        let handler = Self.handler
-        Self.lock.unlock()
+        let request = request
+        let handler = Self.state.withLock { state -> (@Sendable (URLRequest) throws -> Reply)? in
+            state.recorded.append((request, Self.body(of: request)))
+            return state.handler
+        }
         do {
             guard let handler else { throw URLError(.badServerResponse) }
             let (status, headers, body) = try handler(request)

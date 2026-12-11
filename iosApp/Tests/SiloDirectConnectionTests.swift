@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -2772,7 +2773,7 @@ final class SiloDirectConnectionTests: XCTestCase {
 
 // MARK: - Fakes
 
-private final class Harness: @unchecked Sendable {
+private final class Harness: Sendable {
     static let epoch = Date(timeIntervalSince1970: 2_000_000_000)
     static let apiNodeKey = "nodekey:" + String(repeating: "ab", count: 32)
 
@@ -2784,52 +2785,55 @@ private final class Harness: @unchecked Sendable {
     let diagnostics = SiloDirectDiagnostics()
     static let owner = SiloDirectKeyOwner(owner: "owner-a", serverTag: "server-tag-a", accountTag: "account-tag-a")
 
-    private let lock = NSLock()
-    private var storedContext: SiloDirectContext
-    private var storedFailure: SiloDirectReason?
-    private var storedIsSilo = true
-    private var storedOwner: SiloDirectKeyOwner? = Harness.owner
-    private var storedTags: Set<String> = ["account-tag-a"]
-    private var storedLive: SiloDirectKeyIndex.LiveAccounts? = .init(
-        serverTags: ["server-tag-a"], accountTags: ["account-tag-a"])
+    private struct State {
+        var context: SiloDirectContext
+        var failure: SiloDirectReason?
+        var isSilo = true
+        var owner: SiloDirectKeyOwner? = Harness.owner
+        var tags: Set<String> = ["account-tag-a"]
+        var live: SiloDirectKeyIndex.LiveAccounts? = .init(
+            serverTags: ["server-tag-a"], accountTags: ["account-tag-a"])
+    }
+
+    private let state: Mutex<State>
 
     var keyOwner: SiloDirectKeyOwner? {
-        get { lock.withLock { storedOwner } }
-        set { lock.withLock { storedOwner = newValue } }
+        get { state.withLock { $0.owner } }
+        set { state.withLock { $0.owner = newValue } }
     }
 
     var accountTags: Set<String> {
-        get { lock.withLock { storedTags } }
-        set { lock.withLock { storedTags = newValue } }
+        get { state.withLock { $0.tags } }
+        set { state.withLock { $0.tags = newValue } }
     }
 
     var liveAccounts: SiloDirectKeyIndex.LiveAccounts? {
-        get { lock.withLock { storedLive } }
-        set { lock.withLock { storedLive = newValue } }
+        get { state.withLock { $0.live } }
+        set { state.withLock { $0.live = newValue } }
     }
 
     var context: SiloDirectContext {
-        get { lock.withLock { storedContext } }
-        set { lock.withLock { storedContext = newValue } }
+        get { state.withLock { $0.context } }
+        set { state.withLock { $0.context = newValue } }
     }
 
     var contextFailure: SiloDirectReason? {
-        get { lock.withLock { storedFailure } }
-        set { lock.withLock { storedFailure = newValue } }
+        get { state.withLock { $0.failure } }
+        set { state.withLock { $0.failure = newValue } }
     }
 
     var isSilo: Bool {
-        get { lock.withLock { storedIsSilo } }
-        set { lock.withLock { storedIsSilo = newValue } }
+        get { state.withLock { $0.isSilo } }
+        set { state.withLock { $0.isSilo = newValue } }
     }
 
     private let generation = UUID()
 
     init() {
-        storedContext = SiloDirectContext(
+        state = Mutex(State(context: SiloDirectContext(
             identity: RefreshAccountIdentity(serverId: "server-a", serverURL: "https://silo.example.com/base",
                                              credentialGenerationID: generation),
-            profileId: "profile-a", route: "https://silo.example.com/base")
+            profileId: "profile-a", route: "https://silo.example.com/base")))
         server.capabilityReplies = [Harness.reply(200, Harness.capabilityJSON())]
         server.enrollReplies = [enrolled("ticket-1")]
     }
@@ -2924,39 +2928,45 @@ private final class Harness: @unchecked Sendable {
 
 /// Time that only moves when the test says so. A sleep ends when the clock
 /// passes its deadline, or throws when its task is cancelled.
-private final class ManualClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current: Date
-    private var sleepers: [UUID: (deadline: Date, continuation: CheckedContinuation<Void, Error>)] = [:]
-    private var cancelledEarly: Set<UUID> = []
+private final class ManualClock: Sendable {
+    private typealias Sleeper = (deadline: Date, continuation: CheckedContinuation<Void, Error>)
 
-    init(start: Date) { current = start }
+    private struct State {
+        var current: Date
+        var sleepers: [UUID: Sleeper] = [:]
+        var cancelledEarly: Set<UUID> = []
+    }
 
-    var now: Date { lock.withLock { current } }
+    private let state: Mutex<State>
+
+    init(start: Date) { state = Mutex(State(current: start)) }
+
+    var now: Date { state.withLock { $0.current } }
 
     /// Seconds left on each sleep in progress, rounded.
     var pendingSleeps: [TimeInterval] {
-        lock.withLock { sleepers.values.map { $0.deadline.timeIntervalSince(current).rounded() } }
+        state.withLock { state in
+            state.sleepers.values.map { $0.deadline.timeIntervalSince(state.current).rounded() }
+        }
     }
 
     func sleep(_ seconds: TimeInterval) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                lock.lock()
-                if cancelledEarly.remove(id) != nil || Task.isCancelled {
-                    lock.unlock()
-                    continuation.resume(throwing: CancellationError())
-                    return
+                let cancelled = state.withLock { state -> Bool in
+                    if state.cancelledEarly.remove(id) != nil || Task.isCancelled { return true }
+                    state.sleepers[id] = (state.current.addingTimeInterval(seconds), continuation)
+                    return false
                 }
-                sleepers[id] = (current.addingTimeInterval(seconds), continuation)
-                lock.unlock()
+                if cancelled { continuation.resume(throwing: CancellationError()) }
             }
         } onCancel: {
-            lock.lock()
-            let sleeper = sleepers.removeValue(forKey: id)
-            if sleeper == nil { cancelledEarly.insert(id) }
-            lock.unlock()
+            let sleeper = state.withLock { state -> Sleeper? in
+                let sleeper = state.sleepers.removeValue(forKey: id)
+                if sleeper == nil { state.cancelledEarly.insert(id) }
+                return sleeper
+            }
             sleeper?.continuation.resume(throwing: CancellationError())
         }
     }
@@ -2964,15 +2974,17 @@ private final class ManualClock: @unchecked Sendable {
     /// Moves the time without waking anything, as a suspended process sees
     /// it: its timers haven't run when it comes back.
     func jump(by seconds: TimeInterval) {
-        lock.withLock { current = current.addingTimeInterval(seconds) }
+        state.withLock { $0.current = $0.current.addingTimeInterval(seconds) }
     }
 
     func advance(by seconds: TimeInterval) {
-        lock.lock()
-        current = current.addingTimeInterval(seconds)
-        let due = sleepers.filter { $0.value.deadline <= current }
-        for id in due.keys { sleepers.removeValue(forKey: id) }
-        lock.unlock()
+        let due = state.withLock { state -> [UUID: Sleeper] in
+            let current = state.current.addingTimeInterval(seconds)
+            state.current = current
+            let due = state.sleepers.filter { $0.value.deadline <= current }
+            for id in due.keys { state.sleepers.removeValue(forKey: id) }
+            return due
+        }
         for sleeper in due.values { sleeper.continuation.resume() }
     }
 }
@@ -2980,191 +2992,215 @@ private final class ManualClock: @unchecked Sendable {
 /// Holds requests until the test lets them through, as a slow server does.
 /// A request whose task is cancelled while it waits fails at once, as a
 /// cancelled `URLSession` request does.
-private final class RequestGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var holding = false
-    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
-    private var cancelledEarly: Set<UUID> = []
+private final class RequestGate: Sendable {
+    private struct State {
+        var holding = false
+        var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+        var cancelledEarly: Set<UUID> = []
+    }
+
+    /// What became of a request that reached the gate.
+    private enum Arrival {
+        case cancelled, passed, held
+    }
+
+    private let state = Mutex(State())
 
     var isHolding: Bool {
-        get { lock.withLock { holding } }
-        set { lock.withLock { holding = newValue } }
+        get { state.withLock { $0.holding } }
+        set { state.withLock { $0.holding = newValue } }
     }
 
     /// Requests waiting right now.
-    var waiting: Int { lock.withLock { waiters.count } }
+    var waiting: Int { state.withLock { $0.waiters.count } }
 
     func pass() async throws {
         guard isHolding else { return }
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                lock.lock()
-                if cancelledEarly.remove(id) != nil || Task.isCancelled {
-                    lock.unlock()
-                    continuation.resume(throwing: URLError(.cancelled))
-                    return
+                let arrival = state.withLock { state -> Arrival in
+                    if state.cancelledEarly.remove(id) != nil || Task.isCancelled { return .cancelled }
+                    guard state.holding else { return .passed }
+                    state.waiters[id] = continuation
+                    return .held
                 }
-                guard holding else {
-                    lock.unlock()
-                    continuation.resume()
-                    return
+                switch arrival {
+                case .cancelled: continuation.resume(throwing: URLError(.cancelled))
+                case .passed: continuation.resume()
+                case .held: break
                 }
-                waiters[id] = continuation
-                lock.unlock()
             }
         } onCancel: {
-            lock.lock()
-            let waiter = waiters.removeValue(forKey: id)
-            if waiter == nil { cancelledEarly.insert(id) }
-            lock.unlock()
+            let waiter = state.withLock { state -> CheckedContinuation<Void, Error>? in
+                let waiter = state.waiters.removeValue(forKey: id)
+                if waiter == nil { state.cancelledEarly.insert(id) }
+                return waiter
+            }
             waiter?.resume(throwing: URLError(.cancelled))
         }
     }
 
     /// Lets everything through, now and from here on.
     func release() {
-        lock.lock()
-        holding = false
-        let released = waiters
-        waiters = [:]
-        lock.unlock()
+        let released = state.withLock { state -> [UUID: CheckedContinuation<Void, Error>] in
+            state.holding = false
+            let released = state.waiters
+            state.waiters = [:]
+            return released
+        }
         for waiter in released.values { waiter.resume() }
     }
 }
 
 /// Answers from queues: each call takes the next reply, and the last one
 /// repeats.
-private final class FakeServer: @unchecked Sendable {
+private final class FakeServer: Sendable {
     let capabilityGate = RequestGate()
     let enrollGate = RequestGate()
-    private let lock = NSLock()
-    private var capabilityQueue: [HTTPRawResponse?] = []
-    private var enrollQueue: [HTTPRawResponse?] = []
-    private var enrollFailure: Error?
-    private var capabilityFailure: Error?
-    private(set) var capabilityETagsStorage: [String?] = []
-    private var enrolls: [(key: String, context: SiloDirectContext)] = []
-    private var withdrawals: [SiloDirectContext] = []
+
+    private struct State {
+        var capabilityQueue: [HTTPRawResponse?] = []
+        var enrollQueue: [HTTPRawResponse?] = []
+        var enrollFailure: Error?
+        var capabilityFailure: Error?
+        var capabilityETags: [String?] = []
+        var enrolls: [(key: String, context: SiloDirectContext)] = []
+        var withdrawals: [SiloDirectContext] = []
+    }
+
+    private let state = Mutex(State())
 
     var capabilityReplies: [HTTPRawResponse?] {
-        get { lock.withLock { capabilityQueue } }
-        set { lock.withLock { capabilityQueue = newValue } }
+        get { state.withLock { $0.capabilityQueue } }
+        set { state.withLock { $0.capabilityQueue = newValue } }
     }
 
     var enrollReplies: [HTTPRawResponse?] {
-        get { lock.withLock { enrollQueue } }
-        set { lock.withLock { enrollQueue = newValue } }
+        get { state.withLock { $0.enrollQueue } }
+        set { state.withLock { $0.enrollQueue = newValue } }
     }
 
     var capabilityError: Error? {
-        get { lock.withLock { capabilityFailure } }
-        set { lock.withLock { capabilityFailure = newValue } }
+        get { state.withLock { $0.capabilityFailure } }
+        set { state.withLock { $0.capabilityFailure = newValue } }
     }
 
     var enrollError: Error? {
-        get { lock.withLock { enrollFailure } }
-        set { lock.withLock { enrollFailure = newValue } }
+        get { state.withLock { $0.enrollFailure } }
+        set { state.withLock { $0.enrollFailure = newValue } }
     }
 
-    var capabilityCalls: Int { lock.withLock { capabilityETagsStorage.count } }
-    var capabilityETags: [String?] { lock.withLock { capabilityETagsStorage } }
-    var enrollKeys: [String] { lock.withLock { enrolls.map(\.key) } }
-    var enrollContexts: [SiloDirectContext] { lock.withLock { enrolls.map(\.context) } }
-    var withdrawCalls: Int { lock.withLock { withdrawals.count } }
-    var withdrawContexts: [SiloDirectContext] { lock.withLock { withdrawals } }
+    var capabilityCalls: Int { state.withLock { $0.capabilityETags.count } }
+    var capabilityETags: [String?] { state.withLock { $0.capabilityETags } }
+    var enrollKeys: [String] { state.withLock { $0.enrolls.map(\.key) } }
+    var enrollContexts: [SiloDirectContext] { state.withLock { $0.enrolls.map(\.context) } }
+    var withdrawCalls: Int { state.withLock { $0.withdrawals.count } }
+    var withdrawContexts: [SiloDirectContext] { state.withLock { $0.withdrawals } }
 
     func capability(etag: String?) throws -> HTTPRawResponse? {
-        lock.lock()
-        defer { lock.unlock() }
-        capabilityETagsStorage.append(etag)
-        if let capabilityFailure { throw capabilityFailure }
-        if capabilityQueue.count > 1 { return capabilityQueue.removeFirst() }
-        return capabilityQueue.first ?? nil
+        try state.withLock { state throws -> HTTPRawResponse? in
+            state.capabilityETags.append(etag)
+            if let capabilityFailure = state.capabilityFailure { throw capabilityFailure }
+            if state.capabilityQueue.count > 1 { return state.capabilityQueue.removeFirst() }
+            return state.capabilityQueue.first ?? nil
+        }
     }
 
     func enroll(key: String, context: SiloDirectContext) throws -> HTTPRawResponse? {
-        lock.lock()
-        defer { lock.unlock() }
-        if let enrollFailure {
-            if case HTTPError.requestIdentityChanged = enrollFailure { throw enrollFailure }
-            enrolls.append((key, context))
-            throw enrollFailure
+        try state.withLock { state throws -> HTTPRawResponse? in
+            if let enrollFailure = state.enrollFailure {
+                if case HTTPError.requestIdentityChanged = enrollFailure { throw enrollFailure }
+                state.enrolls.append((key, context))
+                throw enrollFailure
+            }
+            state.enrolls.append((key, context))
+            if state.enrollQueue.count > 1 { return state.enrollQueue.removeFirst() }
+            return state.enrollQueue.first ?? nil
         }
-        enrolls.append((key, context))
-        if enrollQueue.count > 1 { return enrollQueue.removeFirst() }
-        return enrollQueue.first ?? nil
     }
 
     func withdraw(context: SiloDirectContext) -> HTTPRawResponse? {
-        lock.withLock { withdrawals.append(context) }
+        state.withLock { $0.withdrawals.append(context) }
         return HTTPRawResponse(data: Data(), statusCode: 204, headers: [:])
     }
 }
 
-private final class FakeKeys: @unchecked Sendable {
-    private let lock = NSLock()
-    private var keys: [String: Data] = [:]
-    private var counter: UInt8 = 0
-    private var replaced = 0
+private final class FakeKeys: Sendable {
+    private struct State {
+        var keys: [String: Data] = [:]
+        var counter: UInt8 = 0
+        var replaced = 0
+        var undeletable: Set<String> = []
+        var unreadable: Set<String> = []
 
-    var replacements: Int { lock.withLock { replaced } }
+        mutating func make(_ owner: String) -> Data {
+            counter += 1
+            let key = Data(repeating: counter, count: 32)
+            keys[owner] = key
+            return key
+        }
+    }
 
-    func current(_ owner: String) -> Data { lock.withLock { keys[owner] ?? Data() } }
+    private let state = Mutex(State())
+
+    var replacements: Int { state.withLock { $0.replaced } }
+
+    func current(_ owner: String) -> Data { state.withLock { $0.keys[owner] ?? Data() } }
 
     /// Owners whose key the fake Keychain refuses to delete.
-    var undeletable: Set<String> = []
+    var undeletable: Set<String> {
+        get { state.withLock { $0.undeletable } }
+        set { state.withLock { $0.undeletable = newValue } }
+    }
+
     /// Owners whose key the fake Keychain can't read, so `has` says no.
-    var unreadable: Set<String> = []
+    var unreadable: Set<String> {
+        get { state.withLock { $0.unreadable } }
+        set { state.withLock { $0.unreadable = newValue } }
+    }
 
     /// A key left by an earlier run of the app.
-    func seed(_ owner: String) { lock.withLock { keys[owner] = Data(repeating: 0xEE, count: 32) } }
-
-    private func make(_ owner: String) -> Data {
-        counter += 1
-        let key = Data(repeating: counter, count: 32)
-        keys[owner] = key
-        return key
-    }
+    func seed(_ owner: String) { state.withLock { $0.keys[owner] = Data(repeating: 0xEE, count: 32) } }
 
     var store: SiloDirectNodeKeyStore {
         SiloDirectNodeKeyStore(
             key: { [self] owner in
-                lock.lock()
-                defer { lock.unlock() }
-                let key = keys[owner] ?? make(owner)
-                return (privateKey: key, stored: true)
+                state.withLock { state -> (privateKey: Data, stored: Bool)? in
+                    let existing = state.keys[owner]
+                    let key = existing ?? state.make(owner)
+                    return (privateKey: key, stored: true)
+                }
             },
             replace: { [self] owner in
-                lock.lock()
-                defer { lock.unlock() }
-                replaced += 1
-                let key = make(owner)
-                return (privateKey: key, stored: true)
+                state.withLock { state -> (privateKey: Data, stored: Bool)? in
+                    state.replaced += 1
+                    let key = state.make(owner)
+                    return (privateKey: key, stored: true)
+                }
             },
             remove: { [self] owner in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !undeletable.contains(owner) else { return false }
-                keys[owner] = nil
-                return true
+                state.withLock { state -> Bool in
+                    guard !state.undeletable.contains(owner) else { return false }
+                    state.keys[owner] = nil
+                    return true
+                }
             },
             has: { [self] owner in
-                lock.lock()
-                defer { lock.unlock() }
-                return keys[owner] != nil && !unreadable.contains(owner)
+                state.withLock { state -> Bool in
+                    state.keys[owner] != nil && !state.unreadable.contains(owner)
+                }
             }
         )
     }
 }
 
-private final class FakeIndex: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [String: SiloDirectKeyIndex.Entry] = [:]
+private final class FakeIndex: Sendable {
+    private let entries = Mutex<[String: SiloDirectKeyIndex.Entry]>([:])
 
     var all: [String: SiloDirectKeyIndex.Entry] {
-        get { lock.withLock { entries } }
-        set { lock.withLock { entries = newValue } }
+        get { entries.withLock { $0 } }
+        set { entries.withLock { $0 = newValue } }
     }
 
     var store: SiloDirectKeyIndex.Store {
@@ -3172,91 +3208,93 @@ private final class FakeIndex: @unchecked Sendable {
     }
 }
 
-private final class FakeEngine: SiloDirectEngine, @unchecked Sendable {
-    private let lock = NSLock()
-    private var loadCount = 0
-    private var startedConfigs: [SiloDirectEngineConfig] = []
-    private var startedSessions: [FakeSession] = []
-    private var available = true
-    private var failure: SiloDirectEngineError?
-    private var ready = true
-    private var holds = false
-    private var supported: Set<String>? = ["1"]
-    private var refusal: SiloDirectRefusal?
-    private var slowStop = false
-    private var prepareSession: (@Sendable (FakeSession) -> Void)?
+private final class FakeEngine: SiloDirectEngine, Sendable {
+    private struct State {
+        var loadCount = 0
+        var startedConfigs: [SiloDirectEngineConfig] = []
+        var startedSessions: [FakeSession] = []
+        var available = true
+        var failure: SiloDirectEngineError?
+        var ready = true
+        var holds = false
+        var supported: Set<String>? = ["1"]
+        var refusal: SiloDirectRefusal?
+        var slowStop = false
+        var prepareSession: (@Sendable (FakeSession) -> Void)?
+        var engineVersion = "1.0.0"
+        var failures: [SiloDirectEngineError] = []
+    }
+
+    private let state = Mutex(State())
 
     /// Run on each new session before `start` returns it, to give it the
     /// events and status the engine would have by then.
     var prepare: (@Sendable (FakeSession) -> Void)? {
-        get { lock.withLock { prepareSession } }
-        set { lock.withLock { prepareSession = newValue } }
+        get { state.withLock { $0.prepareSession } }
+        set { state.withLock { $0.prepareSession = newValue } }
     }
 
     var version: SiloDirectEngineVersion {
-        lock.withLock {
-            SiloDirectEngineVersion(vdc: engineVersion, api: 1, statusSchema: 1, protocolRevisions: supported ?? [])
+        state.withLock {
+            SiloDirectEngineVersion(vdc: $0.engineVersion, api: 1, statusSchema: 1, protocolRevisions: $0.supported ?? [])
         }
     }
 
-    private var engineVersion = "1.0.0"
-    private var failures: [SiloDirectEngineError] = []
-
     /// What `vdc_version` would say the engine is.
     var vdc: String {
-        get { lock.withLock { engineVersion } }
-        set { lock.withLock { engineVersion = newValue } }
+        get { state.withLock { $0.engineVersion } }
+        set { state.withLock { $0.engineVersion = newValue } }
     }
 
     /// Errors the next starts throw, one each, before starts work again.
     var startErrors: [SiloDirectEngineError] {
-        get { lock.withLock { failures } }
-        set { lock.withLock { failures = newValue } }
+        get { state.withLock { $0.failures } }
+        set { state.withLock { $0.failures = newValue } }
     }
 
     /// Makes loading the library fail this way.
     var loadFailure: SiloDirectRefusal? {
-        get { lock.withLock { refusal } }
-        set { lock.withLock { refusal = newValue } }
+        get { state.withLock { $0.refusal } }
+        set { state.withLock { $0.refusal = newValue } }
     }
 
     /// Makes `stop` block until the test releases it.
     var holdsStop: Bool {
-        get { lock.withLock { slowStop } }
-        set { lock.withLock { slowStop = newValue } }
+        get { state.withLock { $0.slowStop } }
+        set { state.withLock { $0.slowStop = newValue } }
     }
 
     var isAvailable: Bool {
-        get { lock.withLock { available } }
-        set { lock.withLock { available = newValue } }
+        get { state.withLock { $0.available } }
+        set { state.withLock { $0.available = newValue } }
     }
 
     var startError: SiloDirectEngineError? {
-        get { lock.withLock { failure } }
-        set { lock.withLock { failure = newValue } }
+        get { state.withLock { $0.failure } }
+        set { state.withLock { $0.failure = newValue } }
     }
 
     var readyAnswer: Bool {
-        get { lock.withLock { ready } }
-        set { lock.withLock { ready = newValue } }
+        get { state.withLock { $0.ready } }
+        set { state.withLock { $0.ready = newValue } }
     }
 
     /// Makes `waitUntilReady` block until the test releases it.
     var holdsReady: Bool {
-        get { lock.withLock { holds } }
-        set { lock.withLock { holds = newValue } }
+        get { state.withLock { $0.holds } }
+        set { state.withLock { $0.holds = newValue } }
     }
 
     var revisions: Set<String>? {
-        get { lock.withLock { supported } }
-        set { lock.withLock { supported = newValue } }
+        get { state.withLock { $0.supported } }
+        set { state.withLock { $0.supported = newValue } }
     }
 
-    var loads: Int { lock.withLock { loadCount } }
-    var configs: [SiloDirectEngineConfig] { lock.withLock { startedConfigs } }
-    var sessions: [FakeSession] { lock.withLock { startedSessions } }
+    var loads: Int { state.withLock { $0.loadCount } }
+    var configs: [SiloDirectEngineConfig] { state.withLock { $0.startedConfigs } }
+    var sessions: [FakeSession] { state.withLock { $0.startedSessions } }
 
-    func noteLoad() { lock.withLock { loadCount += 1 } }
+    func noteLoad() { state.withLock { $0.loadCount += 1 } }
 
     func publicKey(of privateKey: Data) -> String {
         "nodekey:" + privateKey.map { String(format: "%02x", $0) }.joined()
@@ -3267,51 +3305,59 @@ private final class FakeEngine: SiloDirectEngine, @unchecked Sendable {
     }
 
     func start(_ config: SiloDirectEngineConfig) throws -> any SiloDirectEngineSession {
-        lock.lock()
-        defer { lock.unlock() }
-        if !failures.isEmpty {
-            startedConfigs.append(config)
-            throw failures.removeFirst()
+        try state.withLock { state throws -> FakeSession in
+            if !state.failures.isEmpty {
+                state.startedConfigs.append(config)
+                throw state.failures.removeFirst()
+            }
+            if let failure = state.failure { throw failure }
+            state.startedConfigs.append(config)
+            let number = state.startedSessions.count + 1
+            let session = FakeSession(
+                baseURL: "http://127.0.0.1:\(40_000 + number)/secret000000000000000000000000\(number)",
+                readyAnswer: state.ready, holdsReady: state.holds, holdsStop: state.slowStop)
+            state.prepareSession?(session)
+            state.startedSessions.append(session)
+            return session
         }
-        if let failure { throw failure }
-        startedConfigs.append(config)
-        let number = startedSessions.count + 1
-        let session = FakeSession(
-            baseURL: "http://127.0.0.1:\(40_000 + number)/secret000000000000000000000000\(number)",
-            readyAnswer: ready, holdsReady: holds, holdsStop: slowStop)
-        prepareSession?(session)
-        startedSessions.append(session)
-        return session
     }
 }
 
-private final class FakeSession: SiloDirectEngineSession, @unchecked Sendable {
+private final class FakeSession: SiloDirectEngineSession, Sendable {
     let baseURL: String
-    private let lock = NSLock()
     private let readyAnswer: Bool
     private let gate: DispatchSemaphore?
-    private var released: Bool?
-    private var waiting = false
-    private var receivedTickets: [String] = []
-    private var currentStatus = SiloDirectEngineStatus(path: "direct")
-    private var stopped = false
-    private var networkChangeCount = 0
-
     private let stopGate: DispatchSemaphore?
-    private var stopRequested = false
-    private var calls: [String] = []
-    private var readyAnswerOverride: Bool?
+    private let eventsGate = DispatchSemaphore(value: 0)
+
+    private struct State {
+        var released: Bool?
+        var waiting = false
+        var receivedTickets: [String] = []
+        var currentStatus = SiloDirectEngineStatus(path: "direct")
+        var stopped = false
+        var networkChangeCount = 0
+        var stopRequested = false
+        var calls: [String] = []
+        var readyAnswerOverride: Bool?
+        var confirmedStatus: SiloDirectEngineStatus?
+        var log: [SiloDirectEngineEvent] = []
+        var eventsHeld = false
+        var eventReaders = 0
+    }
+
+    private let state = Mutex(State())
 
     /// The calls made to the engine, in order.
     var order: [String] {
-        get { lock.withLock { calls } }
-        set { lock.withLock { calls = newValue } }
+        get { state.withLock { $0.calls } }
+        set { state.withLock { $0.calls = newValue } }
     }
 
     /// Changes what `waitUntilReady` answers from now on.
     var readyOverride: Bool? {
-        get { lock.withLock { readyAnswerOverride } }
-        set { lock.withLock { readyAnswerOverride = newValue } }
+        get { state.withLock { $0.readyAnswerOverride } }
+        set { state.withLock { $0.readyAnswerOverride = newValue } }
     }
 
     init(baseURL: String, readyAnswer: Bool, holdsReady: Bool, holdsStop: Bool = false) {
@@ -3321,125 +3367,119 @@ private final class FakeSession: SiloDirectEngineSession, @unchecked Sendable {
         stopGate = holdsStop ? DispatchSemaphore(value: 0) : nil
     }
 
-    var isStopRequested: Bool { lock.withLock { stopRequested } }
+    var isStopRequested: Bool { state.withLock { $0.stopRequested } }
     func releaseStop() { stopGate?.signal() }
 
-    var tickets: [String] { lock.withLock { receivedTickets } }
-    var isStopped: Bool { lock.withLock { stopped } }
-    var isWaitingForReady: Bool { lock.withLock { waiting } }
-    var networkChanges: Int { lock.withLock { networkChangeCount } }
+    var tickets: [String] { state.withLock { $0.receivedTickets } }
+    var isStopped: Bool { state.withLock { $0.stopped } }
+    var isWaitingForReady: Bool { state.withLock { $0.waiting } }
+    var networkChanges: Int { state.withLock { $0.networkChangeCount } }
 
     var reportedStatus: SiloDirectEngineStatus {
-        get { lock.withLock { currentStatus } }
-        set { lock.withLock { currentStatus = newValue } }
+        get { state.withLock { $0.currentStatus } }
+        set { state.withLock { $0.currentStatus = newValue } }
     }
 
     func releaseReady(_ answer: Bool) {
-        lock.withLock { released = answer }
+        state.withLock { $0.released = answer }
         gate?.signal()
     }
 
     /// What the engine reports once it has been asked to confirm its path
     /// again, as the real one does after a drop.
     var statusOnceConfirmed: SiloDirectEngineStatus? {
-        get { lock.withLock { confirmedStatus } }
-        set { lock.withLock { confirmedStatus = newValue } }
+        get { state.withLock { $0.confirmedStatus } }
+        set { state.withLock { $0.confirmedStatus = newValue } }
     }
-    private var confirmedStatus: SiloDirectEngineStatus?
 
     func waitUntilReady(timeoutMs: Int32) -> Bool {
-        let confirmed = lock.withLock { () -> Bool in
-            guard let next = confirmedStatus else { return false }
-            currentStatus = next
-            confirmedStatus = nil
+        let confirmed = state.withLock { state -> Bool in
+            guard let next = state.confirmedStatus else { return false }
+            state.currentStatus = next
+            state.confirmedStatus = nil
             return true
         }
         if confirmed { return true }
-        if let answer = lock.withLock({ readyAnswerOverride }) { return answer }
+        if let answer = state.withLock({ $0.readyAnswerOverride }) { return answer }
         guard let gate else { return readyAnswer }
-        lock.withLock { waiting = true }
+        state.withLock { $0.waiting = true }
         gate.wait()
-        return lock.withLock { released ?? readyAnswer }
+        return state.withLock { $0.released ?? readyAnswer }
     }
 
     func setTicket(_ ticket: String) -> Bool {
-        lock.withLock {
-            receivedTickets.append(ticket)
-            calls.append("ticket")
+        state.withLock {
+            $0.receivedTickets.append(ticket)
+            $0.calls.append("ticket")
         }
         return true
     }
 
     func status() -> SiloDirectEngineStatus {
-        lock.withLock {
-            calls.append("status")
-            return currentStatus
+        state.withLock {
+            $0.calls.append("status")
+            return $0.currentStatus
         }
     }
 
-    private var log: [SiloDirectEngineEvent] = []
-
     /// Adds an event to the engine's log, with the next sequence number.
     func emit(_ type: String, code: Int? = nil, error: String? = nil, httpStatus: Int? = nil, op: String? = nil) {
-        lock.withLock {
-            log.append(SiloDirectEngineEvent(
-                sequence: UInt64(log.count + 1), type: type, code: code, error: error, httpStatus: httpStatus, op: op))
+        state.withLock {
+            $0.log.append(SiloDirectEngineEvent(
+                sequence: UInt64($0.log.count + 1), type: type, code: code, error: error, httpStatus: httpStatus, op: op))
         }
     }
 
     /// Makes `events` block until the test releases it, so two readers can
     /// be made to read at the same moment.
     var holdsEvents: Bool {
-        get { lock.withLock { eventsHeld } }
-        set { lock.withLock { eventsHeld = newValue } }
+        get { state.withLock { $0.eventsHeld } }
+        set { state.withLock { $0.eventsHeld = newValue } }
     }
-    private var eventsHeld = false
-    private var eventReaders = 0
-    private let eventsGate = DispatchSemaphore(value: 0)
 
     /// Readers blocked in `events` right now.
-    var waitingEventReaders: Int { lock.withLock { eventReaders } }
+    var waitingEventReaders: Int { state.withLock { $0.eventReaders } }
 
     func releaseEvents() {
-        let readers = lock.withLock { () -> Int in
-            eventsHeld = false
-            return eventReaders
+        let readers = state.withLock { state -> Int in
+            state.eventsHeld = false
+            return state.eventReaders
         }
         for _ in 0..<readers { eventsGate.signal() }
     }
 
     func events(since sequence: UInt64) -> SiloDirectEngineEventPage {
         // What the engine has when it is asked, as the real one answers.
-        let page = lock.withLock { () -> SiloDirectEngineEventPage in
-            calls.append("events")
+        let page = state.withLock { state -> SiloDirectEngineEventPage in
+            state.calls.append("events")
             return SiloDirectEngineEventPage(
-                events: log.filter { $0.sequence > sequence }, lastSequence: UInt64(log.count), dropped: 0)
+                events: state.log.filter { $0.sequence > sequence }, lastSequence: UInt64(state.log.count), dropped: 0)
         }
-        let held = lock.withLock { () -> Bool in
-            if eventsHeld { eventReaders += 1 }
-            return eventsHeld
+        let held = state.withLock { state -> Bool in
+            if state.eventsHeld { state.eventReaders += 1 }
+            return state.eventsHeld
         }
         if held {
             eventsGate.wait()
-            lock.withLock { eventReaders -= 1 }
+            state.withLock { $0.eventReaders -= 1 }
         }
         return page
     }
 
     func networkChanged() {
-        lock.withLock {
-            networkChangeCount += 1
-            calls.append("network_changed")
+        state.withLock {
+            $0.networkChangeCount += 1
+            $0.calls.append("network_changed")
         }
     }
 
     func stop() {
-        lock.withLock {
-            stopRequested = true
-            calls.append("stop")
+        state.withLock {
+            $0.stopRequested = true
+            $0.calls.append("stop")
         }
         stopGate?.wait()
-        lock.withLock { stopped = true }
+        state.withLock { $0.stopped = true }
         gate?.signal()
     }
 }

@@ -971,7 +971,8 @@ final class PlaybackEndRecoveryTests: XCTestCase {
 /// main actor. XCTest finishes async teardown blocks off the main thread,
 /// and the player view model and UIKit objects must not be freed there.
 /// Only touched on the main actor.
-final class TeardownBox<Object: AnyObject>: @unchecked Sendable {
+@MainActor
+final class TeardownBox<Object: AnyObject> {
     var object: Object?
 
     init(_ object: Object) {

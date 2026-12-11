@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import Vivid
 
@@ -142,10 +143,10 @@ final class ServerIdentityResolverTests: XCTestCase {
 }
 
 private final class ServerIdentityStubProtocol: URLProtocol {
-    private static let lock = NSLock()
+    private static let state = Mutex((responses: [String: (status: Int, body: String)](), paths: [String]()))
+    // Read and written only while `responseCondition` is locked. Not a
+    // `Mutex`, because a held response waits on the condition.
     private static let responseCondition = NSCondition()
-    nonisolated(unsafe) private static var responses: [String: (status: Int, body: String)] = [:]
-    nonisolated(unsafe) private static var paths: [String] = []
     nonisolated(unsafe) private static var blockedPaths: Set<String> = []
     nonisolated(unsafe) private static var releasedPaths: Set<String> = []
 
@@ -153,9 +154,9 @@ private final class ServerIdentityStubProtocol: URLProtocol {
         _ configuredResponses: [String: (status: Int, body: String)],
         blockedPaths configuredBlockedPaths: Set<String> = []
     ) {
-        lock.withLock {
-            responses = configuredResponses
-            paths = []
+        state.withLock {
+            $0.responses = configuredResponses
+            $0.paths = []
         }
         responseCondition.withLock {
             blockedPaths = configuredBlockedPaths
@@ -164,13 +165,13 @@ private final class ServerIdentityStubProtocol: URLProtocol {
     }
 
     static func requestedPaths() -> [String] {
-        lock.withLock { paths }
+        state.withLock { $0.paths }
     }
 
     static func reset() {
-        lock.withLock {
-            responses = [:]
-            paths = []
+        state.withLock {
+            $0.responses = [:]
+            $0.paths = []
         }
         responseCondition.withLock {
             blockedPaths = []
@@ -195,9 +196,9 @@ private final class ServerIdentityStubProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
-        let response = Self.lock.withLock {
-            Self.paths.append(url.path)
-            return Self.responses[url.path] ?? (500, #"{"error":"unexpected"}"#)
+        let response = Self.state.withLock {
+            $0.paths.append(url.path)
+            return $0.responses[url.path] ?? (500, #"{"error":"unexpected"}"#)
         }
         Self.responseCondition.withLock {
             while Self.blockedPaths.contains(url.path),

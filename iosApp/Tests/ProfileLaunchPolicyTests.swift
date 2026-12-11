@@ -396,8 +396,12 @@ final class ProfileLaunchIdentityTests: XCTestCase {
 
         init() throws {
             suite = try ThrowawaySuite(prefix: "ProfileLaunchIdentityTests")
-            keychain = SharedKeychain(service: "ProfileLaunchIdentityTests." + UUID().uuidString, accessGroup: nil)
-            store = TokenStore(keychain: keychain, defaults: suite.defaults)
+            // A struct that isn't Sendable only because of its optional read
+            // hook, which this one doesn't set. The store gets its own copy.
+            nonisolated(unsafe) let shared = SharedKeychain(
+                service: "ProfileLaunchIdentityTests." + UUID().uuidString, accessGroup: nil)
+            keychain = shared
+            store = TokenStore(keychain: shared, defaults: suite.defaults)
         }
 
         func signIn(accessToken: String, refreshToken: String) async {

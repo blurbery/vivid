@@ -6,7 +6,10 @@ import XCTest
 final class ServerRegistrySaveTests: XCTestCase {
     func testRegistryChangesRollBackWhenSavingFails() async throws {
         var allowsSaves = true
-        let (registry, _) = makeRegistry(persistenceOverride: { _, _ in allowsSaves })
+        // `ServerRegistry` isn't Sendable, and `switchTo` and `remove` run off
+        // the main actor. The test uses the registry again only once each of
+        // those calls has returned.
+        nonisolated(unsafe) let (registry, _) = makeRegistry(persistenceOverride: { _, _ in allowsSaves })
 
         let first = ServerEntry(id: "server-a", url: "https://a.example.com", fetchedName: "Server A", lastUsedAt: Date())
         let added = try XCTUnwrap(registry.addOrUpdate(first))
