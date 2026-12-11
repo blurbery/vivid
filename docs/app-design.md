@@ -151,12 +151,12 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 
 The bottom bar is one continuous glass capsule, centred and capped at 420 points so it does not stretch across iPad.
 On iPad in landscape the same capsule stands vertically on the right, centred, and pages lay out beside it while rows scroll under it.
-Beside the iPhone Duo's side status bar it stands vertically in the strip instead; see [iPhone Duo](#iphone-duo).
+Beside the iPhone Duo's side status bar it stands vertically in the strip instead, and on the Duo's inner screen in portrait a compact bar lies in the bottom trailing corner in place of the centred one; see [iPhone Duo](#iphone-duo).
 Icons occupy fixed, evenly spaced slots with a white selected pill; they do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Calendar and Downloads when they are on.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
-The bottom bar hides on downward scrolling and returns when scrolling upward; the vertical iPad and iPhone Duo bars stay put.
+The bottom bar hides on downward scrolling and returns when scrolling upward; the vertical iPad bar and both iPhone Duo bars stay put.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 Tab Bar configuration uses the same component and icon definitions, provides a grey “Swap Search and Profile” button, and includes Downloads and Calendar visibility controls.
@@ -633,13 +633,24 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   Vivid no longer turns the Duo's player from the motion sensor, so with iOS's Portrait Orientation Lock on the video turns only if iOS turns it, which may leave it in portrait after an unfold; the Rotate button still turns it.
   That case hasn't been tested.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
-  The tab bar stands vertically in that strip on the status icons' line, only as tall as its tabs, with a round highlight on the selected tab.
+  The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
-  Library, Search and Calendar move their page tabs to the bottom, keeping their portrait width; Library's row of libraries stays at the top.
+  It rests minimised, showing only Search and, under it, the current tab's symbol in its highlight.
+  If the selected tab isn't in the bar, the first tab's symbol stands in without the highlight, so the bar can always be opened.
+  Tapping that symbol opens the bar to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again.
+  The bar grows upward from its bottom end, so Search slides up as it opens.
+  With the menu utilities swapped in Settings, the profile leads the open bar and Search ends it, and Search still shows minimised.
+  Library, Search and Calendar move their page tabs to the bottom; Library's row of libraries stays at the top.
+  Beside the strip the tabs' pill is capped to the open tab bar's length (308 points with four tabs), so the two pills are the same size while the bar is open.
   The tabs float over the page there, so the whole of each tab takes a tap and the gaps between them pass nothing to the posters behind.
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
+- **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
+  The same minimised tab bar lies across the bottom trailing corner in place of the full-width bottom bar: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
+  It opens towards the leading edge, so its trailing end stays put.
+  It floats over the page and stays put while scrolling, as the side bar does; pages keep room under their content for it, so the last row scrolls clear.
+  Page tabs stay at the top of their pages there at full width, 50 points tall like the tab bar.
 - **Search and Settings slide:** on the Duo iOS lays a navigation bar out differently unless its page stands exactly where it rests: 14 points higher, with a 20-point wider trailing margin on the cover screen.
   A slide that really moves the page therefore ended with the title and search field jumping into place.
   On the Duo, Search and Settings stay at their resting position through the open and close slides, and the whole drawn page slides as one layer in a 0.34-second Core Animation.
@@ -649,7 +660,7 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; the shade brings Vivid's surfaces down towards that.
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
   `vividGlass` and Vivid's glass button styles switch to it on the Duo.
-  The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off; the bottom tab bar the inner screen shows in portrait keeps its rim.
+  The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off, as is the rim of the tab bar the inner screen shows in portrait.
   UIKit's glass can't react to a touch, so the X, back and Play buttons shrink and dim a little while they're held.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.

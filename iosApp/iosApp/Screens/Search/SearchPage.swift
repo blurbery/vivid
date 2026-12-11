@@ -18,6 +18,7 @@ struct SearchView: View {
     @FocusState private var fieldFocused: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
+    @Environment(\.duoTabBarLength) private var duoTabBarLength
     @Environment(\.duoControlCorner) private var duoControlCorner
     #endif
 
@@ -293,8 +294,8 @@ struct SearchView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, usesDuoSideTabBar ? 0 : 11)
-                        .frame(height: usesDuoSideTabBar ? PhoneDuo.pageTabSegmentHeight : nil)
+                        .padding(.vertical, PhoneDuo.isDuo ? 0 : 11)
+                        .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
                         // The whole segment takes the tap, not only its title.
@@ -316,6 +317,7 @@ struct SearchView: View {
         )
         .frame(maxWidth: isPad ? 520 : .infinity)
         .onDuo { $0.frame(maxWidth: PhoneDuo.pageTabsMaxWidth(horizontalSizeClass)) }
+        .frame(maxWidth: duoTabBarLength)
         .frame(maxWidth: .infinity)
     }
 

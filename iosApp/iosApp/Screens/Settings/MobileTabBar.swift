@@ -18,10 +18,14 @@ struct MobileGlassNavigationBar: View {
     let onSearch: () -> Void
     let onProfile: () -> Void
     let isVertical: Bool
-    /// The Duo's side strip: a vertical bar only as tall as its tabs, with
+    /// The Duo's side strip: a vertical bar only as tall as what it shows, with
     /// a round highlight on the selected one. Other vertical bars stretch
     /// their tabs to fill the height they're given.
     let isCompact: Bool
+    /// The Duo's side strip minimised: only Search and the selected tab's
+    /// symbol show, and tapping the symbol opens the bar.
+    let isCollapsed: Bool
+    let onExpand: () -> Void
 
     /// The compact bar's tab rows and its round highlight.
     private static let compactRowHeight: CGFloat = 44
@@ -33,7 +37,7 @@ struct MobileGlassNavigationBar: View {
 
     init(items: [Item], selectedID: String?, onSelect: @escaping (String) -> Void,
          onSearch: @escaping () -> Void = {}, onProfile: @escaping () -> Void = {}, isVertical: Bool = false,
-         isCompact: Bool = false) {
+         isCompact: Bool = false, isCollapsed: Bool = false, onExpand: @escaping () -> Void = {}) {
         self.items = items
         self.selectedID = selectedID
         self.onSelect = onSelect
@@ -41,11 +45,33 @@ struct MobileGlassNavigationBar: View {
         self.onProfile = onProfile
         self.isVertical = isVertical
         self.isCompact = isCompact
+        self.isCollapsed = isCollapsed
+        self.onExpand = onExpand
         _swapsUtilities = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.swapMenuUtilities"))
     }
 
+    /// How long the compact bar is when open with this many tabs: its end
+    /// padding, Search, the tabs and the profile, with their dividers and
+    /// 4-point gaps. The Duo's page tabs are capped to the same length.
+    static func compactLength(tabCount: Int) -> CGFloat {
+        let tabs = CGFloat(max(tabCount, 1))
+        let contents = 2 * 44 + 2 * 1 + tabs * compactRowHeight
+        let gaps = 4 * (4 + (tabs - 1))
+        return 2 * 7 + contents + gaps
+    }
+
+    private var compactAxis: AnyLayout {
+        isVertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+    }
+
     var body: some View {
-        if isVertical {
+        if isCompact {
+            compactAxis { compactArrangement(spacing: 4) }
+                .buttonStyle(.plain)
+                .padding(isVertical ? .vertical : .horizontal, 7)
+                .frame(width: isVertical ? 50 : nil, height: isVertical ? nil : 50)
+                .modifier(VerticalBarSurface(isCompact: true))
+        } else if isVertical {
             ViewThatFits(in: .vertical) {
                 verticalArrangement(spacing: 4)
                 verticalArrangement(spacing: 2)
@@ -92,18 +118,56 @@ struct MobileGlassNavigationBar: View {
             divider(width: 24, height: 1)
             VStack(spacing: spacing) {
                 ForEach(items) { item in
-                    if isCompact {
-                        compactItemButton(item)
-                    } else {
-                        itemButton(item, vertical: true)
-                            .frame(maxHeight: .infinity)
-                    }
+                    itemButton(item, vertical: true)
+                        .frame(maxHeight: .infinity)
                 }
             }
-            .frame(maxHeight: isCompact ? nil : .infinity)
+            .frame(maxHeight: .infinity)
             .frame(width: 44)
             divider(width: 24, height: 1)
             trailingUtility
+        }
+    }
+
+    /// The divider between the compact bar's groups, across its axis.
+    private var compactDivider: some View {
+        divider(width: isVertical ? 24 : 1, height: isVertical ? 1 : 24)
+    }
+
+    /// The Duo's compact bar, down the side strip or across the bottom
+    /// trailing corner of the inner screen in portrait, in the usual order:
+    /// Search, the tabs, then the profile. Minimised, only Search and the selected tab show. The
+    /// same views stay on screen as the bar opens, so they slide to their
+    /// places rather than swap. Swapping the utilities puts Search last.
+    @ViewBuilder
+    private func compactArrangement(spacing: CGFloat) -> some View {
+        // Minimised, the selected tab shows. If the selection isn't one of
+        // the tabs, as when a hidden tab is selected, the first tab stands
+        // in without the highlight, so there is always something to tap to
+        // open the bar.
+        let current = items.first { $0.id == selectedID } ?? items.first
+        let shown = isCollapsed ? [current].compactMap { $0 } : items
+        // Search shows minimised too; the profile only when the bar is open.
+        if !swapsUtilities {
+            searchButton
+            compactDivider
+        } else if !isCollapsed {
+            profileButton.transition(.opacity)
+            compactDivider
+        }
+        compactAxis {
+            ForEach(shown) { item in
+                compactItemButton(item)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: isVertical ? 44 : nil, height: isVertical ? nil : 44)
+        if swapsUtilities {
+            compactDivider
+            searchButton
+        } else if !isCollapsed {
+            compactDivider
+            profileButton.transition(.opacity)
         }
     }
 
@@ -135,13 +199,15 @@ struct MobileGlassNavigationBar: View {
         let isSelected = item.id == selectedID
         let icon = isSelected ? (item.selectedIcon ?? item.icon) : item.icon
         let highlight = Self.compactHighlightSize
-        return Button { onSelect(item.id) } label: {
+        // Minimised, the one tab showing opens the bar.
+        return Button { isCollapsed ? onExpand() : onSelect(item.id) } label: {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.7))
                 .frame(width: highlight, height: highlight)
                 .background(isSelected ? Color.white : Color.clear, in: Circle())
-                .frame(maxWidth: .infinity, maxHeight: Self.compactRowHeight)
+                .frame(maxWidth: isVertical ? .infinity : Self.compactRowHeight,
+                       maxHeight: isVertical ? Self.compactRowHeight : .infinity)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(item.title)
