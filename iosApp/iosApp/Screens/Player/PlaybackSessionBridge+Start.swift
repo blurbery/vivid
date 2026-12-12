@@ -125,7 +125,7 @@ extension PlaybackSessionBridge {
         // goes as it is, not as a rung worked out from the chosen file.
         let sendsQualityAsIs = preferredQualityOverride != nil || PlaybackFallbackMode.matching(quality) != nil
         let fileWasChosen = preferredFileId != nil
-            || (prefersLastUsedVersion && version.fileId == detail.userData?.lastFileId)
+            || (prefersLastUsedVersion && version.fileId == detail.userData?.resumeFileId)
         let planningQuality = sendsQualityAsIs
             ? quality
             : requestedQualityPreference(preferredQuality: quality, selectedVersion: version, hasManualSelection: fileWasChosen)
@@ -188,7 +188,8 @@ extension PlaybackSessionBridge {
 
     /// The version the request asks for: the file asked for, else the one
     /// used last time (when the caller wants that), else the best fit for
-    /// the quality preference.
+    /// the quality preference. Only a part-watched title has a file used
+    /// last time.
     private func initialVersion(
         in detail: WatchDetail,
         preferredFileId: Int?,
@@ -196,7 +197,7 @@ extension PlaybackSessionBridge {
         preferredQuality: String?
     ) -> FileVersion {
         let versions = detail.versions
-        let lastFileId = detail.userData?.lastFileId
+        let lastFileId = detail.userData?.resumeFileId
         if let wanted = preferredFileId, let chosen = versions.first(where: { $0.fileId == wanted }) {
             logger.info("Using manually selected version fileId=\(chosen.fileId, privacy: .public)")
             return chosen

@@ -315,12 +315,18 @@ extension PlaybackSessionBridge {
     /// different `effective_media_file_id`; this only picks the version the
     /// request names. In order: the highest-ranked version within the
     /// preferred quality, then the one used last, then the highest-ranked.
+    /// The higher bitrate wins between versions of the same rank.
     static func selectVersion(
         from versions: [FileVersion],
         lastFileId: Int?,
         preferredQuality: String?
     ) -> FileVersion {
-        let byRank = versions.sorted { rank($0, for: preferredQuality) > rank($1, for: preferredQuality) }
+        let ranked = versions.enumerated().map { (index: $0.offset, version: $0.element, rank: rank($0.element, for: preferredQuality)) }
+        let byRank = ranked.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank > rhs.rank }
+            let (left, right) = (lhs.version.bitrate ?? 0, rhs.version.bitrate ?? 0)
+            return left != right ? left > right : lhs.index < rhs.index
+        }.map(\.version)
         if let preferredQuality, let fit = byRank.first(where: { fits($0.resolution, within: preferredQuality) }) {
             return fit
         }

@@ -576,6 +576,37 @@ final class PlayerSettingsTests: XCTestCase {
         )
     }
 
+    func testTheHigherBitrateWinsBetweenVersionsOfTheSameResolution() {
+        let web = Self.version(fileId: 1, resolution: "2160p", bitrateKbps: 18_000)
+        let remux = Self.version(fileId: 2, resolution: "2160p", bitrateKbps: 60_000)
+        let fullHD = Self.version(fileId: 3, resolution: "1080p", bitrateKbps: 80_000)
+        let versions = [web, remux, fullHD]
+
+        for quality in [nil, "original"] {
+            XCTAssertEqual(
+                PlaybackSessionBridge.selectVersion(from: versions, lastFileId: nil, preferredQuality: quality).fileId,
+                remux.fileId
+            )
+        }
+        XCTAssertEqual(
+            DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil)?.fileId,
+            remux.fileId
+        )
+    }
+
+    func testOnlyAPartWatchedTitleKeepsItsLastPlayedFile() throws {
+        func userData(_ json: String) throws -> LeafItemUserData {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try decoder.decode(LeafItemUserData.self, from: Data(json.utf8))
+        }
+        let finished = try userData(#"{"played":true,"position_seconds":0,"last_file_id":7}"#)
+        let partWatched = try userData(#"{"played":false,"position_seconds":640,"last_file_id":7}"#)
+
+        XCTAssertNil(finished.resumeFileId)
+        XCTAssertEqual(partWatched.resumeFileId, 7)
+    }
+
     func testAnUncappedResolutionPicksThatResolutionsBestTier() throws {
         XCTAssertEqual(AppleQualityAxes.join(resolution: "1080p", bitrateKbps: nil), "1080p-high")
         XCTAssertEqual(AppleQualityAxes.join(resolution: "720p", bitrateKbps: nil), "720p-high")

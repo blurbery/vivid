@@ -21,7 +21,7 @@ enum TVDetailPlaybackRules {
         return DetailVersionSelection.displayVersion(
             versions: detail.versions ?? [],
             selectedFileId: filePick,
-            lastFileId: detail.userData?.lastFileId,
+            lastFileId: detail.userData?.resumeFileId,
             preferredQualityId: PlayerSettings.shared.preferredQuality
         )
     }

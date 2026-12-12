@@ -3,8 +3,9 @@ import Foundation
 /// Which of a title's files the detail page shows, and so which one
 /// playback starts with when nothing else is chosen.
 enum DetailVersionSelection {
-    /// The chosen file, else the last one played, else the best fit for the
-    /// Settings quality (the earliest wins a tie).
+    /// The chosen file, else the one a part-watched title was last played
+    /// on (`LeafItemUserData.resumeFileId`), else the best fit for the
+    /// Settings quality. The higher bitrate wins a tie, then the earliest.
     static func displayVersion(versions: [FileVersion], selectedFileId: Int?, lastFileId: Int?, preferredQualityId: String? = nil) -> FileVersion? {
         if let selectedFileId, let chosen = versions.first(where: { $0.fileId == selectedFileId }) {
             return chosen
@@ -17,7 +18,8 @@ enum DetailVersionSelection {
         var bestPoints = Int.min
         for version in versions {
             let points = score(version, preferenceTier: preferenceTier)
-            if points > bestPoints {
+            let winsTie = points == bestPoints && (version.bitrate ?? 0) > (best?.bitrate ?? 0)
+            if points > bestPoints || winsTie {
                 best = version
                 bestPoints = points
             }
