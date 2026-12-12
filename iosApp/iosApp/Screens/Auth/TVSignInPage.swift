@@ -56,8 +56,9 @@ struct TVLoginView: View {
         .onDisappear { codeSignIn.cancel() }
         .task {
             offer = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
-            if !offer.passwordSignIn, !codeSignIn.isActive {
-                // The fields focus was on are gone.
+            let removed: [Target?] = [nil, .username, .password, .reveal, .signIn]
+            if !offer.passwordSignIn, !codeSignIn.isActive, !form.isBusy, removed.contains(focusedTarget) {
+                // The field focus was on is gone.
                 moveFocus(to: .offer)
             }
         }

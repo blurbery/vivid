@@ -26,15 +26,18 @@ See [Silo household profiles](../server-connections.md#silo-household-profiles).
 ### Device Sign-In
 
 Accounts without a password, such as ones that sign in to Silo through OIDC with a passkey, sign in with Silo's device sign-in.
-Vivid calls the choice Device Sign-In, and password sign-in stays beside it.
+Vivid calls the choice Device Sign-In, and password sign-in stays beside it unless the server takes no passwords (below).
 When the server's capability document (`GET /api/v2/auth/device/capability`) reports `available`, the first-run sign-in form shows Use Device Sign-In on iPhone, iPad and Apple TV, and so does the sign-in page of a server being added on iPhone and iPad.
-Add Profile, Sign In and Update Login on a Silo profile offer it too; there the server is checked when the code is requested, and one without device sign-in shows "Device Sign-In isn’t set up on this Silo server."
+Add Profile, Sign In and Update Login on a Silo profile offer it too; there the button shows without asking the server first, and a server without device sign-in shows "Device Sign-In isn’t set up on this Silo server." when the code is requested.
+Those editors still ask the server whether it takes passwords when they open, and again once typing in the address pauses, to decide whether to show the password fields.
 None of them needs the password field filled in.
 
 A server can turn local password sign-in off so that everyone signs in through an OIDC provider.
 Silo's v2 provider list (`GET /api/v2/auth/providers`) then reports `password_login` as false, and Vivid hides the username and password fields wherever Device Sign-In is offered, so Device Sign-In is the only choice.
 On the first-run sign-in form and the sign-in page of a server being added, the page says the server doesn't use passwords and Use Device Sign-In becomes the main button; its code screen offers Cancel instead of Use a password instead.
 In Add Profile, Sign In and Update Login on iPhone, iPad and Apple TV, the username and password fields and their sign-in button are left out, and a typed address is checked once typing pauses.
+While the same host is edited the last answer stays, so the fields don't flash back; a different server shows them until it answers.
+On Apple TV, focus moves to Device Sign-In only when it was on a field that went away.
 Vivid asks both questions together and hides the fields only when the capability document also reports `available`.
 A server with an LDAP provider still reports `password_login` as true, because LDAP takes a username and password.
 An older server that doesn't report `password_login`, a failed check, and a server without device sign-in all keep the password form.
@@ -150,7 +153,7 @@ A bitmap track picked while the stored file plays is therefore dropped when play
 This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
 Server appearance settings, live subtitle translation and skip markers do not supply the player’s subtitle or chapter inventory.
 Phone-assisted Apple TV setup and its Bonjour discovery are removed.
-Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it.
+Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it, or only Device Sign-In when the server takes no passwords.
 Manual account login and the TV remote-playback receiver remain distinct active paths.
 
 On iPhone and iPad, AirPlay to a video receiver is offered only on native v2 Silo servers, and starts a separate v2 playback attempt for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).

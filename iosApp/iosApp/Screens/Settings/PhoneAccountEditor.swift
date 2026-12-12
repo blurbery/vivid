@@ -22,6 +22,8 @@ extension PhoneSavedProfilesScreen {
         @State private var isPrepared = false
         /// False when the server takes no passwords and has Device Sign-In.
         @State private var passwordSignIn = true
+        /// The host `passwordSignIn` answers for.
+        @State private var checkedHost: String?
         @Environment(AppRouter.self) private var router
         @Environment(\.dismiss) private var dismiss
 
@@ -43,6 +45,12 @@ extension PhoneSavedProfilesScreen {
 
         /// The address a sign-in goes to.
         private var serverURL: String { registeredAddress ?? address }
+
+        /// A saved profile's provider comes from its server, so the check
+        /// never runs with the default before `prepare()` sets `provider`.
+        private var checkedProvider: MediaServerProvider {
+            account.map { MediaServerProvider.forServerID($0.serverID) } ?? provider
+        }
 
         /// The address the server is asked at: this device's route for a
         /// saved profile's server, as a code sign-in is.
@@ -81,21 +89,28 @@ extension PhoneSavedProfilesScreen {
                     await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
                 }
             }
-            .task(id: "\(provider.rawValue)|\(requestURL)") {
-                // The last answer stays while the next is fetched, so the
-                // fields don't flash back with every character typed.
-                guard provider == .silo, !requestURL.isEmpty else {
+            .task(id: "\(checkedProvider.rawValue)|\(requestURL)") {
+                guard checkedProvider == .silo, !requestURL.isEmpty else {
                     passwordSignIn = true
+                    checkedHost = nil
                     return
+                }
+                // The last answer stays while the same host is edited, so the
+                // fields don't flash back; another server starts with them shown.
+                let host = SignInForm.hostLabel(for: requestURL)
+                if host != checkedHost {
+                    passwordSignIn = true
+                    checkedHost = nil
                 }
                 if isNew {
                     // Waits for typing to pause before asking a typed address.
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                 }
-                let offer = await SignInForm.offer(for: provider, serverURL: requestURL)
+                let offer = await SignInForm.offer(for: checkedProvider, serverURL: requestURL)
                 guard !Task.isCancelled else { return }
                 passwordSignIn = offer.passwordSignIn
+                checkedHost = host
             }
             .onDisappear {
                 codeSignIn.cancel()

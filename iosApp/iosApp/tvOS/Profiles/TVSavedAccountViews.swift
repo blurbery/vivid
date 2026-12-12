@@ -162,7 +162,9 @@ struct TVSavedAccountEditor: View {
     @State private var codeSignIn = CodeSignIn()
     /// False when the server takes no passwords and has Device Sign-In.
     @State private var passwordSignIn = true
-    @FocusState private var codeSignInFocused: Bool
+    /// The host `passwordSignIn` answers for.
+    @State private var checkedHost: String?
+    @FocusState private var focusedRow: SignInRow?
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     private var account: TVSavedAccount? { store.accounts.first { $0.id == accountID } }
@@ -172,6 +174,11 @@ struct TVSavedAccountEditor: View {
         account.flatMap { registry.route(forServerID: $0.serverID) }
             ?? account.flatMap { registry.entry(with: $0.serverID)?.url }
             ?? registry.normalizedUserAddress(serverURL)
+    }
+    /// The sign-in rows focus is tracked on, to move it to Device Sign-In
+    /// only when the row it was on goes away.
+    private enum SignInRow: Hashable {
+        case username, password, submit, codeSignIn
     }
     private var selectedProvider: MediaServerProvider {
         account.map { MediaServerProvider.forServerID($0.serverID) }
@@ -264,9 +271,11 @@ struct TVSavedAccountEditor: View {
                         if passwordSignIn {
                             TVSettingsFieldRow(title: "Username", detail: "Your username on this server.") {
                                 TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .focused($focusedRow, equals: .username)
                             }
                             TVSettingsFieldRow(title: "Password", detail: "Enter the current password to update your saved login.") {
                                 SecureField("Password", text: $password).textContentType(.password)
+                                    .focused($focusedRow, equals: .password)
                             }
                             Button {
                                 Task {
@@ -280,6 +289,7 @@ struct TVSavedAccountEditor: View {
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                             .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
+                            .focused($focusedRow, equals: .submit)
                         }
                         if let service = CodeSignIn.Service(selectedProvider) {
                             // One row for starting and replacing a code, so focus stays put.
@@ -289,7 +299,7 @@ struct TVSavedAccountEditor: View {
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                             .disabled((accountID == nil && !store.canAddAccount) || serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .focused($codeSignInFocused)
+                            .focused($focusedRow, equals: .codeSignIn)
                         }
                     }
                     if account == nil {
@@ -418,10 +428,17 @@ struct TVSavedAccountEditor: View {
         }
         .onChange(of: serverURL) { if codeSignIn.canCancel { codeSignIn.cancel() } }
         .task(id: "\(selectedProvider.rawValue)|\(requestAddress)") {
-            // The last answer stays while the next is fetched.
             guard selectedProvider == .silo, !requestAddress.isEmpty else {
                 passwordSignIn = true
+                checkedHost = nil
                 return
+            }
+            // The last answer stays while the same host is edited, so the
+            // fields don't flash back; another server starts with them shown.
+            let host = SignInForm.hostLabel(for: requestAddress)
+            if host != checkedHost {
+                passwordSignIn = true
+                checkedHost = nil
             }
             if account == nil {
                 // Waits for typing to pause before asking a typed address.
@@ -430,10 +447,13 @@ struct TVSavedAccountEditor: View {
             }
             let offer = await SignInForm.offer(for: selectedProvider, serverURL: requestAddress)
             guard !Task.isCancelled else { return }
+            let focusLeaves = passwordSignIn && !offer.passwordSignIn
+                && [.username, .password, .submit].contains(focusedRow)
             passwordSignIn = offer.passwordSignIn
-            if !offer.passwordSignIn {
-                // The rows focus may have been on are gone.
-                codeSignInFocused = true
+            checkedHost = host
+            if focusLeaves {
+                // The row focus was on is gone.
+                focusedRow = .codeSignIn
             }
         }
         .onExitCommand {
