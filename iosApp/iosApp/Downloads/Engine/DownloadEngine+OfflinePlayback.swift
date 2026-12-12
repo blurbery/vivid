@@ -88,7 +88,7 @@ enum OfflinePlaybackBuilder {
             codecVideo: manifest.codecVideo, codecAudio: manifest.codecAudio, hdr: manifest.hdr,
             container: manifest.container, fileSize: manifest.fileSize, duration: manifest.durationSeconds,
             bitrate: bitrateKbps(manifest), videoTracks: nil, audioTracks: audioTracks, subtitleTracks: nil,
-            chapters: nil, intro: manifest.intro, credits: manifest.credits
+            chapters: nil, intro: manifest.intro, credits: manifest.credits, recap: manifest.recap
         )
         let detail = WatchDetail(offlineLeafContentId: leafId, manifest: manifest, version: version)
 

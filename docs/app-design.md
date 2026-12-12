@@ -326,7 +326,11 @@ The wobble honours Reduce Motion.
 
 ### Mobile player
 
-Quality, Audio, Subtitles, Song and Chapters each have a separate round glass button above the playback bar and open scrollable anchored popovers.
+Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.
+More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then Stats; a row opens its choices in the same popover with a back button, and the choices are ticked rows like Quality's.
+Subtitle Delay is a native stepper at the top of the Subtitles popover while a subtitle is on.
+The half-folded iPhone Duo deck shows More as a sixth tile.
+See [iPhone and iPad controls](playback/README.md#iphone-and-ipad-controls) for what each does.
 An open popover pins the controls, and the mobile presentation host stays mounted during buffering and quality reloads.
 Quality changes use the existing position-preserving reload path.
 Chapters and subtitles come from the media, except on Silo HLS streams and remuxes, where the file's embedded text subtitles come from Silo's files for them; chapter ticks are absent from the timeline.

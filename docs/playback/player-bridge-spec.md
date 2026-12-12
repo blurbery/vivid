@@ -1326,7 +1326,8 @@ Only the role decides, never which screen a scene is on.
 
 ### 9.2 The external-display coordinator (iOS only)
 
-A final `@preconcurrency @MainActor` class with a single process-wide instance, used on main by convention, with no locks, no notifications observed or posted, and no timers.
+A final `@preconcurrency @MainActor` class with a single process-wide instance, used on main by convention, with no locks, no notifications posted, and no timers.
+It observes two scene notifications, as section 17.12 specifies; this section describes attach, detach and adoption, and section 17.12 wins where they differ.
 The one exception is the core's `deinit`, which can reach `detach` on whichever thread releases the core last (section 4.2).
 The shared instance (`nonisolated static let shared`), its private initialiser and the role test are `nonisolated`, so the nonisolated core can reach the instance and any isolation can call the role test (section 4.2).
 
@@ -1339,11 +1340,10 @@ State: a weak reference to the active core (one at a time), and strong reference
 | Adopt a scene | Record it as the adopted scene (a previously adopted scene is simply forgotten). End state: the adopted scene has exactly one external window, created with `UIWindow(windowScene:)`, shown (`isHidden` false), never made key, at the default window level and black, whose root view controller is a plain `UIViewController` with a black view sized to the scene's `coordinateSpace.bounds` at adoption. A window the coordinator already had for this same scene is reused unchanged; a window it had for another scene is hidden and released. Then run the active core's placement refresh. |
 | External root view | The root view controller's view while a scene is adopted, otherwise nil. Only the core reads it. |
 
-Nothing ever releases an adopted scene (section 14.2).
+An adopted scene is released when it disconnects (section 17.12).
 
 Wiring status in Vivid today: `iosApp/iosApp/Info.plist` has no `UIApplicationSceneManifest`, the XcodeGen specs add no scene keys, the app uses the SwiftUI `App` life cycle with a single `WindowGroup`, and the only app delegate (`VividAppDelegate`) does not implement `application(_:configurationForConnecting:options:)`.
-So adoption can happen only through the search at attach time, once per load.
-A display connected in the middle of playback is not picked up until the next load.
+So adoption happens through the search at attach time, once per load, or when an external-display scene connects while a core is attached (section 17.12).
 Whether iOS ever hands this app an external-display-role scene at all is unverified (section 16.3 records how to check).
 If it never does, external screens simply mirror the device and the only live part of this section is the role test.
 
@@ -1965,7 +1965,7 @@ Nothing else calls the setters.
 | The debug trace function, its "is this a verbose level" helper and every trace message | The trace gate is a constant that is off in every build, so nothing is ever printed. | No debug output at all (section 10.2). |
 | A synchronous destroy variant and its "already on the event queue" detection | Production always destroys asynchronously. | Destruction is always enqueued (section 6.17). |
 | The tvOS 17 availability fallback that cleared display criteria as unavailable | The tvOS deployment target is 26.0. | Nothing. |
-| The external-display scene delegate class, the scene disconnect and geometry-update handling that only it reaches, and the window value returned from adoption | `iosApp/iosApp/Info.plist` has no `UIApplicationSceneManifest`, no app delegate implements `application(_:configurationForConnecting:options:)`, and nothing names the class. | Nothing. Consequence: an adopted scene is never released (section 14.2). |
+| The external-display scene delegate class, the scene disconnect and geometry-update handling that only it reaches, and the window value returned from adoption | `iosApp/iosApp/Info.plist` has no `UIApplicationSceneManifest`, no app delegate implements `application(_:configurationForConnecting:options:)`, and nothing names the class. | Nothing. Consequence: an adopted scene was never released (section 14.2), until section 17.12 added disconnect handling to the coordinator. |
 | Two unused scene helpers on the external-display type | No caller. | Nothing. |
 | macOS-only code | The files compile only for iOS and tvOS. | Nothing. |
 | Handling of a reply whose kind differs from its registered request | Request numbers are unique per core, so it cannot occur. | Nothing. |
@@ -1990,13 +1990,17 @@ It happens only because all four of these hold, so keep all four:
 3. The restart snapshot releases the hold unconditionally, even when every read failed.
 4. `dispose` does not forget the remembered window, and the platform write falls back to it when the container has gone.
 
-### 14.2 An adopted external scene is never released
+### 14.2 An adopted external scene was never released (superseded)
 
-Nothing handles an external scene disconnecting (section 13).
-If the coordinator ever adopts a scene, it keeps the scene, its window and its root view controller for the rest of the process, the external root view stays non-nil, and later attaches skip discovery.
-After the display is unplugged, a visible core keeps moving its container into a window on a dead scene and covers the main window with the black cover view, so the viewer sees black on the device and nothing elsewhere.
-The external window also stays up (black) after the player closes while the scene is adopted.
-Do not restore disconnect handling as part of this rewrite.
+This quirk no longer applies: section 17.12 releases the scene when it disconnects, as new Vivid behaviour.
+It is kept as the record of what the rewrite reproduced.
+
+Nothing handled an external scene disconnecting (section 13).
+Once the coordinator adopted a scene, it kept the scene, its window and its root view controller for the rest of the process, the external root view stayed non-nil, and later attaches skipped discovery.
+After the display was unplugged, a visible core kept moving its container into a window on a dead scene and covered the main window with the black cover view, so the viewer saw black on the device and nothing elsewhere.
+The rewrite itself did not restore disconnect handling.
+
+One part still holds: the external window stays up (black) after the player closes while its scene is connected, because detach never touches it.
 
 ### 14.3 `vid=auto` on every return
 
@@ -2026,7 +2030,7 @@ The Dolby Vision fallback (when no hint can be built) uses the unfiltered base r
 - `display-criteria-prepared` is delivered while the source-transition exclusion is held.
   A delegate that synchronously re-entered display code would deadlock; the adapter's delegate hops through a `Task`, so it is safe today.
 - On iOS the container is hidden when `initialize` returns and revealed by `setVisible(true)`; on tvOS it is never hidden.
-- External screens are discovered only when a core attaches (once per load); a display connected mid-playback is used from the next load.
+- External screens are discovered when a core attaches (once per load) or when one connects while a core is attached (section 17.12); one connected with no core attached keeps mirroring until the next attach.
 - If two cores are alive and visible at once, both can place their containers in the shared external root view.
 - If the window passed to `initialize` has no scene, the iOS lifecycle observers receive every scene's notifications.
 - While backgrounded, changes to non-critical properties (for example `track-list`) are dropped, not replayed on return.
@@ -2267,7 +2271,8 @@ iPhone and iPad:
 - [ ] AirPlay audio route change during playback to an audio-only receiver (HomePod or an AirPlay speaker): audio moves, video stays on the device.
 - [ ] AirPlay to a video receiver (Apple TV or a TV with AirPlay) during playback: the engine pauses and its picture hides while the receiver plays the title; the device's controls drive the receiver; disconnecting reloads the engine (a fresh load) at the receiver's position with picture and subtitles; a receiver that can't start the stream falls back to the device (section 9.7).
 - [ ] External display with an HDMI adapter, and with AirPlay Screen Mirroring: record whether video moves to the external screen (with a black device screen) or mirrors, and the latest-playback report's `externalScreen` value.
-  Unplug during playback and record what the bridge shows (section 14.2).
+  Unplug during playback and record what the bridge shows: the video should return to the device (section 17.12).
+  Plug the display in during playback and record whether the video moves to it without a new load.
 - [ ] Simulator: software decoding works.
 
 ## 17. Amendments after implementation
@@ -2359,3 +2364,23 @@ Those tracks never use the compressed sink, so the option does not apply to them
 While Volume Boost or Enhanced Dialogue is on, the adapter writes `audio-spdif` empty in both directions, so a crossing changes neither the option nor the output, on any track, and the adapter queues no seek.
 
 Nothing changes for the bridge: it sets no audio option, and the adapter's speed and `audio-spdif` writes (section 6.19) are as before.
+
+### 17.12 External display connect and disconnect
+
+New Vivid behaviour, specified here as section 13 asks; it replaces the quirk in section 14.2 and the "no notifications observed" and "nothing ever releases an adopted scene" statements in section 9.2.
+It was written from this specification and UIKit's documentation only.
+
+The coordinator observes `UIScene.willConnectNotification` and `UIScene.didDisconnectNotification` for every scene (object nil), on the main queue, registering once on the first attach and never unregistering.
+A notification whose object is not a `UIWindowScene` is ignored.
+
+| Event | Behaviour |
+| --- | --- |
+| A scene will connect | If its session role passes the role test (section 9.1), no scene is adopted and a core is attached, adopt it as section 9.2 describes and run the active core's placement refresh. Otherwise do nothing: with no core attached the screen keeps mirroring the device, and the next attach finds the scene. |
+| The adopted scene did disconnect | Hide the external window and release it and its root view controller, and forget the scene, so the external root view is nil. If a core is attached and another external-display scene is still connected, adopt that one. Then run the active core's placement refresh (section 9.3): with no replacement it returns a visible container to the host view and removes the cover view, and with one it places the container on the replacement's external root view and keeps the cover view. |
+| Any other scene did disconnect | Nothing. |
+
+The decision of which scene is adopted is a small value type nested in the coordinator (`VividExternalDisplay.SceneTracker`), generic over the scene so tests can drive it without UIKit scenes; the coordinator owns the window and the notifications.
+Detach is unchanged: it never touches the adopted scene or window, so the external window still stays up, black, after the player closes while its scene is connected.
+
+Tests: `ExternalDisplaySceneTrackerTests` covers attach, connect and disconnect for the tracker.
+The notification wiring and the window itself need a device with an external display, and section 9.2's caveat still applies: whether iOS hands this app an external-display scene at all is unverified.

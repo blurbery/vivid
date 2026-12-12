@@ -23,6 +23,7 @@ On Apple TV, the bar uses a slim timeline, with a subtitle shortcut beside a rou
 The sliders control opens a compact panel with Home-style tabs for Info, Stats, Video, Audio, Song and Chapters when applicable.
 Song identifies the music playing with Shazam and can save it to the viewer's Shazam library; see [Song identification](architecture.md#song-identification).
 Chapters scroll vertically with remote focus.
+The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the saved speed when it is another value) and Aspect, then Subtitle delay, Auto-play next and Sleep timer; see [Sleep timer](#sleep-timer).
 The subtitle shortcut opens a glass selection menu, with embedded tracks, Off and a native OpenSubtitles submenu; subtitle options include the opened media’s tracks and, when connected in Plugins, manual OpenSubtitles search and temporary SRT downloads.
 Embedded bitmap subtitles such as PGS end the previous display set when its replacement begins, preventing successive dialogue images from stacking.
 The time row includes remaining media time; the remote retains play/pause and seeking.
@@ -71,7 +72,7 @@ Holding a control suspends dismissal and releasing it restarts the five seconds.
 A tap on the dimmed background hides the controls, except within 1.5 seconds of them appearing: then it restarts the five seconds, so a finger that just misses a centre button, or a quick second tap, doesn't hide them before play or pause can be reached.
 Back 10 seconds, play or pause and forward 10 seconds each take taps across an 80-point square around their 44-point circle, so the three targets meet and a tap between or just beside the circles still presses the nearest one instead of hiding the controls.
 Paused playback keeps controls visible until the viewer dismisses them.
-Five separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song and Chapters popovers.
+Six separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song, Chapters and More popovers.
 Song starts listening as it opens and shows the song Shazam finds, with Save to Shazam and Apple Music; see [Song identification](architecture.md#song-identification).
 Quality shows the selected mode and compact one-line descriptions; choosing another mode uses the existing quality-change path and preserves position.
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
@@ -79,6 +80,13 @@ Chapters show names and start times; selection seeks and closes the popover, wit
 Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 Translation is not offered.
+While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
+The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
+More opens a short list: Speed, Sleep Timer and Stats.
+Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed.
+Sleep Timer is described under [Sleep timer](#sleep-timer).
+Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
+Choosing a speed or a sleep timer closes the popover.
 Rotate, Lock, PiP and AirPlay remain separate round buttons.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
@@ -96,7 +104,7 @@ System-volume changes require a physical device; Simulator cannot verify them.
 The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
 
 On the iPhone Duo, folding the inner screen like a laptop while it's in portrait moves the video, with its subtitles, above the crease without reloading playback, and puts a control deck below it that stays up.
-The deck is built from rounded squares: a full-height close tile; an info card with the poster (an episode shows its series poster), the show and episode line, the title and as much of the synopsis as fits in whole sentences; PiP over AirPlay, dimmed while unavailable; large back 10, play/pause and forward 10 tiles; the timeline; and Quality, Audio, Subtitles, Song and Chapters as five equal tiles.
+The deck is built from rounded squares: a full-height close tile; an info card with the poster (an episode shows its series poster), the show and episode line, the title and as much of the synopsis as fits in whole sentences; PiP over AirPlay, dimmed while unavailable; large back 10, play/pause and forward 10 tiles; the timeline; and Quality, Audio, Subtitles, Song, Chapters and More as six equal tiles.
 Taps and gestures on the video, the loading dots and the skip buttons stay above the crease.
 The player holds portrait while half folded, and the rotate and lock buttons hide.
 The deck was checked in the iPhone Duo simulator; see [iPhone Duo](../app-design.md#iphone-duo).
@@ -111,6 +119,17 @@ Play Now is a glass capsule matching the Apple TV detail pages' Play pill, with 
 Tapping the preview returns to the episode full screen, replaying the last ten seconds if it had ended, or closes the player when there is no playback left to return to.
 Preview sizing reserves room for the actions.
 On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it grows with the screen; [Playback architecture](architecture.md#mobile-presentation) has the sizes.
+
+## Sleep timer
+
+The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode streams.
+A timed choice pauses playback when it runs out, stops a Next Up countdown that was about to start the next episode, and keeps a next episode that was still loading paused until Play is pressed; it keeps counting across episodes and while paused.
+End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
+It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
+Auto-play next itself is left as the viewer set it.
+While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+The timer lasts until the player closes and is never saved.
+End of Episode isn't offered for a movie, which stops at its end anyway, or for a download, which plays without Next Up.
 
 ## Quality controls
 
@@ -276,7 +295,7 @@ Neither receives media-server credentials or API keys.
 Each provider has a bounded one-hour cache.
 Errors preserve markers already available, and requests are cancelled or ignored when the item, file or session changes.
 Movies can use selected-file markers, but public lookups are episode-only.
-Offline playback does not load skip markers.
+A download plays with the intro, credits and recap markers saved in its manifest when it was downloaded, with the same prompts and automatic skips, and makes no public lookup even when the device is online.
 See [marker timing](architecture.md#introdb-marker-timing) for duration handling and exact precedence.
 
 Run `bash scripts/ci/check-introdb-client.sh` for the focused request and range checks.

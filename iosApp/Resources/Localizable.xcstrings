@@ -4341,7 +4341,7 @@
       }
     },
     "%lld min" : {
-      "comment" : "Runtime in minutes",
+      "comment" : "Runtime in minutes\nSleep timer length in minutes, for example 30 min",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -26527,6 +26527,42 @@
         }
       }
     },
+    "End of Episode" : {
+      "comment" : "Sleep timer choice: stop when this episode ends",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ende der Folge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fin del episodio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fin de l’épisode"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードの終わり"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本集结束时"
+          }
+        }
+      }
+    },
     "End of playback" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30339,6 +30375,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往剧集页面"
+          }
+        }
+      }
+    },
+    "Goes back to More" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zu „Mehr“"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a Más"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revient à Plus"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「その他」に戻ります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回“更多”"
           }
         }
       }
@@ -60030,7 +60101,7 @@
       }
     },
     "Sleep Timer" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -60065,7 +60136,7 @@
       }
     },
     "Sleep timer" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -61557,7 +61628,7 @@
       }
     },
     "Stats appear once playback starts." : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {

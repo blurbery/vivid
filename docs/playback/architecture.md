@@ -153,7 +153,8 @@ It does not attach the native refresh control, whose active inset can clip the p
 It follows the pull distance back to zero without changing the refresh action or scaling the title and controls.
 
 Mobile controls remain Vivid-owned.
-Quality, Audio, Subtitles, Song and Chapters use scrollable anchored popovers.
+Quality, Audio, Subtitles, Song, Chapters and More use scrollable anchored popovers.
+More holds Speed, Sleep Timer and Stats, and the Subtitles popover holds Subtitle Delay while a subtitle is on; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
 An open popover pins the controls; their presentation host remains mounted during buffering and quality reloads so taps, scrolling and sheets retain a live owner.
 Rotate, Lock, PiP and AirPlay each keep a round glass button.
 The transport buttons sit at the centre of the player.
@@ -465,6 +466,7 @@ A v4 response is used only when it carries a TVDB ID and echoes the requested se
 A missing IMDb ID skips only IntroDB, leaving TheIntroDB available for TMDB-only series.
 Jellyfin and Emby `ProviderIds` are read one ID at a time, so a null or non-text value for one provider doesn't drop the series' IMDb and TMDB IDs.
 Lookups run for every such episode while the toggle is on, not only when the server's markers are incomplete; movies, downloads played offline and episodes without that metadata get none.
+A download still publishes the intro, credits and recap markers saved in its manifest, exactly as a streamed file publishes the server's markers before any lookup.
 IntroDB results must match the requested series IMDb ID, season and episode; TheIntroDB results must match the requested season and episode.
 The request remains fenced to the active playback session, content and file.
 Prompts need valid markers and a playhead inside the marker range, whichever source supplied them, so they also work from the server's markers while the toggle is off.

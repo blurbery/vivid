@@ -8,8 +8,8 @@ import SwiftUI
 ///   rotation buttons, which `PlayerView` overlays separately.
 /// - Centre: skip back 10 seconds, play or pause, skip forward 10 seconds.
 /// - Sides: brightness on the left, system volume on the right.
-/// - Bottom: the round Quality, Audio, Subtitles, Song and Chapters buttons,
-///   the scrubber and the time row.
+/// - Bottom: the round Quality, Audio, Subtitles, Song, Chapters and More
+///   buttons, the scrubber and the time row.
 ///
 /// Half folded on the iPhone Duo, the same controls become a deck that fills
 /// the lower half and stays up (`MobilePlayerControls+Deck.swift`). The
@@ -41,7 +41,7 @@ struct MobilePlayerControls: View {
     @State private var brightness = MobilePlayerBrightness()
     @State private var systemVolume = MobilePlayerSystemVolume()
 
-    enum PlayerPopover { case quality, audio, subtitles, song, chapters }
+    enum PlayerPopover { case quality, audio, subtitles, song, chapters, more }
 
     var body: some View {
         ZStack {
@@ -398,9 +398,14 @@ struct MobilePlayerControls: View {
         HStack(spacing: 5) {
             Image(systemName: "moon.zzz.fill")
                 .font(.system(size: 10, weight: .semibold))
-            Text(PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
+            // End of Episode has no clock to show.
+            Text(viewModel.sleepTimer.stopsAtEndOfItem
+                ? SleepTimerText.label(.endOfEpisode)
+                : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
                 .font(.system(size: 11, weight: .bold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .foregroundStyle(.white.opacity(0.85))
         .padding(.horizontal, 9)

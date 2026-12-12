@@ -592,7 +592,7 @@ A failed repeat search keeps the previous results only for the same query, langu
 Downloaded tracks and their selection are retained across successful replacement loads for the same item, including quality changes.
 Moving to another item or ending playback removes the temporary files.
 The chosen file is also kept for that title and file version on this device, for the 40 most recent titles, so stopping and resuming restores it.
-While an OpenSubtitles file is the main subtitle, Subtitle Delay (in the iPhone and iPad player settings, and the Apple TV subtitle and sync panels) sets that file's own offset, up to 10 seconds either way, and the offset is kept with the remembered file; other subtitles keep the normal delay, and a different file starts at zero.
+While an OpenSubtitles file is the main subtitle, Subtitle Delay (at the top of the iPhone and iPad Subtitles popover, and in the Apple TV subtitle and sync panels) sets that file's own offset, up to 10 seconds either way, and the offset is kept with the remembered file; other subtitles keep the normal delay, and a different file starts at zero.
 Apple TV offers 100 ms steps within 2 seconds and 500 ms steps beyond.
 Apple TV keeps these in Caches, so tvOS may clear them to free space, in which case the title falls back to its normal subtitle choice.
 Choosing another subtitle, Off or Auto forgets it, and disconnecting removes them all.

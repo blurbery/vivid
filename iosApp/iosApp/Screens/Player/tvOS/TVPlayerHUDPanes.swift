@@ -199,6 +199,7 @@ extension TVPlayerInfoHUD {
             case speed
             case aspect
             case subtitleDelay
+            case sleepTimer
         }
 
         var body: some View {
@@ -223,6 +224,7 @@ extension TVPlayerInfoHUD {
                             HUDToggleRow(label: "Auto-play next", isOn: viewModel.settings.autoPlayNextEpisode) {
                                 viewModel.settings.setAutoPlayNextEpisode($0)
                             }
+                            sleepTimerRow
                         }
                     }
                     .focusSection()
@@ -255,12 +257,14 @@ extension TVPlayerInfoHUD {
         }
 
         private var speedRow: some View {
-            HUDSettingRow(label: "Speed", value: Self.formattedSpeed(viewModel.settings.playbackSpeed)) {
+            HUDSettingRow(label: "Speed", value: PlaybackSpeedOptions.label(viewModel.settings.playbackSpeed)) {
                 picker.present(
                     HUDPickerPresentation(
                         title: "Playback Speed",
-                        options: Self.speedOptions,
-                        selection: Self.speedID(viewModel.settings.playbackSpeed),
+                        options: PlaybackSpeedOptions.speeds(including: viewModel.settings.playbackSpeed).map {
+                            .init(id: PlaybackSpeedOptions.id($0), label: PlaybackSpeedOptions.label($0))
+                        },
+                        selection: PlaybackSpeedOptions.id(viewModel.settings.playbackSpeed),
                         onSelect: { value in
                             if let speed = Double(value) {
                                 viewModel.setPlaybackSpeed(speed)
@@ -314,6 +318,30 @@ extension TVPlayerInfoHUD {
             .focused($focusedField, equals: .subtitleDelay)
         }
 
+        /// The row shows the choice, not the time left: the chip over the
+        /// transport counts down, and a ticking value here would redraw the
+        /// pane every second.
+        private var sleepTimerRow: some View {
+            HUDSettingRow(label: "Sleep timer", value: SleepTimerText.label(viewModel.sleepTimer.choice)) {
+                picker.present(
+                    HUDPickerPresentation(
+                        title: "Sleep Timer",
+                        options: viewModel.sleepTimerChoices.map {
+                            .init(id: SleepTimerText.id($0), label: SleepTimerText.label($0))
+                        },
+                        selection: SleepTimerText.id(viewModel.sleepTimer.choice),
+                        onSelect: { value in
+                            if let choice = SleepTimerText.choice(id: value) {
+                                viewModel.setSleepTimer(choice)
+                            }
+                        }
+                    ),
+                    returningTo: .sleepTimer
+                )
+            }
+            .focused($focusedField, equals: .sleepTimer)
+        }
+
         private var qualityValue: String {
             if viewModel.isQualitySwitching {
                 return String(localized: "Switching...", comment: "Quality row value while the quality changes")
@@ -330,19 +358,6 @@ extension TVPlayerInfoHUD {
                 focusedField = field
             }
         }
-
-        private static func speedID(_ value: Double) -> String {
-            String(format: "%.2f", value)
-        }
-
-        private static func formattedSpeed(_ value: Double) -> String {
-            if value == 1.0 { return String(localized: "1.0×", comment: "Normal playback speed") }
-            let number = value.formatted(.number.precision(.fractionLength(2)))
-            return String(localized: "\(number)×", comment: "Playback speed multiplier, for example 1.5×")
-        }
-
-        private static let speedOptions: [HUDDropdownOption] = [0.75, 1.0, 1.25, 1.5, 2.0]
-            .map { HUDDropdownOption(id: VideoPane.speedID($0), label: VideoPane.formattedSpeed($0)) }
 
         private static let aspectOptions: [HUDDropdownOption] =
             VideoGravity.allCases.map { .init(id: $0.rawValue, label: $0.label) }
