@@ -651,10 +651,10 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   That case hasn't been tested.
 - **Player controls:** on the cover screen the video fills the whole screen, but the safe area leaves out the side strip, so controls laid out in it stood to one side of the picture.
   The player hides the status icons, which leaves only the camera at one end of the strip to avoid.
-  So on the Duo the controls layer, the skip buttons and the loading dots run under the strip, in portrait and landscape, and the play and skip buttons, the brightness and volume capsules and the loading dots are centred on the whole screen.
-  The selectors, timeline, times and skip buttons reach both edges too, except with the strip on the right in landscape.
+  So on the Duo the controls layer, the Skip Intro and Skip Credits buttons and the loading dots run under the strip, in portrait and landscape, and the play and 10-second skip buttons, the brightness and volume capsules and the loading dots are centred on the whole screen.
+  The selectors, timeline, times and the Skip Intro and Skip Credits buttons reach both edges too, except with the strip on the right in landscape.
   The top row (close, the title, PiP and AirPlay) always stays beside the strip, in line with Lock, the close button shown while loading and player notices, which are separate layers that keep to the safe area.
-  The camera is at the top of the strip in portrait and when the strip is on the left in landscape; with the strip on the right in landscape it's at the bottom, and there the bottom rows (the selectors, timeline, times and skip buttons) stay beside the strip as well.
+  The camera is at the top of the strip in portrait and when the strip is on the left in landscape; with the strip on the right in landscape it's at the bottom, and there the bottom rows (the selectors, timeline, times and the Skip Intro and Skip Credits buttons) stay beside the strip as well.
   The inner screen has no strip under the player and is unchanged, as are other devices.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
   The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.
