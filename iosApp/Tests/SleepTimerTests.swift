@@ -260,6 +260,20 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertTrue(model.consumeSleepTimerHoldForLoad())
     }
 
+    func testPlayPressedAfterTheTimerRanOutStillPlaysTheLoadingEpisode() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.updateNextUpPresentation(for: 3_590)
+        model.playNextEpisodeNow()
+        model.sleepTimerFired()
+        XCTAssertTrue(model.sleepTimerHoldsPendingLoad)
+
+        // The lock screen's Play, or the play button, before the load starts.
+        model.vividPlaybackController.play()
+
+        XCTAssertTrue(model.consumeSleepTimerHoldForLoad())
+        XCTAssertFalse(model.sleepTimerHoldsPendingLoad)
+    }
+
     func testAHoldDoesNotOutliveTheLoadItWasFor() throws {
         let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
         // With nothing loading, a timer that runs out only pauses.

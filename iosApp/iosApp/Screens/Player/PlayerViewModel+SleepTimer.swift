@@ -36,9 +36,12 @@ extension PlayerViewModel {
     /// would otherwise start the next episode over the paused player.
     /// Whether the fresh load about to start should play. Reads the sleep
     /// timer's hold once, so the paused load plays as soon as the viewer asks.
+    /// A Play pressed after the timer ran out, while the load was still
+    /// being prepared, wins: the timer's pause left the controller paused,
+    /// so a controller that wants to play again has been asked to since.
     func consumeSleepTimerHoldForLoad() -> Bool {
         defer { sleepTimerHoldsPendingLoad = false }
-        return !sleepTimerHoldsPendingLoad
+        return !sleepTimerHoldsPendingLoad || vividPlaybackController.shouldPlayWhenReady
     }
 
     func sleepTimerFired() {
