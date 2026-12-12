@@ -83,7 +83,7 @@ Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has 
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
 Loading uses four staggered white dots.
-On the iPhone Duo's cover screen the controls, the skip buttons and the loading dots run under the side status strip and are centred on the whole screen; see [iPhone Duo](../app-design.md#iphone-duo).
+On the iPhone Duo's cover screen the controls, the skip buttons and the loading dots run under the side status strip and are centred on the whole screen, while the top row stays beside the strip, as the bottom rows do when the camera is at their end of it; see [iPhone Duo](../app-design.md#iphone-duo).
 There is no mobile Info pill.
 
 Tap the picture to reveal vertical brightness and volume controls on the left and right.

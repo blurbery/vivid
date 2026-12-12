@@ -156,7 +156,7 @@ Mobile controls remain Vivid-owned.
 Quality, Audio, Subtitles, Song and Chapters use scrollable anchored popovers.
 An open popover pins the controls; their presentation host remains mounted during buffering and quality reloads so taps, scrolling and sheets retain a live owner.
 Rotate, Lock, PiP and AirPlay each keep a round glass button; the iPhone Duo has no Rotate button.
-On the iPhone Duo's cover screen the controls layer, the skip buttons and the loading dots run under the side status strip, and only the rows beside the camera keep clear of it; see [iPhone Duo](../app-design.md#iphone-duo).
+On the iPhone Duo's cover screen the controls layer, the skip buttons and the loading dots run under the side status strip; the top row always stays beside the strip, and the bottom rows do when the camera is at their end of it; see [iPhone Duo](../app-design.md#iphone-duo).
 The transport buttons sit at the centre of the player.
 Their tap targets are 80-point squares that meet edge to edge around the 44-point circles, so a tap that just misses a circle presses it rather than landing on the background.
 Visible controls remain mounted during seeking and buffering; each transport tap restarts a five-second auto-hide timer, and tapping the surrounding picture dismisses them.
