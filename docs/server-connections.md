@@ -541,7 +541,8 @@ A list from a version before this has no dates, so its items take the oldest pos
 
 Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Networking/ProviderWatchlistStore.swift), whoever makes it: the person, MDBList or Simkl sync, or the vault.
 A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back while the removal is kept.
-When MDBList or Simkl still lists a title that was removed in Vivid and this device has no record of it yet (a first sync), the title is left alone on both sides and isn't added back.
+When MDBList or Simkl still lists a title that was removed in Vivid and this device has no record of it for that service, the title is left alone on both sides and isn't added back.
+That holds at every sync, not only the first, until the title is back on Vivid's watchlist or its removal is no longer kept.
 Before MDBList or Simkl compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
 A device that is offline from iCloud can still miss a removal until its next sync; MDBList and Simkl then treat its copy as they would any device's.
 When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
@@ -638,7 +639,7 @@ Vivid checks while active, normally every ten minutes; new watches and watchlist
 Quota responses pause retries for an hour, including manual checks.
 
 Watchlists sync movie and series additions and removals in both directions using the existing Vivid watchlist API.
-The first sync combines the lists; later removals win over conflicting additions.
+The first sync combines the lists, except titles removed from Vivid's watchlist on Emby or Jellyfin, which are left alone; later removals win over conflicting additions.
 Only titles available on the active server and profile are imported, with exact TMDb or IMDb matching.
 Search narrows candidates by title, so different server titles can leave an item unmatched.
 Progress also shows individual candidate checks.

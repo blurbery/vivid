@@ -271,9 +271,6 @@ final class VividCloudPreferences {
     /// device, so an open Watchlist reloads.
     static let watchlistsChanged = Notification.Name("vivid.cloud.watchlistsChanged")
 
-    /// MDBList and Simkl compare the watchlist with what they last saw. On
-    /// Emby and Jellyfin they first take in what other devices changed, so a
-    /// title removed elsewhere isn't read as still wanted and sent back.
     /// The titles the active Emby or Jellyfin user took off their watchlist,
     /// on any device, while the removal is still kept. MDBList and Simkl
     /// leave such a title alone when they have no record of it yet, where
@@ -287,6 +284,9 @@ final class VividCloudPreferences {
         return removed
     }
 
+    /// MDBList and Simkl compare the watchlist with what they last saw. On
+    /// Emby and Jellyfin they first take in what other devices changed, so a
+    /// title removed elsewhere isn't read as still wanted and sent back.
     func refreshProviderWatchlists() async {
         guard MediaServerProvider.active.usesNativeUser, !applying else { return }
         await VividCloudAccountSync.shared.synchronize()
