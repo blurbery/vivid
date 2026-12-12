@@ -27,9 +27,9 @@ enum DetailVersionSelection {
         return best
     }
 
-    /// Settings qualities that cap the resolution, including the in-player
-    /// 1080p and 720p modes. Original, Auto and the 4K names don't, and
-    /// neither does anything unrecognised.
+    /// Settings qualities that cap the resolution, including the capped
+    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). Original, Auto
+    /// and the 4K names don't, and neither does anything unrecognised.
     private static let cappingQualities: Set<String> = [
         "1080p-high", "1080p-medium", "1080p", "1080p-8",
         "720p-high", "720p-medium", "720p", "480p", "328p",

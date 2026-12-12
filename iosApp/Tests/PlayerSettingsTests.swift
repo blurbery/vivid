@@ -594,7 +594,7 @@ final class PlayerSettingsTests: XCTestCase {
         )
     }
 
-    func testTheInPlayer1080pModeKeepsTheDetailPageWithinItsResolution() {
+    func testTheCapped1080pModeKeepsTheDetailPageWithinItsResolution() {
         let fullHD = Self.version(fileId: 1, resolution: "1080p", bitrateKbps: 8_000)
         let fourK = Self.version(fileId: 2, resolution: "2160p", bitrateKbps: 30_000)
         let versions = [fullHD, fourK]
