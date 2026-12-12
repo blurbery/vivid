@@ -3,10 +3,9 @@ import SwiftUI
 #if os(iOS)
 
 /// The audio or subtitle list in the player's anchored popover on iPhone and
-/// iPad. The subtitle list also offers Subtitle Delay while a subtitle is on,
-/// OpenSubtitles search when the plugin can search for this title, and
-/// secondary subtitles when the route supports them and a main subtitle is
-/// on. Choosing a row closes the popover.
+/// iPad. The subtitle list also offers OpenSubtitles search when the plugin
+/// can search for this title, and secondary subtitles when the route
+/// supports them and a main subtitle is on. Choosing a row closes the popover.
 struct TrackSelectionSheet: View {
     enum Scope { case audio, subtitles }
 
@@ -64,10 +63,10 @@ struct TrackSelectionSheet: View {
         }
     }
 
+    /// Subtitle Delay sits at the top while a viewer-chosen subtitle is on
+    /// (not during a skip-back replay, whose track goes again when it ends).
     @ViewBuilder
     private var subtitleList: some View {
-        // Only beside the viewer's own subtitle: a skip-back replay's track
-        // goes again when it ends.
         if viewModel.backendCapabilities.supportsSubtitleDelay, viewModel.viewerSubtitleId != nil {
             MobileSubtitleDelayRow(viewModel: viewModel)
             Divider()

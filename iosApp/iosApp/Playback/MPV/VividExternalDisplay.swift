@@ -8,7 +8,7 @@ import UIKit
 /// such a scene when a core attaches, and while a core is attached it follows
 /// scenes connecting and disconnecting, so a screen plugged in during
 /// playback takes the video and an unplugged one gives it back to the device
-/// (bridge spec 17.12).
+/// (bridge spec 9.2.1).
 ///
 /// `@preconcurrency` for the same reason as `VividPlayerVideoSurface`: the
 /// core's calls stay plain synchronous calls, reported as warnings in

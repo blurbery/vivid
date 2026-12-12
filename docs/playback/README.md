@@ -77,16 +77,16 @@ Song starts listening as it opens and shows the song Shazam finds, with Save to 
 Quality shows the selected mode and compact one-line descriptions; choosing another mode uses the existing quality-change path and preserves position.
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
-Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
-With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
-Translation is not offered.
-While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
-The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
 More opens a short list: Speed, Sleep Timer and Stats.
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
+Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
+With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
+While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
+The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
+Translation is not offered.
 Rotate, Lock, PiP and AirPlay remain separate round buttons.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.

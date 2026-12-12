@@ -5,7 +5,7 @@ import XCTest
 @testable import Vivid
 
 /// Which external-display scene the coordinator adopts as scenes connect and
-/// disconnect (bridge spec 17.12). UIKit can't make an external scene in a
+/// disconnect (bridge spec 9.2.1). UIKit can't make an external scene in a
 /// test, so stand-in scenes drive the tracker the coordinator uses.
 final class ExternalDisplaySceneTrackerTests: XCTestCase {
     private final class Scene {}

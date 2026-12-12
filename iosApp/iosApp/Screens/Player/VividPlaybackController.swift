@@ -127,6 +127,10 @@ final class VividPlaybackController {
     private(set) var supportsExternalPlayback = false
     private(set) var isExternalPlaybackActive = false
 
+    /// The rate last asked for: the viewer's speed, or the hold-for-2x rate
+    /// while that gesture is down.
+    var requestedRate: Float { transport.rate }
+
     // MARK: - Private state
 
     /// Bookkeeping for the load in progress. The spec goes in before
@@ -408,10 +412,6 @@ final class VividPlaybackController {
     }
 
     func setSpeed(_ rate: Double) { setRate(Float(rate)) }
-
-    /// The rate last asked for: the viewer's speed, or the hold-for-2x rate
-    /// while that gesture is down.
-    var requestedRate: Float { transport.rate }
 
     func setVolume(_ volume: Float) {
         transport.volume = min(max(volume, 0), 1)
