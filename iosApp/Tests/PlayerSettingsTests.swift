@@ -594,6 +594,20 @@ final class PlayerSettingsTests: XCTestCase {
         )
     }
 
+    func testTheInPlayer1080pModeKeepsTheDetailPageWithinItsResolution() {
+        let fullHD = Self.version(fileId: 1, resolution: "1080p", bitrateKbps: 8_000)
+        let fourK = Self.version(fileId: 2, resolution: "2160p", bitrateKbps: 30_000)
+        let versions = [fullHD, fourK]
+        func shown(_ quality: String) -> Int? {
+            DetailVersionSelection.displayVersion(
+                versions: versions, selectedFileId: nil, lastFileId: nil, preferredQualityId: quality
+            )?.fileId
+        }
+
+        XCTAssertEqual(shown(PlaybackFallbackMode.fullHD.rawValue), fullHD.fileId)
+        XCTAssertEqual(shown(PlaybackFallbackMode.ultraHD.rawValue), fourK.fileId)
+    }
+
     func testOnlyAPartWatchedTitleKeepsItsLastPlayedFile() throws {
         func userData(_ json: String) throws -> LeafItemUserData {
             let decoder = JSONDecoder()
