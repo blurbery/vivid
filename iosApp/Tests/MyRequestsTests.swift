@@ -821,6 +821,35 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertFalse(model.requests.contains { $0.id == "r-99" })
     }
 
+    /// The same for a first page asked for before the cancel, such as a
+    /// refresh that was still on its way.
+    @MainActor
+    func testAnObsoleteFirstPageDoesNotHoldUpTheFirstPageRetry() async {
+        let fake = FakeSource()
+        fake.removes = true
+        let model = await loaded(fake, ids: (1...20).map { "r-\($0)" }, next: "20")
+        let obsolete = Task { await model.load() }
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        await fake.cancels.answer(.success(record("r-1").cancelled()))
+        while fake.requestedCursors.count < 3 { await Task.yield() }
+        // The reload fails while the refresh from before the cancel is still waiting.
+        await fake.pages.answer(.failure(URLError(.timedOut)), at: 1)
+        await cancel.value
+
+        let retry = Task { await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1]) }
+        while fake.requestedCursors.count < 4 { await Task.yield() }
+        XCTAssertEqual(fake.requestedCursors, [nil, nil, nil, nil])
+        await fake.pages.answer(.success(page((2...21).map { "r-\($0)" })), at: 1)
+        await retry.value
+        XCTAssertEqual(model.requests.last?.id, "r-21")
+        // The obsolete refresh still lists the cancelled request; its answer is dropped.
+        await fake.pages.answer(.success(page((1...20).map { "r-\($0)" }, next: "20")))
+        await obsolete.value
+        XCTAssertFalse(model.requests.contains { $0.id == "r-1" })
+        XCTAssertEqual(model.requests.last?.id, "r-21")
+    }
+
     @MainActor
     func testACancelAnswerForThePreviousAccountIsDroppedAndNotPublished() async {
         let fake = FakeSource()
