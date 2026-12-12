@@ -758,6 +758,40 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertEqual(fake.requestedCursors, [nil, nil])
     }
 
+    /// With the reload after a cancel failing, the old cursor would skip
+    /// the request that moved up into the first page's window.
+    @MainActor
+    func testAFailedReloadAfterADeletingCancelNeverPagesFromTheOldCursor() async {
+        let fake = FakeSource()
+        fake.removes = true
+        let model = await loaded(fake, ids: (1...20).map { "r-\($0)" }, next: "20")
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        await fake.cancels.answer(.success(record("r-1").cancelled()))
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+        // No further page while the reload is on its way.
+        await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1])
+        XCTAssertEqual(fake.requestedCursors, [nil, nil])
+        await fake.pages.answer(.failure(URLError(.timedOut)))
+        await cancel.value
+        XCTAssertEqual(model.requests.count, 19)
+
+        // The last request appearing again asks for the first page, not cursor 20.
+        let retry = Task { await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1]) }
+        while fake.requestedCursors.count < 3 { await Task.yield() }
+        XCTAssertEqual(fake.requestedCursors, [nil, nil, nil])
+        await fake.pages.answer(.success(page((2...21).map { "r-\($0)" }, next: "20")))
+        await retry.value
+        XCTAssertEqual(model.requests.last?.id, "r-21")
+
+        // With a fresh first page, paging carries on from its cursor.
+        let more = Task { await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1]) }
+        while fake.requestedCursors.count < 4 { await Task.yield() }
+        XCTAssertEqual(fake.requestedCursors.last ?? nil, "20")
+        await fake.pages.answer(.success(page(["r-22"])))
+        await more.value
+        XCTAssertEqual(model.requests.last?.id, "r-22")
+    }
+
     @MainActor
     func testACancelAnswerForThePreviousAccountIsDroppedAndNotPublished() async {
         let fake = FakeSource()
