@@ -23,7 +23,7 @@ On Apple TV, the bar uses a slim timeline, with a subtitle shortcut beside a rou
 The sliders control opens a compact panel with Home-style tabs for Info, Stats, Video, Audio, Song and Chapters when applicable.
 Song identifies the music playing with Shazam and can save it to the viewer's Shazam library; see [Song identification](architecture.md#song-identification).
 Chapters scroll vertically with remote focus.
-The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×) and Aspect, then Subtitle delay, Auto-play next and Sleep timer; see [Sleep timer](#sleep-timer).
+The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the saved speed when it is another value) and Aspect, then Subtitle delay, Auto-play next and Sleep timer; see [Sleep timer](#sleep-timer).
 The subtitle shortcut opens a glass selection menu, with embedded tracks, Off and a native OpenSubtitles submenu; subtitle options include the opened media’s tracks and, when connected in Plugins, manual OpenSubtitles search and temporary SRT downloads.
 Embedded bitmap subtitles such as PGS end the previous display set when its replacement begins, preventing successive dialogue images from stacking.
 The time row includes remaining media time; the remote retains play/pause and seeking.
@@ -83,7 +83,7 @@ Translation is not offered.
 While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
 The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
 More opens a short list: Speed, Sleep Timer and Stats.
-Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0× and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed.
+Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
@@ -123,8 +123,8 @@ On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it gr
 ## Sleep timer
 
 The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode streams.
-A timed choice pauses playback when it runs out and stops a Next Up countdown that was about to start the next episode; it keeps counting across episodes and while paused.
-End of Episode lets the episode play to its end, credits included, and then stops there: Next Up shows with no countdown, and Play Now still starts the next episode.
+A timed choice pauses playback when it runs out, stops a Next Up countdown that was about to start the next episode, and keeps a next episode that was still loading paused; it keeps counting across episodes and while paused.
+End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
 While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
@@ -295,8 +295,7 @@ Neither receives media-server credentials or API keys.
 Each provider has a bounded one-hour cache.
 Errors preserve markers already available, and requests are cancelled or ignored when the item, file or session changes.
 Movies can use selected-file markers, but public lookups are episode-only.
-A download plays with the intro and credits markers saved in its manifest when it was downloaded, with the same prompts and automatic skips, and makes no public lookup even when the device is online.
-The manifest saves no recap marker, so a download has no Skip Recap.
+A download plays with the intro, credits and recap markers saved in its manifest when it was downloaded, with the same prompts and automatic skips, and makes no public lookup even when the device is online.
 See [marker timing](architecture.md#introdb-marker-timing) for duration handling and exact precedence.
 
 Run `bash scripts/ci/check-introdb-client.sh` for the focused request and range checks.

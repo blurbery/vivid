@@ -5,7 +5,7 @@ import OSLog
 ///
 /// The selected file's own markers from the server are published first, so a
 /// prompt is there straight away. A download publishes the markers saved in
-/// its manifest and stops there, with no public lookup. While the Intro & Credit Skipper is on, an
+/// its manifest (intro, credits and recap) and stops there, with no public lookup. While the Intro & Credit Skipper is on, an
 /// episode's TheIntroDB markers then take priority, IntroDB fills any kind
 /// TheIntroDB lacks, and the server's markers only fill what neither has.
 /// With it off, only the server's markers are used. Each lookup is fenced to

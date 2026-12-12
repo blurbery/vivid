@@ -116,10 +116,10 @@ enum PlayerPolishFixture {
             """.utf8))
     }
 
-    static func version(intro: TimeRange? = nil, credits: TimeRange? = nil) -> FileVersion {
+    static func version(intro: TimeRange? = nil, credits: TimeRange? = nil, recap: TimeRange? = nil) -> FileVersion {
         FileVersion(fileId: 42, fileName: "fixture.mp4", resolution: "1920x1080", codecVideo: "h264",
                     codecAudio: "aac", hdr: false, container: "mp4", fileSize: 1_000,
                     duration: duration, bitrate: 8_000_000, videoTracks: nil, audioTracks: nil,
-                    subtitleTracks: nil, chapters: nil, intro: intro, credits: credits)
+                    subtitleTracks: nil, chapters: nil, intro: intro, credits: credits, recap: recap)
     }
 }

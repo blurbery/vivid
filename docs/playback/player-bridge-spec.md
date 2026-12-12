@@ -2376,7 +2376,7 @@ A notification whose object is not a `UIWindowScene` is ignored.
 | Event | Behaviour |
 | --- | --- |
 | A scene will connect | If its session role passes the role test (section 9.1), no scene is adopted and a core is attached, adopt it as section 9.2 describes and run the active core's placement refresh. Otherwise do nothing: with no core attached the screen keeps mirroring the device, and the next attach finds the scene. |
-| The adopted scene did disconnect | Hide the external window and release it and its root view controller, and forget the scene, so the external root view is nil. If a core is attached and another external-display scene is still connected, adopt that one. Then run the active core's placement refresh, which returns a visible container to the host view and removes the cover view (section 9.3). |
+| The adopted scene did disconnect | Hide the external window and release it and its root view controller, and forget the scene, so the external root view is nil. If a core is attached and another external-display scene is still connected, adopt that one. Then run the active core's placement refresh (section 9.3): with no replacement it returns a visible container to the host view and removes the cover view, and with one it places the container on the replacement's external root view and keeps the cover view. |
 | Any other scene did disconnect | Nothing. |
 
 The decision of which scene is adopted is a small value type nested in the coordinator (`VividExternalDisplay.SceneTracker`), generic over the scene so tests can drive it without UIKit scenes; the coordinator owns the window and the notifications.

@@ -557,6 +557,10 @@ class PlayerViewModel {
     var pendingUnexpectedEndEpoch: VividPlaybackController.LoadEpoch?
     let settings = PlayerSettings.shared
     let sleepTimer = SleepTimer()
+    /// The sleep timer ran out while a fresh load was still preparing, so
+    /// that load must come up paused. Cleared by the load that reads it and
+    /// by the next fresh load.
+    @ObservationIgnored var sleepTimerHoldsPendingLoad = false
     let nowPlaying = VividVideoNowPlayingCoordinator()
     /// Apple TV withdraws Now Playing when a video ends, so tvOS doesn't
     /// badge a finished item. True until something plays again.

@@ -161,6 +161,7 @@ targets:
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/SleepTimerTests.swift
+      - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift

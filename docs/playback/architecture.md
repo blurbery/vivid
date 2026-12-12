@@ -466,7 +466,7 @@ A v4 response is used only when it carries a TVDB ID and echoes the requested se
 A missing IMDb ID skips only IntroDB, leaving TheIntroDB available for TMDB-only series.
 Jellyfin and Emby `ProviderIds` are read one ID at a time, so a null or non-text value for one provider doesn't drop the series' IMDb and TMDB IDs.
 Lookups run for every such episode while the toggle is on, not only when the server's markers are incomplete; movies, downloads played offline and episodes without that metadata get none.
-A download still publishes the intro and credits markers saved in its manifest, exactly as a streamed file publishes the server's markers before any lookup.
+A download still publishes the intro, credits and recap markers saved in its manifest, exactly as a streamed file publishes the server's markers before any lookup.
 IntroDB results must match the requested series IMDb ID, season and episode; TheIntroDB results must match the requested season and episode.
 The request remains fenced to the active playback session, content and file.
 Prompts need valid markers and a playhead inside the marker range, whichever source supplied them, so they also work from the server's markers while the toggle is off.

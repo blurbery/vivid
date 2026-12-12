@@ -244,6 +244,44 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertTrue(model.settings.autoPlayNextEpisode)
     }
 
+    func testATimerRunningOutWhileTheNextEpisodeLoadsHoldsThatLoadPaused() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.updateNextUpPresentation(for: 3_590)
+        // Play Now starts preparing the next episode.
+        model.playNextEpisodeNow()
+        XCTAssertNotNil(model.freshLoadTask)
+        XCTAssertFalse(model.sleepTimerHoldsPendingLoad)
+
+        model.sleepTimerFired()
+
+        // The load being prepared comes up paused, once.
+        XCTAssertTrue(model.sleepTimerHoldsPendingLoad)
+        XCTAssertFalse(model.consumeSleepTimerHoldForLoad())
+        XCTAssertTrue(model.consumeSleepTimerHoldForLoad())
+    }
+
+    func testAHoldDoesNotOutliveTheLoadItWasFor() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        // With nothing loading, a timer that runs out only pauses.
+        model.sleepTimerFired()
+        XCTAssertFalse(model.sleepTimerHoldsPendingLoad)
+
+        model.updateNextUpPresentation(for: 3_590)
+        model.playNextEpisodeNow()
+        model.sleepTimerFired()
+        XCTAssertTrue(model.sleepTimerHoldsPendingLoad)
+
+        // Asking for something else to play is a new request.
+        model.beginFreshLoad(
+            request: PlayerViewModel.LoadRequest(
+                contentId: PlayerPolishFixture.contentId, preferredFileId: nil, preferredAudioTrackIndex: nil,
+                preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+            ),
+            progressPosition: nil, finalizeCurrentSession: false, origin: .autoplay
+        )
+        XCTAssertFalse(model.sleepTimerHoldsPendingLoad)
+    }
+
     func testEndOfEpisodeHoldsTheCountdownWhenCreditsOpenNextUp() throws {
         let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
         // Credits that run to the end of the file open Next Up as they begin,

@@ -8,7 +8,7 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// A download plays with the intro and credits markers saved in its
+/// A download plays with the intro, credits and recap markers saved in its
 /// manifest, and never asks the public marker services.
 @MainActor
 final class OfflineSkipMarkerTests: XCTestCase {
@@ -28,7 +28,7 @@ final class OfflineSkipMarkerTests: XCTestCase {
         XCTAssertEqual(model.introRange?.end, 150)
         XCTAssertEqual(model.creditsRange?.start, 3_300)
         XCTAssertEqual(model.creditsRange?.end, 3_450)
-        // The manifest saves no recap.
+        // This file carries no recap.
         XCTAssertNil(model.recapRange)
         // The episode has a series and numbers and the skipper may be on,
         // but a download still starts no public lookup.
@@ -47,6 +47,21 @@ final class OfflineSkipMarkerTests: XCTestCase {
         XCTAssertEqual(model.introRange?.start, 60)
         XCTAssertNotNil(model.introDBLookupTask)
         model.introDBLookupTask?.cancel()
+    }
+
+    func testOfflinePlaybackPublishesASavedRecap() throws {
+        let model = try PlayerPolishFixture.make(
+            in: self, position: 10, offline: true,
+            version: PlayerPolishFixture.version(intro: intro, credits: credits, recap: TimeRange(start: 0, end: 45))
+        ).model
+        model.settings.autoSkipIntro = false
+
+        model.loadVividMarkers(for: try XCTUnwrap(model.currentWatchDetail))
+
+        XCTAssertEqual(model.recapRange?.start, 0)
+        XCTAssertEqual(model.recapRange?.end, 45)
+        XCTAssertTrue(model.showIntroSkip)
+        XCTAssertNil(model.introDBLookupTask)
     }
 
     func testOfflineManualPromptsFollowThePlayhead() throws {
@@ -110,6 +125,7 @@ final class OfflineSkipMarkerTests: XCTestCase {
             "title": "Pilot", "quality": "original", "media_file_id": 42, "container": "mkv",
             "codec_video": "hevc", "codec_audio": "eac3", "file_size": 1_000_000_000, "duration_seconds": 3_600,
             "intro": ["start": 60, "end": 150], "credits": ["start": 3_300, "end": 3_450],
+            "recap": ["start": 0, "end": 45],
         ]
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -125,7 +141,8 @@ final class OfflineSkipMarkerTests: XCTestCase {
         XCTAssertEqual(prepared.selectedVersion.intro?.end, 150)
         XCTAssertEqual(prepared.selectedVersion.credits?.start, 3_300)
         XCTAssertEqual(prepared.selectedVersion.credits?.end, 3_450)
-        XCTAssertNil(prepared.selectedVersion.recap)
+        XCTAssertEqual(prepared.selectedVersion.recap?.start, 0)
+        XCTAssertEqual(prepared.selectedVersion.recap?.end, 45)
     }
 
     private func makeOfflineModel(position: Double) throws -> PlayerViewModel {

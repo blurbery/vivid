@@ -34,9 +34,21 @@ extension PlayerViewModel {
 
     /// A timed sleep timer ran out: pause, and stop a Next Up countdown that
     /// would otherwise start the next episode over the paused player.
+    /// Whether the fresh load about to start should play. Reads the sleep
+    /// timer's hold once, so the paused load plays as soon as the viewer asks.
+    func consumeSleepTimerHoldForLoad() -> Bool {
+        defer { sleepTimerHoldsPendingLoad = false }
+        return !sleepTimerHoldsPendingLoad
+    }
+
     func sleepTimerFired() {
         guard !isDisposed else { return }
         cancelNextUpAutoPlay()
         vividPlaybackController.pause()
+        // A load still being prepared starts playing when it's ready, which
+        // would undo the pause, so it is told to come up paused instead.
+        if freshLoadOwnsFailureHandling, freshLoadTask != nil {
+            sleepTimerHoldsPendingLoad = true
+        }
     }
 }
