@@ -58,8 +58,9 @@ struct TVLoginView: View {
             offer = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
             let removed: [Target?] = [nil, .username, .password, .reveal, .signIn]
             if !offer.passwordSignIn, !codeSignIn.isActive, !form.isBusy, removed.contains(focusedTarget) {
-                // The field focus was on is gone.
-                moveFocus(to: .offer)
+                // The field focus was on is gone. Checked again when focus
+                // moves, in case it went to Use another server meanwhile.
+                moveFocus(to: .offer, onlyFrom: removed)
             }
         }
     }
@@ -280,9 +281,13 @@ struct TVLoginView: View {
 
     /// Moves focus two turns of the main actor later, so a target that
     /// appears in the same update exists by then.
-    private func moveFocus(to target: Target) {
+    /// With `origins`, focus moves only if it's still on one of them then.
+    private func moveFocus(to target: Target, onlyFrom origins: [Target?]? = nil) {
         Task { @MainActor in
-            Task { @MainActor in focusedTarget = target }
+            Task { @MainActor in
+                if let origins, !origins.contains(focusedTarget) { return }
+                focusedTarget = target
+            }
         }
     }
 }
