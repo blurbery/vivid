@@ -156,6 +156,42 @@ final class SiloDeviceSignInTests: XCTestCase {
         XCTAssertNil(off.sessionBinding)
     }
 
+    func testProviderListSaysWhetherTheServerTakesPasswords() throws {
+        let path = "/api/v1/auth/providers"
+        XCTAssertEqual(SiloAPICompatibility.route(path, method: "GET").0, "/api/v2/auth/providers")
+        let off = try decode(SiloAuthProviderDiscovery.self, #"""
+            {"items":[{"id":"oidc-3","display_name":"Authentik","mode":"oauth","default":true,"installation_id":"3"}],
+             "password_login":false}
+            """#, path: path)
+        XCTAssertEqual(off.passwordLogin, false)
+        let on = try decode(SiloAuthProviderDiscovery.self, #"""
+            {"items":[{"id":"local","display_name":"Silo account","mode":"credentials","default":true}],"password_login":true}
+            """#, path: path)
+        XCTAssertEqual(on.passwordLogin, true)
+        // A reply without the field doesn't say.
+        let legacy = try decoder.decode(SiloAuthProviderDiscovery.self, from: Data(#"{"providers":[]}"#.utf8))
+        XCTAssertNil(legacy.passwordLogin)
+    }
+
+    @MainActor
+    func testAPasswordAnswerIsKeptForTheSameHostAndPortOnly() {
+        XCTAssertEqual(SignInForm.serverKey(for: "Silo.example.com:8080/silo"), "silo.example.com:8080")
+        XCTAssertEqual(SignInForm.serverKey(for: "http://silo.example.com:8080"), "silo.example.com:8080")
+        XCTAssertNotEqual(SignInForm.serverKey(for: "silo.example.com:8080"), SignInForm.serverKey(for: "silo.example.com:8081"))
+        XCTAssertEqual(SignInForm.serverKey(for: "https://silo.example.com"), "silo.example.com")
+        XCTAssertNil(SignInForm.serverKey(for: " "))
+    }
+
+    @MainActor
+    func testThePasswordFormIsHiddenOnlyWhenDeviceSignInCanReplaceIt() {
+        XCTAssertFalse(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: false).passwordSignIn)
+        XCTAssertTrue(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: true).passwordSignIn)
+        // A server that doesn't say, or one without Device Sign-In, keeps it.
+        XCTAssertTrue(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: nil).passwordSignIn)
+        XCTAssertTrue(SignInForm.Offer(codeService: nil, passwordLogin: false).passwordSignIn)
+        XCTAssertTrue(SignInForm.Offer(codeService: .jellyfinQuickConnect, passwordLogin: false).passwordSignIn)
+    }
+
     func testStartReplyDecodesAndGivesTheApprovalPage() throws {
         let reply = try decode(DeviceLoginStartResponse.self, #"""
             {"device_code":"d3v1c3","user_code":"4821-7730","match_code":"warm pony",

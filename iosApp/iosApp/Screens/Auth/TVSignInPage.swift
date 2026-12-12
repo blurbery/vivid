@@ -9,7 +9,7 @@ struct TVLoginView: View {
 
     @State private var form = SignInForm()
     @State private var codeSignIn = CodeSignIn()
-    @State private var offeredService: CodeSignIn.Service?
+    @State private var offer = SignInForm.Offer()
     @State private var showsPassword = false
     @FocusState private var focusedTarget: Target?
 
@@ -55,8 +55,12 @@ struct TVLoginView: View {
         .onAppear { focusedTarget = .username }
         .onDisappear { codeSignIn.cancel() }
         .task {
-            if let service = await SignInForm.offeredCodeService(for: .active, serverURL: ServerRegistry.shared.activeServerRoute) {
-                offeredService = service
+            offer = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
+            let removed: [Target?] = [nil, .username, .password, .reveal, .signIn]
+            if !offer.passwordSignIn, !codeSignIn.isActive, !form.isBusy, removed.contains(focusedTarget) {
+                // The field focus was on is gone. Checked again when focus
+                // moves, in case it went to Use another server meanwhile.
+                moveFocus(to: .offer, onlyFrom: removed)
             }
         }
     }
@@ -65,8 +69,10 @@ struct TVLoginView: View {
         VStack(alignment: .leading, spacing: 24) {
             if codeSignIn.isActive {
                 codeFields
-            } else {
+            } else if offer.passwordSignIn {
                 passwordFields
+            } else if let service = offer.codeService {
+                deviceSignInOnly(service)
             }
             bottomRow
         }
@@ -144,6 +150,32 @@ struct TVLoginView: View {
         .focused($focusedTarget, equals: .signIn)
     }
 
+    /// For a server that takes no passwords: Device Sign-In is the way in.
+    @ViewBuilder
+    private func deviceSignInOnly(_ service: CodeSignIn.Service) -> some View {
+        Text(verbatim: service.signInTitle)
+            .font(.vividTitle)
+            .foregroundStyle(Color.auroraInk)
+        Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
+            .font(.vividBody)
+            .foregroundStyle(Color.auroraInkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if let message = form.message {
+            TVFormMessage(text: message)
+                .transition(.opacity)
+        }
+        Button {
+            startCodeSignIn(service)
+            moveFocus(to: .usePassword)
+        } label: {
+            Text("Use \(service.title)")
+        }
+        .buttonStyle(AuroraPrimaryButtonStyle())
+        .disabled(form.isBusy)
+        .padding(.top, 4)
+        .focused($focusedTarget, equals: .offer)
+    }
+
     @ViewBuilder
     private var codeFields: some View {
         let service = codeSignIn.service
@@ -211,14 +243,17 @@ struct TVLoginView: View {
             if codeSignIn.isActive {
                 // Stays enabled so focus isn't pushed off the button while
                 // an approved code finishes signing in.
-                Button("Use a password instead") {
+                Button {
                     guard codeSignIn.canCancel else { return }
                     codeSignIn.cancel()
                     moveFocus(to: .offer)
+                } label: {
+                    // With no password form to go back to, this only cancels.
+                    offer.passwordSignIn ? Text("Use a password instead") : Text("Cancel")
                 }
                 .buttonStyle(AuroraGhostButtonStyle())
                 .focused($focusedTarget, equals: .usePassword)
-            } else if let service = offeredService {
+            } else if offer.passwordSignIn, let service = offer.codeService {
                 Button {
                     startCodeSignIn(service)
                     moveFocus(to: .usePassword)
@@ -246,9 +281,13 @@ struct TVLoginView: View {
 
     /// Moves focus two turns of the main actor later, so a target that
     /// appears in the same update exists by then.
-    private func moveFocus(to target: Target) {
+    /// With `origins`, focus moves only if it's still on one of them then.
+    private func moveFocus(to target: Target, onlyFrom origins: [Target?]? = nil) {
         Task { @MainActor in
-            Task { @MainActor in focusedTarget = target }
+            Task { @MainActor in
+                if let origins, !origins.contains(focusedTarget) { return }
+                focusedTarget = target
+            }
         }
     }
 }

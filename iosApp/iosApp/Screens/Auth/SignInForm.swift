@@ -196,10 +196,39 @@ final class SignInForm {
         return text.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 
-    /// The code sign-in to offer for `provider`, when its server has it.
-    static func offeredCodeService(for provider: MediaServerProvider, serverURL: String) async -> CodeSignIn.Service? {
-        guard let service = CodeSignIn.Service(provider),
-              await CodeSignIn.isAvailable(service, serverURL: serverURL) else { return nil }
-        return service
+    /// The host and port of an address, lowercased, so a password check's
+    /// answer is kept while only the path or scheme is edited but not for
+    /// another server on the same host. Nil when there's no host.
+    static func serverKey(for address: String) -> String? {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = text.contains("://") ? text : "https://" + text
+        guard let components = URLComponents(string: full), let host = components.host?.lowercased(),
+              !host.isEmpty else { return nil }
+        return components.port.map { "\(host):\($0)" } ?? host
+    }
+
+    /// What a sign-in page offers for a server: a code sign-in when the
+    /// server has one, and the password form unless the server says it
+    /// takes no passwords. Only Silo says that, and the form is hidden only
+    /// when Device Sign-In is there to use instead.
+    struct Offer: Equatable {
+        var codeService: CodeSignIn.Service?
+        var passwordSignIn = true
+
+        /// `passwordLogin` is the server's answer, or nil when it gave none.
+        init(codeService: CodeSignIn.Service? = nil, passwordLogin: Bool? = nil) {
+            self.codeService = codeService
+            passwordSignIn = !(codeService == .siloDeviceSignIn && passwordLogin == false)
+        }
+    }
+
+    /// The offer for `provider` at `serverURL`. Both checks run together, and
+    /// a failed check leaves the password form in place.
+    static func offer(for provider: MediaServerProvider, serverURL: String) async -> Offer {
+        guard let service = CodeSignIn.Service(provider) else { return Offer() }
+        async let passwordLogin: Bool? = service == .siloDeviceSignIn
+            ? SiloDeviceSignIn.passwordLogin(serverURL: serverURL) : nil
+        guard await CodeSignIn.isAvailable(service, serverURL: serverURL) else { return Offer() }
+        return Offer(codeService: service, passwordLogin: await passwordLogin)
     }
 }

@@ -9,7 +9,7 @@ struct LoginView: View {
 
     @State private var form = SignInForm()
     @State private var codeSignIn = CodeSignIn()
-    @State private var offeredService: CodeSignIn.Service?
+    @State private var offer = SignInForm.Offer()
     @State private var approvalBrowser = DeviceApprovalBrowser()
     @FocusState private var focusedField: Field?
 
@@ -46,9 +46,7 @@ struct LoginView: View {
             let provider = adding?.provider ?? .active
             // Asked at the address in use; the heading shows the main one.
             let requestURL = adding?.url ?? ServerRegistry.shared.activeServerRoute
-            if let service = await SignInForm.offeredCodeService(for: provider, serverURL: requestURL) {
-                offeredService = service
-            }
+            offer = await SignInForm.offer(for: provider, serverURL: requestURL)
         }
     }
 
@@ -91,6 +89,39 @@ struct LoginView: View {
 
     @ViewBuilder
     private var passwordForm: some View {
+        if offer.passwordSignIn {
+            passwordFields
+        } else if let service = offer.codeService {
+            // The server takes no passwords, so Device Sign-In is the way in.
+            Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
+                .font(.vividBody)
+                .foregroundStyle(Color.auroraInkSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+            if let message = form.message {
+                AuroraErrorLabel(message)
+            }
+            Button {
+                startCodeSignIn(service)
+            } label: {
+                Text("Use \(service.title)")
+            }
+            .buttonStyle(AuroraPrimaryButtonStyle())
+            .disabled(form.isBusy)
+        }
+        if adding == nil {
+            Button("Use a different server") {
+                router.resetToServerSetup()
+            }
+            .buttonStyle(AuroraGhostButtonStyle())
+            .frame(maxWidth: .infinity)
+            .disabled(form.isBusy)
+        }
+    }
+
+    @ViewBuilder
+    private var passwordFields: some View {
         AuroraTextField(
             label: "Username",
             text: $form.username,
@@ -122,19 +153,11 @@ struct LoginView: View {
         .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
         .disabled(form.isBusy)
         .padding(.top, 4)
-        if let service = offeredService {
+        if let service = offer.codeService {
             Button {
                 startCodeSignIn(service)
             } label: {
                 Text("Use \(service.title)")
-            }
-            .buttonStyle(AuroraGhostButtonStyle())
-            .frame(maxWidth: .infinity)
-            .disabled(form.isBusy)
-        }
-        if adding == nil {
-            Button("Use a different server") {
-                router.resetToServerSetup()
             }
             .buttonStyle(AuroraGhostButtonStyle())
             .frame(maxWidth: .infinity)
@@ -192,8 +215,11 @@ struct LoginView: View {
             }
             .buttonStyle(AuroraPrimaryButtonStyle())
         }
-        Button("Use a password instead") {
+        Button {
             codeSignIn.cancel()
+        } label: {
+            // With no password form to go back to, this only cancels.
+            offer.passwordSignIn ? Text("Use a password instead") : Text("Cancel")
         }
         .buttonStyle(AuroraGhostButtonStyle())
         .frame(maxWidth: .infinity)

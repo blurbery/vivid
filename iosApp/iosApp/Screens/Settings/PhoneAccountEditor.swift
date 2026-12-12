@@ -20,6 +20,10 @@ extension PhoneSavedProfilesScreen {
         @State private var message: String?
         @State private var asksToDelete = false
         @State private var isPrepared = false
+        /// False when the server takes no passwords and has Device Sign-In.
+        @State private var passwordSignIn = true
+        /// The host and port `passwordSignIn` answers for.
+        @State private var checkedHost: String?
         @Environment(AppRouter.self) private var router
         @Environment(\.dismiss) private var dismiss
 
@@ -41,6 +45,19 @@ extension PhoneSavedProfilesScreen {
 
         /// The address a sign-in goes to.
         private var serverURL: String { registeredAddress ?? address }
+
+        /// A saved profile's provider comes from its server, so the check
+        /// never runs with the default before `prepare()` sets `provider`.
+        private var checkedProvider: MediaServerProvider {
+            account.map { MediaServerProvider.forServerID($0.serverID) } ?? provider
+        }
+
+        /// The address the server is asked at: this device's route for a
+        /// saved profile's server, as a code sign-in is.
+        private var requestURL: String {
+            account.flatMap { ServerRegistry.shared.route(forServerID: $0.serverID) }
+                ?? registeredAddress ?? ServerRegistry.shared.normalizedUserAddress(address)
+        }
 
         private var savedServers: [ServerEntry] {
             ServerRegistry.shared.sortedEntries.filter { MediaServerProvider.forServerID($0.id) == provider }
@@ -71,6 +88,29 @@ extension PhoneSavedProfilesScreen {
                 if let account, store.needsLogin(account) {
                     await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
                 }
+            }
+            .task(id: "\(checkedProvider.rawValue)|\(requestURL)") {
+                guard checkedProvider == .silo, !requestURL.isEmpty else {
+                    passwordSignIn = true
+                    checkedHost = nil
+                    return
+                }
+                // The last answer stays while only the path or scheme is edited, so the
+                // fields don't flash back; another server starts with them shown.
+                let host = SignInForm.serverKey(for: requestURL)
+                if host != checkedHost {
+                    passwordSignIn = true
+                    checkedHost = nil
+                }
+                if isNew {
+                    // Waits for typing to pause before asking a typed address.
+                    try? await Task.sleep(for: .milliseconds(600))
+                    guard !Task.isCancelled else { return }
+                }
+                let offer = await SignInForm.offer(for: checkedProvider, serverURL: requestURL)
+                guard !Task.isCancelled else { return }
+                passwordSignIn = offer.passwordSignIn
+                checkedHost = host
             }
             .onDisappear {
                 codeSignIn.cancel()
@@ -155,19 +195,24 @@ extension PhoneSavedProfilesScreen {
                 }
                 if let profileName = account?.siloProfileName {
                     LabeledContent("Profile", value: profileName)
-                    LabeledContent("Username") {
+                }
+                // A server that takes no passwords only offers Device Sign-In.
+                if passwordSignIn {
+                    if account?.siloProfileName != nil {
+                        LabeledContent("Username") {
+                            TextField("Username", text: $username)
+                                .multilineTextAlignment(.trailing)
+                                .textContentType(.username)
+                        }
+                    } else {
                         TextField("Username", text: $username)
-                            .multilineTextAlignment(.trailing)
                             .textContentType(.username)
                     }
-                } else {
-                    TextField("Username", text: $username)
-                        .textContentType(.username)
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                    Button(submitTitle, action: submit)
+                        .disabled(submitDisabled)
                 }
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                Button(submitTitle, action: submit)
-                    .disabled(submitDisabled)
                 if !codeSignIn.isActive, let service = CodeSignIn.Service(provider) {
                     Button("Use \(service.title)") { startCodeSignIn(service) }
                         .disabled((isNew && !store.canAddAccount) || store.busy || serverURL.isEmpty)

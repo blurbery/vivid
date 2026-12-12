@@ -61,6 +61,16 @@ enum SiloDeviceSignIn {
         }
     }
 
+    /// Whether the server at `serverURL` takes a password. It's false only
+    /// when the server says so, and nil when it doesn't say (a v1 server) or
+    /// can't be asked, so the password form stays.
+    static func passwordLogin(serverURL: String) async -> Bool? {
+        let discovery: SiloAuthProviderDiscovery? = try? await HTTPClient.shared.getUnauthenticated(
+            serverURL: serverURL, path: "/api/v1/auth/providers", quietStatuses: [404]
+        )
+        return discovery?.passwordLogin
+    }
+
     /// How saving an approved session went. One that wasn't kept is signed
     /// out again, so a failed save doesn't leave it live on the server.
     enum Completion: Equatable {
