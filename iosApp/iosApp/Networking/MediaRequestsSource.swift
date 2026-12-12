@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where request search, detail and submit go for the active account.
+/// Where request search, detail, submit, My Requests and cancel go for the
+/// active account.
 ///
 /// A Silo account whose server has requests on, and allows them for this
 /// profile, uses Silo's own requests through its existing sign-in. A Silo
@@ -73,6 +74,31 @@ enum MediaRequestsSource {
             return try await silo { try await VividAPI.shared.siloCreateRequest(input) }
         case .seerr:
             return try await current { try await TVSeerrConnectionStore.shared.create(input) }
+        }
+    }
+
+    /// One page of the signed-in user's requests, newest first. `cursor` is
+    /// the last page's `nextCursor`, from the same source.
+    static func myRequests(cursor: String? = nil) async throws -> MyMediaRequestsPage {
+        switch try activeBackend() {
+        case .silo:
+            let page: SiloMyRequestsPage = try await silo { try await VividAPI.shared.siloMyRequests(cursor: cursor) }
+            return page.myRequests
+        case .seerr:
+            let skip = cursor.flatMap { Int($0) } ?? 0
+            return try await current { try await TVSeerrConnectionStore.shared.myRequests(skip: skip) }
+        }
+    }
+
+    /// Cancels one of the user's own requests and returns it as cancelled.
+    /// Silo keeps the request and marks it; Seerr deletes it.
+    static func cancel(_ request: MediaRequest) async throws -> MediaRequest {
+        switch try activeBackend() {
+        case .silo:
+            return try await silo { try await VividAPI.shared.siloCancelRequest(id: request.id) }
+        case .seerr:
+            try await current { try await TVSeerrConnectionStore.shared.cancel(requestID: request.id) }
+            return request.cancelled()
         }
     }
 

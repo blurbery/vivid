@@ -317,6 +317,8 @@ struct TVMainTabView: View {
             )
         case .requestDetail(let mediaType, let tmdbId):
             RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
+        case .myRequests:
+            MyRequestsView()
         case .search:
             SearchView(usesTVTopMenuInset: false, seededQuery: $heldSearchRequest)
         case .settings:

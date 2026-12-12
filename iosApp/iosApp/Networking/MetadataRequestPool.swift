@@ -99,9 +99,11 @@ final class MetadataRequestPool: Sendable {
 
     private init() {}
 
-    func itemDetail(contentId: String, freshnessDiscriminator: String? = nil) async throws -> ItemDetail {
-        let key = await scoped(DetailTarget(contentID: contentId, revision: freshnessDiscriminator))
-        return try await details.value(for: key) { try await VividAPI.shared.itemDetail(contentId: contentId) }
+    func itemDetail(contentId: String, freshnessDiscriminator: String? = nil, extras: Bool = false) async throws -> ItemDetail {
+        // A read with extras never shares a flight with one without them.
+        let revision = extras ? (freshnessDiscriminator ?? "") + "|extras" : freshnessDiscriminator
+        let key = await scoped(DetailTarget(contentID: contentId, revision: revision))
+        return try await details.value(for: key) { try await VividAPI.shared.itemDetail(contentId: contentId, extras: extras) }
     }
 
     func seasons(seriesId: String) async throws -> SeasonsResponse {

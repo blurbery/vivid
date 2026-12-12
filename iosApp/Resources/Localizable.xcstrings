@@ -11069,10 +11069,74 @@
       }
     },
     "Approve Vivid on Simkl. If Simkl asks for a code, enter:" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige Vivid bei Simkl. Wenn Simkl nach einem Code fragt, gib diesen ein:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprueba Vivid en Simkl. Si Simkl te pide un código, introduce:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approuvez Vivid sur Simkl. Si Simkl demande un code, saisissez :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SimklでVividを承認してください。Simklでコードを求められたら、次を入力します："
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Simkl 上批准 Vivid。如果 Simkl 要求输入代码，请输入："
+          }
+        }
+      }
     },
     "Approve Vivid on your phone with a short code." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige Vivid auf deinem Smartphone mit einem kurzen Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprueba Vivid en tu teléfono con un código corto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approuvez Vivid sur votre téléphone avec un code court."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで短いコードを使ってVividを承認します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上用简短的代码批准 Vivid。"
+          }
+        }
+      }
     },
     "Approve this Apple TV from Jellyfin on a signed-in device, without a password." : {
       "extractionState" : "manual",
@@ -11105,6 +11169,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在已登录 Jellyfin 的设备上批准此 Apple TV，无需密码。"
+          }
+        }
+      }
+    },
+    "Approved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genehmigt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprobada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approuvée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認済み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已批准"
           }
         }
       }
@@ -12350,6 +12449,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有时间戳时自动跳过片头和前情提要。"
+          }
+        }
+      }
+    },
+    "Available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴可能"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可观看"
           }
         }
       }
@@ -14418,7 +14552,7 @@
       }
     },
     "Cancel Request" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -14448,6 +14582,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消请求"
+          }
+        }
+      }
+    },
+    "Cancel Request?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anfrage abbrechen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cancelar la solicitud?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler la demande ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストをキャンセルしますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消请求？"
           }
         }
       }
@@ -14559,7 +14728,7 @@
     },
     "Cancelled" : {
       "comment" : "Series status poster badge",
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -18690,7 +18859,39 @@
       }
     },
     "Connect your Simkl account." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde deinen Simkl-Account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta tu cuenta de Simkl."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez votre compte Simkl."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklアカウントを接続してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接你的 Simkl 账户。"
+          }
+        }
+      }
     },
     "Connected" : {
       "extractionState" : "manual",
@@ -22514,6 +22715,41 @@
         }
       }
     },
+    "Declined" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgelehnt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechazada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refusée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "却下"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝"
+          }
+        }
+      }
+    },
     "Declined · %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26070,7 +26306,39 @@
       }
     },
     "Each device signs in to Simkl separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät meldet sich separat bei Simkl an. Die Anmeldung bleibt im Schlüsselbund dieses Geräts für den passenden Server-Account und das passende Profil und wird nicht über iCloud synchronisiert. Bei der Synchronisierung werden Medienkennungen, Gesehen-Daten und Watchlist-Änderungen geteilt, niemals Server-Anmeldedaten. Beim Trennen bleiben dein Simkl-Verlauf und deine Simkl-Listen erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada dispositivo inicia sesión en Simkl por separado. El inicio de sesión se queda en el Llavero de este dispositivo para la cuenta del servidor y el perfil correspondientes y no se sincroniza a través de iCloud. La sincronización comparte identificadores de contenido, fechas de visualización y cambios de Mi lista, nunca los datos de inicio de sesión del servidor. Al desconectar se conservan tu historial y tus listas de Simkl."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque appareil se connecte à Simkl séparément. La connexion reste dans le trousseau de cet appareil pour le compte du serveur et le profil correspondants et n’est pas synchronisée via iCloud. La synchronisation partage les identifiants de médias, les dates de visionnage et les modifications des listes, jamais les informations de connexion au serveur. La déconnexion conserve votre historique et vos listes Simkl."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklへのサインインはデバイスごとに行います。サインイン情報は、一致するサーバアカウントとプロフィールについてこのデバイスのキーチェーンに保存され、iCloudを通じて同期されることはありません。同期で共有されるのはメディアの識別子、視聴日、ウォッチリストの変更のみで、サーバのログイン情報は共有されません。接続を解除しても、Simklの履歴とリストは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台设备需单独登录 Simkl。登录信息会针对匹配的服务器账户和个人资料存储在此设备的钥匙串中，不会通过 iCloud 同步。同步会共享媒体标识符、观看日期和待播清单更改，绝不会共享服务器登录信息。断开连接后会保留你的 Simkl 历史记录和列表。"
+          }
+        }
+      }
     },
     "Each episode downloads its own file in this version. Episodes without one use the server's usual file." : {
       "extractionState" : "manual",
@@ -32830,6 +33098,41 @@
         }
       }
     },
+    "Keep Request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anfrage behalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener la solicitud"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver la demande"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストを残す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留请求"
+          }
+        }
+      }
+    },
     "Keep Watching" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38242,6 +38545,41 @@
         }
       }
     },
+    "Movies and series you request appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filme und Serien, die du anfragst, erscheinen hier."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las películas y series que solicites aparecerán aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les films et séries que vous demandez apparaissent ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストした映画やシリーズがここに表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你请求的电影和剧集会显示在这里。"
+          }
+        }
+      }
+    },
     "Movies and series you request will show up here" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -38419,7 +38757,7 @@
       }
     },
     "My Requests" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -40665,7 +41003,7 @@
       }
     },
     "No requests yet" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -42618,7 +42956,39 @@
       "extractionState" : "manual"
     },
     "Open Simkl" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Simkl"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Simkl"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Simkl"
+          }
+        }
+      }
     },
     "Open Source Licences" : {
       "extractionState" : "manual",
@@ -42756,6 +43126,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开一季并选择分集"
+          }
+        }
+      }
+    },
+    "Open in Library" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Mediathek öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir en la biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir dans la bibliothèque"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリで開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在资料库中打开"
           }
         }
       }
@@ -47823,6 +48228,41 @@
         }
       }
     },
+    "Press and hold a pending request to cancel it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte eine ausstehende Anfrage gedrückt, um sie abzubrechen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada una solicitud pendiente para cancelarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez une demande en attente pour l’annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中のリクエストを長押しするとキャンセルできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住待处理的请求即可取消。"
+          }
+        }
+      }
+    },
     "Press and hold a poster to rearrange. Changes save automatically." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48735,6 +49175,41 @@
         }
       }
     },
+    "REQUESTS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANFRAGEN"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOLICITUDES"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DEMANDES"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求"
+          }
+        }
+      }
+    },
     "Rating" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -49019,7 +49494,39 @@
       }
     },
     "Reading your Simkl library" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Simkl-Mediathek wird gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyendo tu biblioteca de Simkl"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture de votre bibliothèque Simkl"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklライブラリを読み込み中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取你的 Simkl 资料库"
+          }
+        }
+      }
     },
     "Reading your library… %@ titles" : {
       "comment" : "Studios & Networks first-load progress. The count is already formatted, e.g. 1,234",
@@ -51030,7 +51537,7 @@
       }
     },
     "Requests" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -53793,10 +54300,40 @@
     "Scan the code with your phone, or go to %@%@ and enter:" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanne den Code mit deinem Smartphone oder öffne %1$@%2$@ und gib Folgendes ein:"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "Scan the code with your phone, or go to %1$@%2$@ and enter:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanea el código con tu teléfono o ve a %1$@%2$@ e introduce:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scannez le code avec votre téléphone, ou accédez à %1$@%2$@ et saisissez :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンでコードをスキャンするか、%1$@%2$@にアクセスして次を入力してください："
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用手机扫描二维码，或前往 %1$@%2$@ 并输入："
           }
         }
       }
@@ -54848,6 +55385,41 @@
         }
       }
     },
+    "See what you've requested and cancel a pending request." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sieh dir deine Anfragen an und brich eine ausstehende ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consulta lo que has solicitado y cancela una solicitud pendiente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consultez vos demandes et annulez une demande en attente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストした内容を確認し、保留中のリクエストをキャンセルできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看你请求的内容，并取消待处理的请求。"
+          }
+        }
+      }
+    },
     "Seeking" : {
       "comment" : "Playback status",
       "extractionState" : "manual",
@@ -54982,6 +55554,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seerr 无法登录。请检查你的用户名和密码。"
+          }
+        }
+      }
+    },
+    "Seerr doesn't allow this request to be cancelled." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seerr erlaubt nicht, diese Anfrage abzubrechen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seerr no permite cancelar esta solicitud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seerr ne permet pas d’annuler cette demande."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seerrではこのリクエストをキャンセルできません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seerr 不允许取消此请求。"
           }
         }
       }
@@ -56011,7 +56618,39 @@
       }
     },
     "Send completed watches to Simkl and keep its Plan to Watch list in step with your watchlist. Watchlist matches include titles on your active server." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet abgeschlossene Wiedergaben an Simkl und hält dessen Liste „Plan to Watch“ mit deiner Watchlist im Einklang. Watchlist-Treffer umfassen Titel auf deinem aktiven Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía a Simkl lo que termines de ver y mantiene su lista Plan to Watch al día con Mi lista. Las coincidencias de Mi lista incluyen títulos de tu servidor activo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer les visionnages terminés à Simkl et garder sa liste Plan to Watch alignée sur Ma liste. Les correspondances de Ma liste incluent les titres de votre serveur actif."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴を完了した作品をSimklに送信し、Simklの「Plan to Watch」リストをウォッチリストと同じ状態に保ちます。ウォッチリストの照合には、使用中のサーバ上のタイトルが含まれます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将已看完的记录发送到 Simkl，并让其“Plan to Watch”列表与你的待播清单保持一致。待播清单匹配包括你当前服务器上的作品。"
+          }
+        }
+      }
     },
     "Send to Vivid" : {
       "extractionState" : "manual",
@@ -59084,7 +59723,39 @@
       "extractionState" : "manual"
     },
     "Sign in to Simkl to sync." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich bei Simkl an, um zu synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en Simkl para sincronizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à Simkl pour synchroniser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期するにはSimklにサインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Simkl 以进行同步。"
+          }
+        }
+      }
     },
     "Sign in to a server and choose a profile to use Collections." : {
       "extractionState" : "manual",
@@ -59265,7 +59936,39 @@
       "extractionState" : "manual"
     },
     "Sign in with Simkl" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Simkl anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión con Simkl"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec Simkl"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklでサインイン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Simkl 登录"
+          }
+        }
+      }
     },
     "Sign in with a PIN entered at emby.media/pin, without a password." : {
       "extractionState" : "manual",
@@ -59589,25 +60292,249 @@
       "extractionState" : "manual"
     },
     "Simkl didn’t allow Vivid to update your lists. Sign in again and allow access." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl hat Vivid nicht erlaubt, deine Listen zu aktualisieren. Melde dich erneut an und erlaube den Zugriff."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl no ha permitido que Vivid actualice tus listas. Vuelve a iniciar sesión y permite el acceso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl n’a pas autorisé Vivid à modifier vos listes. Reconnectez-vous et autorisez l’accès."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SimklでVividによるリストの更新が許可されませんでした。もう一度サインインして、アクセスを許可してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 未允许 Vivid 更新你的列表。请重新登录并允许访问。"
+          }
+        }
+      }
     },
     "Simkl is busy. Sync will try again shortly." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl ist ausgelastet. Die Synchronisierung wird in Kürze erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl está ocupado. La sincronización se volverá a intentar en breve."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl est occupé. La synchronisation réessaiera sous peu."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklが混み合っています。まもなく同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 正忙。稍后将很快再次尝试同步。"
+          }
+        }
+      }
     },
     "Simkl is limiting requests from Vivid. Sync will try again later." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl begrenzt die Anfragen von Vivid. Die Synchronisierung wird später erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl está limitando las solicitudes de Vivid. La sincronización se volverá a intentar más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl limite les requêtes de Vivid. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SimklがVividからのリクエストを制限しています。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 正在限制来自 Vivid 的请求。稍后将再次尝试同步。"
+          }
+        }
+      }
     },
     "Simkl is unavailable. Sync will try again later." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl ist nicht verfügbar. Die Synchronisierung wird später erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl no está disponible. La sincronización se volverá a intentar más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl est indisponible. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklを利用できません。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 不可用。稍后将再次尝试同步。"
+          }
+        }
+      }
     },
     "Simkl isn’t available in this version of Vivid." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl ist in dieser Version von Vivid nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl no está disponible en esta versión de Vivid."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl n’est pas disponible dans cette version de Vivid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンのVividではSimklを利用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 Vivid 不支持 Simkl。"
+          }
+        }
+      }
     },
     "Simkl returned an unreadable response. Sync will try again later." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl hat eine unlesbare Antwort gesendet. Die Synchronisierung wird später erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl ha devuelto una respuesta ilegible. La sincronización se volverá a intentar más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl a renvoyé une réponse illisible. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklから読み取れない応答が返されました。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 返回了无法读取的响应。稍后将再次尝试同步。"
+          }
+        }
+      }
     },
     "Simkl’s daily request limit was reached. Sync will continue after it resets." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das tägliche Anfragelimit von Simkl ist erreicht. Die Synchronisierung wird fortgesetzt, sobald es zurückgesetzt wurde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha alcanzado el límite diario de solicitudes de Simkl. La sincronización continuará cuando se restablezca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La limite quotidienne de requêtes de Simkl a été atteinte. La synchronisation reprendra après sa réinitialisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklの1日のリクエスト上限に達しました。上限がリセットされたら同期を続行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达到 Simkl 的每日请求上限。上限重置后将继续同步。"
+          }
+        }
+      }
     },
     "Size" : {
       "extractionState" : "manual",
@@ -61672,10 +62599,40 @@
       "comment" : "Simkl sync progress, e.g. Step 1 of 3 · Reading your Simkl library",
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schritt %1$lld von 3 · %2$@"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "Step %1$lld of 3 · %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paso %1$lld de 3 · %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape %1$lld sur 3 · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステップ%1$lld/3 · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 步，共 3 步 · %2$@"
           }
         }
       }
@@ -63701,7 +64658,105 @@
       }
     },
     "Sync finished. Simkl filed %lld watched items under a different kind of title. Check them on Simkl." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisierung abgeschlossen. Simkl hat %lld gesehenen Titel unter einer anderen Titelart abgelegt. Prüfe ihn bei Simkl."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisierung abgeschlossen. Simkl hat %lld gesehene Titel unter einer anderen Titelart abgelegt. Prüfe sie bei Simkl."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sync finished. Simkl filed %lld watched item under a different kind of title. Check it on Simkl."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sync finished. Simkl filed %lld watched items under a different kind of title. Check them on Simkl."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sincronización terminada. Simkl ha clasificado %lld elemento visto como otro tipo de título. Revísalo en Simkl."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sincronización terminada. Simkl ha clasificado %lld elementos vistos como otro tipo de título. Revísalos en Simkl."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisation terminée. Simkl a classé %lld élément vu sous un autre type de titre. Vérifiez-le sur Simkl."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisation terminée. Simkl a classé %lld éléments vus sous un autre type de titre. Vérifiez-les sur Simkl."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "同期が完了しました。Simklは視聴済みの%lld件を別の種類のタイトルとして登録しました。Simklで確認してください。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "同步已完成。Simkl 将 %lld 个已观看的项目归入了其他类型的作品。请在 Simkl 上检查。"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Sync interrupted. It will try again later." : {
       "extractionState" : "manual",
@@ -65257,7 +66312,39 @@
       }
     },
     "The Simkl code expired. Sign in again to get a new one." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Simkl-Code ist abgelaufen. Melde dich erneut an, um einen neuen zu erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código de Simkl ha caducado. Vuelve a iniciar sesión para obtener uno nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code Simkl a expiré. Reconnectez-vous pour en obtenir un nouveau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklのコードの有効期限が切れました。もう一度サインインして、新しいコードを取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simkl 代码已过期。请重新登录以获取新代码。"
+          }
+        }
+      }
     },
     "The V3 client transformation cannot be executed as planned: %@." : {
       "comment" : "The value is a technical detail in English",
@@ -70006,6 +71093,41 @@
         }
       }
     },
+    "Touch and hold a pending request to cancel it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte eine ausstehende Anfrage gedrückt, um sie abzubrechen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada una solicitud pendiente para cancelarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez longuement une demande en attente pour l’annuler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留中のリクエストを長押しするとキャンセルできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住待处理的请求即可取消。"
+          }
+        }
+      }
+    },
     "Touch and hold a poster to rearrange. Changes save automatically." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -70113,7 +71235,39 @@
       }
     },
     "Track what you watch and sync Plan to Watch." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erfasst, was du ansiehst, und synchronisiert „Plan to Watch“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra lo que ves y sincroniza Plan to Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivre ce que vous regardez et synchroniser Plan to Watch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴した作品を記録し、「Plan to Watch」を同期します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录你观看的内容并同步“Plan to Watch”。"
+          }
+        }
+      }
     },
     "Tracks" : {
       "extractionState" : "manual",
@@ -74090,7 +75244,39 @@
       }
     },
     "Vivid connects once you approve it on Simkl." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid verbindet sich, sobald du es bei Simkl bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid se conectará en cuanto lo apruebes en Simkl."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid se connecte dès que vous l’approuvez sur Simkl."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklで承認すると、Vividが接続されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 Simkl 上批准后，Vivid 即会连接。"
+          }
+        }
+      }
     },
     "Vivid couldn't play this. Try again, or go back and choose another version or quality." : {
       "comment" : "Playback failure message",
@@ -74410,7 +75596,39 @@
       }
     },
     "Vivid couldn’t save the Simkl sign-in securely." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid konnte die Simkl-Anmeldung nicht sicher speichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid no ha podido guardar el inicio de sesión de Simkl de forma segura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid n’a pas pu enregistrer la connexion Simkl de façon sécurisée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VividはSimklのサインイン情報を安全に保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 无法安全地存储 Simkl 登录信息。"
+          }
+        }
+      }
     },
     "Vivid follows this Apple TV’s language unless you choose one." : {
       "extractionState" : "manual",
@@ -74840,7 +76058,39 @@
       }
     },
     "WATCHLISTS" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WATCHLISTS"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MI LISTA"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LISTES DE TITRES À REGARDER"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウォッチリスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待播清单"
+          }
+        }
+      }
     },
     "WHAT IS SENT" : {
       "extractionState" : "manual",
@@ -74948,7 +76198,39 @@
       }
     },
     "Waiting for approval" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf Bestätigung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando aprobación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d’approbation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認待ち"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待批准"
+          }
+        }
+      }
     },
     "Waiting for approval…" : {
       "extractionState" : "manual",
@@ -75268,7 +76550,39 @@
       }
     },
     "Watched history and watchlist are synced." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlauf und Watchlist sind synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El historial de reproducción y Mi lista están sincronizados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’historique de visionnage et Ma liste sont synchronisés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴履歴とウォッチリストは同期済みです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "观看历史和待播清单已同步。"
+          }
+        }
+      }
     },
     "Watched history and watchlists are synced." : {
       "extractionState" : "manual",
@@ -75411,7 +76725,39 @@
       }
     },
     "Watchlists" : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watchlists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi lista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listes de titres à regarder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウォッチリスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待播清单"
+          }
+        }
+      }
     },
     "We couldn't find what you were looking for. It may have been removed or moved." : {
       "extractionState" : "manual",
@@ -76860,7 +78206,39 @@
       }
     },
     "Your Simkl sign-in has ended. Sign in again to keep syncing." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Simkl-Anmeldung wurde beendet. Melde dich erneut an, um weiter zu synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu inicio de sesión en Simkl ha finalizado. Vuelve a iniciar sesión para seguir sincronizando."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre connexion Simkl a pris fin. Reconnectez-vous pour continuer la synchronisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simklのサインインが終了しました。同期を続けるには、もう一度サインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Simkl 登录已结束。请重新登录以继续同步。"
+          }
+        }
+      }
     },
     "Your Stuff" : {
       "extractionState" : "manual",
@@ -77072,6 +78450,41 @@
         }
       }
     },
+    "Your request for %@ will be withdrawn." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anfrage für %@ wird zurückgezogen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se retirará tu solicitud de %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre demande pour %@ sera retirée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のリクエストは取り下げられます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你对%@的请求将被撤回。"
+          }
+        }
+      }
+    },
     "Your requests" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -77143,7 +78556,39 @@
       }
     },
     "Your server progress is saved. Simkl will try again later." : {
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Serverfortschritt ist gespeichert. Simkl versucht es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha guardado tu progreso en el servidor. Simkl lo volverá a intentar más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre progression sur le serveur est enregistrée. Simkl réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの進行状況は保存されています。Simklは後で再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器进度已存储。Simkl 稍后将再次尝试。"
+          }
+        }
+      }
     },
     "Your server ran into a problem" : {
       "extractionState" : "manual",

@@ -300,6 +300,9 @@ struct MainTabView: View {
             PersonDetailView(personId: personId)
         case .studioNetwork(let brandId):
             PhoneStudioNetworkPage(brandId: brandId)
+        case .requestDetail(let mediaType, let tmdbId):
+            // Opened from a Calendar Trending title.
+            RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
         case .player:
             // The player is a cover, not a page.
             EmptyView()

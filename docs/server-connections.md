@@ -516,6 +516,34 @@ Removing the app does not delete the private CloudKit vault or accounts from the
 
 The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
+
+### Emby and Jellyfin watchlists
+
+Emby and Jellyfin have no watchlist of their own, so Vivid keeps one per server and user on the device.
+The same vault syncs it between the person's iPhone, iPad and Apple TV, with or without MDBList or Simkl.
+Silo keeps its watchlist on the server, so nothing here applies to it.
+
+Each watchlist is one vault entry, named `watchlist|` plus the Base64 of the provider's storage prefix (provider, server ID and user ID).
+Its value maps each item ID to the time it last changed, in milliseconds: positive when it was added, negative when it was removed.
+Unlike other entries, which take the newer value whole, two copies merge item by item: the later change to an item wins, and a removal wins a tie.
+An add on one device and a removal on another therefore both survive.
+A missing item is never read as a removal; only a dated removal takes a title off another device.
+A list from a version before this has no dates, so its items take the oldest possible time: they join the other devices' lists, and any dated removal beats them.
+
+Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Networking/ProviderWatchlistStore.swift), whoever makes it: the person, MDBList or Simkl sync, or the vault.
+A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back.
+Before MDBList or Simkl compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
+A device that is offline from iCloud can still miss a removal until its next sync; MDBList and Simkl then treat its copy as they would any device's.
+When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
+
+The entry holds at most 400 titles (newest first) and 200 removals, and drops removals after a year.
+A title left out stays on the device that has it.
+At those limits an entry is under 48 KB in the vault, even with Jellyfin's 32-character IDs.
+An entry is dated by its list's latest change, not by when it was captured.
+Deleting a saved profile removes its watchlist from the device and writes an empty entry, which removes it from the person's other devices when they next sync, like the profile's other preferences.
+A list that changed after the profile was removed is kept and sent instead; one nobody has changed since is removed, including a list from before changes were dated.
+`ProviderWatchlistSyncTests` cover the merge, the limits, undated lists, profile removal and the MDBList and Simkl rules above.
+This hasn't been checked between two physical devices on one Apple Account.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
@@ -614,6 +642,7 @@ Only titles available on the active server and profile are imported, with exact 
 Search narrows candidates by title, so different server titles can leave an item unmatched.
 Progress also shows individual candidate checks.
 For Emby and Jellyfin, this syncs Vivid’s account-scoped watchlist, not the server’s favourites.
+That watchlist also syncs between the person's devices through iCloud, so each watchlist pass first takes in other devices' changes (see [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists)).
 Missing, ambiguous or conflicting matches remain untouched and are retried later.
 An unavailable server item does not remove its MDBList entry.
 Completed writes are read back before advancing the local sync baseline.
@@ -711,13 +740,33 @@ Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
 A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
 Every call goes through `optionalSiloV2Request`, so an account that isn't Silo, or a Silo server that only speaks v1, sends nothing.
-Search, detail and Request run only after the status check said requests are on, so a 401 from them renews the session once and is sent again, as an ordinary request's is.
+Search, detail, Request, My Requests and Cancel run only after the status check said requests are on, so a 401 from them renews the session once and is sent again, as an ordinary request's is.
 Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` routes are no longer used.
 An answer from Silo or Seerr that arrives after the account, profile or request source changed is dropped.
 
-My Requests, season picking, following another profile's request and Silo's Discover rows aren't in Vivid yet.
+Season picking, following another profile's request and Silo's Discover rows aren't in Vivid yet.
 Nor are a series' missing seasons: Silo's search lists a series already in the library as available, and Search leaves available titles out.
 `SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body.
+
+### My Requests
+
+My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
+It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
+It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Seerr, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
+Choosing a card opens the title's request page.
+Pressing and holding a request that can still be cancelled offers Cancel Request, which asks for confirmation first.
+Cancel is offered only for the user's own request that is still pending.
+
+On Silo the list is `GET /api/v2/requests/mine` (50 at a time, following `page.next_cursor`), and Cancel is `POST /api/v2/requests/{id}/cancel` with an empty JSON object.
+Silo's list holds every profile's requests on the account, and Silo keeps a cancelled request in the list as Cancelled.
+A cancel Silo refuses (for example 409 once the request has been sent on) shows the server's wording and reloads the list.
+On Seerr the list is `GET /api/v1/user/{id}/requests` (20 at a time, with `take` and `skip`) for the signed-in Seerr user, whose ID comes from the login reply or `GET /api/v1/auth/me`, and Cancel is `DELETE /api/v1/request/{id}`, which removes the request.
+Vivid signs in to Seerr with the person's own username and password and never with an API key, so the list is that person's and not an administrator's.
+Seerr's list carries no titles or artwork, so Vivid looks each title on a page up once through Seerr's movie or series detail, four at a time, and remembers it for the connection.
+Seerr answers 401 both for an expired session and for a request the account may not delete, so a 401 signs in once more and asks again before it counts as a refusal.
+The list reloads when it opens, when you pull down on iPhone and iPad, and when a request is made or cancelled on another screen; a cancel also updates Search results and an open request page.
+A list, a further page or a cancel answer that arrives after the account, profile or request source changed is dropped, and a cancel is never sent for a list loaded under another account.
+`MyRequestsTests` cover the Silo routes, queries and bodies (and that Emby, Jellyfin and v1-only Silo accounts send nothing), the Seerr list and cancel, the status and cancel rules, the Calendar Trending actions and the account-switch cases.
 
 ## Optional Seerr requests on Apple TV, iPhone and iPad
 
@@ -732,7 +781,7 @@ Disconnect removes the saved connection.
 Redirects are rejected; configure the final URL, including any reverse-proxy base path.
 A saved password can only be reused when both URL and username are unchanged.
 
-Search and request details use Seerr’s `/api/v1` endpoints.
+Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
 Movie requests use the default non-4K destination; series requests ask for all seasons.
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
@@ -740,7 +789,7 @@ On a Silo account, the connection is used only once the server's status check ha
 While the first status check since sign-in or a switch is still running, or when Silo refuses the profile, the account gets no request results (a later check keeps the last answer while it runs), and once the check has said Silo's requests are usable, Silo is used instead.
 The mobile app uses this same account-scoped Seerr connection.
 
-Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal and request-body checks.
+Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal, request-body, My Requests and cancel checks.
 A live configured Seerr instance is still needed to verify its deployment-specific login and how that server handles requests.
 
 The settings icon uses the main silhouette from [Seerr’s official SVG](https://github.com/seerr-team/seerr/blob/develop/public/os_icon.svg), with colour highlights removed for template rendering.

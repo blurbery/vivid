@@ -517,6 +517,11 @@ final class SimklSyncStore {
             } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
         }
 
+        // On Emby and Jellyfin the watchlist is Vivid's own, shared through
+        // iCloud. Take in other devices' changes first, so a title removed
+        // elsewhere isn't read as still wanted here and sent back.
+        await VividCloudPreferences.shared.refreshProviderWatchlists()
+        try await validateContext()
         let local = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
         let now = Date()
         let confirmedLocal = Set(state.watchlist.filter { $0.value.local }.keys)

@@ -121,6 +121,7 @@ struct PlayerView: View {
             duoTabletop = tabletop
             orientation.setDuoTabletop(tabletop != nil)
         }
+        .mobilePlayerKeyboardShortcuts(player, onClose: closePlayer)
         #endif
         #if os(tvOS)
         // The remote's Play/Pause button always works, and on Next Up it

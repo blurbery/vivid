@@ -304,6 +304,11 @@ final class MDBListSyncStore {
                 return resolved
             } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
         }
+        // On Emby and Jellyfin the watchlist is Vivid's own, shared through
+        // iCloud. Take in other devices' changes first, so a title removed
+        // elsewhere isn't read as still wanted here and sent back.
+        await VividCloudPreferences.shared.refreshProviderWatchlists()
+        try await validateContext()
         syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Reading watchlists"))
         let remote = try await client.watchlist(key: key)
         try await validateContext()

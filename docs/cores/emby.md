@@ -85,6 +85,7 @@ Apple TV builds, but its Emby Connect screens haven't been run.
     <tr><td>Seasons</td><td>Season queries are nonrecursive and accept only Season records. Known season numbers display as Season 1, Season 2 and so on; zero displays as Specials. Custom Emby names such as Reacher’s Gone Tomorrow no longer replace the numbered label. Missing/invalid season numbers retain the supplied name. This is an Emby-only client mapping; server metadata and Silo naming are unchanged. Each episode request is restricted to one season; iOS also warms other season lists for later navigation. Counts fall back to ChildCount when RecursiveItemCount is absent.</td></tr>
     <tr><td>Versions</td><td>MediaSources supply stable version IDs, tracks and technical metadata. Resolution labels consider width as well as cropped height: 3840×1606 is classified as 4K, and 1920×802 as 1080p. Original dimensions remain in the video-track data.</td></tr>
     <tr><td>Theme music</td><td>When a movie, series, season or episode detail page opens, Vivid asks <code>/Items/{id}/ThemeSongs</code> with the user's ID, <code>Fields=MediaSources</code> and <code>InheritFromParent</code> turned on only for seasons and episodes, so a movie or series without a theme doesn't pick one up from the folders above it. <code>OwnerId</code> (a number on Emby) says which title the song belongs to; a missing or zero value means the title itself. The first song is downloaded from <code>/Audio/{id}/stream.{container}?Static=true</code>, or as an mp3 conversion (<code>/Audio/{id}/stream.mp3?AudioCodec=mp3</code>) when the container isn't one Apple's player opens, which needs the account to be allowed to transcode audio. When Emby doesn't name the container, the file comes from <code>/Audio/{id}/stream?Static=true</code> and its <code>Content-Type</code> or first bytes decide its format; one Apple's player doesn't open is asked for again as mp3. <code>/universal</code> isn't used because it answers with a redirect, which the connection refuses. The song is downloaded with the account's request headers, never a token in the URL, and played from a temporary file, of which the three newest are kept. The lookup gives up after four seconds, and opening the song, including the mp3 fallback, has 20 seconds in all; a download stops as soon as it passes 32 MB, and any failure, even a 401, just means no music: it never signs anyone out. This is covered by request tests only and hasn't been checked against a live Emby server.</td></tr>
+    <tr><td>Local trailers and extras</td><td>Apple TV's detail page, the one place that shows them, asks for them with the detail (<code>extras=1</code> on Vivid's own item route); other reads of an item, including iPhone and iPad detail pages and MDBList and Simkl sync, don't. The detail then asks for <code>LocalTrailerCount</code> and <code>SpecialFeatureCount</code> with its other fields and reads <code>/Users/{userId}/Items/{id}/LocalTrailers</code> and <code>/Users/{userId}/Items/{id}/SpecialFeatures</code> side by side. A count of zero skips its list; a count Emby doesn't send doesn't. Each entry becomes an extra on the detail with its own item ID, name, runtime and its own Primary, Thumb or Backdrop image. <code>ExtraType</code> gives the kind (Trailer, Featurette, Clip, Behind the Scenes or Deleted Scene; any other type reads Extra, and theme songs and theme videos are left out); without one, a local trailer is a Trailer and a special feature an Extra. Trailers come first, and an item in both lists is kept once. Apple TV shows them in the Trailers row after any YouTube trailers and plays them in Vivid's player from the start, through the same watch and <code>PlaybackInfo</code> path as any other item. Each list has two seconds, and one that is refused (even with a 401), fails or is late is left out: the detail still loads and nobody is signed out. Seasons, episodes and collections aren't asked. This is covered by request tests only and hasn't been checked against a live Emby server.</td></tr>
   </tbody>
 </table>
 
@@ -213,7 +214,7 @@ Offline completion still follows with the separate watched write; if that fails,
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
-Because monitoring is unsupported, the Delete watched episodes default has no effect on Emby and nothing is deleted automatically.
+Because monitoring is unsupported, Settings > Downloads hides Series Monitoring Defaults on Emby and nothing is deleted automatically.
 Reading a downloaded episode's state was checked against a live Emby server from the iOS simulator; an episode played on the server reaching the device is covered by provider and merge tests only, as no watched state was changed on the server.
 Sending offline progress as a stop report is covered by a provider test of its request shape and hasn't been checked against a live Emby server.
 
@@ -232,7 +233,8 @@ These controls are mobile-only.
 Native routes and original-file byte ranges were checked against Emby 4.9.5.0.
 A 1 Mbps streamed episode download was checked end to end against a live Emby 4.9 server from the iOS simulator with the app in the background; the conversion fallback's job creation, progress, transfer and cleanup still require verification with an account that can only use sync transcoding.
 
-The watchlist is stored locally in Vivid and can sync additions and removals through the optional MDBList or Simkl connection.
+The watchlist is Vivid's own, stored on the device per server and user, and syncs between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
+It can also sync additions and removals through the optional MDBList or Simkl connection.
 MDBList and Simkl export newly completed or explicitly marked watches after Emby confirms the write.
 They don't import watched history or override Emby resume positions.
 Eligible shared preferences and plugin credentials use the private iCloud vault, while native favourites and playback progress use Emby.
@@ -316,7 +318,7 @@ Sampled source image files remained readable.
 The internal server cause is unconfirmed; the tvOS request coalescing and bounded retry changes do not establish that this server issue is fixed.
 No server configuration was changed.
 
-Physical iPad testing, all audio layouts, transcoding routes and live Emby IntroDB, chapter skip marker, trailer and theme music coverage remain outstanding.
+Physical iPad testing, all audio layouts, transcoding routes and live Emby IntroDB, chapter skip marker, trailer, local trailer and extras, and theme music coverage remain outstanding.
 Historical full-suite CI results and optional live-fixture skips are recorded in [App Design](../app-design.md#responsive-layout-validation); automated mapping tests do not replace those live checks.
 Use these limits when planning further TestFlight checks.
 
@@ -325,6 +327,7 @@ Use these limits when planning further TestFlight checks.
 - [EmbyProvider](../../iosApp/iosApp/Networking/EmbyProvider.swift): connection, sign-in, Emby Connect and the library directory.
   The API translation is in [EmbyProvider+Items](../../iosApp/iosApp/Networking/EmbyProvider+Items.swift) (items, versions and tracks), [EmbyProvider+Home](../../iosApp/iosApp/Networking/EmbyProvider+Home.swift) (Home) and [EmbyProvider+Routes](../../iosApp/iosApp/Networking/EmbyProvider+Routes.swift) (collections, seasons, metadata and the routes it answers).
 - [EmbyProvider+ThemeSongs](../../iosApp/iosApp/Networking/EmbyProvider+ThemeSongs.swift): theme song lookup and download, and the reply and container rules Jellyfin shares; [ThemeSongFiles](../../iosApp/iosApp/Playback/ThemeMusic/ThemeSongFiles.swift) keeps the downloaded songs.
+- [EmbyProvider+Extras](../../iosApp/iosApp/Networking/EmbyProvider+Extras.swift): a movie's or series' local trailers and special features.
 - [EmbyLocalPreferences](../../iosApp/iosApp/Networking/EmbyLocalPreferences.swift): account-scoped Vivid preferences.
 - [EmbyPlayback](../../iosApp/iosApp/Screens/Player/EmbyPlayback.swift): source negotiation and session reporting.
 - [EmbyDownloads](../../iosApp/iosApp/Downloads/EmbyDownloads.swift): original-file downloads, season and series batches, conversion jobs and offline manifests.

@@ -365,8 +365,8 @@ struct EmbyAdapter {
 
     // MARK: - Fetching
 
-    func rawItem(_ id: String) async throws -> [String: Any] {
-        try await connection.object("GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": Self.fields])
+    func rawItem(_ id: String, fields: String = EmbyAdapter.fields) async throws -> [String: Any] {
+        try await connection.object("GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": fields])
     }
 
     /// A page of items as a catalogue response. Without a `path` it searches
@@ -432,7 +432,7 @@ struct EmbyAdapter {
     }
 
     var watchlistIDs: [String] {
-        UserDefaults.standard.stringArray(forKey: storagePrefix + ".watchlist") ?? []
+        ProviderWatchlistStore.ids(prefix: storagePrefix)
     }
 
     func trackPreference(_ kind: String, id: String) -> [String: Any] {

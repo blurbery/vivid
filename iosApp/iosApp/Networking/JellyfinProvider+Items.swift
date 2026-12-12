@@ -655,7 +655,7 @@ struct JellyfinAdapter {
     }
 
     var watchlistIDs: [String] {
-        UserDefaults.standard.stringArray(forKey: storagePrefix + ".watchlist") ?? []
+        ProviderWatchlistStore.ids(prefix: storagePrefix)
     }
 
     func trackPreference(_ kind: String, id: String) -> [String: Any] {

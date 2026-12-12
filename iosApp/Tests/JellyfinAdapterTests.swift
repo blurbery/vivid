@@ -1390,6 +1390,181 @@ final class JellyfinAdapterTests: XCTestCase {
         ])
     }
 
+    // MARK: Local trailers and special features
+
+    private static let trailerID = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+    private static let makingOfID = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    private static let deletedID = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    private static let shortID = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+    private static let looseID = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+
+    private static let localTrailers: [[String: Any]] = [
+        ["Id": trailerID, "Name": "Official Trailer", "Type": "Trailer", "MediaType": "Video",
+         "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p1"]],
+        ["Id": "../bad", "Name": "Unusable ID"],
+    ]
+
+    private static let specialFeatures: [[String: Any]] = [
+        ["Id": makingOfID, "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
+         "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t2"]],
+        ["Id": deletedID, "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b3"]],
+        ["Id": shortID, "Name": "", "ExtraType": "Short"],
+        ["Id": looseID, "Name": "Loose File", "ExtraType": "Unknown"],
+        ["Id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "Name": "Theme", "ExtraType": "ThemeVideo"],
+        ["Id": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7", "Name": "Score", "MediaType": "Audio"],
+        // Already in the trailers list: kept once, as a trailer.
+        ["Id": trailerID, "Name": "Official Trailer", "ExtraType": "Clip"],
+    ]
+
+    private static func movieWithExtras(_ id: String, counts: [String: Any] = [:]) -> [String: Any] {
+        let movie: [String: Any] = ["Id": id, "Name": "Example Film", "Type": "Movie", "RunTimeTicks": 60_000_000_000,
+                                    "LocalTrailerCount": 1, "SpecialFeatureCount": 4]
+        return movie.merging(counts) { _, new in new }
+    }
+
+    func testExtrasMapLocalTrailersAndSpecialFeaturesIntoItemExtras() throws {
+        let base = "https://media.example.test/jellyfin"
+        let rows = JellyfinExtras.extras(
+            trailers: try JSONSerialization.data(withJSONObject: Self.localTrailers),
+            features: try JSONSerialization.data(withJSONObject: Self.specialFeatures),
+            serverURL: base)
+        let extras: [ItemExtra] = try JellyfinAdapter.decode(rows)
+        XCTAssertEqual(extras, [
+            ItemExtra(contentId: Self.trailerID, kind: "trailer", title: "Official Trailer", durationSeconds: 146,
+                      thumbnailUrl: "\(base)/Items/\(Self.trailerID)/Images/Primary?maxWidth=780&quality=90&tag=p1"),
+            ItemExtra(contentId: Self.makingOfID, kind: "behind_the_scenes", title: "Making Of", durationSeconds: 600,
+                      thumbnailUrl: "\(base)/Items/\(Self.makingOfID)/Images/Thumb?maxWidth=780&quality=90&tag=t2"),
+            ItemExtra(contentId: Self.deletedID, kind: "deleted_scene", title: "Cut Ending",
+                      thumbnailUrl: "\(base)/Items/\(Self.deletedID)/Images/Backdrop?maxWidth=780&quality=90&tag=b3"),
+            ItemExtra(contentId: Self.shortID, kind: "short"),
+            ItemExtra(contentId: Self.looseID, kind: "other", title: "Loose File"),
+        ])
+        XCTAssertEqual(extras.map { TrailerRailEntry.local($0).title },
+                       ["Official Trailer", "Making Of", "Cut Ending", "Extra", "Loose File"])
+
+        XCTAssertEqual(JellyfinExtras.kind(extraType: nil, fallback: "trailer"), "trailer")
+        XCTAssertEqual(JellyfinExtras.kind(extraType: "Featurette", fallback: "other"), "featurette")
+        XCTAssertEqual(JellyfinExtras.kind(extraType: "Clip", fallback: "other"), "clip")
+        XCTAssertNil(JellyfinExtras.kind(extraType: "ThemeSong", fallback: "other"))
+
+        // A list that failed, or isn't a list, adds nothing.
+        XCTAssertTrue(JellyfinExtras.extras(trailers: nil, features: nil, serverURL: base).isEmpty)
+        XCTAssertTrue(JellyfinExtras.extras(trailers: Data("oops".utf8), features: Data("{}".utf8), serverURL: base).isEmpty)
+        let item: [String: Any] = ["contentId": self.item]
+        XCTAssertNil(JellyfinExtras.merging([], into: item)["extras"])
+    }
+
+    func testExtrasAreAskedForOnlyWhereTheItemCanHaveThem() {
+        func wanted(_ raw: [String: Any]) -> [Bool] {
+            let wanted = JellyfinExtras.wanted(raw)
+            return [wanted.trailers, wanted.features]
+        }
+        XCTAssertEqual(wanted(["Type": "Movie"]), [true, true], "Counts the server didn't send still try")
+        XCTAssertEqual(wanted(["Type": "Series", "LocalTrailerCount": 0, "SpecialFeatureCount": 3]), [false, true])
+        XCTAssertEqual(wanted(["Type": "Movie", "LocalTrailerCount": 1, "SpecialFeatureCount": 0]), [true, false])
+        XCTAssertEqual(wanted(["Type": "Movie", "LocalTrailerCount": 0, "SpecialFeatureCount": 0]), [false, false])
+        for type in ["Episode", "Season", "BoxSet", "Person"] {
+            XCTAssertEqual(wanted(["Type": type, "LocalTrailerCount": 2, "SpecialFeatureCount": 2]), [false, false], type)
+        }
+
+        XCTAssertEqual(JellyfinExtras.basePath(itemID: item, userID: user, legacy: false), "/Items/\(item)")
+        XCTAssertEqual(JellyfinExtras.basePath(itemID: item, userID: user, legacy: true), "/Users/\(user)/Items/\(item)")
+        XCTAssertNil(JellyfinExtras.basePath(itemID: item, userID: nil, legacy: true))
+    }
+
+    /// The detail route asks for the two counts, reads both lists as the
+    /// account's user and returns them on the detail. A list that is
+    /// refused, fails or is missing leaves the detail without it.
+    func testDetailRouteAddsExtrasAndSurvivesEitherListFailing() async throws {
+        let itemPath = "/jellyfin/Items/\(item)"
+        let paths = RecordedValues()
+        let fields = RecordedValues()
+        func detail(trailers: Int, features: Int, counts: [String: Any] = [:]) async throws -> ItemDetail {
+            let raw = Self.movieWithExtras(item, counts: counts)
+            let adapter = adapter { request in
+                let path = request.url!.path
+                paths.append(path)
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                XCTAssertEqual(query.first { $0.name == "UserId" }?.value, self.user)
+                switch path {
+                case itemPath:
+                    fields.append(query.first { $0.name == "Fields" }?.value ?? "")
+                    return (200, raw)
+                case itemPath + "/LocalTrailers":
+                    if trailers == 0 { throw URLError(.timedOut) }
+                    return (trailers, trailers == 200 ? Self.localTrailers : [])
+                case itemPath + "/SpecialFeatures":
+                    if features == 0 { throw URLError(.timedOut) }
+                    return (features, features == 200 ? Self.specialFeatures : [])
+                default:
+                    return (404, [:])
+                }
+            }
+            let routed = try await adapter.route(method: "GET", path: "/api/v1/catalog/items/\(item)", query: ["extras": "1"], body: nil)
+            session?.invalidateAndCancel()
+            return try HTTPClient.makeJSONDecoder().decode(
+                ItemDetail.self, from: JSONSerialization.data(withJSONObject: routed, options: [.fragmentsAllowed]))
+        }
+        let featureIDs = [Self.makingOfID, Self.deletedID, Self.shortID, Self.looseID]
+
+        let both = try await detail(trailers: 200, features: 200)
+        XCTAssertEqual(both.extras?.map(\.contentId), [Self.trailerID] + featureIDs)
+        XCTAssertEqual(both.extras?.first?.kind, "trailer")
+        XCTAssertEqual(paths.take(), [itemPath, itemPath + "/LocalTrailers", itemPath + "/SpecialFeatures"])
+        XCTAssertEqual(fields.take(), [JellyfinAdapter.fields + ",LocalTrailerCount,SpecialFeatureCount"])
+
+        // A status of 0 stands for a request that fails without an answer.
+        for status in [0, 401, 403, 404, 500] {
+            let featuresOnly = try await detail(trailers: status, features: 200)
+            XCTAssertEqual(featuresOnly.title, "Example Film", "\(status)")
+            XCTAssertEqual(featuresOnly.extras?.map(\.contentId), featureIDs + [Self.trailerID], "\(status)")
+            let trailersOnly = try await detail(trailers: 200, features: status)
+            XCTAssertEqual(trailersOnly.extras?.map(\.contentId), [Self.trailerID], "\(status)")
+            let neither = try await detail(trailers: status, features: status)
+            XCTAssertEqual(neither.title, "Example Film", "\(status)")
+            XCTAssertNil(neither.extras, "\(status)")
+        }
+
+        // A count of zero skips that list's request.
+        _ = paths.take()
+        let noTrailers = try await detail(trailers: 200, features: 200, counts: ["LocalTrailerCount": 0])
+        XCTAssertEqual(noTrailers.extras?.map(\.contentId), featureIDs + [Self.trailerID])
+        XCTAssertEqual(paths.take(), [itemPath, itemPath + "/SpecialFeatures"])
+        let none = try await detail(trailers: 200, features: 200, counts: ["LocalTrailerCount": 0, "SpecialFeatureCount": 0])
+        XCTAssertNil(none.extras)
+        XCTAssertEqual(paths.take(), [itemPath])
+    }
+
+    /// The extras requests carry a real captured sign-in. A 401 there must
+    /// not retire it or post a session expiry, and the detail still loads.
+    func testRefusedExtrasRequestsKeepTheSignInAndTheDetail() async throws {
+        let identity = try await installThemeTestSession(serverID: "jellyfin:extras-test-\(UUID().uuidString)", token: "test-token")
+        let itemPath = "/jellyfin/Items/\(item)"
+        let movie = Self.movieWithExtras(item)
+        let paths = RecordedValues()
+        let stub = adapter { request in
+            paths.append(request.url!.path)
+            return request.url!.path == itemPath ? (200, movie) : (401, [:])
+        }
+        let signedIn = JellyfinAdapter(connection: JellyfinConnection(
+            serverURL: stub.connection.serverURL, token: identity.accessToken, userID: user,
+            identity: identity, sessionOverride: stub.connection.sessionOverride))
+        let expired = expectation(forNotification: .vividSessionExpired, object: nil)
+        expired.isInverted = true
+
+        let routed = try await signedIn.route(method: "GET", path: "/api/v1/catalog/items/\(item)", query: ["extras": "1"], body: nil)
+        let detail = try HTTPClient.makeJSONDecoder().decode(
+            ItemDetail.self, from: JSONSerialization.data(withJSONObject: routed, options: [.fragmentsAllowed]))
+        XCTAssertEqual(detail.title, "Example Film")
+        XCTAssertNil(detail.extras)
+        XCTAssertEqual(paths.take(), [itemPath, itemPath + "/LocalTrailers", itemPath + "/SpecialFeatures"])
+
+        await fulfillment(of: [expired], timeout: 0.5)
+        let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
+        XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
+        try await signedIn.connection.validate()
+    }
+
     // MARK: Theme music
 
     func testThemeSongLookupInheritsOnlyForSeasonsAndEpisodesAndReadsGUIDOwner() async throws {
@@ -1522,6 +1697,20 @@ final class JellyfinAdapterTests: XCTestCase {
 
         XCTAssertEqual(try JellyfinThemeMusic.streamURL(serverURL: base, songID: source, container: "opus").absoluteString,
                        "\(base)/Audio/\(source)/stream.mp3?audioCodec=mp3")
+    }
+}
+
+/// Request details gathered from the stub's thread while requests run
+/// side by side.
+private final class RecordedValues: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String] = []
+    func append(_ value: String) { lock.lock(); defer { lock.unlock() }; values.append(value) }
+    /// The values so far, sorted, and starts again.
+    func take() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        defer { values = [] }
+        return values.sorted()
     }
 }
 

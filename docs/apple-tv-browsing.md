@@ -417,12 +417,17 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
 Trending shows rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
+When the profile's saved library index already has the title, that sheet has an Open in Library button, which closes the sheet and opens the title's page; otherwise, when the account has a request source (Silo's own requests or Seerr), it has a Request Movie or Request Series button, which closes the sheet and opens the title's request page.
+The button is then the sheet's one focus target; with neither, the sheet is as before.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.
 The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it shows that day's releases with Show all to go back.
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
 Below the grid, other saved profiles with matches each get a row headed by their picture, name and server nickname (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Available to request results, from Silo's own requests or Seerr, use the same seven columns.
+Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.
+My Requests shows the user's requests seven across as the same cards with a status ribbon; choosing one opens its request page, and pressing and holding a pending request offers Cancel Request, which asks for confirmation.
+Its grid uses the native focus graph, as the request results do.
 The results sit closer to the Top Results, Movies and Series tabs.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
 
@@ -710,6 +715,10 @@ Requests go through Vivid's [TMDb relay](tmdb-relay.md), so there's no key to se
 Without a signed-in account and profile, trailer rows are hidden.
 Detail-page requests select up to three unique YouTube trailers, preferring the main trailer and, for series, trailers for the latest season.
 Results are cached; the physical Apple TV opens YouTube to play them.
+A movie's or series' own trailers and extras from the server follow the YouTube trailers in the same row: Silo's extras, and on [Emby](cores/emby.md) and [Jellyfin](cores/jellyfin.md) the title's local trailers and special features.
+They play in Vivid's player from the start, so the row still appears for a title with no YouTube trailer and on an Apple TV without the YouTube app.
+Their cards show the extra's name, or its kind when it has none, over its runtime, with the server's still for it when there is one and a film symbol otherwise.
+The Emby and Jellyfin lists haven't been checked against a live server or on a physical Apple TV.
 The movie and series technical row ends with the TMDb user score after the quality badges, for titles TMDb matches and has votes for.
 
 More Like This is independent of TMDb.

@@ -174,7 +174,7 @@ private struct TVCastPersonCard: View {
 
 // MARK: - Trailers
 
-/// YouTube trailers (and, in principle, local extras), hidden when empty.
+/// YouTube trailers, then the title's own trailers and extras, hidden when empty.
 struct TVDetailTrailersRail: View {
     let entries: [TrailerRailEntry]
     let onSelect: (TrailerRailEntry) -> Void
@@ -274,10 +274,14 @@ private struct TVTrailerCard: View {
             if let url = TrailerRail.thumbnailURL(siteKey: video.siteKey) {
                 CachedAsyncImage(url: url.absoluteString, targetSize: Self.thumbnailSize, contentMode: .fill)
             }
-        case .local:
-            Image(systemName: "film")
-                .font(.system(size: 48))
-                .foregroundStyle(Color.vividSecondaryText)
+        case .local(let extra):
+            if let url = extra.thumbnailUrl {
+                CachedAsyncImage(url: url, targetSize: Self.thumbnailSize, contentMode: .fill)
+            } else {
+                Image(systemName: "film")
+                    .font(.system(size: 48))
+                    .foregroundStyle(Color.vividSecondaryText)
+            }
         }
     }
 }

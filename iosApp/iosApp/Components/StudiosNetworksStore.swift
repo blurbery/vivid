@@ -854,6 +854,20 @@ final class StudiosNetworksStore {
         return LibraryMovieLookup(library: library)
     }
 
+    // MARK: Title lookup
+
+    /// The content ID of the saved library's movie or series with this TMDb
+    /// ID, for the Calendar's Trending titles. nil until the library has
+    /// been read, when the library doesn't have the title, and when the
+    /// account or profile changed while it was looked up.
+    func libraryContentId(tmdbId: Int, media: StudioLibraryDatabase.Media) async -> String? {
+        guard let scope = Scope.current, let library = openLibrary(scope) else { return nil }
+        let found = await Task.detached(priority: .userInitiated) {
+            library.item(media: media, key: String(tmdbId))?.contentId
+        }.value
+        return Scope.current == scope ? found : nil
+    }
+
     /// Removes files a write left unfinished when the app closed partway
     /// through (see `JSONPieceWriter`). A recent one may still be in use.
     nonisolated static func removeAbandonedPartials(in folder: URL, now: Date = Date()) {

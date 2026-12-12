@@ -131,8 +131,7 @@ From there you can:
   All in Your Library also has every title your server tags with that network or studio, even one with no TMDb ID or year.
 - More Like This comes from your server and works without TMDb.
 - Collection names and the Calendar's Trending titles and overviews come back in Vivid's language when TMDb has a translation, and in English when it doesn't. Studios & Networks stays in English.
-  MDBList and OpenSubtitles messages follow Vivid's language too.
-  Simkl's page and messages are in English for now.
+  MDBList, Simkl and OpenSubtitles pages and messages follow Vivid's language too.
   See [Localisation](localisation.md).
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 
@@ -184,7 +183,7 @@ Vivid sends your finished movies and episodes to it and keeps your watchlist in 
   </thead>
   <tbody>
     <tr><td><strong>Watched history</strong></td><td>When you finish a movie or episode, or mark one as watched, Vivid sends it to MDBList once your server has saved it. Downloads you watch offline are sent once your server catches up.</td></tr>
-    <tr><td><strong>Watchlist sync</strong></td><td>Movies and series you add to or remove from your watchlist in Vivid change on MDBList too, and changes made on MDBList come back to Vivid. The first sync combines both lists. Titles from MDBList are added when they're on the server you're using. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites.</td></tr>
+    <tr><td><strong>Watchlist sync</strong></td><td>Movies and series you add to or remove from your watchlist in Vivid change on MDBList too, and changes made on MDBList come back to Vivid. The first sync combines both lists. Titles from MDBList are added when they're on the server you're using. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites, and it also syncs between your devices through iCloud.</td></tr>
     <tr><td><strong>Background sync</strong></td><td>While Vivid is open it syncs about every ten minutes, and sooner after you finish something or change your watchlist. <strong>Sync now</strong> runs a sync straight away, and the MDBList page shows its progress.</td></tr>
   </tbody>
 </table>
@@ -251,7 +250,7 @@ It asks Simkl for permission to read and update your lists, and the code stops w
   </thead>
   <tbody>
     <tr><td><strong>Watched history</strong></td><td>When you finish a movie or episode, or mark one as watched, Vivid sends it to Simkl once your server has saved it, with the time you finished. Downloads you watch offline are sent once your server catches up. Episodes are sent with the show's IDs and their season and episode numbers, numbered the way your server numbers them, anime included.</td></tr>
-    <tr><td><strong>Plan to Watch sync</strong></td><td>Movies and series you add to your Vivid watchlist go on Simkl's Plan to Watch, and titles you add to Plan to Watch on Simkl come to your Vivid watchlist when they're on the server you're using. Removing a title from your Vivid watchlist takes it off Plan to Watch, as long as you haven't watched any of it. The first sync combines both lists. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites.</td></tr>
+    <tr><td><strong>Plan to Watch sync</strong></td><td>Movies and series you add to your Vivid watchlist go on Simkl's Plan to Watch, and titles you add to Plan to Watch on Simkl come to your Vivid watchlist when they're on the server you're using. Removing a title from your Vivid watchlist takes it off Plan to Watch, as long as you haven't watched any of it. The first sync combines both lists. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites, and it also syncs between your devices through iCloud.</td></tr>
     <tr><td><strong>Once you start watching</strong></td><td>Simkl moves a title from Plan to Watch to Watching or Completed once you watch it, and Vivid keeps it on your watchlist. Deleting a title from your Simkl library, or marking it Dropped, takes it off your Vivid watchlist.</td></tr>
     <tr><td><strong>Background sync</strong></td><td>Vivid checks Simkl when you open it, a minute or two after you finish something or change your watchlist, and about once an hour while it stays open. <strong>Sync now</strong> runs a check straight away, and the Simkl page shows its progress. Most checks only ask Simkl whether anything has changed, so they use very little of Simkl's daily request allowance. If a check fails, the next automatic one waits, 5 minutes at first and longer each time up to 2 hours, even if you open Vivid again. <strong>Sync now</strong> doesn't wait, except after Simkl's daily limit or while Simkl is limiting Vivid's requests.</td></tr>
   </tbody>
@@ -397,4 +396,5 @@ Screenshots are from iPhone and Apple TV. iPad looks much the same as iPhone.
 
 [Server Connections](server-connections.md#plugins-on-iphone-ipad-and-apple-tv) covers how plugin keys sync, what's stored on each device and current verification limits.
 Seerr requests aren't a plugin: they have their own **Settings → Seerr** page, covered in [Server Connections](server-connections.md#optional-seerr-requests-on-apple-tv-iphone-and-ipad).
+That page also opens [My Requests](server-connections.md#my-requests), which lists what you've requested through Seerr or a Silo server's own requests and lets you cancel a request that is still pending.
 The in-app Privacy Policy under **Settings → About** explains what TMDb, MDBList, Simkl and OpenSubtitles receive.

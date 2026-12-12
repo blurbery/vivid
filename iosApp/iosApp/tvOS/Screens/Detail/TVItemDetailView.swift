@@ -391,7 +391,7 @@ struct TVItemDetailView: View {
     private var trailerEntries: [TrailerRailEntry] {
         let store = TVTMDbStore.shared
         let videos = store.isConfigured && tmdbVideosContext == store.contextKey ? tmdbVideos : nil
-        return TrailerRail.entries(videos: videos, extras: nil, allowRemote: allowsRemoteTrailers)
+        return TrailerRail.entries(videos: videos, extras: viewModel.detail?.extras, allowRemote: allowsRemoteTrailers)
     }
 
     /// The simulator always shows remote trailers so the full layout can be

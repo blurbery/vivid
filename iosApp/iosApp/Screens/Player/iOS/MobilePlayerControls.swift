@@ -92,6 +92,10 @@ struct MobilePlayerControls: View {
             if value != nil { viewModel.pinControlsVisible() }
             else { viewModel.resumeAutoHide() }
         }
+        // The S key on a hardware keyboard (`MobilePlayerKeyboardShortcuts`).
+        .onReceive(NotificationCenter.default.publisher(for: .mobilePlayerSubtitlesShortcut, object: viewModel)) { _ in
+            activePopover = .subtitles
+        }
     }
 
     /// The controls over the video. The geometry reader pins them to the
