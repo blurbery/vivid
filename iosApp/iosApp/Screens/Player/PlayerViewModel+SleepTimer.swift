@@ -1,0 +1,42 @@
+import Foundation
+
+/// The Sleep Timer control: its choices, and what the player does when the
+/// timer ends. A timed choice pauses playback; End of Episode lets the
+/// episode finish and then holds Next Up's autoplay.
+extension PlayerViewModel {
+    /// End of Episode is offered while an episode streams. A movie stops at
+    /// its end anyway, and a downloaded episode plays without Next Up.
+    var canSleepAtEndOfEpisode: Bool {
+        currentWatchDetail?.type == "episode" && offlinePlaybackContext == nil
+    }
+
+    /// Off, the timed choices, then End of Episode when it applies. A running
+    /// End of Episode timer stays on the list even after the item changes.
+    var sleepTimerChoices: [SleepTimer.Choice] {
+        var choices: [SleepTimer.Choice] = [.off] + SleepTimer.minuteOptions.map { .minutes($0) }
+        if canSleepAtEndOfEpisode || sleepTimer.stopsAtEndOfItem {
+            choices.append(.endOfEpisode)
+        }
+        return choices
+    }
+
+    func setSleepTimer(_ choice: SleepTimer.Choice) {
+        let heldAutoplay = sleepTimer.stopsAtEndOfItem
+        sleepTimer.set(choice)
+        if sleepTimer.stopsAtEndOfItem {
+            // A countdown already on screen must not play the next episode.
+            cancelNextUpCountdown()
+        } else if heldAutoplay {
+            startNextUpCountdownIfNeeded()
+        }
+        scheduleHideControls()
+    }
+
+    /// A timed sleep timer ran out: pause, and stop a Next Up countdown that
+    /// would otherwise start the next episode over the paused player.
+    func sleepTimerFired() {
+        guard !isDisposed else { return }
+        cancelNextUpAutoPlay()
+        vividPlaybackController.pause()
+    }
+}

@@ -351,7 +351,7 @@ extension PlayerViewModel {
             nextUpAutoplayCancelled = false
         }
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
-           nextUpEpisode != nil, !nextUpAutoplayCancelled {
+           nextUpEpisode != nil, !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem {
             playNextEpisodeNow()
             return
         }
@@ -361,12 +361,14 @@ extension PlayerViewModel {
     // MARK: - Countdown
 
     /// Before the end the countdown follows the time left in the episode.
-    /// After it, a ten-second countdown runs.
-    private func startNextUpCountdownIfNeeded() {
+    /// After it, a ten-second countdown runs. None runs while the sleep timer
+    /// is waiting for the end of the episode.
+    func startNextUpCountdownIfNeeded() {
         cancelNextUpCountdown()
         guard showNextUpScreen,
               !isNextUpTransitioning,
               settings.autoPlayNextEpisode,
+              !sleepTimer.stopsAtEndOfItem,
               nextUpEpisode != nil,
               !nextUpAutoplayCancelled else {
             return
@@ -407,6 +409,7 @@ extension PlayerViewModel {
               !nextUpScreenVideoEnded,
               nextUpPresentationSource != .credits,
               settings.autoPlayNextEpisode,
+              !sleepTimer.stopsAtEndOfItem,
               nextUpEpisode != nil,
               !nextUpAutoplayCancelled,
               duration.isFinite,

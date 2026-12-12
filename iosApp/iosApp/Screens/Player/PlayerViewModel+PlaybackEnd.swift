@@ -98,6 +98,11 @@ extension PlayerViewModel {
         #endif
 
         updatePlaybackCompletion(at: currentTime, endedNaturally: true)
+        // The sleep timer was waiting for this end, so Next Up shows without
+        // counting down to the next episode.
+        if sleepTimer.itemEnded() {
+            nextUpAutoplayCancelled = true
+        }
         beginNextUpPostroll(videoEnded: true)
     }
 

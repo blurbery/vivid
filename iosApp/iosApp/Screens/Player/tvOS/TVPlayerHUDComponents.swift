@@ -396,10 +396,7 @@ extension TVPlayerInfoHUD {
         }
 
         static func delayLabel(_ milliseconds: Int) -> String {
-            if milliseconds > 0 {
-                return String(localized: "+\(milliseconds) ms", comment: "Subtitle delay in milliseconds, later")
-            }
-            return String(localized: "\(milliseconds) ms", comment: "Subtitle delay in milliseconds")
+            SubtitleDelayText.label(milliseconds)
         }
 
         /// Subtitle delay up to 10 seconds either way:

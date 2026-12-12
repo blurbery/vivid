@@ -886,7 +886,7 @@ class PlayerViewModel {
         )
         sleepTimer.configure { [weak self] in
             MainActor.assumeIsolated {
-                self?.vividPlaybackController.pause()
+                self?.sleepTimerFired()
             }
         }
         observeSystemNotifications()

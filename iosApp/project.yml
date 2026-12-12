@@ -157,6 +157,11 @@ targets:
       - path: Tests/LucidAudioEnhancementTests.swift
       # Playback-end recovery, Next Up guards and end-of-stream confirmation.
       - path: Tests/PlaybackEndRecoveryTests.swift
+      # The sleep timer and the speed and delay wording are shared with
+      # iPhone and iPad; the fixture builds their player view model.
+      - path: Tests/PlayerPolishFixture.swift
+      - path: Tests/SleepTimerTests.swift
+      - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
