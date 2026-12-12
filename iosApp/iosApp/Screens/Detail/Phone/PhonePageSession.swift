@@ -80,7 +80,7 @@ final class MobileDetailSession {
         DetailVersionSelection.displayVersion(
             versions: detail.versions ?? [],
             selectedFileId: movieVersionId,
-            lastFileId: detail.userData?.lastFileId,
+            lastFileId: detail.userData?.resumeFileId,
             preferredQualityId: PlayerSettings.shared.preferredQuality
         )
     }
@@ -90,7 +90,7 @@ final class MobileDetailSession {
         return DetailVersionSelection.displayVersion(
             versions: nextUpDetail.versions,
             selectedFileId: nextUpVersionId,
-            lastFileId: nextUpDetail.userData?.lastFileId,
+            lastFileId: nextUpDetail.userData?.resumeFileId,
             preferredQualityId: PlayerSettings.shared.preferredQuality
         )
     }

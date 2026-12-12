@@ -50,7 +50,7 @@ struct DownloadActionButton: View {
         posterThumbhash = detail.posterThumbhash
         self.versions = versions
         self.selectedVersionFileId = selectedVersionFileId
-        lastVersionFileId = detail.userData?.lastFileId
+        lastVersionFileId = detail.userData?.resumeFileId
         self.style = style
         _showOptions = showOptions
     }

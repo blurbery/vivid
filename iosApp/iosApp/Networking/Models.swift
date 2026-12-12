@@ -960,6 +960,14 @@ struct LeafItemUserData: Codable, Hashable {
     let lastHdr: Bool?
     let lastCodecVideo: String?
 
+    /// The file to carry on with: the last one played, while the title is
+    /// part-watched. A finished or unstarted title has none, so it starts
+    /// from the quality rule and a better file added since is picked up.
+    var resumeFileId: Int? {
+        guard isInProgress == true || (positionSeconds ?? 0) > 0 else { return nil }
+        return lastFileId
+    }
+
     init(played: Bool) {
         self.played = played
         isInProgress = false

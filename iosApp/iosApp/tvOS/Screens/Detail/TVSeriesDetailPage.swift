@@ -71,7 +71,7 @@ struct TVSeriesDetailPage: View {
         let current = DetailVersionSelection.displayVersion(
             versions: versions,
             selectedFileId: picks.fileId,
-            lastFileId: matching?.userData?.lastFileId,
+            lastFileId: matching?.userData?.resumeFileId,
             preferredQualityId: PlayerSettings.shared.preferredQuality
         )
         return PlaybackInputs(matching: matching, versions: versions, current: current)
