@@ -669,7 +669,8 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
   `vividGlass` and Vivid's glass button styles use it on iOS 26 and later, through `PhoneDuo.usesPlatterGlass`; iOS 18 to 25 keeps its material and rims, and Apple TV keeps SwiftUI's Liquid Glass with its tints and rims.
   It started as a Duo-only change and now covers every iPhone and iPad, so their glass pills, buttons and player controls match.
-  The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off.
+  The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
+  With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc, and an expanded series card in Downloads has the same glass as a collapsed one.
   UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.

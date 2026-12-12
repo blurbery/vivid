@@ -301,7 +301,9 @@ struct MobilePlayerControls: View {
     static let centreHitSize: CGFloat = VividTheme.topBarIconHitSize + 36
 
     /// Every circle matches the detail page's 44-point close and remote
-    /// controls. Play and pause keep a white tint without a larger disc.
+    /// controls. Play and pause keep a white tint without a larger disc,
+    /// except on the platter glass, which takes no tint: there the symbol
+    /// is white like the others.
     private var centerCluster: some View {
         HStack(spacing: 0) {
             Button {
@@ -320,7 +322,7 @@ struct MobilePlayerControls: View {
             } label: {
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.85))
+                    .foregroundStyle(PhoneDuo.usesPlatterGlass ? Color.white : Color.black.opacity(0.85))
                     // play.fill looks left-heavy in a circle, so it moves
                     // towards the optical centre.
                     .offset(x: viewModel.isPlaying ? 0 : 1.5)

@@ -249,7 +249,9 @@ extension MobilePlayerControls {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: isPrimary ? 30 : 24, weight: isPrimary ? .semibold : .medium))
-                .foregroundStyle(isPrimary ? Color.black.opacity(0.85) : .white)
+                // The platter glass takes no tint, so the primary tile's
+                // symbol is white there too.
+                .foregroundStyle(isPrimary && !PhoneDuo.usesPlatterGlass ? Color.black.opacity(0.85) : .white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(MobilePlayerTileButtonStyle(tint: isPrimary ? .white.opacity(0.9) : nil))
