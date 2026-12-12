@@ -105,17 +105,29 @@ private struct DuoPlatterGlass: UIViewRepresentable {
 
     private static let platterShade = UIColor.black.withAlphaComponent(0.3)
 
+    /// What the view was last set up with. SwiftUI updates this view every
+    /// time the surface in front of it redraws, and the glass only needs
+    /// setting up again when its shape or interactivity changes.
+    final class Coordinator {
+        var applied: (corners: Corners, interactive: Bool)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> UIVisualEffectView {
         let view = UIVisualEffectView()
         view.isUserInteractionEnabled = false
         // Keep the glass under the SwiftUI content drawn in front of it.
         view.layer.zPosition = -1
         apply(to: view)
+        context.coordinator.applied = (corners, interactive)
         return view
     }
 
     func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        if let applied = context.coordinator.applied, applied == (corners, interactive) { return }
         apply(to: view)
+        context.coordinator.applied = (corners, interactive)
     }
 
     private func apply(to view: UIVisualEffectView) {

@@ -20,6 +20,9 @@ struct MainTabView: View {
     /// Search and the current tab's symbol until that symbol is tapped, and
     /// minimises again once a tab, Search or Settings is picked.
     @State private var tabBarExpanded = false
+    /// This window's bottom safe area, for the home indicator, read while
+    /// neither Search nor Settings is open, so it never includes a keyboard.
+    @State private var windowBottomInset: CGFloat = 0
     @State private var selectedID: MainTabDestinationID = .app(.home)
     @State private var librarySnapshot: MainTabLibrarySnapshot
     @State private var libraryRefreshes = 0
@@ -141,6 +144,9 @@ struct MainTabView: View {
             .onChange(of: LayoutFrame(geometry), initial: true) {
                 updateLayout(geometry)
             }
+            .onChange(of: isPageShown) {
+                updateLayout(geometry)
+            }
             .onChange(of: PhoneDuo.isInnerScreen(geometry)) { _, isInnerScreen in
                 guard PhoneDuo.isDuo else { return }
                 // Folding moves the app between screens.
@@ -163,7 +169,7 @@ struct MainTabView: View {
                         // much room under the content as the bar takes, so
                         // the last row scrolls clear of it.
                         Color.clear
-                            .frame(height: max(0, Self.cornerBarClearance - PhoneDuo.windowBottomInset))
+                            .frame(height: max(0, Self.cornerBarClearance - windowBottomInset))
                             .allowsHitTesting(false)
                     }
                 }
@@ -174,10 +180,11 @@ struct MainTabView: View {
         }
         .environment(\.zoomNamespace, zoomNamespace)
         // An open bar never waits behind a pushed page, a title's detail
-        // page or another tab.
+        // page, the player or another tab.
         .onChange(of: selectedID) { setTabBarExpanded(false) }
         .onChange(of: router.path.count) { setTabBarExpanded(false) }
         .onChange(of: router.isItemDetailPresentationActive) { setTabBarExpanded(false) }
+        .onChange(of: router.presentedPlayer != nil) { setTabBarExpanded(false) }
     }
 
     /// On the Duo the bar stands in the status bar strip, on the status
@@ -360,6 +367,11 @@ struct MainTabView: View {
     }
 
     private func updateLayout(_ geometry: GeometryProxy) {
+        // While Search or Settings is open the shell makes room for the
+        // keyboard, which would count as bottom safe area here.
+        if !isPageShown, windowBottomInset != geometry.safeAreaInsets.bottom {
+            windowBottomInset = geometry.safeAreaInsets.bottom
+        }
         guard PhoneDuo.isDuo else { return }
         duoSideStrip = PhoneDuo.sideStrip(geometry)
         duoControlCorner = PhoneDuo.controlCorner(geometry)

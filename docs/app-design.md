@@ -151,7 +151,7 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 
 The tab bar is one continuous glass capsule in the bottom trailing corner on iPhone and iPad, in both iPad orientations: 20 points in from the trailing edge and centred 48 points above the bottom of the screen.
 It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
-Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page or a title from the tab.
+Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title or the player from the tab.
 Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
@@ -670,7 +670,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   `vividGlass` and Vivid's glass button styles use it on iOS 26 and later, through `PhoneDuo.usesPlatterGlass`; iOS 18 to 25 keeps its material and rims, and Apple TV keeps SwiftUI's Liquid Glass with its tints and rims.
   It started as a Duo-only change and now covers every iPhone and iPad, so their glass pills, buttons and player controls match.
   The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
-  With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc, and an expanded series card in Downloads has the same glass as a collapsed one.
+  With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc (on iOS 18 to 25 too, where the player's flat fill never took the tint), and an expanded series card in Downloads has the same glass as a collapsed one.
   UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
