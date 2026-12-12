@@ -88,6 +88,9 @@ struct CalendarView: View {
             }) {
                 monthSheet
             }
+            .onChange(of: showsMonth) { _, shown in
+                if shown { router.tabSheetDidPresent() }
+            }
         }
         .modifier(MobileTopScrollEdgeModifier())
         .environment(chromeScrollState)
@@ -107,6 +110,9 @@ struct CalendarView: View {
         }
         .sheet(item: $selectedTitle) { title in
             TrendingTitleSheet(title: title)
+        }
+        .onChange(of: selectedTitle != nil) { _, shown in
+            if shown { router.tabSheetDidPresent() }
         }
     }
 

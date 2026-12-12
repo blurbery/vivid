@@ -151,7 +151,7 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 
 The tab bar is one continuous glass capsule in the bottom trailing corner on iPhone and iPad, in both iPad orientations: 20 points in from the trailing edge and centred 48 points above the bottom of the screen.
 It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
-Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title or the player from the tab.
+Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title, the player or one of the tab's own sheets.
 Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.

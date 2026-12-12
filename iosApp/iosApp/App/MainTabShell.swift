@@ -180,11 +180,12 @@ struct MainTabView: View {
         }
         .environment(\.zoomNamespace, zoomNamespace)
         // An open bar never waits behind a pushed page, a title's detail
-        // page, the player or another tab.
+        // page, the player, a tab's own sheet or another tab.
         .onChange(of: selectedID) { setTabBarExpanded(false) }
         .onChange(of: router.path.count) { setTabBarExpanded(false) }
         .onChange(of: router.isItemDetailPresentationActive) { setTabBarExpanded(false) }
         .onChange(of: router.presentedPlayer != nil) { setTabBarExpanded(false) }
+        .onChange(of: router.tabSheetPresentations) { setTabBarExpanded(false) }
     }
 
     /// On the Duo the bar stands in the status bar strip, on the status

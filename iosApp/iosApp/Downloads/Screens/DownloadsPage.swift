@@ -38,6 +38,9 @@ struct DownloadsView: View {
             .sheet(isPresented: $showsReclaim) {
                 DownloadScreens.ReclaimSheet()
             }
+            .onChange(of: showsReclaim) { _, shown in
+                if shown { router.tabSheetDidPresent() }
+            }
             .confirmationDialog(
                 "Delete downloaded files?",
                 isPresented: pendingDeletionShown,
