@@ -2365,6 +2365,7 @@ Turning the first of those enhancements on at 1x during playback, or the last on
 On an AC-3 or E-AC-3 track the adapter queues `seek 0 relative+exact` just before the `audio-spdif` write and mpv opens a new audio output; on any other track the write rebuilds the decoder and filters and keeps the output, with no seek.
 Turning one on, the adapter empties `audio-spdif` before it writes `af` and `volume-gain`; turning the last one off, it clears `af` and `volume-gain` before it restores `ac3,eac3`.
 At any other speed, with another enhancement already on, or when only the boost level changes, `audio-spdif` is not written and nothing seeks.
+The exception is the change after one that stopped part-way, on a failed write or because an AirPlay video hand-off began: it writes all three properties again, with the seek in place on an AC-3 or E-AC-3 track ([player engine core](../cores/player-engine.md#changing-audio-settings-during-playback)).
 These writes queue behind any speed change in the adapter's one serial task, so each is planned from the state the one before it leaves.
 An `audio-delay` write never changes the output.
 
