@@ -56,6 +56,10 @@ final class PhoneDuoSafeguardTests: XCTestCase {
         XCTAssertEqual(coordinator.rotatesBrowsing, UIDevice.current.userInterfaceIdiom == .pad)
         coordinator.setDuoTabletop(true)
         XCTAssertFalse(coordinator.isDuoTabletop)
+        XCTAssertFalse(coordinator.prefersSceneOrientationLocked)
+        // Only the Duo's player drops Rotate.
+        XCTAssertTrue(MobilePlayerRotationControls.hasRotateButton)
+        XCTAssertEqual(MobilePlayerRotationControls.width, MobilePlayerRotationControls.height * 2 + 8)
     }
 
     /// The row under Play uses the Duo's larger circles (blurbery's change,

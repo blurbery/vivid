@@ -114,10 +114,17 @@ struct MobilePlayerChromeVisibility: ViewModifier {
 
 /// Rotate and Lock, top right. They follow the controls' visibility in
 /// every playback phase, and equal tap areas keep Lock in place through a
-/// rotation.
+/// rotation. The iPhone Duo shows Lock alone
+/// (`PlayerOrientationCoordinator.playerHasRotateButton`).
 struct MobilePlayerRotationControls: View {
     static let height = VividTheme.topBarIconHitSize
-    static let width = height * 2 + 8
+    static var hasRotateButton: Bool {
+        PlayerOrientationCoordinator.playerHasRotateButton(isDuo: PhoneDuo.isDuo)
+    }
+    static var width: CGFloat { width(hasRotateButton: hasRotateButton) }
+    static func width(hasRotateButton: Bool) -> CGFloat {
+        hasRotateButton ? height * 2 + 8 : height
+    }
     static let topClearance: CGFloat = height + 32
 
     let orientationCoordinator: PlayerOrientationCoordinator
@@ -126,15 +133,17 @@ struct MobilePlayerRotationControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button {
-                orientationCoordinator.togglePlayerOrientation()
-                onInteraction()
-            } label: {
-                icon("rectangle.landscape.rotate")
+            if Self.hasRotateButton {
+                Button {
+                    orientationCoordinator.togglePlayerOrientation()
+                    onInteraction()
+                } label: {
+                    icon("rectangle.landscape.rotate")
+                }
+                .accessibilityLabel(orientationCoordinator.nextPlayerOrientation.rotateAccessibilityLabel)
+                .accessibilityHint("Rotates the screen without interrupting playback")
+                .accessibilityIdentifier("player.rotate")
             }
-            .accessibilityLabel(orientationCoordinator.nextPlayerOrientation.rotateAccessibilityLabel)
-            .accessibilityHint("Rotates the screen without interrupting playback")
-            .accessibilityIdentifier("player.rotate")
 
             Button {
                 orientationCoordinator.toggleRotationLock()
@@ -145,8 +154,10 @@ struct MobilePlayerRotationControls: View {
             .accessibilityLabel(orientationCoordinator.isRotationLocked ? "Unlock screen rotation" : "Lock screen rotation")
             .accessibilityValue(orientationCoordinator.isRotationLocked ? "Locked" : "Unlocked")
             .accessibilityHint(orientationCoordinator.isRotationLocked
-                ? "Allows video to follow phone orientation"
-                : "Stops phone movement rotating video. The rotate button still works")
+                ? Text("Allows video to follow phone orientation")
+                : Self.hasRotateButton
+                    ? Text("Stops phone movement rotating video. The rotate button still works")
+                    : Text(verbatim: ""))
             .accessibilityIdentifier("player.rotation-lock")
         }
         .buttonStyle(MobilePlayerGlassButtonStyle())

@@ -79,7 +79,7 @@ Chapters show names and start times; selection seeks and closes the popover, wit
 Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 Translation is not offered.
-Rotate, Lock, PiP and AirPlay remain separate round buttons.
+Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
 Loading uses four staggered white dots.
@@ -98,13 +98,13 @@ The existing hidden-controls gestures, transport buttons and timeline retain the
 On the iPhone Duo, folding the inner screen like a laptop while it's in portrait moves the video, with its subtitles, above the crease without reloading playback, and puts a control deck below it that stays up.
 The deck is built from rounded squares: a full-height close tile; an info card with the poster (an episode shows its series poster), the show and episode line, the title and as much of the synopsis as fits in whole sentences; PiP over AirPlay, dimmed while unavailable; large back 10, play/pause and forward 10 tiles; the timeline; and Quality, Audio, Subtitles, Song and Chapters as five equal tiles.
 Taps and gestures on the video, the loading dots and the skip buttons stay above the crease.
-The player holds portrait while half folded, and the rotate and lock buttons hide.
+The player holds portrait while half folded, and the lock button hides.
 The deck was checked in the iPhone Duo simulator; see [iPhone Duo](../app-design.md#iphone-duo).
 
 The capsule layout, brightness gesture feedback and control visibility were checked in the iPhone simulator.
 Physical brightness, system-volume synchronisation, output-route changes, VoiceOver and iPad layout still need device verification.
 
-Player unlock uses the phone’s physical orientation when a reliable sensor reading is available, except on the iPhone Duo, where iOS turns the screen with the device unless its Portrait Orientation Lock is on, when the Rotate button turns it; see [iPhone Duo](../app-design.md#iphone-duo).
+Player unlock uses the phone’s physical orientation when a reliable sensor reading is available, except on the iPhone Duo, where iOS turns the screen with the device unless its Portrait Orientation Lock is on, and where the player has no Rotate button; see [iPhone Duo](../app-design.md#iphone-duo).
 Mobile Next Up places the continuing preview at the top right and episode information and actions at the bottom left.
 Half folded on the iPhone Duo the video keeps filling the top half instead, with the information and actions below the crease.
 Play Now is a glass capsule matching the Apple TV detail pages' Play pill, with the autoplay countdown and a round X that closes the player beside it.
