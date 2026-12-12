@@ -867,6 +867,7 @@ class PlayerViewModel {
         }
         scrubPreviewProvider.stillPlayerSource = self
         connectSongIdentification()
+        observeAudioSettings()
         vividPlaybackController.onEvent = { [weak self] event in
             self?.handleVividEvent(event)
         }

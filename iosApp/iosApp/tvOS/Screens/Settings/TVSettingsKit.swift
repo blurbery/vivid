@@ -238,6 +238,7 @@ struct TVSettingsRowLabel: View {
         case "Volume Boost": Text("Play louder than Vivid’s standard volume.")
         case "Boost Level": Text("Choose how much louder Volume Boost plays.")
         case "Enhanced Dialogue": Text("Lower music and effects so voices are easier to hear.")
+        case "Night Mode": Text("Turn loud sounds down and quiet sounds up.")
         case "Auto-Play Next Episode": Text("Start the following episode automatically.")
         case "Show Next Up": Text("Choose when the next-episode prompt appears.")
         case "Auto-Skip Intros & Recaps": Text("Skip intros and recaps automatically when timestamps are available.")

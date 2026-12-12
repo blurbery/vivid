@@ -3,7 +3,8 @@ import SwiftUI
 #if os(iOS)
 
 /// The audio or subtitle list in the player's anchored popover on iPhone and
-/// iPad. The subtitle list also offers OpenSubtitles search when the plugin
+/// iPad. The audio list ends with the live audio settings
+/// (`PlayerAudioOptions`). The subtitle list also offers OpenSubtitles search when the plugin
 /// can search for this title, and secondary subtitles when the route
 /// supports them and a main subtitle is on. Choosing a row closes the popover.
 struct TrackSelectionSheet: View {
@@ -33,7 +34,10 @@ struct TrackSelectionSheet: View {
                     case .audio:
                         if !viewModel.audioTracks.isEmpty {
                             audioRows
+                            Divider()
+                                .padding(.vertical, 8)
                         }
+                        PlayerAudioOptions(viewModel: viewModel)
                     case .subtitles:
                         subtitleList
                     }

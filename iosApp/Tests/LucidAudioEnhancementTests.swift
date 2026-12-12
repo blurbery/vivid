@@ -9,13 +9,37 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// Volume Boost and Enhanced Dialogue through Lucid itself: the shipped mpv
-/// and FFmpeg decode a generated tone file with the adapter's exact options
-/// and write it to mpv's PCM file output, whose channel levels are measured.
-/// The tones are -21.07 dBFS RMS (a 1/8 amplitude sine).
+/// Volume Boost, Enhanced Dialogue and Night Mode through Lucid itself: the
+/// shipped mpv and FFmpeg decode a generated tone file with the adapter's
+/// exact options, built for the filters the linked engine has, and write it
+/// to mpv's PCM file output, whose channel levels are measured.
+/// The tones are -21.07 dBFS RMS (a 1/8 amplitude sine) unless a test says so.
+///
+/// The limiter and compressor tests measure them when the linked engine has
+/// them. With Lucid Engine 0.2.0 and earlier, which has neither, they check
+/// that the options name neither and that Lucid plays without a filter error.
 final class LucidAudioEnhancementTests: XCTestCase {
     private static let toneLevel = -21.07
     private static let tolerance = 0.3
+    private static let linked = LucidAudioCapabilities.linked
+
+    // MARK: - What the linked engine has
+
+    func testTheProbeReadsTheLinkedFilterTable() {
+        // Enhanced Dialogue's filter is in every Lucid Engine; `delogo` is
+        // GPL-only and never is.
+        XCTAssertTrue(LucidAudioCapabilities.hasFilter("firequalizer"))
+        XCTAssertTrue(LucidAudioCapabilities.hasFilter("aresample"))
+        XCTAssertFalse(LucidAudioCapabilities.hasFilter("delogo"))
+        XCTAssertFalse(LucidAudioCapabilities.hasFilter(""))
+        XCTAssertFalse(LucidAudioCapabilities.hasFilter("no_such_filter"))
+        XCTAssertEqual(Self.linked.limiter, LucidAudioCapabilities.hasFilter("alimiter"))
+        XCTAssertEqual(Self.linked.compressor, LucidAudioCapabilities.hasFilter("acompressor"))
+        // The engine pipeline enables the two together.
+        XCTAssertEqual(Self.linked.limiter, Self.linked.compressor)
+    }
+
+    // MARK: - Volume Boost and Enhanced Dialogue
 
     func testUnchangedWhenBothAreOff() throws {
         let result = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, enhancement: .off)
@@ -47,10 +71,87 @@ final class LucidAudioEnhancementTests: XCTestCase {
         }
     }
 
+    // MARK: - The limiter and Night Mode
+
+    func testEveryEnhancementPlaysWithoutAFilterErrorOnEveryLayout() throws {
+        // Mono, stereo, 5.1(side) and 7.1. `render` fails on any error line
+        // or disabled filter, whichever stages the linked engine has.
+        let everything = VividAudioEnhancement(boostPercent: 200, enhancedDialogue: true, nightMode: true)
+        for (channels, mask) in [(1, UInt32(0x4)), (2, 0x3), (6, 0x60F), (8, 0x63F)] {
+            let result = try Self.render(channels: channels, mask: mask, frequency: 1_000, enhancement: everything)
+            XCTAssertEqual(result.levels.count, channels, "the graph keeps the channel count")
+            XCTAssertTrue(result.usedFilter)
+        }
+    }
+
+    func testBoostedFullScalePeaksStayUnderTheLimiterCeiling() throws {
+        // A full-scale sine at 200% would reach twice full scale.
+        let result = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 1,
+                                     enhancement: VividAudioEnhancement(boostPercent: 200))
+        let boosted = VividMPVAudio.filterChain(VividAudioEnhancement(boostPercent: 200), capabilities: Self.linked)
+        guard Self.linked.limiter else {
+            // Lucid Engine 0.2.0 and earlier: mpv's gain alone, with no graph.
+            XCTAssertEqual(boosted, "")
+            XCTAssertFalse(result.usedFilter)
+            XCTAssertGreaterThanOrEqual(result.peak, 0.999, "no limiter, so the boosted peak reaches full scale")
+            return
+        }
+        XCTAssertTrue(result.usedFilter)
+        XCTAssertLessThanOrEqual(result.peak, VividMPVAudio.limiterCeiling + 0.001)
+        XCTAssertGreaterThan(result.peak, VividMPVAudio.limiterCeiling - 0.05, "limited, not turned down further")
+        // Below the ceiling the boost is exact: the quiet tone doubles.
+        let quiet = try Self.render(channels: 2, mask: 0x3, frequency: 1_000,
+                                    enhancement: VividAudioEnhancement(boostPercent: 200))
+        Self.assertLevels(quiet.levels, [Self.toneLevel + 6.02, Self.toneLevel + 6.02])
+    }
+
+    func testNightModeTurnsLoudSoundDownAndQuietSoundUp() throws {
+        let night = VividAudioEnhancement(nightMode: true).supported(by: Self.linked)
+        guard Self.linked.compressor else {
+            // Lucid Engine 0.2.0 and earlier: nothing to apply, so the
+            // options are the defaults and passthrough is kept.
+            XCTAssertEqual(night, .off)
+            XCTAssertTrue(VividMPVAudio.enhancementOptions(night, capabilities: Self.linked).isEmpty)
+            XCTAssertEqual(VividMPVAudio.spdifCodecs(rate: 1, enhancement: night), "ac3,eac3")
+            return
+        }
+        let makeUp = Self.linked.limiter ? 6.02 : 0
+        // A 1/100 amplitude sine is -43.01 dBFS RMS, far below the threshold.
+        let quiet = try Self.render(channels: 6, mask: 0x60F, frequency: 1_000, amplitude: 0.01, enhancement: night)
+        Self.assertLevels(quiet.levels, [Double](repeating: -43.01 + makeUp, count: 6))
+        // A full-scale sine is -3.01 dBFS RMS, 17 dB above it: it rises a
+        // quarter as fast, so it comes out about 12 to 15 dB lower than it
+        // would at a constant gain.
+        let loud = try Self.render(channels: 6, mask: 0x60F, frequency: 1_000, amplitude: 1, enhancement: night)
+        for level in loud.levels {
+            XCTAssertEqual(level, -3.01 + makeUp - 14.6, accuracy: 1.5)
+        }
+        XCTAssertLessThanOrEqual(loud.peak, 1)
+    }
+
+    // MARK: - Changing them during playback
+
+    func testEnhancementsAndDelaySetDuringPlaybackApplyWithoutAFilterError() throws {
+        // Loads paused with nothing on, then sets the properties the adapter
+        // sets on a live change and plays: the levels are the new ones.
+        let live = VividAudioEnhancement(boostPercent: 150, enhancedDialogue: true)
+        let result = try Self.render(channels: 6, mask: 0x60F, frequency: 1_000, enhancement: .off, liveChange: live)
+        XCTAssertTrue(result.usedFilter)
+        let others = Self.toneLevel + 3.52 - 6
+        Self.assertLevels(result.levels, [others, others, Self.toneLevel + 3.52, others, others, others])
+        // And back off again before playing: the tone is untouched.
+        let cleared = try Self.render(channels: 2, mask: 0x3, frequency: 1_000,
+                                      enhancement: VividAudioEnhancement(boostPercent: 200, enhancedDialogue: true),
+                                      liveChange: .off)
+        Self.assertLevels(cleared.levels, [Self.toneLevel, Self.toneLevel])
+    }
+
     // MARK: - Harness
 
     private struct Rendered {
         var levels: [Double]
+        /// The largest sample magnitude on any channel; 1 is full scale.
+        var peak: Double
         var usedFilter: Bool
     }
 
@@ -62,25 +163,32 @@ final class LucidAudioEnhancementTests: XCTestCase {
         }
     }
 
-    /// Plays a generated tone through Lucid and returns each output channel's RMS level in dBFS.
-    private static func render(channels: Int, mask: UInt32, frequency: Double,
-                               enhancement: VividAudioEnhancement) throws -> Rendered {
+    /// Plays a generated tone through Lucid and returns each output channel's
+    /// RMS level in dBFS. With `liveChange`, the file loads paused with
+    /// `enhancement`, then takes the property changes the adapter makes to
+    /// reach `liveChange`, and an Audio Delay, before it plays.
+    private static func render(channels: Int, mask: UInt32, frequency: Double, amplitude: Double = 0.125,
+                               enhancement requested: VividAudioEnhancement,
+                               liveChange: VividAudioEnhancement? = nil) throws -> Rendered {
+        let enhancement = requested.supported(by: linked)
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("LucidAudioEnhancementTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let input = folder.appendingPathComponent("tone.wav")
         let output = folder.appendingPathComponent("out.wav")
-        try toneWAV(channels: channels, mask: mask, frequency: frequency).write(to: input)
+        try toneWAV(channels: channels, mask: mask, frequency: frequency, amplitude: amplitude).write(to: input)
 
         let handle = try XCTUnwrap(mpv_create())
         var options = [
             "config": "no", "terminal": "no", "vid": "no", "vo": "null",
             "ao": "pcm", "ao-pcm-file": output.path, "ao-pcm-waveheader": "yes",
-            "audio-format": "float", "audio-channels": channels == 6 ? "5.1(side)" : "stereo",
+            "audio-format": "float", "audio-channels": layouts[channels] ?? "stereo",
             "audio-spdif": VividMPVAudio.spdifCodecs(rate: 1, enhancement: enhancement),
+            "audio-delay": VividMPVAudio.audioDelay(milliseconds: 0),
+            "pause": liveChange == nil ? "no" : "yes",
         ]
-        for (name, value) in VividMPVAudio.enhancementOptions(enhancement) { options[name] = value }
+        for (name, value) in VividMPVAudio.enhancementOptions(enhancement, capabilities: linked) { options[name] = value }
         for (name, value) in options {
             XCTAssertGreaterThanOrEqual(mpv_set_option_string(handle, name, value), 0, "option \(name)")
         }
@@ -103,7 +211,19 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 if level == "error" || level == "fatal" || text.contains("Disabling filter") {
                     problems.append("[\(prefix)] \(text)")
                 }
-                if prefix == "af", text.contains("lavfi") { usedFilter = true }
+                // A graph cleared before playback starts was set up and removed.
+                if prefix == "af", text.contains("lavfi") { usedFilter = liveChange.map(\.isActive) ?? true }
+            case MPV_EVENT_FILE_LOADED:
+                guard let liveChange else { break }
+                let changes = VividMPVAudio.liveChanges(from: enhancement, to: liveChange.supported(by: linked),
+                                                        rate: 1, passesThroughCodec: false, capabilities: linked)
+                for change in changes {
+                    XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, change.name, change.value), 0,
+                                                "property \(change.name)")
+                }
+                XCTAssertGreaterThanOrEqual(
+                    mpv_set_property_string(handle, "audio-delay", VividMPVAudio.audioDelay(milliseconds: 250)), 0)
+                XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, "pause", "no"), 0)
             case MPV_EVENT_END_FILE:
                 ended = event.data?.load(as: mpv_event_end_file.self).reason
             default:
@@ -114,15 +234,18 @@ final class LucidAudioEnhancementTests: XCTestCase {
         mpv_terminate_destroy(handle)
         XCTAssertEqual(ended, MPV_END_FILE_REASON_EOF)
         XCTAssertEqual(problems, [])
-        return Rendered(levels: try rmsLevels(of: Data(contentsOf: output)), usedFilter: usedFilter)
+        let measured = try levels(of: Data(contentsOf: output))
+        return Rendered(levels: measured.rms, peak: measured.peak, usedFilter: usedFilter)
     }
 
+    private static let layouts = [1: "mono", 2: "stereo", 6: "5.1(side)", 8: "7.1"]
+
     /// A 1.5 s, 48 kHz, 32-bit float tone with the same sine on every channel.
-    private static func toneWAV(channels: Int, mask: UInt32, frequency: Double) -> Data {
+    private static func toneWAV(channels: Int, mask: UInt32, frequency: Double, amplitude: Double) -> Data {
         let rate = 48_000, frames = rate * 3 / 2
         var samples = Data(capacity: frames * channels * 4)
         for frame in 0..<frames {
-            let value = Float32(0.125 * sin(2 * .pi * frequency * Double(frame) / Double(rate)))
+            let value = Float32(amplitude * sin(2 * .pi * frequency * Double(frame) / Double(rate)))
             for _ in 0..<channels { withUnsafeBytes(of: value.bitPattern.littleEndian) { samples.append(contentsOf: $0) } }
         }
         var data = Data()
@@ -140,8 +263,8 @@ final class LucidAudioEnhancementTests: XCTestCase {
         return data
     }
 
-    /// Each channel's RMS level in dBFS, skipping the first and last 0.2 s.
-    private static func rmsLevels(of wav: Data) throws -> [Double] {
+    /// Each channel's RMS level in dBFS and the largest sample, skipping the first and last 0.2 s.
+    private static func levels(of wav: Data) throws -> (rms: [Double], peak: Double) {
         func read<T: FixedWidthInteger>(_ type: T.Type, at offset: Int) -> T {
             wav.subdata(in: offset..<offset + MemoryLayout<T>.size).withUnsafeBytes { $0.loadUnaligned(as: T.self) }.littleEndian
         }
@@ -168,16 +291,18 @@ final class LucidAudioEnhancementTests: XCTestCase {
         let skip = rate / 5
         XCTAssertGreaterThan(frames, skip * 3, "output too short")
         var sums = [Double](repeating: 0, count: channels)
+        var peak = 0.0
         pcm.withUnsafeBytes { raw in
             for frame in skip..<(frames - skip) {
                 for channel in 0..<channels {
                     let bits = raw.loadUnaligned(fromByteOffset: (frame * channels + channel) * 4, as: UInt32.self)
                     let value = Double(Float32(bitPattern: UInt32(littleEndian: bits)))
                     sums[channel] += value * value
+                    peak = max(peak, abs(value))
                 }
             }
         }
         let counted = Double(frames - 2 * skip)
-        return sums.map { 10 * log10(max($0 / counted, 1e-20)) }
+        return (sums.map { 10 * log10(max($0 / counted, 1e-20)) }, peak)
     }
 }

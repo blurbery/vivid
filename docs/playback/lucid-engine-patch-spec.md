@@ -174,9 +174,10 @@ Do not look at the current engine or its patches to settle it.
 | `target-colorspace-hint` | `auto` | always; the VO never reads it |
 | `keep-open` | `yes` | always |
 | `ao` | `avfoundation` | always |
-| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and neither Volume Boost nor Enhanced Dialogue is on, otherwise the empty string | |
-| `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on |
-| `af` | Enhanced Dialogue's `lavfi` `firequalizer` graph | only while Enhanced Dialogue is on |
+| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and none of Volume Boost, Enhanced Dialogue and Night Mode is on, otherwise the empty string | Night Mode counts only when the linked FFmpeg has `acompressor` |
+| `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on and the linked FFmpeg has no `alimiter`, as with Lucid Engine 0.2.0 |
+| `af` | one `lavfi` graph: Enhanced Dialogue's `firequalizer`, then Night Mode's `acompressor`, then Volume Boost's `alimiter` | only while one of those stages is on and the linked FFmpeg has its filter; with Lucid Engine 0.2.0, only the `firequalizer` while Enhanced Dialogue is on |
+| `audio-delay` | the saved Audio Delay in seconds, from `-2.000` to `2.000` in steps of `0.050` | always; `0.000` by default |
 | `ao-avfoundation-manage-audio-session` | `no` | always |
 | `audio-exclusive` | `yes` | always |
 | `audio-channels` | `7.1,5.1,stereo` on tvOS when the route is AirPlay at load, otherwise `auto-safe` | |
@@ -219,7 +220,7 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
 - **Speed changes.**
   Every change of rate writes both `speed` and `audio-spdif`: towards 1x, `speed` first and then `audio-spdif` `ac3,eac3`; away from 1x, `audio-spdif` empty first and then `speed`.
   So `audio-spdif` changes value on every crossing of 1x, whatever the audio codec.
-  The exception is a load with Volume Boost or Enhanced Dialogue on: `audio-spdif` is empty from the start and every write keeps it empty, so no crossing changes it and the adapter never queues the seek below.
+  The exception is while Volume Boost, Enhanced Dialogue or Night Mode is on: `audio-spdif` is empty and every speed write keeps it empty, so no crossing changes it and the adapter queues no seek for it.
   It is an `UPDATE_AD` option, so each crossing that changes it tears down and rebuilds the audio decoder and filter chain, for every codec.
   Whether the AO is replaced depends on the track:
   - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so mpv closes the AO and opens a new one, which starts again from `init` (3.1);
@@ -228,6 +229,19 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
 
   Only when the active track is AC-3 or E-AC-3 and the change crosses 1x does the adapter queue `seek 0 relative+exact` just before the `audio-spdif` write.
   On iOS, touch-and-hold 2x makes two crossings in quick succession.
+- **Audio setting changes.**
+  When the viewer changes Volume Boost, its level, Enhanced Dialogue or Night Mode during playback, the adapter writes `af`, `volume-gain` and `audio-spdif` as asynchronous property writes, and only the ones whose value differs.
+  After a change that stopped part-way, on a failed write or because an AirPlay video hand-off began between its writes, the next change writes all three, with the seek in place on an AC-3 or E-AC-3 track, and a speed change that returns to passthrough first clears `af` and `volume-gain`.
+  During a hand-off the adapter writes none of them, a change already queued included.
+  At 1x, turning the first of them on writes `audio-spdif` empty first and then `af` and `volume-gain`; turning the last one off clears `af` (the empty string) and `volume-gain` (`0.00`) first and then writes `audio-spdif` `ac3,eac3`.
+  That `audio-spdif` write follows the speed-change rule above: the adapter queues `seek 0 relative+exact` just before it only when the active track is AC-3 or E-AC-3, where the AO is replaced, and on any other track the decoder and filters are rebuilt and the AO is kept.
+  At any other speed, with another of them already on, or when only the level changes, `audio-spdif` keeps its value and is not written, and nothing seeks.
+  These writes run in the same serial task as speed changes, after any that is pending, and a failed write stops the rest of that change.
+  An `af` write rebuilds mpv's filter chain and keeps the AO.
+  `volume-gain` reaches the samples as the driver reads them, so on bounded tvOS PCM a change is heard after the audio already enqueued, up to the four-second look-ahead.
+- **Audio Delay.**
+  `audio-delay` is written as a plain property write whenever the viewer changes Audio Delay during playback.
+  mpv applies it by rescheduling video against the audio clock (`mpctx->delay`); the AO never reads it and gets no `reset`, `init` or `start` edge from it, for PCM or passthrough.
 
 **A second mpv context.**
 Vivid's subtitle probe opens its own headless context, possibly while a player is alive in the same process.
@@ -242,7 +256,7 @@ The probe never selects the `avfoundation` outputs, so it never touches the AO's
 Vivid activates the shared session itself (category playback, mode moviePlayback, route-sharing policy longFormVideo on iOS and longFormAudio on tvOS) before creating each player, and deactivates it only after every retired player has finished tearing down.
 
 **Never used.**
-Vivid never sets `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override`, `video-rotate`, `avfoundation-queue-lead-ms`, `avfoundation-osd-max-height`, `avfoundation-osd-video-res`, `audio-buffer`, `audio-device`, `ao-volume`, `ao-mute`, `mute`, `ao-avfoundation-accept-compressed`, `ao-avfoundation-compressed-lead`, `sub-video-rect-aspect`, `deinterlace`, `hwdec-image-format`, `tone-mapping`, any `target-*` option other than `target-colorspace-hint`, `af`, `vf`, `lavfi-complex`, `display-fps`, `override-display-fps`, `video-sync` or `force-window`.
+Vivid never sets `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override`, `video-rotate`, `avfoundation-queue-lead-ms`, `avfoundation-osd-max-height`, `avfoundation-osd-video-res`, `audio-buffer`, `audio-device`, `ao-volume`, `ao-mute`, `mute`, `ao-avfoundation-accept-compressed`, `ao-avfoundation-compressed-lead`, `sub-video-rect-aspect`, `deinterlace`, `hwdec-image-format`, `tone-mapping`, any `target-*` option other than `target-colorspace-hint`, `vf`, `lavfi-complex`, `display-fps`, `override-display-fps`, `video-sync` or `force-window`.
 Its app code sends no `cycle`, `add`, `set`, `af`, `vf`, `ao-reload` or `script-message` command (the new bridge's own tests send a `set`), sets no process environment variable on iOS or tvOS, and has no viewer zoom.
 
 ## 2. Frozen interface shared with Vivid
@@ -2186,7 +2200,7 @@ The numbering is the third-party pool's.
 | mpv | 0201 | Added the option `sub-video-rect-aspect`. | Never set on any branch, a no-op at its default, and `config=no` stops user configuration setting it. The VO never read it. |
 | FFmpeg | 0001 | Guarded the OpenGL buffer keys for visionOS and Catalyst. | No effect on iOS or tvOS, and 5.10 removes those keys anyway. |
 | FFmpeg | 0011 | Disabled PEM import for Catalyst in the Secure Transport backend. | No effect on iOS or tvOS, where `HAVE_SECITEMIMPORT` is already 0. |
-| FFmpeg | 0020 | Sized libavfilter audio frame pools exactly to each request. | Only libavfilter audio graphs reach it; Vivid sets no `af` and no `lavfi-complex`, and mpv's own audio chain does not use libavfilter. Re-evaluate if a loudness or night mode is ever added. |
+| FFmpeg | 0020 | Sized libavfilter audio frame pools exactly to each request. | Only libavfilter audio graphs reach it. Vivid now sets `af` for Enhanced Dialogue and, with an engine that has the filters, Night Mode and the Volume Boost limiter (1.7), so its graphs do reach the unpatched pools. The patch stays out: it changed only how the pools are sized, the graphs play correctly without it (`LucidAudioEnhancementTests`), and its effect on memory or speed has not been measured. Measure that before restoring it. |
 | libass | 0001 | Opt-in narrow blur kernels, behind a new feature flag. | Opt-in; nothing enables it. |
 | libass | 0002 | Parser and rasteriser speed-ups, no API change. | Same output intended; covered by the subtitle device checks (9.5). |
 | libass | 0003 | Thread-safe caches, threaded event rendering with a new public threading call, an image pool, opt-in layout and motion caches, and a meson `threads` option. | mpv never calls the new API and the build passes no `threads` option. The patched library did default to rendering on every CPU, so today's app renders ASS multithreaded; upstream renders on one thread. Output should match; speed may not: today's library gives byte-identical output with its threading on and off (13.4). This is a measured device check (9.5), not a behaviour to emulate. |
@@ -2279,6 +2293,10 @@ They are accepted; the clean patches neither add nor undo them:
 | Slices | arm64 only; the tvOS device slice is `tvos-arm64`, not arm64 plus arm64e. |
 | libdovi linking | Resolved: FFmpeg has been given libdovi again since the Dolby Vision patch landed, and its libdovi references equal today's (8.4, 13.3). |
 | The eleven libraries of 8.3 | Built from upstream source with Xcode 26.6 instead of today's older toolchain; the differences are accepted in 13.5. |
+
+One later difference is not of this kind, because the app does read it.
+The pipeline also enables FFmpeg's `alimiter` and `acompressor` filters, for Volume Boost's limiter and Night Mode, and an engine built before that has neither.
+The app asks the linked libavfilter which it has through `LucidAudioCapabilities` and names neither filter with an engine that lacks them; see the [player engine core](../cores/player-engine.md#filters-the-engine-has).
 
 ## 8. Build and CI provenance
 

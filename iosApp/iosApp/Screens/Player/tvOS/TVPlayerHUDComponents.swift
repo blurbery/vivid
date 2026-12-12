@@ -396,10 +396,7 @@ extension TVPlayerInfoHUD {
         }
 
         static func delayLabel(_ milliseconds: Int) -> String {
-            if milliseconds > 0 {
-                return String(localized: "+\(milliseconds) ms", comment: "Subtitle delay in milliseconds, later")
-            }
-            return String(localized: "\(milliseconds) ms", comment: "Subtitle delay in milliseconds")
+            VividAudioDelay.label(milliseconds)
         }
 
         /// Subtitle delay up to 10 seconds either way:
@@ -412,6 +409,13 @@ extension TVPlayerInfoHUD {
             let values = fine + coarse + coarse.map { -$0 } + [currentValue]
             return Set(values).sorted().map { HUDDropdownOption(id: String($0), label: delayLabel($0)) }
         }
+
+        /// Audio delay up to 2 seconds either way in 50 ms steps, which is
+        /// about a frame at film speed. Stored delays are always one of them.
+        static let audioDelayOptions: [HUDDropdownOption] =
+            stride(from: VividAudioDelay.rangeMs.lowerBound, through: VividAudioDelay.rangeMs.upperBound,
+                   by: VividAudioDelay.stepMs)
+            .map { HUDDropdownOption(id: String($0), label: delayLabel($0)) }
 
         static let subtitleSizeOptions: [HUDDropdownOption] =
             SubtitleFontSizePreset.allCases.map { .init(id: $0.rawValue, label: $0.label) }

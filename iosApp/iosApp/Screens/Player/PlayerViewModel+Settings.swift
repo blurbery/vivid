@@ -58,6 +58,51 @@ extension PlayerViewModel {
         vividPlaybackController.engine.videoGravity = settings.videoGravity.avGravity
     }
 
+    // MARK: - Audio enhancements and delay
+
+    /// Keeps running playback on the saved audio settings, whoever changes
+    /// them: the player's Audio controls, Settings > Playback while Picture in
+    /// Picture plays, or Reset Playback Settings.
+    ///
+    /// The enhancements and the delay are watched apart, so a delay step
+    /// never asks the engine for the enhancements again.
+    func observeAudioSettings() {
+        observeAudioEnhancement()
+        observeAudioDelay()
+    }
+
+    private func observeAudioEnhancement() {
+        withObservationTracking {
+            _ = settings.audioEnhancement
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                guard let self, !isDisposed else { return }
+                vividPlaybackController.setAudioEnhancement(settings.audioEnhancement)
+                observeAudioEnhancement()
+            }
+        }
+    }
+
+    private func observeAudioDelay() {
+        withObservationTracking {
+            _ = settings.audioDelayMs
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !isDisposed else { return }
+                vividPlaybackController.setAudioDelay(milliseconds: settings.audioDelayMs)
+                observeAudioDelay()
+            }
+        }
+    }
+
+    /// The engine ignores a value it already has, so this swaps no output
+    /// and seeks nothing when only one of them changed.
+    func applyAudioSettingsToPlayer() {
+        vividPlaybackController.setAudioEnhancement(settings.audioEnhancement)
+        vividPlaybackController.setAudioDelay(milliseconds: settings.audioDelayMs)
+    }
+
     // MARK: - Subtitle delay
 
     /// The delay the Subtitle Delay controls show and change: an OpenSubtitles

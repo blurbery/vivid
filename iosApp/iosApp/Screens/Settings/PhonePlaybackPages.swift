@@ -103,28 +103,33 @@ extension SettingsView {
                                    value: audioOptions.first { $0.value == model.audioLanguage }?.label ?? audioUnsetLabel)
                 }
                 .foregroundStyle(Color.vividOnSurface)
-                Toggle(isOn: live(\.volumeBoostEnabled, model.setVolumeBoostEnabled)) {
+                Toggle(isOn: direct(\.volumeBoostEnabled)) {
                     described("Volume Boost", "Play louder than Vivid’s standard volume.")
                 }
                 .foregroundStyle(Color.vividOnSurface)
                 NavigationLink {
                     OptionPage(title: "Boost Level", options: boostOptions, selection: model.volumeBoostPercent) { level in
                         model.volumeBoostPercent = level
-                        Task { model.setVolumeBoostPercent(level) }
                     }
                 } label: {
                     LabeledContent("Boost Level", value: Self.percent(model.volumeBoostPercent))
                 }
                 .foregroundStyle(Color.vividOnSurface)
                 .disabled(!model.volumeBoostEnabled)
-                Toggle(isOn: live(\.enhancedDialogueEnabled, model.setEnhancedDialogueEnabled)) {
+                Toggle(isOn: direct(\.enhancedDialogueEnabled)) {
                     described("Enhanced Dialogue", "Lower music and effects so voices are easier to hear.")
                 }
                 .foregroundStyle(Color.vividOnSurface)
+                if model.nightModeAvailable {
+                    Toggle(isOn: direct(\.nightModeEnabled)) {
+                        described("Night Mode", "Turn loud sounds down and quiet sounds up.")
+                    }
+                    .foregroundStyle(Color.vividOnSurface)
+                }
             } header: {
                 PhoneSettingsSectionHeader("Audio")
             } footer: {
-                Text("Changes apply the next time a video starts. While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound, and the loudest moments can distort at higher boost levels.")
+                Text(AudioSettingsCopy.footer(PlayerSettings.shared.audioCapabilities))
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }
@@ -205,6 +210,12 @@ extension SettingsView {
                 Text(title)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
+        }
+
+        /// For a value the model reads from `PlayerSettings` itself: setting
+        /// it stores it, so there is nothing to store afterwards.
+        private func direct<Value>(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, Value>) -> Binding<Value> {
+            Binding(get: { model[keyPath: keyPath] }, set: { model[keyPath: keyPath] = $0 })
         }
 
         /// Shows a change at once, then stores it.

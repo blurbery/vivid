@@ -255,6 +255,25 @@ final class PlayerSettings {
         didSet { store(enhancedDialogueEnabled, Keys.enhancedDialogueEnabled) }
     }
 
+    /// Night Mode, which turns loud sounds down and quiet ones up. Saved even
+    /// when the engine can't apply it (``nightModeAvailable``).
+    var nightModeEnabled: Bool = false {
+        didSet { store(nightModeEnabled, Keys.nightModeEnabled) }
+    }
+
+    /// Audio Delay in milliseconds, one of ``VividAudioDelay``'s steps: above
+    /// zero the sound plays later than the picture.
+    var audioDelayMs: Int = 0 {
+        didSet { store(audioDelayMs, Keys.audioDelayMs) }
+    }
+
+    /// The audio filters the linked Lucid Engine has. Tests replace it.
+    var audioCapabilities = LucidAudioCapabilities.linked
+
+    /// Whether the engine can apply Night Mode. The screens leave its switch
+    /// out when it can't.
+    var nightModeAvailable: Bool { audioCapabilities.compressor }
+
     /// Theme Music: a title's theme song from the server plays quietly while
     /// its detail page is open. On by default.
     var themeMusicEnabled: Bool = true {
@@ -269,12 +288,13 @@ final class PlayerSettings {
     static let defaultThemeMusicVolumePercent = 30
     static let themeMusicVolumeRange = 5...100
 
-    /// What the player applies to the next load.
+    /// What the player applies, to a new load and to playback already running.
     var audioEnhancement: VividAudioEnhancement {
         VividAudioEnhancement(
             boostPercent: volumeBoostEnabled ? volumeBoostPercent : 100,
-            enhancedDialogue: enhancedDialogueEnabled
-        )
+            enhancedDialogue: enhancedDialogueEnabled,
+            nightMode: nightModeEnabled
+        ).supported(by: audioCapabilities)
     }
 
     var playbackSpeed: Double = 1.0 {
@@ -339,6 +359,8 @@ final class PlayerSettings {
             Keys.volumeBoostEnabled: false,
             Keys.volumeBoostPercent: VividAudioEnhancement.defaultBoostLevel,
             Keys.enhancedDialogueEnabled: false,
+            Keys.nightModeEnabled: false,
+            Keys.audioDelayMs: 0,
             Keys.themeMusicEnabled: true,
             Keys.themeMusicVolumePercent: Self.defaultThemeMusicVolumePercent,
             Keys.subtitleAppearance: SubtitleAppearance.default.jsonString,
@@ -429,6 +451,9 @@ final class PlayerSettings {
     /// Snapped to an offered level.
     func setVolumeBoostPercent(_ percent: Int) { volumeBoostPercent = VividAudioEnhancement.boostLevel(percent) }
     func setEnhancedDialogueEnabled(_ enabled: Bool) { enhancedDialogueEnabled = enabled }
+    func setNightModeEnabled(_ enabled: Bool) { nightModeEnabled = enabled }
+    /// Snapped to an offered step.
+    func setAudioDelayMs(_ milliseconds: Int) { audioDelayMs = VividAudioDelay.snapped(milliseconds) }
     func setThemeMusicEnabled(_ enabled: Bool) { themeMusicEnabled = enabled }
     /// Clamped to ``themeMusicVolumeRange``.
     func setThemeMusicVolumePercent(_ percent: Int) {
@@ -473,6 +498,8 @@ final class PlayerSettings {
         volumeBoostEnabled = false
         volumeBoostPercent = VividAudioEnhancement.defaultBoostLevel
         enhancedDialogueEnabled = false
+        nightModeEnabled = false
+        audioDelayMs = 0
         themeMusicEnabled = true
         themeMusicVolumePercent = Self.defaultThemeMusicVolumePercent
         subtitleMatchesSystemAppearance = false
@@ -528,6 +555,8 @@ final class PlayerSettings {
             savedInt(Keys.volumeBoostPercent, default: VividAudioEnhancement.defaultBoostLevel)
         )
         enhancedDialogueEnabled = savedBool(Keys.enhancedDialogueEnabled, default: false)
+        nightModeEnabled = savedBool(Keys.nightModeEnabled, default: false)
+        audioDelayMs = VividAudioDelay.snapped(savedInt(Keys.audioDelayMs, default: 0))
         themeMusicEnabled = savedBool(Keys.themeMusicEnabled, default: true)
         themeMusicVolumePercent = Self.clampThemeMusicVolumePercent(
             savedInt(Keys.themeMusicVolumePercent, default: Self.defaultThemeMusicVolumePercent)
@@ -664,6 +693,8 @@ final class PlayerSettings {
         static let volumeBoostEnabled = "player.volumeBoostEnabled"
         static let volumeBoostPercent = "player.volumeBoostPercent"
         static let enhancedDialogueEnabled = "player.enhancedDialogueEnabled"
+        static let nightModeEnabled = "player.nightModeEnabled"
+        static let audioDelayMs = "player.audioDelayMs"
         static let themeMusicEnabled = "player.themeMusicEnabled"
         static let themeMusicVolumePercent = "player.themeMusicVolumePercent"
         static let subtitleAppearance = "player.subtitleAppearance"
