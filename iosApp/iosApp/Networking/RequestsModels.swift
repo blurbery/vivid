@@ -1,7 +1,7 @@
 import Foundation
 
 // Media request models, shared by Silo's own requests (`/api/v2/requests`)
-// and the Seerr connection. This file must compile on its own with Foundation
+// and the Seerr connection, including My Requests. This file must compile on its own with Foundation
 // (`scripts/ci/check-seerr-client.sh` builds it next to the Seerr client).
 
 /// A string enum that reads any value it doesn't know as `unknown`, so a
@@ -193,4 +193,111 @@ struct CreateRequestInput: Encodable {
     let overview: String?
     let posterPath: String?
     let backdropPath: String?
+}
+
+// MARK: - My Requests
+
+/// What the app sends to cancel a request on Silo. An empty object when no
+/// reason is given.
+struct CancelRequestInput: Encodable {
+    let reason: String?
+}
+
+/// One page of `GET /api/v2/requests/mine`, newest first.
+struct SiloMyRequestsPage: Decodable {
+    struct PageInfo: Decodable {
+        let hasMore: Bool
+        let nextCursor: String?
+    }
+
+    let items: [MediaRequest]
+    /// Absent when the server sent everything at once.
+    let page: PageInfo?
+
+    /// Every request here belongs to the signed-in account, so each can be
+    /// cancelled while Silo still allows it.
+    var myRequests: MyMediaRequestsPage {
+        MyMediaRequestsPage(
+            requests: items.map { request in
+                MyMediaRequest(
+                    request: request,
+                    canCancel: MyMediaRequest.canCancel(status: request.status, outcome: request.outcome, isOwn: true)
+                )
+            },
+            nextCursor: page?.hasMore == true ? page?.nextCursor : nil
+        )
+    }
+}
+
+/// One of the signed-in user's requests, from Silo or Seerr, with whether
+/// My Requests offers to cancel it.
+struct MyMediaRequest: Identifiable, Hashable {
+    let request: MediaRequest
+    let canCancel: Bool
+
+    var id: String { request.id }
+
+    /// Cancel is offered only for the user's own request that is still
+    /// waiting for approval. Silo and Seerr both refuse a requester's cancel
+    /// once a request has been sent on, and Seerr refuses it once approved.
+    static func canCancel(status: RequestStatus, outcome: RequestOutcome, isOwn: Bool) -> Bool {
+        isOwn && outcome == .active && status == .pending
+    }
+}
+
+/// A page of My Requests. `nextCursor` is nil on the last page; it belongs
+/// to the request source that made it and is never shown.
+struct MyMediaRequestsPage {
+    let requests: [MyMediaRequest]
+    let nextCursor: String?
+}
+
+extension MediaRequest {
+    /// This request as cancelled just now, for a source (Seerr) that deletes
+    /// a cancelled request instead of returning it.
+    func cancelled(at date: Date = Date()) -> MediaRequest {
+        MediaRequest(
+            id: id, mediaType: mediaType, tmdbId: tmdbId, title: title, year: year, overview: overview,
+            posterPath: posterPath, backdropPath: backdropPath, status: status, outcome: .cancelled,
+            targets: targets, libraryContentId: libraryContentId, lastError: lastError,
+            createdAt: createdAt, updatedAt: date, completedAt: completedAt
+        )
+    }
+}
+
+/// The status My Requests names for a request. A terminal outcome wins over
+/// the status, and every in-progress status counts as approved.
+enum MyRequestStatus: Equatable {
+    case pending
+    case approved
+    case available
+    case declined
+    case cancelled
+    case failed
+
+    init(status: RequestStatus, outcome: RequestOutcome) {
+        switch outcome {
+        case .declined: self = .declined
+        case .cancelled: self = .cancelled
+        case .failed: self = .failed
+        case .active, .unknown:
+            switch status {
+            case .pending: self = .pending
+            case .approved, .queued, .downloading, .unknown: self = .approved
+            case .completed: self = .available
+            case .failed: self = .failed
+            }
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .pending: String(localized: "Pending")
+        case .approved: String(localized: "Approved")
+        case .available: String(localized: "Available")
+        case .declined: String(localized: "Declined")
+        case .cancelled: String(localized: "request.status.cancelled", defaultValue: "Cancelled", comment: "Status of a media request the person withdrew, on My Requests")
+        case .failed: String(localized: "Failed")
+        }
+    }
 }

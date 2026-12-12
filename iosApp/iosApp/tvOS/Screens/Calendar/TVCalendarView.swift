@@ -29,6 +29,8 @@ struct TVCalendarView: View {
     /// Trending narrowed to one day from its month view.
     @State private var trendingDay: Date?
     @State private var selectedTitle: TrendingTitle?
+    /// What a Trending title's sheet was asked to open, used once it closes.
+    @State private var titleAction: TrendingTitleAction?
     @FocusState private var focusedTab: Page?
     @FocusState private var monthFocused: Bool
     @Environment(AppRouter.self) private var router
@@ -79,8 +81,20 @@ struct TVCalendarView: View {
         .onAppear {
             if focusRequest > 0, !isTopMenuFocused { focusedTab = page }
         }
-        .sheet(item: $selectedTitle) { title in
-            TVTrendingTitleSheet(title: title)
+        .sheet(item: $selectedTitle, onDismiss: {
+            guard let action = titleAction else { return }
+            titleAction = nil
+            switch action {
+            case .openInLibrary(let contentId):
+                router.navigate(to: .itemDetail(contentId: contentId))
+            case .request(let mediaType, let tmdbId):
+                router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
+            }
+        }) { title in
+            TVTrendingTitleSheet(title: title) { action in
+                titleAction = action
+                selectedTitle = nil
+            }
         }
     }
 
@@ -384,9 +398,22 @@ private struct TVTrendingPoster: View {
     }
 }
 
-/// A Trending title's poster, date and overview. Menu closes it.
+/// A Trending title's poster, date and overview. Menu closes it. A title
+/// in the library gets Open in Library, and any other can be requested when
+/// the account has a request service; the sheet closes first and the page
+/// then opens over Calendar. The button is the sheet's one focus target
+/// when there is one; otherwise the text is, as before.
 private struct TVTrendingTitleSheet: View {
     let title: TrendingTitle
+    let onAction: (TrendingTitleAction) -> Void
+    @State private var actions: TrendingTitleActionModel
+    @FocusState private var buttonFocused: Bool
+
+    init(title: TrendingTitle, onAction: @escaping (TrendingTitleAction) -> Void) {
+        self.title = title
+        self.onAction = onAction
+        _actions = State(initialValue: TrendingTitleActionModel(title: title))
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 60) {
@@ -408,11 +435,23 @@ private struct TVTrendingTitleSheet: View {
                     Text(overview).font(.system(size: 26)).foregroundStyle(Color.vividOnSurface).padding(.top, 12)
                 }
                 Text("From TMDb.").font(.system(size: 20)).foregroundStyle(Color.vividSecondaryText)
+                if let action = actions.action {
+                    Button { onAction(action) } label: { Text(action.title) }
+                        .buttonStyle(TVBrowseControlPillStyle())
+                        .focused($buttonFocused)
+                        .padding(.top, 12)
+                }
             }
             .frame(maxWidth: 1000, alignment: .leading)
-            .focusable()
+            .focusable(actions.action == nil)
         }
         .padding(80)
+        .task { await actions.load() }
+        // The text stops being a focus target as the button appears, so
+        // focus is handed to the button rather than dropped.
+        .onChange(of: actions.action) { old, new in
+            if old == nil, new != nil { buttonFocused = true }
+        }
     }
 }
 

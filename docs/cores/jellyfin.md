@@ -14,6 +14,7 @@ The connection supplies metadata and playable sources to Vivid's shared player; 
 `JellyfinProvider.swift` owns Jellyfin discovery, sign-in and authenticated transport, with its catalogue mapping in `JellyfinProvider+Items.swift` and `JellyfinProvider+Routes.swift`.
 `JellyfinPlayback.swift` owns playback negotiation and reporting.
 `JellyfinProvider+ThemeSongs.swift` finds and opens theme songs, using the reply and container rules in `EmbyProvider+ThemeSongs.swift`.
+`JellyfinProvider+Extras.swift` reads a movie's or series' local trailers and special features, with its own rules rather than Emby's.
 `JellyfinDownloads.swift` and `JellyfinLocalPreferences.swift` keep download records and client preferences separate from other providers.
 Shared Vivid code selects the provider and presents its results.
 Silo and Emby wire implementations remain unchanged.
@@ -75,6 +76,7 @@ The core follows the [official Jellyfin API specification](https://api.jellyfin.
 | Playback negotiation | `POST /Items/{id}/PlaybackInfo` |
 | Skip markers | `GET /MediaSegments/{mediaSourceId}` |
 | Theme music | `GET /Items/{id}/ThemeSongs`, `GET /Audio/{id}/stream.{container}` |
+| Local trailers and extras | `GET /Items/{id}/LocalTrailers`, `GET /Items/{id}/SpecialFeatures` |
 | Original stream and original-file downloads | `GET /Videos/{id}/stream` |
 | Smaller downloads | `GET /Videos/{id}/stream.mp4` |
 | Subtitle files beside the media | `GET /Videos/{id}/{sourceId}/Subtitles/{index}/Stream.{format}` |
@@ -167,6 +169,18 @@ The song is downloaded with the account's authorisation header, never a token in
 The lookup gives up after four seconds, and opening the song, including the mp3 fallback, has 20 seconds in all; a download stops as soon as it passes 32 MB, and any failure, even a 401, just means no music: it never signs anyone out.
 The theme music path hasn't been checked against a live Jellyfin server.
 
+Apple TV's detail page, the one place that shows them, asks for them with the detail (`extras=1` on Vivid's own item route); other reads of an item, including iPhone and iPad detail pages and MDBList and Simkl sync, don't.
+The detail then asks for `LocalTrailerCount` and `SpecialFeatureCount` with its other fields and reads `GET /Items/{id}/LocalTrailers` and `GET /Items/{id}/SpecialFeatures` side by side, as the account's user.
+A server already seen to need the older routes is asked at `/Users/{userId}/Items/{id}/LocalTrailers` and `/Users/{userId}/Items/{id}/SpecialFeatures`.
+A count of zero skips its list; a count Jellyfin doesn't send doesn't.
+Each entry becomes an extra on the detail with its own item ID, name, runtime and its own Primary, Thumb or Backdrop image.
+`ExtraType` gives the kind (Trailer, Featurette, Clip, Behind the Scenes or Deleted Scene; any other type reads Extra, and theme songs and theme videos are left out); without one, a local trailer is a Trailer and a special feature an Extra.
+Trailers come first, and an item in both lists is kept once.
+Apple TV shows them in the Trailers row after any YouTube trailers and plays them in Vivid's player from the start, through the same watch and `PlaybackInfo` path as any other item.
+Each list has two seconds, and one that is refused (even with a 401), fails or is late is left out: the detail still loads and nobody is signed out.
+Seasons, episodes and collections aren't asked.
+The local trailers and extras path is covered by request tests only and hasn't been checked against a live Jellyfin server.
+
 Library browsing requests card metadata without cast, media sources, streams or chapters; detail and playback requests retain the full fields.
 Seasons, episodes and collections keep the full fields.
 Library browsing sends `CollapseBoxSetItems=false`, so a server set to group movies or shows into collections still lists every title in its library and collections stay on their own pages.
@@ -231,10 +245,10 @@ A stop whose answer never arrived, or whose acknowledgement wasn't saved before 
 A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 The stop report's request shape is covered by a provider test; it hasn't been checked against a live Jellyfin server.
-Series monitoring isn't available, so the Delete watched episodes default has no effect on Jellyfin and nothing is deleted automatically.
+Series monitoring isn't available, so Settings > Downloads hides Series Monitoring Defaults on Jellyfin and nothing is deleted automatically.
 This is covered by provider and merge tests in the iOS simulator and hasn't been checked against a live Jellyfin server.
 Emby Sync jobs, automatic series downloads and server administration are not implemented.
-Watchlists are account-scoped.
+Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
 Optional MDBList and Simkl sync reconciles watchlists and exports newly confirmed watches; eligible shared preferences sync through Vivid’s private iCloud vault.
 Playback/subtitle preferences and sync checkpoints remain device-local.
@@ -284,7 +298,7 @@ These checks did not submit watched-progress changes.
   Before the `ChildCount` check was added, the fixed seasons route and a season detail returned the episode-list counts for every season with versions, and a series without versions kept matching counts.
   The check itself is covered by focused provider tests and a simulator build, not a further live run.
   Watched counts for seasons with versions are covered by provider tests only, as no watched state was changed on the server.
-- Full on-device settings coverage, saved-account switching, native Apple TV user switching, live tvOS playback, media-segment skip markers, theme music and older Jellyfin server versions still need verification.
+- Full on-device settings coverage, saved-account switching, native Apple TV user switching, live tvOS playback, media-segment skip markers, theme music, local trailers and extras, and older Jellyfin server versions still need verification.
 
 
 For an iOS Debug test launch, `VIVID_SHOW_SERVER_SETUP=1` opens the provider chooser before account restoration.

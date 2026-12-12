@@ -9,11 +9,33 @@ struct VividCloudPreference: Codable, Equatable {
 }
 
 enum VividCloudPreferencePolicy {
-    static func merge(_ local: [String: VividCloudPreference], _ remote: [String: VividCloudPreference]) -> [String: VividCloudPreference] {
-        local.merging(remote) { lhs, rhs in
-            if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt > rhs.modifiedAt ? lhs : rhs }
-            return lhs.writer >= rhs.writer ? lhs : rhs
+    static func merge(_ local: [String: VividCloudPreference], _ remote: [String: VividCloudPreference],
+                      now: Date = Date()) -> [String: VividCloudPreference] {
+        var result = local
+        for (name, rhs) in remote {
+            guard let lhs = result[name] else { result[name] = rhs; continue }
+            result[name] = name.hasPrefix(ProviderWatchlistStore.vaultPrefix)
+                ? mergedWatchlist(lhs, rhs, now: now) : newer(lhs, rhs)
         }
+        return result
+    }
+
+    private static func newer(_ lhs: VividCloudPreference, _ rhs: VividCloudPreference) -> VividCloudPreference {
+        if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt > rhs.modifiedAt ? lhs : rhs }
+        return lhs.writer >= rhs.writer ? lhs : rhs
+    }
+
+    /// An Emby or Jellyfin watchlist merges item by item, so changes made on
+    /// two devices at once all survive. A removed account's empty entry
+    /// still wins or loses whole, by date, like every other entry.
+    static func mergedWatchlist(_ lhs: VividCloudPreference, _ rhs: VividCloudPreference,
+                                now: Date = Date()) -> VividCloudPreference {
+        let later = newer(lhs, rhs)
+        guard let left = lhs.value.flatMap(ProviderWatchlistPolicy.decoded),
+              let right = rhs.value.flatMap(ProviderWatchlistPolicy.decoded) else { return later }
+        let merged = ProviderWatchlistPolicy.transported(ProviderWatchlistPolicy.merge(left, right), now: now)
+        return VividCloudPreference(value: ProviderWatchlistPolicy.encoded(merged),
+                                    modifiedAt: later.modifiedAt, writer: later.writer)
     }
     /// A missing local credential is not an explicit disconnect. Keep the
     /// last known value so an update or unavailable Keychain cannot erase it.
@@ -231,6 +253,45 @@ final class VividCloudPreferences {
         }
     }
 
+    /// The Emby and Jellyfin watchlists of the saved profiles, as vault name
+    /// to the provider's storage prefix. Silo keeps its watchlist itself.
+    static func watchlistPrefixes(accounts: [TVSavedAccount]) -> [String: String] {
+        var result: [String: String] = [:]
+        for account in accounts {
+            guard let user = account.profile?.id,
+                  let prefix = ProviderWatchlistStore.storagePrefix(
+                    provider: MediaServerProvider.forServerID(account.serverID),
+                    serverID: account.serverID, userID: user) else { continue }
+            result[ProviderWatchlistStore.vaultName(prefix: prefix)] = prefix
+        }
+        return result
+    }
+
+    /// Bumped when the vault changes an Emby or Jellyfin watchlist on this
+    /// device, so an open Watchlist reloads.
+    static let watchlistsChanged = Notification.Name("vivid.cloud.watchlistsChanged")
+
+    /// The titles the active Emby or Jellyfin user took off their watchlist,
+    /// on any device, while the removal is still kept. MDBList and Simkl
+    /// leave such a title alone when they have no record of it yet, where
+    /// they would otherwise add it back from their own list.
+    func removedProviderWatchlistIDs() -> Set<String> {
+        guard let account = Self.matchingActiveAccount else { return [] }
+        var removed = Set<String>()
+        for prefix in Self.watchlistPrefixes(accounts: [account]).values {
+            removed.formUnion(ProviderWatchlistPolicy.removals(ProviderWatchlistStore.document(prefix: prefix) ?? [:]))
+        }
+        return removed
+    }
+
+    /// MDBList and Simkl compare the watchlist with what they last saw. On
+    /// Emby and Jellyfin they first take in what other devices changed, so a
+    /// title removed elsewhere isn't read as still wanted and sent back.
+    func refreshProviderWatchlists() async {
+        guard MediaServerProvider.active.usesNativeUser, !applying else { return }
+        await VividCloudAccountSync.shared.synchronize()
+    }
+
     private func defaultsKeys(accounts: [TVSavedAccount], remoteNames: [String] = []) -> Set<String> {
         var keys = Set<String>()
         let storedKeys = Set(UserDefaults.standard.dictionaryRepresentation().keys)
@@ -285,7 +346,10 @@ final class VividCloudPreferences {
         }
         return result
     }
-    func removeAccountPreferences(_ account: TVSavedAccount) throws {
+    /// `deletedAt` is when another device removed the profile, when this
+    /// runs for a deletion that arrived through the vault. A watchlist
+    /// changed on this device after that time is kept and still sent.
+    func removeAccountPreferences(_ account: TVSavedAccount, deletedAt: Date? = nil) throws {
         try load()
         let defaults = defaultsKeys(accounts: [account])
         let credentials = credentialKeys(accounts: [account])
@@ -295,6 +359,16 @@ final class VividCloudPreferences {
             .union(entries.keys.filter { $0.hasPrefix("setting|" + scope) || $0.hasPrefix("vivid-setting|" + scope) })
         for key in eligible {
             entries[key] = VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
+        }
+        // The watchlist goes with the profile, here and on the person's other devices.
+        for (name, prefix) in Self.watchlistPrefixes(accounts: [account])
+        where entries[name] != nil || ProviderWatchlistStore.exists(prefix: prefix) {
+            if let deletedAt, let document = ProviderWatchlistStore.document(prefix: prefix),
+               let changed = ProviderWatchlistPolicy.lastChange(document), changed > deletedAt {
+                continue
+            }
+            entries[name] = VividCloudPreference(value: nil, modifiedAt: deletedAt ?? Date(), writer: writer)
+            ProviderWatchlistStore.remove(prefix: prefix)
         }
         for key in credentials {
             guard keychain.delete(key) else { throw ServerRegistryError.persistenceFailed }
@@ -459,6 +533,18 @@ final class VividCloudPreferences {
                 changed = true
             }
         }
+        for (name, prefix) in Self.watchlistPrefixes(accounts: accounts) {
+            guard let document = ProviderWatchlistStore.document(prefix: prefix) else { continue }
+            let value = ProviderWatchlistPolicy.encoded(ProviderWatchlistPolicy.transported(document, now: Date()))
+            guard entries[name]?.value != value else { continue }
+            // Dated by the list's own latest change, not by when it was
+            // captured: a list nobody has changed since a profile was
+            // removed must not outlive that removal, and a title added
+            // after it must.
+            entries[name] = VividCloudPreference(value: value, modifiedAt: ProviderWatchlistPolicy.lastChange(document) ?? .distantPast,
+                                                 writer: writer)
+            changed = true
+        }
         capturedOnce = true
         if changed { try persist() }
         return entries
@@ -516,6 +602,44 @@ final class VividCloudPreferences {
                 } else if !keychain.delete(key) { throw ServerRegistryError.persistenceFailed }
                 changed = true
             }
+        }
+        var watchlistChanged = false
+        for (name, prefix) in Self.watchlistPrefixes(accounts: accounts) {
+            guard let entry = merged[name] else { continue }
+            guard let remote = entry.value.flatMap(ProviderWatchlistPolicy.decoded) else {
+                guard entry.value == nil, local[name] != entry,
+                      let document = ProviderWatchlistStore.document(prefix: prefix) else { continue }
+                if let changed = ProviderWatchlistPolicy.lastChange(document), changed > entry.modifiedAt {
+                    // A title was added or removed here after the profile
+                    // was removed elsewhere, so the list stays and is sent.
+                    merged[name] = VividCloudPreference(
+                        value: ProviderWatchlistPolicy.encoded(ProviderWatchlistPolicy.transported(document, now: Date())),
+                        modifiedAt: changed, writer: writer)
+                } else {
+                    // The profile was removed on another device after this list last changed.
+                    ProviderWatchlistStore.remove(prefix: prefix)
+                    watchlistChanged = true
+                }
+                continue
+            }
+            // Merged with the device's own list, not the last captured copy,
+            // so a change made since the capture isn't written over.
+            let applied = ProviderWatchlistStore.apply(remote, prefix: prefix)
+            let value = ProviderWatchlistPolicy.encoded(ProviderWatchlistPolicy.transported(applied.document, now: Date()))
+            if value != entry.value {
+                merged[name] = VividCloudPreference(
+                    value: value,
+                    modifiedAt: max(entry.modifiedAt, ProviderWatchlistPolicy.lastChange(applied.document) ?? .distantPast),
+                    writer: writer)
+            }
+            if applied.listChanged { watchlistChanged = true }
+        }
+        // Before the ledger is saved: the lists themselves have already
+        // changed, so the reload must happen even if that save fails.
+        if watchlistChanged {
+            ResponseCache.shared.remove(CacheKey.watchlist)
+            ResponseCache.shared.invalidateAllItemMetadata()
+            NotificationCenter.default.post(name: Self.watchlistsChanged, object: nil)
         }
         if entries != merged { entries = merged; try persist() }
         if changed {

@@ -160,8 +160,13 @@ actor VividAPI {
         try await http.get("/api/v1/catalog", query: await withImageSize(query))
     }
 
-    func itemDetail(contentId: String) async throws -> ItemDetail {
-        try await http.get("/api/v1/catalog/items/\(contentId)", query: await imageSizeQuery)
+    /// `extras` asks an Emby or Jellyfin adapter for the title's own
+    /// trailers and extras with its detail, which costs it up to two more
+    /// requests. Only a page that shows them asks. Silo sends its extras
+    /// without being asked, so its request is unchanged.
+    func itemDetail(contentId: String, extras: Bool = false) async throws -> ItemDetail {
+        try await http.get("/api/v1/catalog/items/\(contentId)", query: extras && MediaServerProvider.active.usesNativeUser
+                           ? ["extras": "1"] : await imageSizeQuery)
     }
 
     func catalogFilters(libraryId: Int?, includeTechnical: Bool = true) async throws -> CatalogFilters {

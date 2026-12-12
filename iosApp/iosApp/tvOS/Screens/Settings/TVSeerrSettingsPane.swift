@@ -9,6 +9,7 @@ struct TVSeerrSettingsPane: View {
     @State private var password = ""
     @State private var busy = false
     @State private var message: String?
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(18)) {
@@ -39,6 +40,17 @@ struct TVSeerrSettingsPane: View {
             .disabled(busy)
             if let message {
                 Text(message).font(.tvSettings(20)).foregroundStyle(.secondary).padding(.horizontal, TVSettingsLayout.scaled(24))
+            }
+            // Also shown for a Silo account whose server handles requests
+            // itself, with no Seerr connection.
+            if MediaRequestsSource.isAvailable {
+                TVSettingsSectionHeader("REQUESTS")
+                TVSettingsGroup {
+                    Button { router.navigate(to: .myRequests) } label: {
+                        TVSettingsRowLabel(title: "My Requests", detail: "See what you've requested and cancel a pending request.")
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                }
             }
         }
         .onAppear {

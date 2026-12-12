@@ -185,6 +185,13 @@ extension SettingsView {
                 } header: { PhoneSettingsSectionHeader("Connection") }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                // Also shown for a Silo account whose server handles
+                // requests itself, with no Seerr connection.
+                if MediaRequestsSource.isAvailable {
+                    Section {
+                        NavigationLink("My Requests") { MyRequestsView().duoStripBackButton() }
+                    } header: { PhoneSettingsSectionHeader("Requests") }
+                }
             }
             .settingsListChrome()
             .navigationTitle("")

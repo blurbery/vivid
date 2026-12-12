@@ -45,7 +45,15 @@ extension EmbyAdapter {
             break
         }
         if let id = route.capture("catalog/items/*") {
-            return try item(await rawItem(id))
+            // A movie's or series' own trailers and extras come with its
+            // detail when the page asking shows them (`extras=1`, from
+            // Apple TV's detail page). They're optional and never fail it.
+            // Other readers, such as MDBList and Simkl sync, don't pay for them.
+            guard query["extras"] == "1" else { return try item(await rawItem(id)) }
+            let raw = try await rawItem(id, fields: Self.detailFields)
+            let value = await addingExtras(to: try item(raw), raw: raw)
+            try await connection.validate()
+            return value
         }
         // Episode lists carry one source per episode; the item itself lists
         // every version, which season and series download menus need.
@@ -423,22 +431,22 @@ extension EmbyAdapter {
         }
     }
 
-    /// Vivid's own watchlist, kept on the device. A GET answers 404 for an
-    /// item not on it.
+    /// Vivid's own watchlist, kept on the device and synced between the
+    /// person's devices through the iCloud vault. A GET answers 404 for an
+    /// item not on it. Every add and removal is dated in
+    /// `ProviderWatchlistStore`, whoever makes it.
     private func watchlistRoute(id rawID: String, method: String) throws -> Any {
         let id = try EmbyConnection.id(rawID)
-        var ids = watchlistIDs
         switch method {
         case "GET":
-            guard ids.contains(id) else { throw HTTPError.http(statusCode: 404, body: nil) }
+            guard watchlistIDs.contains(id) else { throw HTTPError.http(statusCode: 404, body: nil) }
         case "DELETE":
-            ids.removeAll { $0 == id }
-        case "PUT" where !ids.contains(id):
-            ids.append(id)
+            ProviderWatchlistStore.set(id, present: false, prefix: storagePrefix)
+        case "PUT":
+            ProviderWatchlistStore.set(id, present: true, prefix: storagePrefix)
         default:
             break
         }
-        UserDefaults.standard.set(ids, forKey: storagePrefix + ".watchlist")
         return [String: Any]()
     }
 

@@ -32,6 +32,14 @@ final class Stub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// A count the stub's handler changes from URLSession's threads.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add() { lock.lock(); count += 1; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+}
+
 @main struct Checks {
     static func client(_ username: String = "test@example.invalid") throws -> TVSeerrClient {
         let config = URLSessionConfiguration.ephemeral
@@ -94,10 +102,81 @@ final class Stub: URLProtocol, @unchecked Sendable {
         }
         let record = try await local.create(CreateRequestInput(mediaType: .series, tmdbId: 8, tvdbId: nil, imdbId: nil, title: "Series", year: nil, overview: nil, posterPath: nil, backdropPath: nil))
         precondition(record.id == "55" && record.status == .pending)
+        let detailCount = Counter()
+        let meCount = Counter()
+        Stub.handler = { request in
+            precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+            precondition(request.value(forHTTPHeaderField: "X-Api-Key") == nil)
+            switch request.url!.path {
+            case "/seerr/api/v1/auth/local": return (200, "{\"permissions\":32}")
+            case "/seerr/api/v1/auth/me":
+                meCount.add()
+                return (200, "{\"id\":7,\"permissions\":32}")
+            case "/seerr/api/v1/user/7/requests":
+                precondition(request.httpMethod == "GET")
+                let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+                precondition(items.contains(URLQueryItem(name: "take", value: "20")))
+                precondition(items.contains(URLQueryItem(name: "skip", value: "0")))
+                return (200, """
+                {"pageInfo":{"pages":2,"pageSize":20,"results":24,"page":1},"results":[
+                {"id":91,"status":1,"is4k":false,"type":"movie","createdAt":"2026-01-02T03:04:05.000Z","updatedAt":"2026-01-03T03:04:05.000Z","media":{"tmdbId":603,"mediaType":"movie","status":2},"requestedBy":{"id":7}},
+                {"id":90,"status":2,"type":"tv","media":{"tmdbId":8,"mediaType":"tv","status":5},"requestedBy":{"id":7}},
+                {"id":89,"status":3,"type":"movie","media":{"tmdbId":603,"mediaType":"movie","status":1},"requestedBy":{"id":7}},
+                {"id":88,"status":1,"type":"movie","media":{"tmdbId":603,"mediaType":"movie","status":2},"requestedBy":{"id":9}},
+                {"id":87,"status":1,"media":{"mediaType":"movie"},"requestedBy":{"id":7}}]}
+                """)
+            case "/seerr/api/v1/movie/603":
+                detailCount.add()
+                return (200, "{\"id\":603,\"title\":\"Movie\",\"releaseDate\":\"1999-03-31\",\"posterPath\":\"/p.jpg\"}")
+            case "/seerr/api/v1/tv/8":
+                detailCount.add()
+                return (200, "{\"id\":8,\"name\":\"Series\"}")
+            default: fatalError("Wrong My Requests route")
+            }
+        }
+        let mine = try client()
+        let requests = try await mine.myRequests()
+        precondition(meCount.value == 1 && detailCount.value == 2)
+        precondition(requests.requests.map(\.id) == ["91", "90", "89", "88"] && requests.nextCursor == "5")
+        precondition(requests.requests[0].request.title == "Movie" && requests.requests[0].request.year == 1999)
+        precondition(requests.requests[0].request.posterPath == "/p.jpg" && requests.requests[0].request.mediaType == .movie)
+        precondition(requests.requests[0].request.status == .pending && requests.requests[0].canCancel)
+        precondition(requests.requests[0].request.createdAt.timeIntervalSince1970 == 1_767_323_045)
+        precondition(requests.requests[1].request.mediaType == .series && requests.requests[1].request.status == .completed)
+        precondition(!requests.requests[1].canCancel)
+        precondition(requests.requests[2].request.outcome == .declined && !requests.requests[2].canCancel)
+        precondition(requests.requests[3].request.status == .pending && !requests.requests[3].canCancel)
+        _ = try await mine.myRequests()
+        precondition(meCount.value == 1 && detailCount.value == 2)
+        precondition(TVSeerrClient.recordState(request: 2, media: 3).status == .approved)
+        precondition(TVSeerrClient.recordState(request: 4, media: nil).outcome == .failed)
+        precondition(TVSeerrClient.recordState(request: 5, media: nil).status == .completed)
+        let deleteCount = Counter()
+        Stub.handler = { request in
+            precondition(request.url!.path == "/seerr/api/v1/request/91" && request.httpMethod == "DELETE")
+            precondition(request.httpBodyStream == nil && request.httpBody == nil)
+            deleteCount.add()
+            return (204, "")
+        }
+        try await mine.cancel(requestID: "91")
+        precondition(deleteCount.value == 1)
+        do { try await mine.cancel(requestID: "../user/1"); fatalError("Accepted an invalid request ID") }
+        catch is TVSeerrError { precondition(deleteCount.value == 1) }
+        Stub.handler = { request in
+            if request.url!.path == "/seerr/api/v1/auth/local" { return (200, "{\"id\":7,\"permissions\":32}") }
+            precondition(request.url!.path == "/seerr/api/v1/request/90" && request.httpMethod == "DELETE")
+            deleteCount.add()
+            return (401, "fake-test-only")
+        }
+        do { try await mine.cancel(requestID: "90"); fatalError("Accepted a refused cancel") }
+        catch let error as TVSeerrError {
+            precondition(deleteCount.value == 3 && !error.localizedDescription.contains("fake-test-only"))
+            precondition(error.localizedDescription.contains("cancelled"))
+        }
         Stub.handler = { _ in (403, "fake-test-only") }
         do { try await client().authenticate(); fatalError("Accepted failed login") }
         catch let error as TVSeerrError { precondition(!error.localizedDescription.contains("fake-test-only")) }
-        print("PASS: URL validation, private headers, base paths, query encoding, session renewal, local/imported login routes, media/permission mapping, TV request body and redacted errors")
+        print("PASS: URL validation, private headers, base paths, query encoding, session renewal, local/imported login routes, media/permission mapping, TV request body, My Requests routes, bounded title lookups, status mapping, the cancel rule and redacted errors")
     }
 }
 SWIFT

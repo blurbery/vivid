@@ -31,6 +31,7 @@ struct MobileSearchPage: View {
                         Group {
                             switch route {
                             case .requestDetail(let type, let id): RequestDetailView(mediaType: type, tmdbId: id)
+                            case .myRequests: MyRequestsView()
                             default: EmptyView()
                             }
                         }

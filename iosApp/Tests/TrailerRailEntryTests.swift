@@ -34,6 +34,37 @@ final class TrailerRailEntryTests: XCTestCase {
         XCTAssertEqual(entries.map(\.id), ["local:extra:1"])
     }
 
+    /// A title with its own trailers and extras but no YouTube video (no
+    /// TMDb match, or an Apple TV without the YouTube app) still has a rail.
+    func testExtrasAloneFillTheRailWhetherOrNotRemoteIsAllowed() {
+        let extras = [extra("501", kind: "trailer", title: "Theatrical Trailer"), extra("601", kind: "behind_the_scenes")]
+        for allowRemote in [true, false] {
+            for videos in [nil, [], [video("v1", site: "vimeo")]] as [[ItemVideo]?] {
+                let entries = TrailerRail.entries(videos: videos, extras: extras, allowRemote: allowRemote)
+                XCTAssertEqual(entries, extras.map(TrailerRailEntry.local))
+                XCTAssertEqual(entries.map(\.id), ["local:501", "local:601"])
+                XCTAssertEqual(entries.map(\.kind), ["trailer", "behind_the_scenes"])
+                XCTAssertEqual(entries.map(\.title), ["Theatrical Trailer", "Behind the Scenes"])
+            }
+        }
+    }
+
+    /// Silo's extras carry no still; Emby's and Jellyfin's can. Both shapes
+    /// decode as the shared HTTP client decodes them.
+    func testAnExtraDecodesWithOrWithoutAStill() throws {
+        let json = """
+        [{"content_id":"extra:1","kind":"featurette","title":"Making Of","duration_seconds":95,"file_id":7},
+         {"contentId":"501","kind":"trailer","thumbnailUrl":"https://media.example.test/Items/501/Images/Primary?tag=p"}]
+        """
+        let extras = try HTTPClient.makeJSONDecoder().decode([ItemExtra].self, from: Data(json.utf8))
+        XCTAssertEqual(extras, [
+            ItemExtra(contentId: "extra:1", kind: "featurette", title: "Making Of", durationSeconds: 95, fileId: 7),
+            ItemExtra(contentId: "501", kind: "trailer",
+                      thumbnailUrl: "https://media.example.test/Items/501/Images/Primary?tag=p"),
+        ])
+        XCTAssertNil(extras[0].thumbnailUrl)
+    }
+
     func testNothingInGivesNothingOut() {
         XCTAssertTrue(TrailerRail.entries(videos: nil, extras: nil, allowRemote: true).isEmpty)
         XCTAssertTrue(TrailerRail.entries(videos: [], extras: [], allowRemote: true).isEmpty)

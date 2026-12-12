@@ -1,8 +1,22 @@
 import SwiftUI
 
+/// The words and dot colour of a status ribbon.
+struct RequestRibbonContent: Equatable {
+    let label: String
+    let tint: Color
+}
+
 /// The small capsule naming a title's request state over its poster.
 struct RequestStatusRibbon: View {
-    let badge: RequestBadge
+    let content: RequestRibbonContent
+
+    init(badge: RequestBadge) {
+        content = RequestRibbonContent(label: badge.label, tint: badge.tint)
+    }
+
+    init(content: RequestRibbonContent) {
+        self.content = content
+    }
 
     #if os(tvOS)
     private let spacing: CGFloat = 8
@@ -25,9 +39,9 @@ struct RequestStatusRibbon: View {
     var body: some View {
         HStack(spacing: spacing) {
             Circle()
-                .fill(badge.tint)
+                .fill(content.tint)
                 .frame(width: dotSize, height: dotSize)
-            Text(badge.label)
+            Text(content.label)
                 .font(.system(size: fontSize, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -49,6 +63,15 @@ struct RequestResultCard: View {
     #endif
     /// Called as the card opens its request page.
     var onOpen: () -> Void = {}
+    /// My Requests' own status words, shown instead of the card's badge.
+    var ribbon: RequestRibbonContent? = nil
+    /// Opens the request page in place of the router, for a list that
+    /// pushes it itself.
+    var onSelect: (() -> Void)? = nil
+    /// True on My Requests, whose cards keep a menu that is empty unless
+    /// `onCancel` is set.
+    var offersCancel = false
+    var onCancel: (() -> Void)? = nil
 
     @Environment(AppRouter.self) private var router
 
@@ -74,8 +97,10 @@ struct RequestResultCard: View {
         cardWidth * VividTheme.posterCardHeight / VividTheme.posterCardWidth
     }
 
-    private var badge: RequestBadge? {
-        RequestBadge.forCard(availability: result.availability, request: result.request)
+    private var shownRibbon: RequestRibbonContent? {
+        if let ribbon { return ribbon }
+        return RequestBadge.forCard(availability: result.availability, request: result.request)
+            .map { RequestRibbonContent(label: $0.label, tint: $0.tint) }
     }
 
     private var shownYear: Int? {
@@ -86,7 +111,7 @@ struct RequestResultCard: View {
     private var accessibilityText: String {
         var text = result.title
         if let shownYear { text += ", " + String(shownYear) }
-        if let badge { text += ", " + badge.label }
+        if let shownRibbon { text += ", " + shownRibbon.label }
         return text
     }
 
@@ -98,6 +123,7 @@ struct RequestResultCard: View {
             }
             .buttonStyle(.card)
             .accessibilityLabel(accessibilityText)
+            .modifier(RequestCancelMenu(isOffered: offersCancel, action: onCancel))
             caption
         }
         .frame(width: cardWidth, alignment: .leading)
@@ -114,12 +140,17 @@ struct RequestResultCard: View {
         .frame(width: cardWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .modifier(RequestCancelMenu(isOffered: offersCancel, action: onCancel))
         #endif
     }
 
     private func open() {
         onOpen()
-        router.navigate(to: .requestDetail(mediaType: result.mediaType, tmdbId: result.tmdbId))
+        if let onSelect {
+            onSelect()
+        } else {
+            router.navigate(to: .requestDetail(mediaType: result.mediaType, tmdbId: result.tmdbId))
+        }
     }
 
     private var artwork: some View {
@@ -139,8 +170,8 @@ struct RequestResultCard: View {
                             .padding(12)
                     }
             }
-            if let badge {
-                RequestStatusRibbon(badge: badge)
+            if let shownRibbon {
+                RequestStatusRibbon(content: shownRibbon)
                     .padding(ribbonInset)
             }
         }
@@ -173,6 +204,28 @@ struct RequestResultCard: View {
             .foregroundStyle(Color.vividOnSurface)
             .lineLimit(2, reservesSpace: true)
         #endif
+    }
+}
+
+/// My Requests' press-and-hold menu on a card. Search's cards have none.
+/// The menu stays attached while a request can't be cancelled, with nothing
+/// in it, so a card keeps its identity and focus when its request changes.
+private struct RequestCancelMenu: ViewModifier {
+    let isOffered: Bool
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if isOffered {
+            content.contextMenu {
+                if let action {
+                    Button(role: .destructive, action: action) {
+                        Label("Cancel Request", systemImage: "xmark.circle")
+                    }
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 

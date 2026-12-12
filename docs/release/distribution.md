@@ -301,6 +301,7 @@ Start from this text, fill in the brackets, keep only the lines that apply to th
 >
 > Trailers, ratings, the Calendar and Studios & Networks come from TMDb and TVmaze through Vivid's own server, with nothing to set up.
 > Trailers open in the YouTube app, or the browser on iPhone and iPad; Vivid doesn't download them.
+> On Apple TV, a server's own trailers and extras play in Vivid's player and don't open YouTube.
 >
 > Diagnostics reports stay on the device unless the person chooses Send in Settings > Diagnostics, where they can see exactly what is sent.
 

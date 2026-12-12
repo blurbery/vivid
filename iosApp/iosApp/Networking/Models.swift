@@ -492,6 +492,9 @@ struct ItemExtra: Codable, Hashable, Identifiable {
     let title: String?
     let durationSeconds: Int?
     let fileId: Int?
+    /// The extra's own still, when the server has one. Emby and Jellyfin
+    /// send it; Silo doesn't, so its cards keep the film symbol.
+    let thumbnailUrl: String?
     var id: String { contentId }
 
     init(
@@ -499,13 +502,15 @@ struct ItemExtra: Codable, Hashable, Identifiable {
         kind: String,
         title: String? = nil,
         durationSeconds: Int? = nil,
-        fileId: Int? = nil
+        fileId: Int? = nil,
+        thumbnailUrl: String? = nil
     ) {
         self.contentId = contentId
         self.kind = kind
         self.title = title
         self.durationSeconds = durationSeconds
         self.fileId = fileId
+        self.thumbnailUrl = thumbnailUrl
     }
 
     init(from decoder: Decoder) throws {
@@ -516,6 +521,7 @@ struct ItemExtra: Codable, Hashable, Identifiable {
         // Both are `omitempty` server-side, so they are simply absent at zero.
         durationSeconds = try c.decodeIfPresent(Int.self, forKey: .durationSeconds)
         fileId = try c.decodeIfPresent(Int.self, forKey: .fileId)
+        thumbnailUrl = try c.decodeIfPresent(String.self, forKey: .thumbnailUrl)
     }
 }
 

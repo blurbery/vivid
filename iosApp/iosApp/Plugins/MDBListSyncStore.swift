@@ -304,6 +304,11 @@ final class MDBListSyncStore {
                 return resolved
             } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
         }
+        // On Emby and Jellyfin the watchlist is Vivid's own, shared through
+        // iCloud. Take in other devices' changes first, so a title removed
+        // elsewhere isn't read as still wanted here and sent back.
+        await VividCloudPreferences.shared.refreshProviderWatchlists()
+        try await validateContext()
         syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Reading watchlists"))
         let remote = try await client.watchlist(key: key)
         try await validateContext()
@@ -339,6 +344,8 @@ final class MDBListSyncStore {
             }
             if matches.count == 1 { resolved.merge(matches) { current, _ in current } }
         }
+        // Titles taken off Vivid's own watchlist on any device (Emby and Jellyfin).
+        let removedElsewhere = VividCloudPreferences.shared.removedProviderWatchlistIDs()
         var localWrites = false
         defer { if localWrites { watchlistRevision += 1 } }
         var remoteWrites = false
@@ -354,6 +361,11 @@ final class MDBListSyncStore {
             let remotePresent = !overlaps.isEmpty
             let localPresent = localIDs.contains(id)
             let previous = watchlistEntries[id]
+            // With no record of this title yet, MDBList still listing it
+            // would read as a title to add. It was removed in Vivid, perhaps
+            // on another device, so it is left alone on both sides: adding
+            // it back would undo that removal everywhere.
+            if previous == nil, !localPresent, remotePresent, removedElsewhere.contains(id) { continue }
             let desired = MDBListWatchlistPolicy.desired(local: localPresent, remote: remotePresent,
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             try await validateContext()

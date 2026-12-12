@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The Search tab: library titles from the server and the on-device index,
 /// then the other saved profiles' titles a row each, with titles to request
-/// below them when Seerr is set up.
+/// and the way to My Requests below them when the account has a request
+/// service (Silo's own requests or Seerr).
 struct SearchView: View {
     private let blurRequest: Int
     @Binding private var seededQuery: AppRouter.SearchRequest?
@@ -220,6 +221,7 @@ struct SearchView: View {
                 otherProfileRows
                 if MediaRequestsSource.isAvailable {
                     RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                    myRequestsEntry
                 }
             }
             .padding(.horizontal, 16)
@@ -373,6 +375,27 @@ struct SearchView: View {
         .fixedSize()
     }
 
+    /// Opens My Requests. Shown where the request results go whenever the
+    /// account has a request service, styled as a recent search is.
+    private var myRequestsEntry: some View {
+        Button {
+            router.navigate(to: .myRequests)
+        } label: {
+            Label {
+                Text("My Requests").lineLimit(1)
+            } icon: {
+                Image(systemName: "tray.full")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+
     /// The system search field in the navigation bar, used on iPhone. iPad
     /// shows its own field in the page instead.
     private struct PhoneSearchField: ViewModifier {
@@ -414,6 +437,7 @@ struct SearchView: View {
                 otherProfileRows
                 if MediaRequestsSource.isAvailable {
                     RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                    myRequestsEntry
                 }
             }
             // With recent searches the row moves up over the keyboard's
@@ -499,6 +523,26 @@ struct SearchView: View {
             .accessibilityLabel(Text("Clear Recent Searches"))
         }
         .fixedSize()
+    }
+
+    /// Opens My Requests. Shown where the request results go whenever the
+    /// account has a request service, styled as a recent search is.
+    private var myRequestsEntry: some View {
+        Button {
+            router.navigate(to: .myRequests)
+        } label: {
+            Label {
+                Text("My Requests").lineLimit(1)
+            } icon: {
+                Image(systemName: "tray.full")
+            }
+            .font(.system(size: 23, weight: .semibold))
+            .padding(.horizontal, 24)
+            .padding(.vertical, 13)
+        }
+        .buttonStyle(TabButtonStyle(isSelected: false, restingFill: Color.white.opacity(0.12)))
+        .frame(maxWidth: .infinity)
+        .focusSection()
     }
 
     private var rule: some View {

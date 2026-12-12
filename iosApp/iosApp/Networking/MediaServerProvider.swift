@@ -18,6 +18,10 @@ enum MediaServerProvider: String, Codable, Sendable {
     /// Removing an item from Continue Watching is a Silo Home feature.
     var supportsContinueWatchingRemoval: Bool { self == .silo }
 
+    /// Monitoring a series for new episodes to download is a Silo feature.
+    /// Emby and Jellyfin always report it as off.
+    var supportsSeriesMonitoring: Bool { self == .silo }
+
     var serverPlaceholder: String { rawValue + ".example.com" }
 
     /// The provider a saved server ID belongs to: `jellyfin:` and `emby:`

@@ -13,6 +13,9 @@ struct TVSeerrConfiguration: Codable {
 
 struct TVSeerrError: LocalizedError {
     let message: String
+    /// Seerr refused to cancel a request, so what My Requests shows for it
+    /// is out of date.
+    var refusesCancel = false
     var errorDescription: String? { message }
 }
 
@@ -35,6 +38,17 @@ actor TVSeerrClient {
     private let session: URLSession
     private var permissions = 0
     private var signedIn = false
+    /// The signed-in user's Seerr ID, from the login reply or `auth/me`.
+    private var userID: Int?
+    /// Titles and artwork already looked up for My Requests, by detail path.
+    private var titles: [String: SeerrTitle] = [:]
+
+    /// The most requests one My Requests page asks for, which also bounds
+    /// the title lookups a page can start.
+    static let myRequestsPageSize = 20
+    private static let concurrentTitleLookups = 4
+    /// How many looked-up titles are remembered before older ones go.
+    private let titleCacheLimit: Int
 
     /// The address as typed, trimmed: http or https with a host, and no
     /// login, query or fragment.
@@ -48,8 +62,12 @@ actor TVSeerrClient {
         return url
     }
 
-    init(configuration: TVSeerrConfiguration, sessionConfiguration: URLSessionConfiguration = .ephemeral) throws {
+    init(
+        configuration: TVSeerrConfiguration, sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        titleCacheLimit: Int = 300
+    ) throws {
         self.configuration = configuration
+        self.titleCacheLimit = titleCacheLimit
         baseURL = try Self.validatedURL(configuration.url)
         let options = sessionConfiguration
         options.timeoutIntervalForRequest = 20
@@ -68,6 +86,7 @@ actor TVSeerrClient {
         let (data, status) = try await send(isLocal ? "auth/local" : "auth/jellyfin", body: body)
         let user = try JSONDecoder().decode(SeerrUser.self, from: checked(data, status: status))
         permissions = user.permissions
+        userID = user.id
         signedIn = true
     }
 
@@ -125,6 +144,147 @@ actor TVSeerrClient {
             createdAt: Date(), updatedAt: Date(), completedAt: nil)
     }
 
+    // MARK: My Requests
+
+    /// The signed-in user's own requests, newest first, starting `skip` in.
+    /// The login is this person's own Seerr account (a session cookie, never
+    /// an API key), so "my" is that account. Seerr's list has no titles or
+    /// artwork, so each title on the page is looked up once and remembered.
+    func myRequests(skip: Int = 0) async throws -> MyMediaRequestsPage {
+        let user = try await currentUserID()
+        let skip = max(skip, 0)
+        let list: SeerrRequestList = try await request("user/\(user)/requests", query: [
+            URLQueryItem(name: "take", value: String(Self.myRequestsPageSize)),
+            URLQueryItem(name: "skip", value: String(skip)),
+        ])
+        // A server that ignores `take` still gets one page's worth of
+        // lookups; the rest come with the next page.
+        let results = Array(list.results.prefix(Self.myRequestsPageSize))
+        await resolveTitles(for: results.compactMap(\.titlePath))
+        // A page cut short by cancellation is never returned half-titled.
+        try Task.checkCancellation()
+        let next = skip + results.count
+        return MyMediaRequestsPage(
+            requests: results.compactMap { record($0, user: user) },
+            nextCursor: !results.isEmpty && next < (list.pageInfo?.results ?? 0) ? String(next) : nil
+        )
+    }
+
+    /// Deletes a request, which is how Seerr cancels one. Seerr allows it
+    /// for the requester while the request is pending. It answers 401 both
+    /// for an expired session and for a request this account may not
+    /// delete, so a 401 signs in once more before it counts as a refusal. A
+    /// request that is already gone counts as cancelled.
+    func cancel(requestID: String) async throws {
+        guard let id = Int(requestID), id > 0 else {
+            throw TVSeerrError(message: String(localized: "Seerr returned an invalid response."))
+        }
+        if !signedIn { try await authenticate() }
+        var (data, status) = try await send("request/\(id)", method: "DELETE")
+        if status == 401 {
+            signedIn = false
+            try await authenticate()
+            (data, status) = try await send("request/\(id)", method: "DELETE")
+            if status == 401 {
+                throw TVSeerrError(
+                    message: String(localized: "Seerr doesn't allow this request to be cancelled."),
+                    refusesCancel: true)
+            }
+        }
+        if status == 404 { return }
+        _ = try checked(data, status: status)
+    }
+
+    /// Seerr's request status and the title's media status as the shared
+    /// request status and outcome. Request: 1 pending, 2 approved, 3
+    /// declined, 4 failed, 5 completed. Media: 5 available.
+    static func recordState(request: Int, media: Int?) -> (status: RequestStatus, outcome: RequestOutcome) {
+        switch request {
+        case SeerrRequest.pending: (.pending, .active)
+        case SeerrRequest.declined: (.pending, .declined)
+        case SeerrRequest.failed: (.approved, .failed)
+        case SeerrRequest.completed: (.completed, .active)
+        default: (media == SeerrMediaInfo.available ? .completed : .approved, .active)
+        }
+    }
+
+    private func currentUserID() async throws -> Int {
+        if !signedIn { try await authenticate() }
+        if let userID { return userID }
+        let me: SeerrUser = try await request("auth/me")
+        guard let id = me.id else {
+            throw TVSeerrError(message: String(localized: "Seerr returned an invalid response."))
+        }
+        userID = id
+        return id
+    }
+
+    /// Looks up the titles not yet remembered, a few at a time. One that
+    /// fails, or isn't reached before the task is cancelled, is left out
+    /// (never remembered as missing) and asked for again with the next page
+    /// that has it. When the cache is full, everything but this page's
+    /// titles goes.
+    private func resolveTitles(for paths: [String]) async {
+        var seen = Set<String>()
+        let missing = paths.filter { titles[$0] == nil && seen.insert($0).inserted }
+        guard !missing.isEmpty, !Task.isCancelled else { return }
+        let found = await withTaskGroup(of: (String, SeerrTitle?).self) { group -> [(String, SeerrTitle)] in
+            var waiting = missing.makeIterator()
+            var found: [(String, SeerrTitle)] = []
+            for _ in 0..<Self.concurrentTitleLookups {
+                guard let path = waiting.next() else { break }
+                group.addTask { (path, await self.title(at: path)) }
+            }
+            for await (path, title) in group {
+                if let title { found.append((path, title)) }
+                if !Task.isCancelled, let path = waiting.next() {
+                    group.addTask { (path, await self.title(at: path)) }
+                }
+            }
+            return found
+        }
+        if titles.count + found.count > titleCacheLimit {
+            let needed = Set(paths)
+            titles = titles.filter { needed.contains($0.key) }
+        }
+        for (path, title) in found { titles[path] = title }
+    }
+
+    private func title(at path: String) async -> SeerrTitle? {
+        let item: SeerrItem
+        do { item = try await request(path) } catch { return nil }
+        return SeerrTitle(
+            title: item.displayTitle, year: item.year, overview: item.overview,
+            posterPath: item.posterPath, backdropPath: item.backdropPath)
+    }
+
+    /// Nil for a request without a movie or series TMDb ID.
+    private func record(_ item: SeerrRequest, user: Int) -> MyMediaRequest? {
+        guard let type = item.mediaType, let tmdbId = item.media?.tmdbId, let path = item.titlePath else { return nil }
+        let title = titles[path]
+        let state = Self.recordState(
+            request: item.status, media: item.is4k == true ? item.media?.status4k : item.media?.status)
+        let created = Self.date(item.createdAt)
+        let request = MediaRequest(
+            id: String(item.id), mediaType: type, tmdbId: tmdbId,
+            title: title?.title ?? String(localized: "Untitled"), year: title?.year, overview: title?.overview,
+            posterPath: title?.posterPath, backdropPath: title?.backdropPath,
+            status: state.status, outcome: state.outcome, targets: nil, libraryContentId: nil, lastError: nil,
+            createdAt: created ?? Date(), updatedAt: Self.date(item.updatedAt) ?? created ?? Date(),
+            completedAt: nil)
+        return MyMediaRequest(
+            request: request,
+            canCancel: MyMediaRequest.canCancel(
+                status: state.status, outcome: state.outcome, isOwn: item.requestedBy?.id == user))
+    }
+
+    /// Seerr's dates are ISO 8601, with or without milliseconds.
+    private static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle().parse(text))
+    }
+
     // MARK: Mapping
 
     private static func path(_ type: RequestMediaType) -> String {
@@ -173,8 +333,10 @@ actor TVSeerrClient {
         return try JSONDecoder().decode(T.self, from: checked(data, status: status))
     }
 
-    /// A GET, or a JSON POST when there's a body.
-    private func send(_ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> (Data, Int) {
+    /// A GET, or a JSON POST when there's a body, unless `method` says otherwise.
+    private func send(
+        _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil, method: String? = nil
+    ) async throws -> (Data, Int) {
         var components = URLComponents(url: baseURL.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
@@ -184,6 +346,7 @@ actor TVSeerrClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        if let method { request.httpMethod = method }
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else {
@@ -224,7 +387,28 @@ private enum SeerrPermission {
 }
 
 private struct SeerrUser: Decodable {
+    let id: Int?
     let permissions: Int
+}
+
+/// What My Requests shows of a title, looked up from its Seerr detail.
+private struct SeerrTitle: Sendable {
+    let title: String
+    let year: Int?
+    let overview: String?
+    let posterPath: String?
+    let backdropPath: String?
+}
+
+/// `GET /user/{id}/requests`.
+private struct SeerrRequestList: Decodable {
+    struct PageInfo: Decodable {
+        /// How many requests the user has in all.
+        let results: Int
+    }
+
+    let pageInfo: PageInfo?
+    let results: [SeerrRequest]
 }
 
 private struct SeerrPage: Decodable {
@@ -237,10 +421,44 @@ private struct SeerrPage: Decodable {
 private struct SeerrRequest: Decodable {
     static let pending = 1
     static let approved = 2
+    static let declined = 3
+    static let failed = 4
+    static let completed = 5
+
+    /// The title a listed request is for. Search results leave it out.
+    struct Media: Decodable {
+        let tmdbId: Int?
+        let mediaType: String?
+        let status: Int?
+        let status4k: Int?
+    }
+
+    struct Requester: Decodable {
+        let id: Int
+    }
 
     let id: Int
     let status: Int
     let is4k: Bool?
+    let type: String?
+    let media: Media?
+    let requestedBy: Requester?
+    let createdAt: String?
+    let updatedAt: String?
+
+    var mediaType: RequestMediaType? {
+        switch media?.mediaType ?? type {
+        case "movie": .movie
+        case "tv": .series
+        default: nil
+        }
+    }
+
+    /// The title's detail route, such as `movie/603`.
+    var titlePath: String? {
+        guard let mediaType, let tmdbId = media?.tmdbId else { return nil }
+        return "\(mediaType == .movie ? "movie" : "tv")/\(tmdbId)"
+    }
 }
 
 private struct SeerrMediaInfo: Decodable {
@@ -409,6 +627,16 @@ final class TVSeerrConnectionStore {
 
     func create(_ input: CreateRequestInput) async throws -> MediaRequest {
         try await current { try await $0.create(input) }
+    }
+
+    /// The signed-in Seerr user's own requests, newest first.
+    func myRequests(skip: Int = 0) async throws -> MyMediaRequestsPage {
+        try await current { try await $0.myRequests(skip: skip) }
+    }
+
+    /// Cancels one of the Seerr user's own pending requests.
+    func cancel(requestID: String) async throws {
+        try await current { try await $0.cancel(requestID: requestID) }
     }
 
     /// Runs a call on the saved connection's client, dropping the answer if

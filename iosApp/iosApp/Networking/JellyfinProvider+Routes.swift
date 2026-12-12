@@ -46,7 +46,7 @@ extension JellyfinAdapter {
             break
         }
         if let id = route.capture("catalog/items/*") {
-            return try await catalogItem(id)
+            return try await catalogItem(id, extras: query["extras"] == "1")
         }
         if let id = route.capture("people/*"), method == "GET" {
             return try await person(id)
@@ -140,9 +140,17 @@ extension JellyfinAdapter {
 
     /// An item's detail. Like the seasons route, a season that counts every
     /// version in its totals is recounted from its grouped episode rows.
-    private func catalogItem(_ id: String) async throws -> [String: Any] {
-        let raw = try await rawItem(id)
-        let value = try item(raw)
+    private func catalogItem(_ id: String, extras: Bool) async throws -> [String: Any] {
+        // A movie's or series' own trailers and extras come with its detail
+        // when the page asking shows them (`extras=1`, from Apple TV's
+        // detail page). They're optional and never fail it. Other readers,
+        // such as MDBList and Simkl sync, don't pay for them.
+        let raw = try await (extras ? rawItem(id, fields: Self.detailFields) : rawItem(id))
+        var value = try item(raw)
+        if extras {
+            value = await addingExtras(to: value, raw: raw)
+            try await connection.validate()
+        }
         guard raw["Type"] as? String == "Season",
               raw["RecursiveItemCount"] is Int,
               let series = raw["SeriesId"] as? String,
@@ -368,22 +376,22 @@ extension JellyfinAdapter {
         }
     }
 
-    /// Vivid's own watchlist, kept on the device. A GET answers 404 for an
-    /// item not on it.
+    /// Vivid's own watchlist, kept on the device and synced between the
+    /// person's devices through the iCloud vault. A GET answers 404 for an
+    /// item not on it. Every add and removal is dated in
+    /// `ProviderWatchlistStore`, whoever makes it.
     private func watchlistRoute(id rawID: String, method: String) throws -> Any {
         let id = try JellyfinConnection.id(rawID)
-        var ids = watchlistIDs
         switch method {
         case "GET":
-            guard ids.contains(id) else { throw HTTPError.http(statusCode: 404, body: nil) }
+            guard watchlistIDs.contains(id) else { throw HTTPError.http(statusCode: 404, body: nil) }
         case "DELETE":
-            ids.removeAll { $0 == id }
-        case "PUT" where !ids.contains(id):
-            ids.append(id)
+            ProviderWatchlistStore.set(id, present: false, prefix: storagePrefix)
+        case "PUT":
+            ProviderWatchlistStore.set(id, present: true, prefix: storagePrefix)
         default:
             break
         }
-        UserDefaults.standard.set(ids, forKey: storagePrefix + ".watchlist")
         return [String: Any]()
     }
 

@@ -101,6 +101,12 @@ extension TVMainTabView {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.top, VividTheme.Skyline.barTopInset + 82)
             .task(id: pageCacheKey) { await reload() }
+            // The iCloud vault changed an Emby or Jellyfin watchlist.
+            .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
+                guard tab == .watchlist else { return }
+                ResponseCache.shared.remove(pageCacheKey)
+                Task { await reload() }
+            }
             .onDisappear { isArrangingLibraries = false }
             .onAppear(perform: applyFocusRequest)
             .onChange(of: focusRequest) { applyFocusRequest() }

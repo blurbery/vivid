@@ -32,6 +32,8 @@ struct CalendarView: View {
     @State private var page: Page = .upcoming
     @State private var trendingFilter: TrendingFilter = .all
     @State private var selectedTitle: TrendingTitle?
+    /// What a Trending title's sheet was asked to open, used once it closes.
+    @State private var titleAction: TrendingTitleAction?
     @State private var showsMonth = false
     /// The day picked in the month view, used once it closes.
     @State private var monthPick: Date?
@@ -108,8 +110,20 @@ struct CalendarView: View {
             case .trending: await store.loadTrending()
             }
         }
-        .sheet(item: $selectedTitle) { title in
-            TrendingTitleSheet(title: title)
+        .sheet(item: $selectedTitle, onDismiss: {
+            guard let action = titleAction else { return }
+            titleAction = nil
+            switch action {
+            case .openInLibrary(let contentId):
+                router.navigate(to: .itemDetail(contentId: contentId))
+            case .request(let mediaType, let tmdbId):
+                router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
+            }
+        }) { title in
+            TrendingTitleSheet(title: title) { action in
+                titleAction = action
+                selectedTitle = nil
+            }
         }
         .onChange(of: selectedTitle != nil) { _, shown in
             if shown { router.tabSheetDidPresent() }
@@ -632,10 +646,20 @@ private extension TrendingTitle.Kind {
 }
 
 /// A Trending title's poster, date and overview. Most aren't out yet, so
-/// they aren't in the library to open.
+/// they aren't in the library to open. One that is gets Open in Library, and
+/// any other can be requested when the account has a request service; the
+/// sheet closes first and the page then opens over Calendar.
 private struct TrendingTitleSheet: View {
     let title: TrendingTitle
+    let onAction: (TrendingTitleAction) -> Void
+    @State private var actions: TrendingTitleActionModel
     @Environment(\.dismiss) private var dismiss
+
+    init(title: TrendingTitle, onAction: @escaping (TrendingTitleAction) -> Void) {
+        self.title = title
+        self.onAction = onAction
+        _actions = State(initialValue: TrendingTitleActionModel(title: title))
+    }
 
     var body: some View {
         NavigationStack {
@@ -658,6 +682,18 @@ private struct TrendingTitleSheet: View {
                                 .foregroundStyle(.white)
                         }
                     }
+                    if let action = actions.action {
+                        Button { onAction(action) } label: {
+                            Text(action.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .frame(maxWidth: .infinity)
+                                .foregroundStyle(.white)
+                                .background(Color.white.opacity(0.1), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if let overview = title.overview, !overview.isEmpty {
                         Text(overview).font(.system(size: 15)).foregroundStyle(Color.vividOnSurface)
                     }
@@ -668,6 +704,7 @@ private struct TrendingTitleSheet: View {
             .toolbar { VividSheetCloseItem { dismiss() } }
         }
         .vividGlassSheet()
+        .task { await actions.load() }
     }
 }
 #endif

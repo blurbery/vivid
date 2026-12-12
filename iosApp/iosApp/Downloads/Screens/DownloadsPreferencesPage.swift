@@ -27,18 +27,22 @@ struct DownloadsSettingsView: View {
             } footer: {
                 Text("You choose the version and quality each time you download.")
             }
-            Section {
-                Toggle("Delete watched episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
-                    .tint(Color.vividAccent)
-                Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
-                    if settings.monitoringLimitGBByDefault == 0 {
-                        Text("Storage limit: Unlimited")
-                    } else {
-                        Text("Storage limit: \(settings.monitoringLimitGBByDefault) GB")
+            // These defaults only feed the monitoring sheet, which Emby and
+            // Jellyfin never offer.
+            if MediaServerProvider.active.supportsSeriesMonitoring {
+                Section {
+                    Toggle("Delete watched episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
+                        .tint(Color.vividAccent)
+                    Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
+                        if settings.monitoringLimitGBByDefault == 0 {
+                            Text("Storage limit: Unlimited")
+                        } else {
+                            Text("Storage limit: \(settings.monitoringLimitGBByDefault) GB")
+                        }
                     }
+                } header: {
+                    Text("Series Monitoring Defaults")
                 }
-            } header: {
-                Text("Series Monitoring Defaults")
             }
             Section {
                 Toggle("Keep watched downloads", isOn: $settings.keepsWatchedDownloads)

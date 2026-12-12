@@ -115,6 +115,29 @@ Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
 The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
 
+A hardware keyboard controls the player on iPhone and iPad through the same paths as the on-screen controls, with nothing new drawn on screen.
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause. |
+| Left, Right | Back or forward 10 seconds, as the centre buttons do; holding the key gathers the skips into one seek. |
+| Up, Down | System volume up or down one sixteenth, and the controls appear so the volume capsule shows the level. |
+| M | Mute: the system volume goes to zero, and M again restores the earlier level (25% if it was already zero). |
+| S | Open the Subtitles popover. |
+| F | Fit, then Fill, then Stretch, then Fit again. |
+| Escape | Close the player, also while loading, on Next Up and beside a playback failure. |
+
+The keys do nothing while a popover, sheet or the AirPlay route list is open over the player, or while a text field such as the OpenSubtitles search is being typed in.
+Keys held with Command, Control, Option or Shift are left alone.
+Holding Space, M, S, F or Escape acts once.
+On iOS and iPadOS 18 to 25 that relies on the system reporting the key press; if it doesn't, a held key can act a second time.
+The shortcuts give way to system behaviour, so with Full Keyboard Access on, Tab, Space and the arrows keep moving and pressing the focused control.
+They are not listed in the shortcut list iPadOS shows while Command is held.
+Volume and mute change the system output only, never the player's own gain, so they do nothing on an audio output without volume control or in Simulator.
+F shows no label naming the new mode, unlike a pinch.
+The code is in `iosApp/iosApp/Screens/Player/iOS/MobilePlayerKeyboardShortcuts.swift`.
+The key routing has unit tests; the shortcuts haven't been tried with a hardware keyboard on a device.
+
 On the iPhone Duo, folding the inner screen like a laptop while it's in portrait moves the video, with its subtitles, above the crease without reloading playback, and puts a control deck below it that stays up.
 The deck is built from rounded squares: a full-height close tile; an info card with the poster (an episode shows its series poster), the show and episode line, the title and as much of the synopsis as fits in whole sentences; PiP over AirPlay, dimmed while unavailable; large back 10, play/pause and forward 10 tiles; the timeline; and Quality, Audio, Subtitles, Song, Chapters and More as six equal tiles.
 Taps and gestures on the video, the loading dots and the skip buttons stay above the crease.

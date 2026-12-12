@@ -225,8 +225,8 @@ class ItemDetailViewModel {
         let fetched: ItemDetail
         do {
             fetched = pooled
-                ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId)
-                : try await VividAPI.shared.itemDetail(contentId: contentId)
+                ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId, extras: Self.showsExtras)
+                : try await VividAPI.shared.itemDetail(contentId: contentId, extras: Self.showsExtras)
         } catch {
             if Task.isCancelled || publishTurn != turn || Self.isCancellation(error) { return }
             if detail == nil { self.error = ErrorState(error) }
@@ -424,6 +424,17 @@ class ItemDetailViewModel {
     }
 
     // MARK: - Helpers
+
+    /// Whether this platform's detail page shows a title's own trailers
+    /// and extras. Apple TV's trailer rail does; iPhone and iPad show
+    /// YouTube trailers only, so they don't ask Emby or Jellyfin for them.
+    nonisolated static var showsExtras: Bool {
+        #if os(tvOS)
+        true
+        #else
+        false
+        #endif
+    }
 
     /// Movies, episodes and anything else that isn't a series or a season.
     nonisolated static func isLeaf(_ item: ItemDetail) -> Bool {

@@ -1333,9 +1333,11 @@ final class EmbyAdapterTests: XCTestCase {
             return (200, series)
         }
         let routed = try await adapter.route(method: "GET", path: "/api/v1/catalog/items/700001", query: [:], body: nil)
+        // Trailers and extras are only fetched for a page that asks for them.
         XCTAssertEqual(paths.take(sorted: false), ["/emby/Users/user-1/Items/700001"])
         let data = try JSONSerialization.data(withJSONObject: routed, options: [.fragmentsAllowed])
         let detail = try HTTPClient.makeJSONDecoder().decode(ItemDetail.self, from: data)
+        XCTAssertNil(detail.extras)
         XCTAssertEqual(detail.type, "series")
         XCTAssertEqual(detail.tmdbId, "424242")
         XCTAssertEqual(detail.imdbId, "tt9876543")
@@ -1378,6 +1380,177 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(server.intro?.range(duration: 3012), TimeRange(start: 45, end: 135))
         XCTAssertEqual(server.outro?.range(duration: 3012), TimeRange(start: 2880, end: 3012))
         XCTAssertNil(server.recap)
+    }
+
+    // MARK: Local trailers and special features
+
+    private static var embyLocalTrailers: [[String: Any]] {
+        [
+            ["Id": "501", "Name": "Theatrical Trailer", "Type": "Trailer", "MediaType": "Video",
+             "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p501"]],
+            ["Id": "../502", "Name": "Unusable ID"],
+        ]
+    }
+
+    private static var embySpecialFeatures: [[String: Any]] {
+        [
+            ["Id": "601", "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
+             "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t601"]],
+            ["Id": "602", "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b602"]],
+            ["Id": "603", "Name": "", "ExtraType": "Featurette"],
+            ["Id": "604", "Name": "Cast Chat", "ExtraType": "Interview"],
+            ["Id": "605", "Name": "Loose File"],
+            ["Id": "606", "Name": "Theme", "ExtraType": "ThemeVideo"],
+            ["Id": "607", "Name": "Score", "MediaType": "Audio"],
+            // Already in the trailers list: kept once, as a trailer.
+            ["Id": "501", "Name": "Theatrical Trailer", "ExtraType": "Clip"],
+        ]
+    }
+
+    func testExtrasMapLocalTrailersAndSpecialFeaturesIntoItemExtras() throws {
+        let rows = EmbyExtras.extras(
+            trailers: try JSONSerialization.data(withJSONObject: Self.embyLocalTrailers),
+            features: try JSONSerialization.data(withJSONObject: Self.embySpecialFeatures),
+            serverURL: "https://media.example.test")
+        let extras: [ItemExtra] = try EmbyAdapter.decode(rows)
+        let images = "https://media.example.test/emby/Items"
+        XCTAssertEqual(extras, [
+            ItemExtra(contentId: "501", kind: "trailer", title: "Theatrical Trailer", durationSeconds: 146,
+                      thumbnailUrl: "\(images)/501/Images/Primary?maxWidth=780&quality=90&tag=p501"),
+            ItemExtra(contentId: "601", kind: "behind_the_scenes", title: "Making Of", durationSeconds: 600,
+                      thumbnailUrl: "\(images)/601/Images/Thumb?maxWidth=780&quality=90&tag=t601"),
+            ItemExtra(contentId: "602", kind: "deleted_scene", title: "Cut Ending",
+                      thumbnailUrl: "\(images)/602/Images/Backdrop?maxWidth=780&quality=90&tag=b602"),
+            ItemExtra(contentId: "603", kind: "featurette"),
+            ItemExtra(contentId: "604", kind: "interview", title: "Cast Chat"),
+            ItemExtra(contentId: "605", kind: "other", title: "Loose File"),
+        ])
+        XCTAssertEqual(extras.map { TrailerRailEntry.local($0).title },
+                       ["Theatrical Trailer", "Making Of", "Cut Ending", "Featurette", "Cast Chat", "Loose File"])
+        XCTAssertEqual(ExtraKindLabels.label(for: extras[4].kind), "Extra")
+
+        XCTAssertEqual(EmbyExtras.kind(extraType: nil, fallback: "trailer"), "trailer")
+        XCTAssertEqual(EmbyExtras.kind(extraType: "Unknown", fallback: "other"), "other")
+        XCTAssertEqual(EmbyExtras.kind(extraType: "clip", fallback: "other"), "clip")
+        XCTAssertNil(EmbyExtras.kind(extraType: "ThemeSong", fallback: "other"))
+
+        // A list that failed, or isn't a list, adds nothing.
+        XCTAssertTrue(EmbyExtras.extras(trailers: nil, features: nil, serverURL: "https://media.example.test").isEmpty)
+        XCTAssertTrue(EmbyExtras.extras(trailers: Data("oops".utf8), features: Data("{}".utf8),
+                                        serverURL: "https://media.example.test").isEmpty)
+        let item: [String: Any] = ["contentId": "700001"]
+        XCTAssertNil(EmbyExtras.merging([], into: item)["extras"])
+    }
+
+    func testExtrasAreAskedForOnlyWhereTheItemCanHaveThem() {
+        func wanted(_ raw: [String: Any]) -> [Bool] {
+            let wanted = EmbyExtras.wanted(raw)
+            return [wanted.trailers, wanted.features]
+        }
+        XCTAssertEqual(wanted(["Type": "Movie"]), [true, true], "Counts the server didn't send still try")
+        XCTAssertEqual(wanted(["Type": "Series", "LocalTrailerCount": 0, "SpecialFeatureCount": 3]), [false, true])
+        XCTAssertEqual(wanted(["Type": "Movie", "LocalTrailerCount": 1, "SpecialFeatureCount": 0]), [true, false])
+        XCTAssertEqual(wanted(["Type": "Movie", "LocalTrailerCount": 0, "SpecialFeatureCount": 0]), [false, false])
+        for type in ["Episode", "Season", "BoxSet", "Person"] {
+            XCTAssertEqual(wanted(["Type": type, "LocalTrailerCount": 2, "SpecialFeatureCount": 2]), [false, false], type)
+        }
+    }
+
+    /// The detail route asks for the two counts, reads both lists under the
+    /// account's user and returns them on the detail. A list that is
+    /// refused, fails or is missing leaves the detail without it.
+    func testDetailRouteAddsExtrasAndSurvivesEitherListFailing() async throws {
+        let series = try Self.embyJSON(Self.embySeriesJSON)
+            .merging(["LocalTrailerCount": 1, "SpecialFeatureCount": 6]) { _, new in new }
+        let item = "/emby/Users/user-1/Items/700001"
+        let paths = LoadedRows()
+        let fields = LoadedRows()
+        func detail(trailers: Int, features: Int, counts: [String: Any] = [:]) async throws -> ItemDetail {
+            let raw = series.merging(counts) { _, new in new }
+            let adapter = stubbedAdapter { request in
+                let path = request.url!.path
+                paths.append(path)
+                switch path {
+                case item:
+                    let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    fields.append(query.first { $0.name == "Fields" }?.value ?? "")
+                    return (200, raw)
+                case item + "/LocalTrailers":
+                    if trailers == 0 { throw URLError(.timedOut) }
+                    return (trailers, trailers == 200 ? Self.embyLocalTrailers : [])
+                case item + "/SpecialFeatures":
+                    if features == 0 { throw URLError(.timedOut) }
+                    return (features, features == 200 ? Self.embySpecialFeatures : [])
+                default:
+                    return (404, [:])
+                }
+            }
+            let routed = try await adapter.route(method: "GET", path: "/api/v1/catalog/items/700001", query: ["extras": "1"], body: nil)
+            testSession?.invalidateAndCancel()
+            return try HTTPClient.makeJSONDecoder().decode(
+                ItemDetail.self, from: JSONSerialization.data(withJSONObject: routed, options: [.fragmentsAllowed]))
+        }
+
+        let both = try await detail(trailers: 200, features: 200)
+        XCTAssertEqual(both.extras?.map(\.contentId), ["501", "601", "602", "603", "604", "605"])
+        XCTAssertEqual(both.extras?.first?.kind, "trailer")
+        XCTAssertEqual(paths.take(), [item, item + "/LocalTrailers", item + "/SpecialFeatures"])
+        XCTAssertEqual(fields.take(), [EmbyAdapter.fields + ",LocalTrailerCount,SpecialFeatureCount"])
+
+        // A status of 0 stands for a request that fails without an answer.
+        for status in [0, 401, 403, 404, 500] {
+            let featuresOnly = try await detail(trailers: status, features: 200)
+            XCTAssertEqual(featuresOnly.title, "Example Show", "\(status)")
+            XCTAssertEqual(featuresOnly.extras?.map(\.contentId), ["601", "602", "603", "604", "605", "501"], "\(status)")
+            let trailersOnly = try await detail(trailers: 200, features: status)
+            XCTAssertEqual(trailersOnly.extras?.map(\.contentId), ["501"], "\(status)")
+            let neither = try await detail(trailers: status, features: status)
+            XCTAssertEqual(neither.title, "Example Show", "\(status)")
+            XCTAssertNil(neither.extras, "\(status)")
+        }
+
+        // A count of zero skips that list's request.
+        _ = paths.take()
+        let noTrailers = try await detail(trailers: 200, features: 200, counts: ["LocalTrailerCount": 0])
+        XCTAssertEqual(noTrailers.extras?.map(\.contentId), ["601", "602", "603", "604", "605", "501"])
+        XCTAssertEqual(paths.take(), [item, item + "/SpecialFeatures"])
+        let none = try await detail(trailers: 200, features: 200, counts: ["LocalTrailerCount": 0, "SpecialFeatureCount": 0])
+        XCTAssertNil(none.extras)
+        XCTAssertEqual(paths.take(), [item])
+    }
+
+    /// The extras requests carry a real captured sign-in. A 401 there must
+    /// not retire it or post a session expiry, and the detail still loads.
+    func testRefusedExtrasRequestsKeepTheSignInAndTheDetail() async throws {
+        let identity = try await installThemeTestSession(serverID: "emby:extras-test-\(UUID().uuidString)", token: "secret-token")
+        let series = try Self.embyJSON(Self.embySeriesJSON)
+        let paths = LoadedRows()
+        let stub = stubbedAdapter { request in
+            paths.append(request.url!.path)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Emby-Token"), "secret-token")
+            return request.url!.path.hasSuffix("/700001") ? (200, series) : (401, [:])
+        }
+        let adapter = EmbyAdapter(connection: EmbyConnection(
+            serverURL: "https://media.example.test", token: identity.accessToken, userID: "user-1",
+            identity: identity, sessionOverride: stub.connection.sessionOverride))
+        let expired = expectation(forNotification: .vividSessionExpired, object: nil)
+        expired.isInverted = true
+
+        let routed = try await adapter.route(method: "GET", path: "/api/v1/catalog/items/700001", query: ["extras": "1"], body: nil)
+        let detail = try HTTPClient.makeJSONDecoder().decode(
+            ItemDetail.self, from: JSONSerialization.data(withJSONObject: routed, options: [.fragmentsAllowed]))
+        XCTAssertEqual(detail.title, "Example Show")
+        XCTAssertNil(detail.extras)
+        XCTAssertEqual(paths.take(), [
+            "/emby/Users/user-1/Items/700001",
+            "/emby/Users/user-1/Items/700001/LocalTrailers",
+            "/emby/Users/user-1/Items/700001/SpecialFeatures",
+        ])
+
+        await fulfillment(of: [expired], timeout: 0.5)
+        let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
+        XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
+        try await adapter.connection.validate()
     }
 
     // MARK: Theme music

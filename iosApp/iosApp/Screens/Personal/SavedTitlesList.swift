@@ -32,6 +32,8 @@ struct SavedTitlesList: View {
     @State private var itemsFilter = PersonalListFilter()
     /// Bumped by every load, so only the newest one lands.
     @State private var loadGeneration = 0
+    /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
+    @State private var cloudRevision = 0
     @Environment(\.forYouPageTabs) private var pageTabs
 
     var body: some View {
@@ -51,6 +53,9 @@ struct SavedTitlesList: View {
         .vividBackground()
         .refreshable { await load() }
         .task(id: reloadKey) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
+            cloudRevision += 1
+        }
         .onDisappear {
             // A Watchlist load still running when the list goes away is dropped.
             if kind == .watchlist { loadGeneration += 1 }
@@ -64,7 +69,7 @@ struct SavedTitlesList: View {
         case .watchlist:
             ReloadKey(
                 filterKey: filter.cacheKey,
-                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision
+                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision + cloudRevision
             )
         }
     }
