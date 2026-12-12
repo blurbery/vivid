@@ -430,6 +430,15 @@ private struct HomeSpotlight: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.duoSideStrip) private var duoSideStrip
+
+    /// On the iPhone Duo the slides run under the side status bar strip, so
+    /// they are centred on the whole screen and come in from its real edge.
+    /// Half the strip's width on each side keeps the logo and metadata as
+    /// wide as they were beside the strip.
+    private var duoStripPadding: CGFloat {
+        (duoSideStrip?.width ?? 0) / 2
+    }
 
     var body: some View {
         let slides = TVHomeSpotlightPreferences.shared.slides(from: rows)
@@ -464,6 +473,7 @@ private struct HomeSpotlight: View {
             .overlay(alignment: .bottom) {
                 dots(count: count, selectedIndex: selectedIndex)
             }
+            .onDuo { $0.ignoresSafeArea(.container, edges: .horizontal) }
         }
         .background(alignment: .top) {
             SpotlightArtworkSurface(
@@ -551,6 +561,7 @@ private struct HomeSpotlight: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
+                .onDuo { $0.padding(.horizontal, duoStripPadding) }
                 .padding(.bottom, 60)
                 .foregroundStyle(.white)
             }
@@ -560,6 +571,7 @@ private struct HomeSpotlight: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onDuo { $0.ignoresSafeArea(.container, edges: .horizontal) }
     }
 
     @ViewBuilder
