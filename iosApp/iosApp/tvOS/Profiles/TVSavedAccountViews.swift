@@ -162,7 +162,7 @@ struct TVSavedAccountEditor: View {
     @State private var codeSignIn = CodeSignIn()
     /// False when the server takes no passwords and has Device Sign-In.
     @State private var passwordSignIn = true
-    /// The host `passwordSignIn` answers for.
+    /// The host and port `passwordSignIn` answers for.
     @State private var checkedHost: String?
     @FocusState private var focusedRow: SignInRow?
     @Environment(AppRouter.self) private var router
@@ -433,9 +433,9 @@ struct TVSavedAccountEditor: View {
                 checkedHost = nil
                 return
             }
-            // The last answer stays while the same host is edited, so the
+            // The last answer stays while only the path or scheme is edited, so the
             // fields don't flash back; another server starts with them shown.
-            let host = SignInForm.hostLabel(for: requestAddress)
+            let host = SignInForm.serverKey(for: requestAddress)
             if host != checkedHost {
                 passwordSignIn = true
                 checkedHost = nil

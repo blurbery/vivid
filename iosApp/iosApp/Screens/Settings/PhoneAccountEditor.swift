@@ -22,7 +22,7 @@ extension PhoneSavedProfilesScreen {
         @State private var isPrepared = false
         /// False when the server takes no passwords and has Device Sign-In.
         @State private var passwordSignIn = true
-        /// The host `passwordSignIn` answers for.
+        /// The host and port `passwordSignIn` answers for.
         @State private var checkedHost: String?
         @Environment(AppRouter.self) private var router
         @Environment(\.dismiss) private var dismiss
@@ -95,9 +95,9 @@ extension PhoneSavedProfilesScreen {
                     checkedHost = nil
                     return
                 }
-                // The last answer stays while the same host is edited, so the
+                // The last answer stays while only the path or scheme is edited, so the
                 // fields don't flash back; another server starts with them shown.
-                let host = SignInForm.hostLabel(for: requestURL)
+                let host = SignInForm.serverKey(for: requestURL)
                 if host != checkedHost {
                     passwordSignIn = true
                     checkedHost = nil

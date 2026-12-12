@@ -196,6 +196,17 @@ final class SignInForm {
         return text.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 
+    /// The host and port of an address, lowercased, so a password check's
+    /// answer is kept while only the path or scheme is edited but not for
+    /// another server on the same host. Nil when there's no host.
+    static func serverKey(for address: String) -> String? {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = text.contains("://") ? text : "https://" + text
+        guard let components = URLComponents(string: full), let host = components.host?.lowercased(),
+              !host.isEmpty else { return nil }
+        return components.port.map { "\(host):\($0)" } ?? host
+    }
+
     /// What a sign-in page offers for a server: a code sign-in when the
     /// server has one, and the password form unless the server says it
     /// takes no passwords. Only Silo says that, and the form is hidden only

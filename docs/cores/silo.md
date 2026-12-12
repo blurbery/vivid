@@ -36,7 +36,7 @@ A server can turn local password sign-in off so that everyone signs in through a
 Silo's v2 provider list (`GET /api/v2/auth/providers`) then reports `password_login` as false, and Vivid hides the username and password fields wherever Device Sign-In is offered, so Device Sign-In is the only choice.
 On the first-run sign-in form and the sign-in page of a server being added, the page says the server doesn't use passwords and Use Device Sign-In becomes the main button; its code screen offers Cancel instead of Use a password instead.
 In Add Profile, Sign In and Update Login on iPhone, iPad and Apple TV, the username and password fields and their sign-in button are left out, and a typed address is checked once typing pauses.
-While the same host is edited the last answer stays, so the fields don't flash back; a different server shows them until it answers.
+While only the path or scheme of the address is edited the last answer stays, so the fields don't flash back; another host or port shows them until it answers.
 On Apple TV, focus moves to Device Sign-In only when it was on a field that went away.
 Vivid asks both questions together and hides the fields only when the capability document also reports `available`.
 A server with an LDAP provider still reports `password_login` as true, because LDAP takes a username and password.

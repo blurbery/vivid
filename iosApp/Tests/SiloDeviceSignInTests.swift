@@ -174,6 +174,15 @@ final class SiloDeviceSignInTests: XCTestCase {
     }
 
     @MainActor
+    func testAPasswordAnswerIsKeptForTheSameHostAndPortOnly() {
+        XCTAssertEqual(SignInForm.serverKey(for: "Silo.example.com:8080/silo"), "silo.example.com:8080")
+        XCTAssertEqual(SignInForm.serverKey(for: "http://silo.example.com:8080"), "silo.example.com:8080")
+        XCTAssertNotEqual(SignInForm.serverKey(for: "silo.example.com:8080"), SignInForm.serverKey(for: "silo.example.com:8081"))
+        XCTAssertEqual(SignInForm.serverKey(for: "https://silo.example.com"), "silo.example.com")
+        XCTAssertNil(SignInForm.serverKey(for: " "))
+    }
+
+    @MainActor
     func testThePasswordFormIsHiddenOnlyWhenDeviceSignInCanReplaceIt() {
         XCTAssertFalse(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: false).passwordSignIn)
         XCTAssertTrue(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: true).passwordSignIn)
