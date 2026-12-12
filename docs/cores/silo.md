@@ -31,6 +31,15 @@ When the server's capability document (`GET /api/v2/auth/device/capability`) rep
 Add Profile, Sign In and Update Login on a Silo profile offer it too; there the server is checked when the code is requested, and one without device sign-in shows "Device Sign-In isn’t set up on this Silo server."
 None of them needs the password field filled in.
 
+A server can turn local password sign-in off so that everyone signs in through an OIDC provider.
+Silo's v2 provider list (`GET /api/v2/auth/providers`) then reports `password_login` as false, and Vivid hides the username and password fields wherever Device Sign-In is offered, so Device Sign-In is the only choice.
+On the first-run sign-in form and the sign-in page of a server being added, the page says the server doesn't use passwords and Use Device Sign-In becomes the main button; its code screen offers Cancel instead of Use a password instead.
+In Add Profile, Sign In and Update Login on iPhone, iPad and Apple TV, the username and password fields and their sign-in button are left out, and a typed address is checked once typing pauses.
+Vivid asks both questions together and hides the fields only when the capability document also reports `available`.
+A server with an LDAP provider still reports `password_login` as true, because LDAP takes a username and password.
+An older server that doesn't report `password_login`, a failed check, and a server without device sign-in all keep the password form.
+Silo reports this for the whole server, so break-glass admins, who keep their password, also get only Device Sign-In in Vivid.
+
 Vivid starts a request with this device's name and platform and shows the eight-digit code Silo returns.
 On Apple TV it also shows a QR code of the server's approval page (`verification_uri_complete`), and names the plain address (`verification_uri`) for typing the code in on another device.
 The user scans it, signs in to Silo's web app with their provider and approves the Apple TV.
@@ -72,6 +81,7 @@ The server's records showed the session binding checked on those requests, the r
 Not yet checked: the QR code in the Apple TV profile editor, Add Server on iPhone, iPad, physical hardware, and an account that really signs in with OIDC or a passkey.
 The server refuses to turn password login off without an OIDC or LDAP provider configured, so the test account kept its password.
 The request, reply, waiting and code-screen logic is covered by unit tests.
+Hiding the password form is covered by unit tests of the provider list reply and the offer, and hasn't been checked against a server with password sign-in turned off.
 
 Silo Protocol V3 is a Silo contract.
 Vivid’s capped quality modes translate into its existing resolution and bandwidth-cap fields; local mode identifiers are not sent as server quality names.

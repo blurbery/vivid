@@ -11,6 +11,15 @@ struct DeviceLoginCapability: Codable, Equatable {
     var isAvailable: Bool { state == "available" }
 }
 
+/// Silo's list of sign-in providers (`GET /auth/providers`). A v2 server
+/// reports `password_login`, which is false when no listed provider takes a
+/// username and password: local password sign-in is off and only an OAuth
+/// provider such as OIDC signs in (LDAP still takes passwords). Apps then
+/// hide the password form. Older servers don't report it.
+struct SiloAuthProviderDiscovery: Decodable, Equatable {
+    var passwordLogin: Bool? = nil
+}
+
 /// Body that starts a device sign-in. `binding` ties the request to a secret
 /// only this device holds (see ``DeviceLoginBinding``).
 struct DeviceLoginStartRequest: Codable {

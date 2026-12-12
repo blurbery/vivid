@@ -160,9 +160,19 @@ struct TVSavedAccountEditor: View {
     @State private var pinIsSet = false
     @State private var household = SiloHouseholdSearch()
     @State private var codeSignIn = CodeSignIn()
+    /// False when the server takes no passwords and has Device Sign-In.
+    @State private var passwordSignIn = true
+    @FocusState private var codeSignInFocused: Bool
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     private var account: TVSavedAccount? { store.accounts.first { $0.id == accountID } }
+    /// The address the server is asked at: this device's route for a saved
+    /// profile's server, as a code sign-in is.
+    private var requestAddress: String {
+        account.flatMap { registry.route(forServerID: $0.serverID) }
+            ?? account.flatMap { registry.entry(with: $0.serverID)?.url }
+            ?? registry.normalizedUserAddress(serverURL)
+    }
     private var selectedProvider: MediaServerProvider {
         account.map { MediaServerProvider.forServerID($0.serverID) }
             ?? selectedServerProvider
@@ -250,24 +260,27 @@ struct TVSavedAccountEditor: View {
                                 TVSettingsInfoRow(title: "Profile", value: name)
                             }
                         }
-                        TVSettingsFieldRow(title: "Username", detail: "Your username on this server.") {
-                            TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        }
-                        TVSettingsFieldRow(title: "Password", detail: "Enter the current password to update your saved login.") {
-                            SecureField("Password", text: $password).textContentType(.password)
-                        }
-                        Button {
-                            Task {
-                                _ = await store.authenticate(id: accountID, serverURL: serverURL,
-                                    username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
-                                password = ""
+                        // A server that takes no passwords only offers Device Sign-In.
+                        if passwordSignIn {
+                            TVSettingsFieldRow(title: "Username", detail: "Your username on this server.") {
+                                TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
                             }
-                        } label: {
-                            TVSettingsRowLabel(title: account?.requiresLogin == true ? "Sign In" : (account == nil ? (addingServer ? "Add Server & Profile" : "Add Profile") : "Update Login"),
-                                               detail: "Validate and save this account’s login on the Apple TV.")
+                            TVSettingsFieldRow(title: "Password", detail: "Enter the current password to update your saved login.") {
+                                SecureField("Password", text: $password).textContentType(.password)
+                            }
+                            Button {
+                                Task {
+                                    _ = await store.authenticate(id: accountID, serverURL: serverURL,
+                                        username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
+                                    password = ""
+                                }
+                            } label: {
+                                TVSettingsRowLabel(title: account?.requiresLogin == true ? "Sign In" : (account == nil ? (addingServer ? "Add Server & Profile" : "Add Profile") : "Update Login"),
+                                                   detail: "Validate and save this account’s login on the Apple TV.")
+                            }
+                            .buttonStyle(TVSettingsPaneRowStyle())
+                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
                         }
-                        .buttonStyle(TVSettingsPaneRowStyle())
-                        .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
                         if let service = CodeSignIn.Service(selectedProvider) {
                             // One row for starting and replacing a code, so focus stays put.
                             Button { startCodeSignIn(service) } label: {
@@ -276,6 +289,7 @@ struct TVSavedAccountEditor: View {
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                             .disabled((accountID == nil && !store.canAddAccount) || serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .focused($codeSignInFocused)
                         }
                     }
                     if account == nil {
@@ -403,6 +417,25 @@ struct TVSavedAccountEditor: View {
             if account == nil { serverURL = registry.address(serverURL, keptFor: selectedProvider) }
         }
         .onChange(of: serverURL) { if codeSignIn.canCancel { codeSignIn.cancel() } }
+        .task(id: "\(selectedProvider.rawValue)|\(requestAddress)") {
+            // The last answer stays while the next is fetched.
+            guard selectedProvider == .silo, !requestAddress.isEmpty else {
+                passwordSignIn = true
+                return
+            }
+            if account == nil {
+                // Waits for typing to pause before asking a typed address.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            }
+            let offer = await SignInForm.offer(for: selectedProvider, serverURL: requestAddress)
+            guard !Task.isCancelled else { return }
+            passwordSignIn = offer.passwordSignIn
+            if !offer.passwordSignIn {
+                // The rows focus may have been on are gone.
+                codeSignInFocused = true
+            }
+        }
         .onExitCommand {
             // A sign-in, sign-out or deletion holds the account switch until
             // it finishes and can't be stopped partway, so Menu says to wait

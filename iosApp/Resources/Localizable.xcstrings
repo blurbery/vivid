@@ -68949,6 +68949,9 @@
         }
       }
     },
+    "This server doesn’t use passwords. Sign in with %@ instead." : {
+      "extractionState" : "manual"
+    },
     "This server has no collections yet." : {
       "extractionState" : "manual",
       "localizations" : {
