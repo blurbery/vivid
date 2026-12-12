@@ -48,6 +48,7 @@ struct SharedKeychain {
     static func pluginScope(server: String, user: String, profile: String) -> String { testScope }
     static let shared = VividCloudPreferences()
     func refreshProviderWatchlists() async {}
+    func removedProviderWatchlistIDs() -> Set<String> { [] }
 }
 struct UserData: Codable { var played: Bool? }
 struct ItemDetail: Codable {

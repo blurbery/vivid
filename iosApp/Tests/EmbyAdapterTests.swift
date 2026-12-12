@@ -1384,24 +1384,28 @@ final class EmbyAdapterTests: XCTestCase {
 
     // MARK: Local trailers and special features
 
-    private static let embyLocalTrailers: [[String: Any]] = [
-        ["Id": "501", "Name": "Theatrical Trailer", "Type": "Trailer", "MediaType": "Video",
-         "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p501"]],
-        ["Id": "../502", "Name": "Unusable ID"],
-    ]
+    private static var embyLocalTrailers: [[String: Any]] {
+        [
+            ["Id": "501", "Name": "Theatrical Trailer", "Type": "Trailer", "MediaType": "Video",
+             "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p501"]],
+            ["Id": "../502", "Name": "Unusable ID"],
+        ]
+    }
 
-    private static let embySpecialFeatures: [[String: Any]] = [
-        ["Id": "601", "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
-         "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t601"]],
-        ["Id": "602", "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b602"]],
-        ["Id": "603", "Name": "", "ExtraType": "Featurette"],
-        ["Id": "604", "Name": "Cast Chat", "ExtraType": "Interview"],
-        ["Id": "605", "Name": "Loose File"],
-        ["Id": "606", "Name": "Theme", "ExtraType": "ThemeVideo"],
-        ["Id": "607", "Name": "Score", "MediaType": "Audio"],
-        // Already in the trailers list: kept once, as a trailer.
-        ["Id": "501", "Name": "Theatrical Trailer", "ExtraType": "Clip"],
-    ]
+    private static var embySpecialFeatures: [[String: Any]] {
+        [
+            ["Id": "601", "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
+             "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t601"]],
+            ["Id": "602", "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b602"]],
+            ["Id": "603", "Name": "", "ExtraType": "Featurette"],
+            ["Id": "604", "Name": "Cast Chat", "ExtraType": "Interview"],
+            ["Id": "605", "Name": "Loose File"],
+            ["Id": "606", "Name": "Theme", "ExtraType": "ThemeVideo"],
+            ["Id": "607", "Name": "Score", "MediaType": "Audio"],
+            // Already in the trailers list: kept once, as a trailer.
+            ["Id": "501", "Name": "Theatrical Trailer", "ExtraType": "Clip"],
+        ]
+    }
 
     func testExtrasMapLocalTrailersAndSpecialFeaturesIntoItemExtras() throws {
         let rows = EmbyExtras.extras(

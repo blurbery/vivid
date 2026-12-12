@@ -292,7 +292,7 @@ final class MobilePlayerKeyboardShortcutsTests: XCTestCase {
         for step in 1...3 {
             let now = 10 + Double(step) * 0.05
             level = Shortcut.volume(target.current(reported: 0.5, at: now), steppedBy: 1)
-            target.didSet(level, at: now)
+            target.didSet(level, replacing: 0.5, at: now)
         }
         XCTAssertEqual(level, 0.6875, accuracy: 0.0001)
     }
@@ -301,16 +301,40 @@ final class MobilePlayerKeyboardShortcutsTests: XCTestCase {
         var target = MobilePlayerKeyboardVolumeTarget()
         var mute = MobilePlayerKeyboardMute()
         let muted = mute.toggledLevel(from: target.current(reported: 0.7, at: 10))
-        target.didSet(muted, at: 10)
+        target.didSet(muted, replacing: 0.7, at: 10)
         XCTAssertEqual(muted, 0)
         XCTAssertEqual(mute.toggledLevel(from: target.current(reported: 0.7, at: 10.2)), 0.7)
+    }
+
+    /// M mutes, a volume button raises the level, and M comes again before
+    /// the mute has settled: the new level is what gets muted.
+    func testMuteAfterAVolumeButtonDuringSettlingMutesTheNewLevel() {
+        var target = MobilePlayerKeyboardVolumeTarget()
+        var mute = MobilePlayerKeyboardMute()
+        target.didSet(mute.toggledLevel(from: 0.7), replacing: 0.7, at: 10)
+
+        let current = target.current(reported: 0.0625, at: 10.2)
+        XCTAssertEqual(current, 0.0625)
+        XCTAssertEqual(mute.toggledLevel(from: current), 0)
+        XCTAssertEqual(mute.toggledLevel(from: 0), 0.0625)
+    }
+
+    /// A late report of a level an earlier key in the same hold set is
+    /// still the keys' own, not an outside change.
+    func testALateReportOfAnEarlierStepIsNotAnOutsideChange() {
+        var target = MobilePlayerKeyboardVolumeTarget()
+        target.didSet(0.5625, replacing: 0.5, at: 10)
+        target.didSet(0.625, replacing: 0.5, at: 10.05)
+        XCTAssertEqual(target.current(reported: 0.5625, at: 10.1), 0.625)
+        XCTAssertEqual(target.current(reported: 0.625, at: 10.1), 0.625)
+        XCTAssertEqual(target.current(reported: 0.25, at: 10.1), 0.25)
     }
 
     /// Once the set has settled, the volume buttons and Control Centre count.
     func testTheReportedLevelCountsAgainOnceASetHasSettled() {
         var target = MobilePlayerKeyboardVolumeTarget()
         XCTAssertEqual(target.current(reported: 0.4, at: 10), 0.4)
-        target.didSet(0.5, at: 10)
+        target.didSet(0.5, replacing: 0.4, at: 10)
         XCTAssertEqual(target.current(reported: 0.4, at: 10.1), 0.5)
         let later = 10 + MobilePlayerKeyboardVolumeTarget.settleSeconds
         XCTAssertEqual(target.current(reported: 0.9, at: later), 0.9)

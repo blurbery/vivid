@@ -1398,23 +1398,27 @@ final class JellyfinAdapterTests: XCTestCase {
     private static let shortID = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
     private static let looseID = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
 
-    private static let localTrailers: [[String: Any]] = [
-        ["Id": trailerID, "Name": "Official Trailer", "Type": "Trailer", "MediaType": "Video",
-         "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p1"]],
-        ["Id": "../bad", "Name": "Unusable ID"],
-    ]
+    private static var localTrailers: [[String: Any]] {
+        [
+            ["Id": trailerID, "Name": "Official Trailer", "Type": "Trailer", "MediaType": "Video",
+             "RunTimeTicks": 1_460_000_000, "ImageTags": ["Primary": "p1"]],
+            ["Id": "../bad", "Name": "Unusable ID"],
+        ]
+    }
 
-    private static let specialFeatures: [[String: Any]] = [
-        ["Id": makingOfID, "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
-         "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t2"]],
-        ["Id": deletedID, "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b3"]],
-        ["Id": shortID, "Name": "", "ExtraType": "Short"],
-        ["Id": looseID, "Name": "Loose File", "ExtraType": "Unknown"],
-        ["Id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "Name": "Theme", "ExtraType": "ThemeVideo"],
-        ["Id": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7", "Name": "Score", "MediaType": "Audio"],
-        // Already in the trailers list: kept once, as a trailer.
-        ["Id": trailerID, "Name": "Official Trailer", "ExtraType": "Clip"],
-    ]
+    private static var specialFeatures: [[String: Any]] {
+        [
+            ["Id": makingOfID, "Name": "Making Of", "Type": "Video", "MediaType": "Video", "ExtraType": "BehindTheScenes",
+             "RunTimeTicks": 6_004_000_000, "ImageTags": ["Thumb": "t2"]],
+            ["Id": deletedID, "Name": "Cut Ending", "ExtraType": "DeletedScene", "BackdropImageTags": ["b3"]],
+            ["Id": shortID, "Name": "", "ExtraType": "Short"],
+            ["Id": looseID, "Name": "Loose File", "ExtraType": "Unknown"],
+            ["Id": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "Name": "Theme", "ExtraType": "ThemeVideo"],
+            ["Id": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7", "Name": "Score", "MediaType": "Audio"],
+            // Already in the trailers list: kept once, as a trailer.
+            ["Id": trailerID, "Name": "Official Trailer", "ExtraType": "Clip"],
+        ]
+    }
 
     private static func movieWithExtras(_ id: String, counts: [String: Any] = [:]) -> [String: Any] {
         let movie: [String: Any] = ["Id": id, "Name": "Example Film", "Type": "Movie", "RunTimeTicks": 60_000_000_000,

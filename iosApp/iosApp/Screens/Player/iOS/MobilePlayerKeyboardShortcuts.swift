@@ -225,22 +225,37 @@ struct MobilePlayerKeyRepeatTracker {
 ///
 /// The audio session reports a new level a moment after it's set, so a held
 /// Up or Down, or a quick second M, would start from the old one. For a short
-/// while after a key sets a level, that level stands in for the reported one.
+/// while after a key sets a level, that level stands in for the reported one,
+/// as long as the reported one is a level the keys account for: one they set,
+/// or the one reported when they set it. Any other level was set elsewhere
+/// (the volume buttons, Control Centre) and counts straight away.
 struct MobilePlayerKeyboardVolumeTarget: Equatable {
     /// How long a level set by a key stands in for the reported one.
     static let settleSeconds: TimeInterval = 0.5
+    /// Reported levels this close are the same level. The system's own
+    /// steps are sixteenths.
+    static let tolerance = 0.005
 
     private var level: Double?
     private var setAt: TimeInterval = 0
+    /// The levels the session may still report while the sets settle.
+    private var accountedFor: [Double] = []
 
     /// The level to step or toggle from at `now` (system uptime).
     func current(reported: Double, at now: TimeInterval) -> Double {
-        guard let level, now - setAt < Self.settleSeconds else { return reported }
+        guard let level, now - setAt < Self.settleSeconds,
+              accountedFor.contains(where: { abs($0 - reported) < Self.tolerance }) else { return reported }
         return level
     }
 
-    /// A key set the system volume to `level` at `now`.
-    mutating func didSet(_ level: Double, at now: TimeInterval) {
+    /// A key set the system volume to `level` at `now`, while the session
+    /// reported `reported`.
+    mutating func didSet(_ level: Double, replacing reported: Double, at now: TimeInterval) {
+        if self.level == nil || now - setAt >= Self.settleSeconds {
+            accountedFor.removeAll()
+        }
+        accountedFor.append(reported)
+        accountedFor.append(level)
         self.level = level
         setAt = now
     }
@@ -355,9 +370,10 @@ struct MobilePlayerKeyboardShortcuts: ViewModifier {
         systemVolume.refresh()
         if systemVolume.canAdjust {
             let now = ProcessInfo.processInfo.systemUptime
-            let target = level(volumeTarget.current(reported: systemVolume.value, at: now))
+            let reported = systemVolume.value
+            let target = level(volumeTarget.current(reported: reported, at: now))
             systemVolume.set(target)
-            volumeTarget.didSet(target, at: now)
+            volumeTarget.didSet(target, replacing: reported, at: now)
         }
         viewModel.revealControls()
     }

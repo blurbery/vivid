@@ -522,6 +522,7 @@ final class SimklSyncStore {
         // elsewhere isn't read as still wanted here and sent back.
         await VividCloudPreferences.shared.refreshProviderWatchlists()
         try await validateContext()
+        let removedElsewhere = VividCloudPreferences.shared.removedProviderWatchlistIDs()
         let local = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
         let now = Date()
         let confirmedLocal = Set(state.watchlist.filter { $0.value.local }.keys)
@@ -644,6 +645,11 @@ final class SimklSyncStore {
                 }
                 continue
             }
+            // With no record of this title yet, Simkl still planning it
+            // would read as a title to add. It was removed in Vivid, perhaps
+            // on another device, so it is left alone on both sides: adding
+            // it back would undo that removal everywhere.
+            if previous == nil, !isLocal, remote?.isPlanToWatch == true, removedElsewhere.contains(id) { continue }
             let action = SimklWatchlistPolicy.action(local: isLocal, remote: remote, mapped: simkl != nil,
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             if action != .none {

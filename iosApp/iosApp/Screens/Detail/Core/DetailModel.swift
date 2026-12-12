@@ -425,7 +425,6 @@ class ItemDetailViewModel {
 
     // MARK: - Helpers
 
-    /// Movies, episodes and anything else that isn't a series or a season.
     /// Whether this platform's detail page shows a title's own trailers
     /// and extras. Apple TV's trailer rail does; iPhone and iPad show
     /// YouTube trailers only, so they don't ask Emby or Jellyfin for them.
@@ -437,6 +436,7 @@ class ItemDetailViewModel {
         #endif
     }
 
+    /// Movies, episodes and anything else that isn't a series or a season.
     nonisolated static func isLeaf(_ item: ItemDetail) -> Bool {
         item.type != "series" && item.type != "season"
     }

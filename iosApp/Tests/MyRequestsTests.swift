@@ -1,6 +1,10 @@
 import Synchronization
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// My Requests and Calendar Trending's request actions: Silo's `mine` and
 /// `cancel` routes, the Seerr client's list and cancel, the rules that
@@ -468,6 +472,8 @@ final class MyRequestsTests: XCTestCase {
         var requestedCursors: [String?] = []
         var cancelledIDs: [String] = []
         var published: [MediaRequest] = []
+        /// True for a source that deletes a cancelled request, as Seerr does.
+        var removes = false
 
         var source: MyRequestsModel.Source {
             MyRequestsModel.Source(
@@ -480,24 +486,25 @@ final class MyRequestsTests: XCTestCase {
                     self.cancelledIDs.append(request.id)
                     return try await self.cancels.wait()
                 },
-                publish: { self.published.append($0) }
+                publish: { self.published.append($0) },
+                removesCancelled: { self.removes }
             )
         }
     }
 
-    /// Holds one caller until the test answers it.
+    /// Holds callers, oldest first, until the test answers them.
     @MainActor
     private final class Gate<Value: Sendable> {
-        private var continuation: CheckedContinuation<Value, Error>?
+        private var waiting: [CheckedContinuation<Value, Error>] = []
 
         func wait() async throws -> Value {
-            try await withCheckedThrowingContinuation { continuation = $0 }
+            try await withCheckedThrowingContinuation { waiting.append($0) }
         }
 
-        func answer(_ result: Result<Value, Error>) async {
-            while continuation == nil { await Task.yield() }
-            continuation?.resume(with: result)
-            continuation = nil
+        /// Answers the caller at `index` among those still waiting.
+        func answer(_ result: Result<Value, Error>, at index: Int = 0) async {
+            while waiting.count <= index { await Task.yield() }
+            waiting.remove(at: index).resume(with: result)
         }
     }
 
@@ -588,6 +595,167 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertFalse(model.requests[0].canCancel)
         XCTAssertEqual(fake.published, [cancelled])
         XCTAssertEqual(fake.cancelledIDs, ["r-1"])
+        // A source that keeps the cancelled request isn't asked again, and
+        // the model's own broadcast doesn't reload the list either.
+        model.handleBroadcast(cancelled)
+        await Task.yield()
+        XCTAssertEqual(fake.requestedCursors, [nil])
+    }
+
+    // MARK: - Cancel and paging races
+
+    /// A confirmation opened on one connection can't cancel the request
+    /// with the same ID that another connection lists after a switch.
+    @MainActor
+    func testACancelChosenOnOneConnectionIsNeverSentToAnother() async throws {
+        let fake = FakeSource()
+        fake.identity = "seerr:scope:connection-a"
+        let model = await loaded(fake, ids: ["91"])
+        let chosen = try XCTUnwrap(model.cancelTarget(for: model.requests[0]))
+        XCTAssertTrue(model.isCurrent(chosen))
+
+        fake.identity = "seerr:scope:connection-b"
+        XCTAssertFalse(model.isCurrent(chosen))
+        let reload = Task { await model.load() }
+        await fake.pages.answer(.success(page(["91"])))
+        await reload.value
+        XCTAssertEqual(model.requests.map(\.canCancel), [true])
+
+        await model.cancel(chosen)
+        XCTAssertFalse(model.isCurrent(chosen))
+        XCTAssertTrue(fake.cancelledIDs.isEmpty)
+        XCTAssertTrue(fake.published.isEmpty)
+        XCTAssertNil(model.cancellingID)
+
+        // Chosen again on the new connection, it is sent.
+        let again = try XCTUnwrap(model.cancelTarget(for: model.requests[0]))
+        let cancel = Task { await model.cancel(again) }
+        await fake.cancels.answer(.success(record("91").cancelled()))
+        await cancel.value
+        XCTAssertEqual(fake.cancelledIDs, ["91"])
+    }
+
+    @MainActor
+    func testNoCancelTargetForAnotherAccountsListOrAnUncancellableRequest() async {
+        let fake = FakeSource()
+        let model = await loaded(fake, ids: ["r-1"])
+        XCTAssertNil(model.cancelTarget(for: MyMediaRequest(request: record("r-1"), canCancel: false)))
+        fake.identity = "seerr:other"
+        XCTAssertNil(model.cancelTarget(for: model.requests[0]))
+    }
+
+    /// A refresh asked for before a cancel still lists the request as
+    /// pending; it's dropped, and the list is asked for again.
+    @MainActor
+    func testARefreshStartedBeforeACancelCannotBringThePendingRequestBack() async {
+        let fake = FakeSource()
+        let model = await loaded(fake, ids: ["r-1"])
+        let refresh = Task { await model.load() }
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        await fake.cancels.answer(.success(record("r-1").cancelled()))
+        // The cancel asks for the list again in place of the stale refresh.
+        while fake.requestedCursors.count < 3 { await Task.yield() }
+        XCTAssertEqual(model.requests[0].request.outcome, .cancelled)
+
+        await fake.pages.answer(.success(page(["r-1"])))
+        await refresh.value
+        XCTAssertEqual(model.requests[0].request.outcome, .cancelled)
+        XCTAssertFalse(model.requests[0].canCancel)
+
+        await fake.pages.answer(.success(MyMediaRequestsPage(
+            requests: [MyMediaRequest(request: record("r-1").cancelled(), canCancel: false)], nextCursor: nil
+        )))
+        await cancel.value
+        XCTAssertEqual(model.requests.map(\.request.outcome), [.cancelled])
+        XCTAssertEqual(model.requests.map(\.canCancel), [false])
+        XCTAssertEqual(fake.requestedCursors, [nil, nil, nil])
+    }
+
+    /// The same for a further page asked for before the cancel.
+    @MainActor
+    func testAFurtherPageStartedBeforeACancelIsDroppedAndTheListAskedForAgain() async {
+        let fake = FakeSource()
+        let model = await loaded(fake, ids: ["r-1"], next: "cursor-2")
+        let more = Task { await model.loadMoreIfNeeded(after: model.requests[0]) }
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        await fake.cancels.answer(.success(record("r-1").cancelled()))
+        while fake.requestedCursors.count < 3 { await Task.yield() }
+
+        await fake.pages.answer(.success(page(["r-1", "r-2"])))
+        await more.value
+        XCTAssertEqual(model.requests.map(\.id), ["r-1"])
+        XCTAssertEqual(model.requests[0].request.outcome, .cancelled)
+
+        await fake.pages.answer(.success(page(["r-3"], next: "cursor-2")))
+        await cancel.value
+        XCTAssertEqual(model.requests.map(\.id), ["r-3"])
+        XCTAssertEqual(fake.requestedCursors, [nil, "cursor-2", nil])
+    }
+
+    /// A slow further page from before a reload neither blocks the reloaded
+    /// list's own next page nor frees its claim when it finally ends.
+    @MainActor
+    func testAnObsoleteFurtherPageDoesNotBlockTheReloadedListsPaging() async {
+        let fake = FakeSource()
+        let model = await loaded(fake, ids: ["r-1"], next: "cursor-2")
+        let revision = model.listRevision
+        let stale = Task { await model.loadMoreIfNeeded(after: model.requests[0]) }
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+
+        let reload = Task { await model.load() }
+        await fake.pages.answer(.success(page(["r-1"], next: "cursor-2")), at: 1)
+        await reload.value
+        XCTAssertEqual(model.listRevision, revision + 1)
+
+        // The last card asks again, and is not turned away.
+        let fresh = Task { await model.loadMoreIfNeeded(after: model.requests[0]) }
+        while fake.requestedCursors.count < 4 { await Task.yield() }
+        XCTAssertEqual(fake.requestedCursors, [nil, "cursor-2", nil, "cursor-2"])
+
+        // The obsolete page ends first: it's dropped, and the reloaded
+        // list's page keeps its claim, so no duplicate is started.
+        await fake.pages.answer(.success(page(["r-9"])), at: 0)
+        await stale.value
+        XCTAssertEqual(model.requests.map(\.id), ["r-1"])
+        await model.loadMoreIfNeeded(after: model.requests[0])
+        XCTAssertEqual(fake.requestedCursors.count, 4)
+
+        await fake.pages.answer(.success(page(["r-2"])))
+        await fresh.value
+        XCTAssertEqual(model.requests.map(\.id), ["r-1", "r-2"])
+    }
+
+    /// Seerr deletes a cancelled request, which moves every later request
+    /// up one, so the list is fetched again instead of paging on from a
+    /// cursor that would skip one.
+    @MainActor
+    func testCancellingOnASourceThatDeletesReloadsSoNoRequestIsSkipped() async {
+        let fake = FakeSource()
+        fake.removes = true
+        let firstPage = (1...20).map { "r-\($0)" }
+        let model = await loaded(fake, ids: firstPage, next: "20")
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        let cancelled = record("r-1").cancelled()
+        await fake.cancels.answer(.success(cancelled))
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+        // Gone at once, as it is on the server.
+        XCTAssertEqual(model.requests.count, 19)
+        XCTAssertFalse(model.requests.contains { $0.id == "r-1" })
+
+        await fake.pages.answer(.success(page((2...21).map { "r-\($0)" })))
+        await cancel.value
+        XCTAssertEqual(fake.requestedCursors, [nil, nil])
+        XCTAssertEqual(model.requests.count, 20)
+        XCTAssertEqual(model.requests.last?.id, "r-21")
+        XCTAssertEqual(fake.published, [cancelled])
+        // Its own broadcast doesn't fetch the list a third time.
+        model.handleBroadcast(cancelled)
+        await Task.yield()
+        XCTAssertEqual(fake.requestedCursors, [nil, nil])
     }
 
     @MainActor

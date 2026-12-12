@@ -186,7 +186,8 @@ final class VividCloudAccountSync {
                 for account in store.accounts
                 where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
                     && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
-                    try preferences.removeAccountPreferences(account)
+                    try preferences.removeAccountPreferences(
+                        account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
                 }
 
                 guard store.pendingProfileChoice == nil else { return }

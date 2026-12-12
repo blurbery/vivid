@@ -46,6 +46,7 @@ struct SharedKeychain {
     func setPluginCredential(_ value: String?, for key: String) throws { SharedKeychain.values[key] = value }
     func schedule() {}
     func refreshProviderWatchlists() async {}
+    func removedProviderWatchlistIDs() -> Set<String> { [] }
 }
 struct ItemDetail: Codable { var type = "movie"; var title = "Movie"; var tmdbId: String? = "123"; var imdbId: String?; var tvdbId: String?; var userData: UserData? = UserData() }
 struct UserData: Codable { var played = true }

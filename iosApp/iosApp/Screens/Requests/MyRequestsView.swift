@@ -6,7 +6,12 @@ import SwiftUI
 /// cancel it.
 struct MyRequestsView: View {
     @State private var model = MyRequestsModel()
-    @State private var cancelTarget: MyMediaRequest?
+    /// The request whose cancel confirmation is showing, with the account
+    /// and request source it was chosen under.
+    @State private var cancelTarget: MyRequestsModel.CancelTarget?
+    /// The cards on screen, so a reloaded list whose last card never left
+    /// the screen still asks for its next page.
+    @State private var visibleIDs: Set<String> = []
 
     #if os(tvOS)
     /// Kept here so a reload keeps the last measured width.
@@ -40,8 +45,15 @@ struct MyRequestsView: View {
                 guard let record else { return }
                 model.handleBroadcast(record)
             }
-            .modifier(CancelRequestConfirmation(target: $cancelTarget) { item in
-                Task { await model.cancel(item) }
+            // A confirmation never outlives the account, profile or request
+            // source it was opened under; the model refuses it as well.
+            .onChange(of: MediaRequestsSource.identity) { cancelTarget = nil }
+            .onChange(of: model.listRevision) {
+                if let target = cancelTarget, !model.isCurrent(target) { cancelTarget = nil }
+                if let last = model.requests.last, visibleIDs.contains(last.id) { loadMore(after: last) }
+            }
+            .modifier(CancelRequestConfirmation(target: $cancelTarget) { target in
+                Task { await model.cancel(target) }
             })
     }
 
@@ -124,7 +136,11 @@ struct MyRequestsView: View {
                     onCancel: cancelAction(for: item)
                 )
                 .opacity(model.cancellingID == item.id ? 0.5 : 1)
-                .onAppear { loadMore(after: item) }
+                .onAppear {
+                    visibleIDs.insert(item.id)
+                    loadMore(after: item)
+                }
+                .onDisappear { visibleIDs.remove(item.id) }
             }
         }
         .padding(.vertical, 24)
@@ -157,7 +173,11 @@ struct MyRequestsView: View {
                     onCancel: cancelAction(for: item)
                 )
                 .opacity(model.cancellingID == item.id ? 0.5 : 1)
-                .onAppear { loadMore(after: item) }
+                .onAppear {
+                    visibleIDs.insert(item.id)
+                    loadMore(after: item)
+                }
+                .onDisappear { visibleIDs.remove(item.id) }
             }
         }
     }
@@ -167,7 +187,7 @@ struct MyRequestsView: View {
     /// card's menu empty.
     private func cancelAction(for item: MyMediaRequest) -> (() -> Void)? {
         guard item.canCancel, model.cancellingID == nil else { return nil }
-        return { cancelTarget = item }
+        return { cancelTarget = model.cancelTarget(for: item) }
     }
 
     private func loadMore(after item: MyMediaRequest) {
@@ -179,8 +199,8 @@ struct MyRequestsView: View {
 /// Settings does: SwiftUI's own alerts there left the focused button's
 /// label white on its white platter.
 private struct CancelRequestConfirmation: ViewModifier {
-    @Binding var target: MyMediaRequest?
-    let confirm: (MyMediaRequest) -> Void
+    @Binding var target: MyRequestsModel.CancelTarget?
+    let confirm: (MyRequestsModel.CancelTarget) -> Void
 
     private var isPresented: Binding<Bool> {
         Binding(get: { target != nil }, set: { if !$0 { target = nil } })
@@ -193,7 +213,7 @@ private struct CancelRequestConfirmation: ViewModifier {
         content.tvSystemAlert(
             "Cancel Request?",
             isPresented: isPresented,
-            message: "Your request for \(item?.request.title ?? "") will be withdrawn.",
+            message: "Your request for \(item?.item.request.title ?? "") will be withdrawn.",
             buttons: [
                 .destructive("Cancel Request") { if let item { confirm(item) } },
                 .cancel("Keep Request"),
@@ -206,7 +226,7 @@ private struct CancelRequestConfirmation: ViewModifier {
             Button("Cancel Request", role: .destructive) { confirm(item) }
             Button("Keep Request", role: .cancel) {}
         } message: { item in
-            Text("Your request for \(item.request.title) will be withdrawn.")
+            Text("Your request for \(item.item.request.title) will be withdrawn.")
         }
         #endif
     }

@@ -514,8 +514,17 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
+They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
+Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
+Syncing that order between devices has not been tested.
+A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
+Plugin reads and edits pause while the active server/profile does not match the selected saved account.
+Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
+Playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
+Watched and resume state continues to sync through the selected media server’s own API.
+[Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
 
 ### Emby and Jellyfin watchlists
 
@@ -531,7 +540,8 @@ A missing item is never read as a removal; only a dated removal takes a title of
 A list from a version before this has no dates, so its items take the oldest possible time: they join the other devices' lists, and any dated removal beats them.
 
 Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Networking/ProviderWatchlistStore.swift), whoever makes it: the person, MDBList or Simkl sync, or the vault.
-A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back.
+A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back while the removal is kept.
+When MDBList or Simkl still lists a title that was removed in Vivid and this device has no record of it yet (a first sync), the title is left alone on both sides and isn't added back.
 Before MDBList or Simkl compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
 A device that is offline from iCloud can still miss a removal until its next sync; MDBList and Simkl then treat its copy as they would any device's.
 When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
@@ -541,18 +551,9 @@ A title left out stays on the device that has it.
 At those limits an entry is under 48 KB in the vault, even with Jellyfin's 32-character IDs.
 An entry is dated by its list's latest change, not by when it was captured.
 Deleting a saved profile removes its watchlist from the device and writes an empty entry, which removes it from the person's other devices when they next sync, like the profile's other preferences.
-A list that changed after the profile was removed is kept and sent instead; one nobody has changed since is removed, including a list from before changes were dated.
-`ProviderWatchlistSyncTests` cover the merge, the limits, undated lists, profile removal and the MDBList and Simkl rules above.
+A list that changed after the profile was removed is kept and sent instead, judged against when the profile was removed and not when this device heard of it; one nobody has changed since is removed, including a list from before changes were dated.
+`ProviderWatchlistSyncTests` cover the merge, the limits, undated lists, profile removal and the MDBList and Simkl rules above, on iPhone and Apple TV.
 This hasn't been checked between two physical devices on one Apple Account.
-They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
-Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
-Syncing that order between devices has not been tested.
-A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
-Plugin reads and edits pause while the active server/profile does not match the selected saved account.
-Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
-Playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
-Watched and resume state continues to sync through the selected media server’s own API.
-[Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
 
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
@@ -755,14 +756,15 @@ It uses whichever request source `MediaRequestsSource` picks for the account, so
 It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Seerr, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
 Choosing a card opens the title's request page.
 Pressing and holding a request that can still be cancelled offers Cancel Request, which asks for confirmation first.
-Cancel is offered only for the user's own request that is still pending.
+Cancel is offered only for a request that is still pending and is the person's own: on Seerr the signed-in Seerr user's, and on Silo the account's, which covers every profile on it.
 
 On Silo the list is `GET /api/v2/requests/mine` (50 at a time, following `page.next_cursor`), and Cancel is `POST /api/v2/requests/{id}/cancel` with an empty JSON object.
 Silo's list holds every profile's requests on the account, and Silo keeps a cancelled request in the list as Cancelled.
 A cancel Silo refuses (for example 409 once the request has been sent on) shows the server's wording and reloads the list.
 On Seerr the list is `GET /api/v1/user/{id}/requests` (20 at a time, with `take` and `skip`) for the signed-in Seerr user, whose ID comes from the login reply or `GET /api/v1/auth/me`, and Cancel is `DELETE /api/v1/request/{id}`, which removes the request.
 Vivid signs in to Seerr with the person's own username and password and never with an API key, so the list is that person's and not an administrator's.
-Seerr's list carries no titles or artwork, so Vivid looks each title on a page up once through Seerr's movie or series detail, four at a time, and remembers it for the connection.
+Seerr's list carries no titles or artwork, so Vivid looks each title on a page up once through Seerr's movie or series detail, four at a time, and remembers up to 300 titles for the connection.
+A lookup that fails isn't remembered, so it is tried again the next time the title is listed.
 Seerr answers 401 both for an expired session and for a request the account may not delete, so a 401 signs in once more and asks again before it counts as a refusal.
 The list reloads when it opens, when you pull down on iPhone and iPad, and when a request is made or cancelled on another screen; a cancel also updates Search results and an open request page.
 A list, a further page or a cancel answer that arrives after the account, profile or request source changed is dropped, and a cancel is never sent for a list loaded under another account.

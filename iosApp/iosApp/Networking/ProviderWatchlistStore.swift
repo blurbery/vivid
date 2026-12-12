@@ -73,6 +73,11 @@ enum ProviderWatchlistPolicy {
         return result
     }
 
+    /// The items whose latest change is a removal.
+    static func removals(_ document: ProviderWatchlistDocument) -> Set<String> {
+        Set(document.filter { $0.value < 0 }.keys)
+    }
+
     static func encoded(_ document: ProviderWatchlistDocument) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

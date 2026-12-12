@@ -296,7 +296,7 @@ enum MyRequestStatus: Equatable {
         case .approved: String(localized: "Approved")
         case .available: String(localized: "Available")
         case .declined: String(localized: "Declined")
-        case .cancelled: String(localized: "Cancelled")
+        case .cancelled: String(localized: "request.status.cancelled", defaultValue: "Cancelled", comment: "Status of a media request the person withdrew, on My Requests")
         case .failed: String(localized: "Failed")
         }
     }

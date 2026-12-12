@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// The Emby and Jellyfin watchlist Vivid keeps itself, and its sync through
 /// the iCloud vault.
@@ -136,6 +140,11 @@ final class ProviderWatchlistSyncTests: XCTestCase {
         XCTAssertNil(ProviderWatchlistPolicy.decoded(Data("[]".utf8)))
     }
 
+    func testRemovalsAreTheItemsLastTakenOff() {
+        XCTAssertEqual(ProviderWatchlistPolicy.removals(["a": ms(10), "b": -ms(40), "c": ProviderWatchlistPolicy.undated]), ["b"])
+        XCTAssertTrue(ProviderWatchlistPolicy.removals([:]).isEmpty)
+    }
+
     func testAListIsDatedByItsLatestChange() {
         XCTAssertNil(ProviderWatchlistPolicy.lastChange([:]))
         XCTAssertNil(ProviderWatchlistPolicy.lastChange(["a": ProviderWatchlistPolicy.undated]))
@@ -154,13 +163,13 @@ final class ProviderWatchlistSyncTests: XCTestCase {
         }
         let names = VividCloudPreferences.watchlistPrefixes(accounts: [
             account("emby:one", user: "native-emby-user"),
-            account("jellyfin:two", user: "0f8fad5bd9cb469fa16570867728950e"),
+            account("jellyfin:two", user: "jellyfin-test-user"),
             account("silo-server", user: "silo-profile"),
             TVSavedAccount(id: "x", serverID: "emby:one", userID: "1", username: "viewer", profile: nil, requiresLogin: true),
         ])
         XCTAssertEqual(Set(names.values), [
             "vivid.emby.emby:one.native-emby-user",
-            "vivid.jellyfin.jellyfin:two.0f8fad5bd9cb469fa16570867728950e",
+            "vivid.jellyfin.jellyfin:two.jellyfin-test-user",
         ])
         for (name, prefix) in names { XCTAssertEqual(name, ProviderWatchlistStore.vaultName(prefix: prefix)) }
     }
