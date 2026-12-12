@@ -543,7 +543,8 @@ Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Net
 A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back while the removal is kept.
 When MDBList or Simkl still lists a title that was removed in Vivid and this device has no record of it for that service, the title is left alone on both sides and isn't added back.
 That holds at every sync, not only the first, until the title is back on Vivid's watchlist or its removal is no longer kept.
-A title Simkl couldn't match when it was first looked up already has a record there, so once it matches it follows Simkl's usual rules instead, and a title Simkl still plans is added back.
+A title Simkl couldn't match when it was looked up keeps a record only until the first sync after it leaves Vivid's watchlist.
+If Simkl matches it in that one sync and still plans it, it follows Simkl's usual rules and is added back; from the next sync on it is left alone like any other removed title.
 Before MDBList or Simkl compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
 A device that is offline from iCloud can still miss a removal until its next sync; MDBList and Simkl then treat its copy as they would any device's.
 When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
