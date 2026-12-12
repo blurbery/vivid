@@ -83,7 +83,6 @@ extension TVSettingsView {
                     TVSettingsToggleRow(title: "Volume Boost", isOn: model.volumeBoostEnabled) {
                         let enabled = !model.volumeBoostEnabled
                         model.volumeBoostEnabled = enabled
-                        Task { model.setVolumeBoostEnabled(enabled) }
                     }
                     DependentGroup(isEnabled: model.volumeBoostEnabled) {
                         OptionMenu(title: "Boost Level",
@@ -91,7 +90,6 @@ extension TVSettingsView {
                                    options: Self.boostOptions, selection: String(model.volumeBoostPercent)) { id in
                             guard let level = Int(id) else { return }
                             model.volumeBoostPercent = level
-                            Task { model.setVolumeBoostPercent(level) }
                         }
                         .disabled(!model.volumeBoostEnabled)
                         .focused(focus, equals: .boostLevel)
@@ -99,13 +97,11 @@ extension TVSettingsView {
                     TVSettingsToggleRow(title: "Enhanced Dialogue", isOn: model.enhancedDialogueEnabled) {
                         let enabled = !model.enhancedDialogueEnabled
                         model.enhancedDialogueEnabled = enabled
-                        Task { model.setEnhancedDialogueEnabled(enabled) }
                     }
                     if model.nightModeAvailable {
                         TVSettingsToggleRow(title: "Night Mode", isOn: model.nightModeEnabled) {
                             let enabled = !model.nightModeEnabled
                             model.nightModeEnabled = enabled
-                            Task { model.setNightModeEnabled(enabled) }
                         }
                     }
                 }

@@ -63,7 +63,8 @@ PROTECTED = [
 PRIVATE_MEMBERS = [
     "activeAudioPassesThrough", "appleRenderingMode", "appliedAudioEnhancement", "appliedRate",
     "applyInitialAudioSelection",
-    "audioCapabilities", "audioDecoder", "audioDelayMs", "audioEnhancement", "audioSessionOwner",
+    "audioCapabilities", "audioChangesHeld", "audioDecoder", "audioDelayMs", "audioEnhancement",
+    "audioEnhancementWritesIncomplete", "audioSessionOwner",
     "audioSessionToken", "audioTeardown", "audioTraceTask",
     "avSyncPublishInterval", "avSyncPublishTask", "cacheSnapshot", "cancelEndConfirmation",
     "core", "delegateProxy", "dynamicRangeToken", "endConfirmationTask", "event",

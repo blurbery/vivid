@@ -105,6 +105,13 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// The enhancement Lucid was last given in full: the load's, then each
     /// live change once all its writes have succeeded.
     var appliedAudioEnhancement = VividAudioEnhancement.off
+    /// A live change stopped part-way, so Lucid may hold some of its values.
+    /// The next change writes all three properties instead of only the ones
+    /// that differ from `appliedAudioEnhancement`.
+    var audioEnhancementWritesIncomplete = false
+    /// Set during an AirPlay video hand-off: nothing is written to Lucid's
+    /// audio, including a change that was already queued.
+    var audioChangesHeld = false
     /// The filters the linked engine has.
     var audioCapabilities = LucidAudioCapabilities.linked
     /// Read from Settings at each load and changed live by `setAudioDelay(milliseconds:)`.
@@ -518,22 +525,27 @@ enum VividMPVAudio {
     /// Passthrough ends before a filter or gain is set and starts again only
     /// after they are cleared, because neither can work on a bitstream. That
     /// swap seeks in place on an AC-3 or E-AC-3 track, as a speed change does.
+    ///
+    /// `rewritingAll` writes all three whatever `old` is, in the same order:
+    /// after a change that stopped part-way, Lucid may hold values `old`
+    /// doesn't describe.
     static func liveChanges(from old: VividAudioEnhancement, to new: VividAudioEnhancement, rate: Float,
-                            passesThroughCodec: Bool, capabilities: LucidAudioCapabilities) -> [LiveChange] {
+                            passesThroughCodec: Bool, capabilities: LucidAudioCapabilities,
+                            rewritingAll: Bool = false) -> [LiveChange] {
         // A setting the engine can't apply changes nothing, passthrough included.
         let old = old.supported(by: capabilities)
         let new = new.supported(by: capabilities)
         var decoded: [LiveChange] = []
         let filters = filterChain(new, capabilities: capabilities)
-        if filters != filterChain(old, capabilities: capabilities) {
+        if rewritingAll || filters != filterChain(old, capabilities: capabilities) {
             decoded.append(LiveChange(name: "af", value: filters))
         }
         let gain = volumeGain(new, capabilities: capabilities)
-        if gain != volumeGain(old, capabilities: capabilities) {
+        if rewritingAll || gain != volumeGain(old, capabilities: capabilities) {
             decoded.append(LiveChange(name: "volume-gain", value: gain))
         }
         let spdif = spdifCodecs(rate: rate, enhancement: new)
-        guard spdif != spdifCodecs(rate: rate, enhancement: old) else { return decoded }
+        guard rewritingAll || spdif != spdifCodecs(rate: rate, enhancement: old) else { return decoded }
         let output = LiveChange(name: "audio-spdif", value: spdif, seeksInPlace: passesThroughCodec)
         return spdif.isEmpty ? [output] + decoded : decoded + [output]
     }

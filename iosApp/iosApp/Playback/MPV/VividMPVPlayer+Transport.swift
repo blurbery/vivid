@@ -76,8 +76,9 @@ extension VividMPVPlayer {
     /// that is already running, and keeps them for speed changes. With no
     /// load there is nothing to change: the next one reads Settings.
     func setAudioEnhancement(_ requested: VividAudioEnhancement) {
+        guard !audioChangesHeld else { return }
         let enhancement = requested.supported(by: audioCapabilities)
-        guard enhancement != audioEnhancement else { return }
+        guard enhancement != audioEnhancement || audioEnhancementWritesIncomplete else { return }
         // Speed changes read this at once, so they plan for where the queue ends up.
         audioEnhancement = enhancement
         guard let core else {
@@ -91,6 +92,12 @@ extension VividMPVPlayer {
         rateTask = Task { @MainActor [weak self, weak core] in
             await previousTask?.value
             guard let self, let core, generation == token, !Task.isCancelled else { return }
+            // A hand-off began while this waited its turn. Lucid is left as
+            // it is, and the change is asked for again when the hand-off ends.
+            guard !audioChangesHeld else {
+                if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
+                return
+            }
             // Planned here, not when it was asked for, from what Lucid was
             // last given and the track playing now: an earlier change in the
             // queue may have failed, and the track may have changed since.
@@ -100,7 +107,8 @@ extension VividMPVPlayer {
             let changes = VividMPVAudio.liveChanges(from: appliedAudioEnhancement, to: enhancement,
                                                     rate: appliedRate,
                                                     passesThroughCodec: activeAudioPassesThrough,
-                                                    capabilities: audioCapabilities)
+                                                    capabilities: audioCapabilities,
+                                                    rewritingAll: audioEnhancementWritesIncomplete)
             trace?.event("mpv_audio_enhancement", fields: "boost=\(enhancement.boostPercent) "
                 + "dialogue=\(enhancement.enhancedDialogue) night=\(enhancement.nightMode) "
                 + "sets=\(changes.map(\.name).joined(separator: ","))")
@@ -118,22 +126,34 @@ extension VividMPVPlayer {
                     // stopping part-way never leaves a filter or gain on a
                     // bitstream: Lucid is left decoding with at most part of
                     // the change. The adapter goes back to what Lucid last
-                    // took in full, so the next change and the next speed
-                    // change plan from there, at worst with a seek to spare.
+                    // took in full for the next speed change, and the next
+                    // enhancement change, the same one asked again included,
+                    // writes all three properties, since Lucid may hold some
+                    // of this one's.
                     trace?.event("mpv_audio_enhancement_failed", fields: "property=\(change.name)")
+                    audioEnhancementWritesIncomplete = true
                     if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
                     return
                 }
             }
             guard generation == token, !Task.isCancelled else { return }
             appliedAudioEnhancement = enhancement
+            audioEnhancementWritesIncomplete = false
         }
+    }
+
+    /// Holds every audio change back from Lucid, a queued one included,
+    /// while an AirPlay receiver plays the title, and lets them through again
+    /// afterwards. The caller applies the saved settings again then.
+    func holdAudioChanges(_ held: Bool) {
+        audioChangesHeld = held
     }
 
     /// Moves the sound later (above zero) or earlier against the picture.
     /// Lucid only reschedules the picture against its audio clock, so the
     /// audio output, its queue and passthrough are untouched.
     func setAudioDelay(milliseconds: Int) {
+        guard !audioChangesHeld else { return }
         let delay = VividAudioDelay.snapped(milliseconds)
         guard delay != audioDelayMs else { return }
         audioDelayMs = delay

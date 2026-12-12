@@ -1153,6 +1153,7 @@ final class VividPlaybackController {
         guard !handOffEngaged else { return }
         _ = startTransportIntent()
         handOffEngaged = true
+        engine.holdAudioChanges(true)
         engine.pause()
         applyVolume()
         engine.backgroundPlaybackEnabled = true
@@ -1163,6 +1164,7 @@ final class VividPlaybackController {
     private func disengageHandOff() {
         guard handOffEngaged else { return }
         handOffEngaged = false
+        engine.holdAudioChanges(false)
         receiverStreams.removeAll()
         applyVolume()
         syncBackgroundPlaybackSetting()

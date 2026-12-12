@@ -159,6 +159,7 @@ extension VividMPVPlayer {
         instance.initialVolume = volume
         audioEnhancement = PlayerSettings.shared.audioEnhancement.supported(by: audioCapabilities)
         appliedAudioEnhancement = audioEnhancement
+        audioEnhancementWritesIncomplete = false
         instance.audioEnhancement = audioEnhancement
         instance.audioCapabilities = audioCapabilities
         audioDelayMs = VividAudioDelay.snapped(PlayerSettings.shared.audioDelayMs)

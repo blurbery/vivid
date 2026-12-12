@@ -207,22 +207,6 @@ final class SettingsViewModel {
         backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
     }
 
-    func setVolumeBoostEnabled(_ value: Bool) {
-        settings.setVolumeBoostEnabled(value)
-    }
-
-    func setVolumeBoostPercent(_ value: Int) {
-        settings.setVolumeBoostPercent(value)
-    }
-
-    func setEnhancedDialogueEnabled(_ value: Bool) {
-        settings.setEnhancedDialogueEnabled(value)
-    }
-
-    func setNightModeEnabled(_ value: Bool) {
-        settings.setNightModeEnabled(value)
-    }
-
     func setThemeMusicEnabled(_ value: Bool) {
         settings.setThemeMusicEnabled(value)
         themeMusicEnabled = settings.themeMusicEnabled
@@ -437,22 +421,6 @@ final class TVSettingsViewModel {
     func setAutoSkipCredits(_ value: Bool) {
         settings.setAutoSkipCredits(value)
         autoSkipCredits = settings.autoSkipCredits
-    }
-
-    func setVolumeBoostEnabled(_ value: Bool) {
-        settings.setVolumeBoostEnabled(value)
-    }
-
-    func setVolumeBoostPercent(_ value: Int) {
-        settings.setVolumeBoostPercent(value)
-    }
-
-    func setEnhancedDialogueEnabled(_ value: Bool) {
-        settings.setEnhancedDialogueEnabled(value)
-    }
-
-    func setNightModeEnabled(_ value: Bool) {
-        settings.setNightModeEnabled(value)
     }
 
     func setThemeMusicEnabled(_ value: Bool) {

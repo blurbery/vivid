@@ -162,6 +162,25 @@ final class AudioEngineOptionsTests: XCTestCase {
         ])
     }
 
+    func testAChangeAfterAPartWrittenOneWritesEveryProperty() {
+        func rewrite(_ old: VividAudioEnhancement, _ new: VividAudioEnhancement) -> [VividMPVAudio.LiveChange] {
+            VividMPVAudio.liveChanges(from: old, to: new, rate: 1, passesThroughCodec: true,
+                                      capabilities: .none, rewritingAll: true)
+        }
+        // Lucid may still hold a filter the last full state doesn't describe,
+        // so Off clears everything before passthrough returns.
+        XCTAssertEqual(rewrite(.off, .off), [
+            .init(name: "af", value: ""),
+            .init(name: "volume-gain", value: VividMPVAudio.defaultVolumeGain),
+            .init(name: "audio-spdif", value: "ac3,eac3", seeksInPlace: true),
+        ])
+        XCTAssertEqual(rewrite(.off, boost(150)), [
+            .init(name: "audio-spdif", value: "", seeksInPlace: true),
+            .init(name: "af", value: ""),
+            .init(name: "volume-gain", value: "3.52"),
+        ])
+    }
+
     // MARK: - Audio Delay
 
     func testAudioDelayIsBoundedSteppedAndWrittenInSeconds() {

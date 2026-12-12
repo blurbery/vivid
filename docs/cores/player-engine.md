@@ -269,8 +269,10 @@ The adapter ignores a value it already has, and each load still reads the saved 
 The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
 The plan is made when the queued change runs, not when it is asked for, from the enhancement and speed Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.
 A failed write stops the rest and playback carries on; the failure is traced (`mpv_audio_enhancement_failed`).
-The order of the writes means stopping part-way never leaves a filter or gain on a bitstream, and the adapter goes back to the enhancement Lucid last took in full, so the next change or speed change plans from there.
+The order of the writes means stopping part-way never leaves a filter or gain on a bitstream, and the adapter goes back to the enhancement Lucid last took in full for the next speed change.
+Lucid may still hold part of the failed change, so the next enhancement change, the same one asked again included, writes all three properties rather than only the ones that differ.
 During an AirPlay video hand-off on iPhone or iPad the receiver plays its own stream, which these settings don't reach, so `VividPlaybackController` holds them back from the paused Lucid and the player's audio settings are dimmed and disabled.
+The adapter holds back a change that was already queued when the hand-off began as well.
 When Lucid takes the title back without a reload, the view model applies the saved settings again; a reload reads them itself.
 The Settings pages read these switches from `PlayerSettings` directly, so a change made in the player shows there too.
 Writing `af` rebuilds mpv's filters and keeps the output.
