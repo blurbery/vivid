@@ -267,7 +267,7 @@ The adapter ignores a value it already has, and each load still reads the saved 
 - On any other codec at 1x, `audio-spdif` is still written, as a speed change does, so mpv rebuilds its decoder and filters but keeps the output, and nothing seeks.
 
 The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
-The plan is made when the queued change runs, not when it is asked for, from the enhancement Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.
+The plan is made when the queued change runs, not when it is asked for, from the enhancement and speed Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.
 A failed write stops the rest and playback carries on; the failure is traced (`mpv_audio_enhancement_failed`).
 The order of the writes means stopping part-way never leaves a filter or gain on a bitstream, and the adapter goes back to the enhancement Lucid last took in full, so the next change or speed change plans from there.
 During an AirPlay video hand-off on iPhone or iPad the receiver plays its own stream, which these settings don't reach, so `VividPlaybackController` holds them back from the paused Lucid and the player's audio settings are dimmed and disabled.

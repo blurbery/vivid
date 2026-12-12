@@ -56,6 +56,8 @@ extension VividMPVPlayer {
                         core.setPropertyAsync(name, value: value) { continuation.resume(with: $0) }
                     }
                 }
+                guard generation == token, !Task.isCancelled else { return }
+                appliedRate = rate
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid could not change playback speed."))
@@ -92,8 +94,11 @@ extension VividMPVPlayer {
             // Planned here, not when it was asked for, from what Lucid was
             // last given and the track playing now: an earlier change in the
             // queue may have failed, and the track may have changed since.
+            // The speed is the one Lucid has, not the newest one asked for: a
+            // speed change queued behind this one writes `audio-spdif` itself,
+            // after its own `speed`.
             let changes = VividMPVAudio.liveChanges(from: appliedAudioEnhancement, to: enhancement,
-                                                    rate: requestedRate,
+                                                    rate: appliedRate,
                                                     passesThroughCodec: activeAudioPassesThrough,
                                                     capabilities: audioCapabilities)
             trace?.event("mpv_audio_enhancement", fields: "boost=\(enhancement.boostPercent) "

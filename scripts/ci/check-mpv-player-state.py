@@ -61,7 +61,7 @@ PROTECTED = [
 # fails, reads included. `stop(resetDisplayCriteria:endsSessionRecording:)` is
 # matched by its label, because the other `stop` overload was always internal.
 PRIVATE_MEMBERS = [
-    "activeAudioPassesThrough", "appleRenderingMode", "appliedAudioEnhancement",
+    "activeAudioPassesThrough", "appleRenderingMode", "appliedAudioEnhancement", "appliedRate",
     "applyInitialAudioSelection",
     "audioCapabilities", "audioDecoder", "audioDelayMs", "audioEnhancement", "audioSessionOwner",
     "audioSessionToken", "audioTeardown", "audioTraceTask",

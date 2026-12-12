@@ -96,6 +96,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var managedSource: VividManagedStreamSource?
     var managedSourceURL: URL?
     var requestedRate: Float = 1
+    /// The speed Lucid was last given, with the `audio-spdif` that goes with
+    /// it: the load's, then each speed change once its writes have succeeded.
+    var appliedRate: Float = 1
     /// Read from Settings at each load and changed live by
     /// `setAudioEnhancement(_:)`.
     var audioEnhancement = VividAudioEnhancement.off

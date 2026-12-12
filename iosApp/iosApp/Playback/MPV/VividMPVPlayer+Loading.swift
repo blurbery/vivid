@@ -155,6 +155,7 @@ extension VividMPVPlayer {
         instance.autoplay = options.autoplay
         instance.audioOnly = options.audioOnly
         instance.initialRate = requestedRate
+        appliedRate = requestedRate
         instance.initialVolume = volume
         audioEnhancement = PlayerSettings.shared.audioEnhancement.supported(by: audioCapabilities)
         appliedAudioEnhancement = audioEnhancement

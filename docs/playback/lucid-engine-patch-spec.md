@@ -2287,7 +2287,7 @@ They are accepted; the clean patches neither add nor undo them:
 | --- | --- |
 | The AO has no `list_devs` on iOS and tvOS (mpv `0002`) | `audio-device-list` also lists the driver itself, as `avfoundation`: today it holds `auto` and `audiounit`, and with `0002` it holds `avfoundation` as well. Vivid never reads it and never sets `audio-device`, so the difference is harmless. |
 | Version strings | FFmpeg reports `8.0.1` instead of `n8.0.1`, and mpv `v0.41.0` instead of `v0.41.0-dirty`. Vivid reads neither. |
-| FFmpeg components | No `delogo` filter (GPL-only), and no `whip` muxer or `dtls`, `ffrtmpcrypt`, `rtmpe` and `rtmpte` protocols (they need OpenSSL). Vivid uses none of them. |
+| FFmpeg components | No `delogo` filter (GPL-only), and no `whip` muxer or `dtls`, `ffrtmpcrypt`, `rtmpe` and `rtmpte` protocols (they need OpenSSL). Vivid uses none of them. The `alimiter` and `acompressor` filters are added for Volume Boost's limiter and Night Mode; the app asks the linked libavfilter for them through `LucidAudioCapabilities` and names neither with an engine that lacks them. |
 | Slices | arm64 only; the tvOS device slice is `tvos-arm64`, not arm64 plus arm64e. |
 | libdovi linking | Resolved: FFmpeg has been given libdovi again since the Dolby Vision patch landed, and its libdovi references equal today's (8.4, 13.3). |
 | The eleven libraries of 8.3 | Built from upstream source with Xcode 26.6 instead of today's older toolchain; the differences are accepted in 13.5. |
