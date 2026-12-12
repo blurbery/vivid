@@ -3,8 +3,9 @@ import Foundation
 /// Which of a title's files the detail page shows, and so which one
 /// playback starts with when nothing else is chosen.
 enum DetailVersionSelection {
-    /// The chosen file, else the last one played, else the best fit for the
-    /// Settings quality (the earliest wins a tie).
+    /// The chosen file, else the one a part-watched title was last played
+    /// on (`LeafItemUserData.resumeFileId`), else the best fit for the
+    /// Settings quality. The higher bitrate wins a tie, then the earliest.
     static func displayVersion(versions: [FileVersion], selectedFileId: Int?, lastFileId: Int?, preferredQualityId: String? = nil) -> FileVersion? {
         if let selectedFileId, let chosen = versions.first(where: { $0.fileId == selectedFileId }) {
             return chosen
@@ -17,7 +18,8 @@ enum DetailVersionSelection {
         var bestPoints = Int.min
         for version in versions {
             let points = score(version, preferenceTier: preferenceTier)
-            if points > bestPoints {
+            let winsTie = points == bestPoints && (version.bitrate ?? 0) > (best?.bitrate ?? 0)
+            if points > bestPoints || winsTie {
                 best = version
                 bestPoints = points
             }
@@ -25,11 +27,13 @@ enum DetailVersionSelection {
         return best
     }
 
-    /// Settings qualities that cap the resolution. Original, Auto and the 4K
-    /// names don't, and neither does anything unrecognised.
+    /// Settings qualities that cap the resolution, including the capped
+    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). Original, Auto
+    /// and the 4K names don't, and neither does anything unrecognised.
     private static let cappingQualities: Set<String> = [
         "1080p-high", "1080p-medium", "1080p", "1080p-8",
         "720p-high", "720p-medium", "720p", "480p", "328p",
+        PlaybackFallbackMode.fullHD.rawValue, PlaybackFallbackMode.hd.rawValue,
     ]
 
     private static func qualityPreference(_ raw: String?) -> String? {

@@ -52,7 +52,7 @@ struct TVMovieDetailPage: View {
         DetailVersionSelection.displayVersion(
             versions: versions,
             selectedFileId: viewModel.preferredVersionFileId,
-            lastFileId: detail.userData?.lastFileId,
+            lastFileId: detail.userData?.resumeFileId,
             preferredQualityId: PlayerSettings.shared.preferredQuality
         )
     }
