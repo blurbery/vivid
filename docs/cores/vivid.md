@@ -50,7 +50,7 @@ IntroDB uses the series IMDb ID; TheIntroDB prefers TMDb and falls back to IMDb.
 Both use the season and episode number.
 Requests run without media-server credentials or API keys and do not delay playback.
 Public lookups cover episodes; online movies can still use their selected-file markers.
-Offline playback does not load these skip markers.
+Offline playback makes no public lookup: a download uses the intro, credits and recap markers saved in its manifest.
 
 See [marker timing](../playback/architecture.md#introdb-marker-timing) for ordering, caching, duration validation and cancellation.
 Earlier IntroDB playback was verified on Silo-backed Apple TV; that does not establish device coverage of the TheIntroDB-first v4 lookups, recaps or every Emby route.

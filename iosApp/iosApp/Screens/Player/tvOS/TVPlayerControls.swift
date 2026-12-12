@@ -324,7 +324,8 @@ struct TVPlayerControls: View {
     private var transportOverlay: some View {
         ZStack(alignment: .bottom) {
             shade.ignoresSafeArea()
-            sleepTimerChip
+            // The chip counts down every second, so it redraws on its own.
+            PlayerTickIsolated { sleepTimerChip }
                 .padding(.top, sleepTimerTopInset)
                 .padding(.horizontal, Layout.sideInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -373,7 +374,10 @@ struct TVPlayerControls: View {
     private var sleepTimerChip: some View {
         VStack(alignment: .trailing, spacing: 10) {
             if viewModel.sleepTimer.isActive {
-                let remaining = PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds)
+                // End of Episode has no clock to show.
+                let remaining = viewModel.sleepTimer.stopsAtEndOfItem
+                    ? SleepTimerText.label(.endOfEpisode)
+                    : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds)
                 Label(remaining, systemImage: "moon.zzz.fill")
                     .font(.vividSmall.weight(.medium))
                     .foregroundStyle(.white.opacity(0.85))

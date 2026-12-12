@@ -156,6 +156,9 @@ extension PlayerViewModel {
         protocolV3ReplanTask?.cancel()
         protocolV3ReplanTask = nil
         freshLoadGeneration &+= 1
+        // A new load is a new request to play; an earlier hold was for the
+        // load this one replaces.
+        sleepTimerHoldsPendingLoad = false
         transientRecoveryBudget.cancel()
         transientRecoveryBudget = VividTransientRecoveryBudget()
         prematureEndRecoveryGate = VividPrematureEndRecoveryGate()
@@ -261,9 +264,11 @@ extension PlayerViewModel {
                     streamRequest: streamRequest,
                     expectedStreamLoadGeneration: streamGeneration,
                     // Recovery keeps the viewer's play or pause; anything else
-                    // starts playing.
+                    // starts playing, unless the sleep timer ran out while it
+                    // was being prepared.
                     shouldPlayWhenReady: origin == .recovery
-                        ? self.vividPlaybackController.shouldPlayWhenReady : true
+                        ? self.vividPlaybackController.shouldPlayWhenReady
+                        : self.consumeSleepTimerHoldForLoad()
                 )
                 await self.sessionBridge.reportNativePlaybackStarted(prepared)
                 if prepared.protocolV3 != nil {

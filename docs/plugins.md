@@ -364,8 +364,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   Vivid connects with the API key only and doesn't sign in to your OpenSubtitles account, so account allowances don't apply.
 - Searches use the title, plus the season and episode for episodes.
   They don't match your exact file, so choose a release that matches yours.
-  If the timing is still off on Apple TV, use **Subtitle Delay** in the player settings.
-  It moves that subtitle up to 10 seconds either way and remembers the setting. iPhone and iPad don't have a subtitle delay control yet.
+  If the timing is still off, use **Subtitle Delay**: in the player settings on Apple TV, or at the top of the Subtitles popover on iPhone and iPad.
+  It moves that subtitle up to 10 seconds either way and remembers the setting.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.

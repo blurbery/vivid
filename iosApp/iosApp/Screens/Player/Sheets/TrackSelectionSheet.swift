@@ -63,8 +63,14 @@ struct TrackSelectionSheet: View {
         }
     }
 
+    /// Subtitle Delay sits at the top while a viewer-chosen subtitle is on
+    /// (not during a skip-back replay, whose track goes again when it ends).
     @ViewBuilder
     private var subtitleList: some View {
+        if viewModel.backendCapabilities.supportsSubtitleDelay, viewModel.viewerSubtitleId != nil {
+            MobileSubtitleDelayRow(viewModel: viewModel)
+            Divider()
+        }
         if viewModel.openSubtitleContext != nil {
             Button("Find on OpenSubtitles") { showOpenSubtitles = true }.padding(.vertical, 12)
         }

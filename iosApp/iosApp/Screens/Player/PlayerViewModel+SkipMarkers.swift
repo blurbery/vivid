@@ -4,7 +4,8 @@ import OSLog
 /// Recap, intro and credits markers, and their skips.
 ///
 /// The selected file's own markers from the server are published first, so a
-/// prompt is there straight away. While the Intro & Credit Skipper is on, an
+/// prompt is there straight away. A download publishes the markers saved in
+/// its manifest (intro, credits and recap) and stops there, with no public lookup. While the Intro & Credit Skipper is on, an
 /// episode's TheIntroDB markers then take priority, IntroDB fills any kind
 /// TheIntroDB lacks, and the server's markers only fill what neither has.
 /// With it off, only the server's markers are used. Each lookup is fenced to
@@ -27,15 +28,18 @@ extension PlayerViewModel {
     func loadVividMarkers(for detail: WatchDetail) {
         introDBLookupTask?.cancel()
         updateIntroDBSegments(nil)
-        guard offlinePlaybackContext == nil else { return }
         // Only the selected file's markers, never another edition's
-        // item-level ones. They stay up if a public lookup fails.
+        // item-level ones. They stay up if a public lookup fails. A download
+        // carries the markers saved in its manifest.
         let serverMarkers = VividIntroDBClient.Segments(
             imdb_id: "", season: detail.seasonNumber ?? 0, episode: detail.episodeNumber ?? 0,
             intro: .init(range: currentSelectedVersion?.intro),
             outro: .init(range: currentSelectedVersion?.credits),
             recap: .init(range: currentSelectedVersion?.recap))
         updateIntroDBSegments(serverMarkers)
+        // A download plays without the network, so it never asks the public
+        // services, even when the device happens to be online.
+        guard offlinePlaybackContext == nil else { return }
         guard VividSkipSource.isEnabled, detail.type == "episode" else { return }
         guard let seriesID = detail.seriesId,
               let season = detail.seasonNumber, let episode = detail.episodeNumber else {

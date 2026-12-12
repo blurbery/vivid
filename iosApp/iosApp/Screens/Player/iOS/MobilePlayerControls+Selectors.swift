@@ -1,8 +1,9 @@
 #if os(iOS)
 import SwiftUI
 
-/// The Quality, Audio, Subtitles, Song and Chapters buttons and their
+/// The Quality, Audio, Subtitles, Song, Chapters and More buttons and their
 /// popovers. Each popover scrolls, and an open one holds the controls up.
+/// More (`MobilePlayerControls+More.swift`) holds Speed, Sleep Timer and Stats.
 extension MobilePlayerControls {
     /// Round glass buttons above the video, or equal rounded squares across
     /// the half-folded deck.
@@ -69,6 +70,17 @@ extension MobilePlayerControls {
             .popover(isPresented: popoverBinding(.chapters), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
                 chaptersPopover
                     .frame(width: 300, height: popoverHeight)
+                    .presentationCompactAdaptation(.popover)
+            }
+            Button { activePopover = .more } label: {
+                selectorIcon("ellipsis", asTile: asTiles)
+            }
+            .mobilePlayerSelectorStyle(asTile: asTiles)
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("player.more")
+            .popover(isPresented: popoverBinding(.more), attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                MobilePlayerMorePopover(viewModel: viewModel) { activePopover = nil }
+                    .frame(width: 320, height: popoverHeight)
                     .presentationCompactAdaptation(.popover)
             }
         }

@@ -1,0 +1,238 @@
+#if os(iOS)
+import SwiftUI
+
+/// The More popover on iPhone and iPad: Speed, Sleep Timer and Stats, the
+/// player settings Apple TV keeps in its Video and Stats panes.
+///
+/// It opens on a short list of rows showing each setting's value. A row
+/// opens its choices in place, with a back button, and choosing one closes
+/// the popover as the Quality and Chapters lists do. Stats stays open, since
+/// it's there to be read while the video plays.
+struct MobilePlayerMorePopover: View {
+    let viewModel: PlayerViewModel
+    let onDismiss: () -> Void
+
+    @State private var page: Page = .root
+
+    enum Page { case root, speed, sleepTimer, stats }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    switch page {
+                    case .root: rootRows
+                    case .speed: speedRows
+                    case .sleepTimer: sleepTimerRows
+                    case .stats: MobilePlayerStatsPage(viewModel: viewModel)
+                    }
+                }
+            }
+            .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
+        }
+    }
+
+    // MARK: - Header
+
+    @ViewBuilder
+    private var header: some View {
+        if page == .root {
+            Text("More")
+                .font(.headline)
+                .padding()
+        } else {
+            Button {
+                page = .root
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.backward")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    pageTitle
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .padding()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Goes back to More")
+            .accessibilityIdentifier("player.more.back")
+        }
+    }
+
+    @ViewBuilder
+    private var pageTitle: some View {
+        switch page {
+        case .root: Text("More")
+        case .speed: Text("Playback Speed")
+        case .sleepTimer: Text("Sleep Timer")
+        case .stats: Text("Stats")
+        }
+    }
+
+    // MARK: - Root
+
+    @ViewBuilder
+    private var rootRows: some View {
+        settingRow("Speed", value: PlaybackSpeedOptions.label(viewModel.settings.playbackSpeed),
+                   identifier: "player.more.speed") { page = .speed }
+        // The row shows the choice, not the time left: the chip in the time
+        // row counts down.
+        settingRow("Sleep Timer", value: SleepTimerText.label(viewModel.sleepTimer.choice),
+                   identifier: "player.more.sleepTimer") { page = .sleepTimer }
+        settingRow("Stats", value: nil, identifier: "player.more.stats") { page = .stats }
+    }
+
+    private func settingRow(
+        _ title: LocalizedStringKey,
+        value: String?,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                if let value {
+                    Text(value)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    // MARK: - Choices
+
+    private var speedRows: some View {
+        let current = viewModel.settings.playbackSpeed
+        return ForEach(PlaybackSpeedOptions.speeds(including: current), id: \.self) { speed in
+            choiceRow(
+                PlaybackSpeedOptions.label(speed),
+                isSelected: PlaybackSpeedOptions.isSame(speed, current),
+                identifier: "player.more.speed." + PlaybackSpeedOptions.id(speed)
+            ) {
+                viewModel.setPlaybackSpeed(speed)
+                onDismiss()
+            }
+        }
+    }
+
+    private var sleepTimerRows: some View {
+        ForEach(viewModel.sleepTimerChoices, id: \.self) { choice in
+            choiceRow(
+                SleepTimerText.label(choice),
+                isSelected: choice == viewModel.sleepTimer.choice,
+                identifier: "player.more.sleepTimer." + SleepTimerText.id(choice)
+            ) {
+                viewModel.setSleepTimer(choice)
+                onDismiss()
+            }
+        }
+    }
+
+    /// A row the size of the Quality rows, with a tick on the current choice.
+    private func choiceRow(
+        _ title: String,
+        isSelected: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The live playback stats, in one column. Its own view, so the stats'
+/// refreshes redraw this page and not the rest of the popover.
+private struct MobilePlayerStatsPage: View {
+    let viewModel: PlayerViewModel
+
+    var body: some View {
+        let stats = viewModel.playbackStats
+        if !stats.hasRows {
+            Text("Stats appear once playback starts.")
+                .foregroundStyle(.secondary)
+                .padding()
+        } else {
+            PlaybackStatsPanel(stats: stats)
+                .padding()
+                .accessibilityIdentifier("player.more.stats.panel")
+        }
+    }
+}
+
+/// The Subtitle Delay row at the top of the Subtitles popover: a stepper in
+/// 100 ms steps, up to 10 seconds either way. While an OpenSubtitles file is
+/// the main subtitle it moves that file's own remembered offset, exactly as
+/// the Apple TV control does.
+struct MobileSubtitleDelayRow: View {
+    let viewModel: PlayerViewModel
+
+    var body: some View {
+        let delay = viewModel.subtitleDelayMs
+        let range = SubtitleDelayText.range
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Subtitle Delay")
+                    .foregroundStyle(.primary)
+                Text(SubtitleDelayText.label(delay))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            // The stepper carries the same name and value for VoiceOver.
+            .accessibilityHidden(true)
+            Spacer(minLength: 8)
+            Stepper(
+                "Subtitle Delay",
+                onIncrement: delay < range.upperBound ? { step(later: true) } : nil,
+                onDecrement: delay > range.lowerBound ? { step(later: false) } : nil
+            )
+            .labelsHidden()
+            .accessibilityValue(SubtitleDelayText.label(delay))
+            .accessibilityIdentifier("player.subtitles.delay")
+        }
+        .frame(minHeight: 44)
+        .padding(.vertical, 8)
+    }
+
+    /// Reads the delay as it is now, not as it was when the row was drawn:
+    /// holding the stepper repeats faster than the row redraws.
+    private func step(later: Bool) {
+        viewModel.setSubtitleSyncMilliseconds(SubtitleDelayText.stepped(viewModel.subtitleDelayMs, later: later))
+    }
+}
+#endif
