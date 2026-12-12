@@ -268,6 +268,23 @@ final class SleepTimerTests: XCTestCase {
         model.cancelNextUpAutoPlay()
     }
 
+    func testPlayNowWithEndOfEpisodeOnPlaysTheNextEpisodeAndClearsTheTimer() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.creditsRange = TimeRange(start: 3_390, end: 3_598)
+        model.setSleepTimer(.endOfEpisode)
+        model.updateNextUpPresentation(for: 3_400)
+        XCTAssertTrue(model.showNextUpScreen)
+        let loads = model.freshLoadGeneration
+
+        model.playNextEpisodeNow()
+
+        // Play Now still works, and the timer doesn't follow to the next
+        // episode. A timed choice would carry on.
+        XCTAssertEqual(model.freshLoadGeneration, loads + 1)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.nextContentId)
+        XCTAssertEqual(model.sleepTimer.choice, .off)
+    }
+
     func testTheCountdownFollowsTheClockNotTheNumberOfWakes() {
         let second = Duration.seconds(1)
         XCTAssertEqual(SleepTimer.remainingSeconds(total: 1_800, elapsed: .zero, tick: second), 1_800)

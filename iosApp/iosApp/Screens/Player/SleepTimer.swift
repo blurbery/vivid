@@ -94,7 +94,7 @@ final class SleepTimer {
         return min(total, max(0, total - counted))
     }
 
-    /// The item finished. Returns true, and turns the timer off, when it was
+    /// The item finished, or the viewer moved on to the next one. Returns true, and turns the timer off, when it was
     /// waiting for exactly that; a timed countdown carries on.
     @discardableResult
     func itemEnded() -> Bool {

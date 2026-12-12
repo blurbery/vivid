@@ -125,7 +125,7 @@ On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it gr
 The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode streams.
 A timed choice pauses playback when it runs out and stops a Next Up countdown that was about to start the next episode; it keeps counting across episodes and while paused.
 End of Episode lets the episode play to its end, credits included, and then stops there: Next Up shows with no countdown, and Play Now still starts the next episode.
-It then turns itself off.
+It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
 While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes and is never saved.

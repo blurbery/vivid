@@ -1990,15 +1990,17 @@ It happens only because all four of these hold, so keep all four:
 3. The restart snapshot releases the hold unconditionally, even when every read failed.
 4. `dispose` does not forget the remembered window, and the platform write falls back to it when the container has gone.
 
-### 14.2 An adopted external scene is never released
+### 14.2 An adopted external scene was never released (superseded)
 
-Nothing handles an external scene disconnecting (section 13).
-If the coordinator ever adopts a scene, it keeps the scene, its window and its root view controller for the rest of the process, the external root view stays non-nil, and later attaches skip discovery.
-After the display is unplugged, a visible core keeps moving its container into a window on a dead scene and covers the main window with the black cover view, so the viewer sees black on the device and nothing elsewhere.
-The external window also stays up (black) after the player closes while the scene is adopted.
-Do not restore disconnect handling as part of this rewrite.
+This quirk no longer applies: section 17.12 releases the scene when it disconnects, as new Vivid behaviour.
+It is kept as the record of what the rewrite reproduced.
 
-Fixed later as new Vivid behaviour: section 17.12 releases the scene when it disconnects.
+Nothing handled an external scene disconnecting (section 13).
+Once the coordinator adopted a scene, it kept the scene, its window and its root view controller for the rest of the process, the external root view stayed non-nil, and later attaches skipped discovery.
+After the display was unplugged, a visible core kept moving its container into a window on a dead scene and covered the main window with the black cover view, so the viewer saw black on the device and nothing elsewhere.
+The rewrite itself did not restore disconnect handling.
+
+One part still holds: the external window stays up (black) after the player closes while its scene is connected, because detach never touches it.
 
 ### 14.3 `vid=auto` on every return
 
@@ -2028,7 +2030,7 @@ The Dolby Vision fallback (when no hint can be built) uses the unfiltered base r
 - `display-criteria-prepared` is delivered while the source-transition exclusion is held.
   A delegate that synchronously re-entered display code would deadlock; the adapter's delegate hops through a `Task`, so it is safe today.
 - On iOS the container is hidden when `initialize` returns and revealed by `setVisible(true)`; on tvOS it is never hidden.
-- External screens are discovered only when a core attaches (once per load); a display connected mid-playback is used from the next load.
+- External screens are discovered when a core attaches (once per load) or when one connects while a core is attached (section 17.12); one connected with no core attached keeps mirroring until the next attach.
 - If two cores are alive and visible at once, both can place their containers in the shared external root view.
 - If the window passed to `initialize` has no scene, the iOS lifecycle observers receive every scene's notifications.
 - While backgrounded, changes to non-critical properties (for example `track-list`) are dropped, not replayed on return.

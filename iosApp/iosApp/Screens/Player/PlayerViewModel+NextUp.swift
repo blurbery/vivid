@@ -540,6 +540,9 @@ extension PlayerViewModel {
         case .load(let id):
             contentId = id
         }
+        // End of Episode was about the episode being left. Autoplay can't
+        // get here while it's on, so this is the viewer pressing Play Now.
+        sleepTimer.itemEnded()
         var request = LoadRequest(
             contentId: contentId,
             preferredFileId: nil,
