@@ -398,7 +398,7 @@ private struct MobileUtilityCloseButton: View {
                 .vividGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .plainOrDuoPressButtonStyle()
         .accessibilityLabel(accessibilityLabel)
     }
 }

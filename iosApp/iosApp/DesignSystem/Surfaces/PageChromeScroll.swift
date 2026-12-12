@@ -75,70 +75,8 @@ private enum PageChromeFade {
     }
 }
 
-/// Hides the floating tab bar while the user reads down a page and brings
-/// it back as soon as they scroll up or return to the top.
-@Observable @MainActor
-final class MobileTabBarScrollState {
-    private(set) var isHidden = false
-
-    @ObservationIgnored private var lastOffset: CGFloat?
-    @ObservationIgnored private var travel: CGFloat = 0
-
-    private static let topZone: CGFloat = 2
-    private static let jump: CGFloat = 160
-    private static let hideAfter: CGFloat = 18
-    private static let showAfter: CGFloat = 12
-
-    init() {}
-
-    func reset() {
-        setHidden(false)
-        lastOffset = nil
-        travel = 0
-    }
-
-    func report(_ offset: CGFloat) {
-        guard let previous = lastOffset else {
-            lastOffset = offset
-            return
-        }
-        lastOffset = offset
-
-        if offset <= Self.topZone {
-            travel = 0
-            setHidden(false)
-            return
-        }
-
-        let change = offset - previous
-        // A programmatic scroll or restored position, not a gesture.
-        if abs(change) >= Self.jump {
-            travel = 0
-            return
-        }
-
-        if (change > 0 && travel < 0) || (change < 0 && travel > 0) {
-            travel = 0
-        }
-        travel += change
-
-        if travel > Self.hideAfter {
-            travel = 0
-            setHidden(true)
-        } else if travel < -Self.showAfter {
-            travel = 0
-            setHidden(false)
-        }
-    }
-
-    private func setHidden(_ hidden: Bool) {
-        if isHidden != hidden { isHidden = hidden }
-    }
-}
-
 extension View {
-    /// Feeds this vertical scroll view's distance from the top to `state`,
-    /// and to the tab bar when one is listening.
+    /// Feeds this vertical scroll view's distance from the top to `state`.
     func reportsPageChromeScroll(to state: PageChromeScrollState) -> some View {
         #if os(iOS)
         modifier(PageScrollReporter(pageState: state))
@@ -148,7 +86,7 @@ extension View {
     }
 
     /// The same for shared content that doesn't know who is listening: the
-    /// page chrome and tab bar states in the environment, if any.
+    /// page chrome state in the environment, if any.
     func reportsPageChromeScroll() -> some View {
         #if os(iOS)
         modifier(InheritedPageScrollReporter())
@@ -161,12 +99,10 @@ extension View {
 #if os(iOS)
 private struct PageScrollReporter: ViewModifier {
     let pageState: PageChromeScrollState?
-    @Environment(MobileTabBarScrollState.self) private var tabBarState: MobileTabBarScrollState?
 
     func body(content: Content) -> some View {
         content.onScrollGeometryChange(for: CGFloat.self, of: Self.distance) { _, distance in
             pageState?.report(distance)
-            tabBarState?.report(distance)
         }
     }
 
@@ -180,10 +116,9 @@ private struct PageScrollReporter: ViewModifier {
 
 private struct InheritedPageScrollReporter: ViewModifier {
     @Environment(PageChromeScrollState.self) private var pageState: PageChromeScrollState?
-    @Environment(MobileTabBarScrollState.self) private var tabBarState: MobileTabBarScrollState?
 
     func body(content: Content) -> some View {
-        if pageState == nil && tabBarState == nil {
+        if pageState == nil {
             content
         } else {
             content.modifier(PageScrollReporter(pageState: pageState))

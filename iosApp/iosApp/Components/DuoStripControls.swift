@@ -49,11 +49,11 @@ struct DuoPressButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// The plain button style, or on the iPhone Duo `DuoPressButtonStyle`,
-    /// for buttons drawn on glass.
+    /// `DuoPressButtonStyle` wherever the platter glass is used, or the
+    /// plain button style, for buttons drawn on glass.
     @ViewBuilder
     func plainOrDuoPressButtonStyle() -> some View {
-        if PhoneDuo.isDuo {
+        if PhoneDuo.usesPlatterGlass {
             buttonStyle(DuoPressButtonStyle())
         } else {
             buttonStyle(.plain)

@@ -15,15 +15,15 @@ extension ButtonStyle where Self == LabelOnlyButtonStyle {
 }
 
 extension View {
-    /// A text button: system glass on iOS 26 and later (the platter glass on
-    /// the iPhone Duo), Vivid's own capsule on Apple TV and earlier iOS.
+    /// A text button: the platter glass on iOS 26 and later, Vivid's own
+    /// capsule on Apple TV and earlier iOS.
     @ViewBuilder
     func vividTextButton() -> some View {
         #if os(tvOS)
         buttonStyle(CapsuleTextButtonStyle())
         #else
         if #available(iOS 26, *) {
-            if PhoneDuo.isDuo {
+            if PhoneDuo.usesPlatterGlass {
                 buttonStyle(DuoPlatterGlassButtonStyle())
             } else {
                 buttonStyle(.glass)
@@ -34,16 +34,15 @@ extension View {
         #endif
     }
 
-    /// The system glass button style, or bordered before iOS 26. The caller
-    /// keeps control of the border shape and tint. On the iPhone Duo it's
-    /// the platter glass in a capsule.
+    /// The platter glass in a capsule on iPhone and iPad, the system glass
+    /// button style on Apple TV, or bordered before iOS 26.
     @ViewBuilder
     func vividGlassButtonStyle() -> some View {
         #if os(tvOS)
         buttonStyle(.glass)
         #else
         if #available(iOS 26, *) {
-            if PhoneDuo.isDuo {
+            if PhoneDuo.usesPlatterGlass {
                 buttonStyle(DuoPlatterGlassButtonStyle())
             } else {
                 buttonStyle(.glass)

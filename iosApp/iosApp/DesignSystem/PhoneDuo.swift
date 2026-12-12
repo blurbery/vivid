@@ -2,7 +2,10 @@ import SwiftUI
 
 /// iPhone Duo support. Every Duo-specific layout and orientation change keys
 /// off `isDuo`, so other iPhones, iPads and Apple TV keep their existing
-/// behaviour. A later foldable that isn't listed here falls back to the
+/// behaviour. Three things first made for the Duo are shared: its detail
+/// design with iPad (`usesDuoDetailDesign`), and its glass
+/// (`usesPlatterGlass`) and minimised tab bar with every iPhone and iPad.
+/// A later foldable that isn't listed here falls back to the
 /// iPhone layout.
 enum PhoneDuo {
     static let modelIdentifiers: Set<String> = ["iPhone19,4"]
@@ -12,6 +15,18 @@ enum PhoneDuo {
     #else
     static let isDuo = false
     #endif
+
+    /// The glass first made for the Duo, shaded towards the platter behind
+    /// its status icons with no colour tint and no rim, is the glass of every
+    /// iPhone and iPad on iOS 26 and later. Earlier iOS has no Liquid Glass
+    /// and keeps its material and rims; Apple TV keeps its own glass.
+    static var usesPlatterGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26, *) { true } else { false }
+        #else
+        false
+        #endif
+    }
 
     /// The unfolded inner screen is 669 × 951 points. The cover screen, like
     /// every other iPhone, is under 500 points on its short side. Read this
@@ -59,8 +74,7 @@ enum PhoneDuo {
 
     /// iPad detail pages share the inner screen's detail switches, though
     /// their hero copies Apple TV. Detail code checks this rather than
-    /// `isDuo`, so the Duo's tab bar, status strip and other pages stay
-    /// Duo-only.
+    /// `isDuo`, so the Duo's status strip and other pages stay Duo-only.
     @MainActor
     static var usesDuoDetailDesign: Bool {
         #if os(iOS)

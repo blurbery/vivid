@@ -34,7 +34,7 @@ This guide walks through setting each one up and what you get once it's connecte
 
 To find the plugins:
 
-- **iPhone and iPad:** tap your profile picture in the tab bar to open Settings, then choose **Plugins**.
+- **iPhone and iPad:** open the tab bar by tapping the current page's symbol, tap your profile picture to open Settings, then choose **Plugins**.
 - **Apple TV:** select your profile picture in the top bar to open Settings, then choose **Plugins**.
 
 TMDb and OpenSubtitles come first, then MDBList and Simkl under **Watchlists**.
