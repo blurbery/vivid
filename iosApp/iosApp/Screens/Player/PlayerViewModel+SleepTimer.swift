@@ -32,8 +32,6 @@ extension PlayerViewModel {
         scheduleHideControls()
     }
 
-    /// A timed sleep timer ran out: pause, and stop a Next Up countdown that
-    /// would otherwise start the next episode over the paused player.
     /// Whether the fresh load about to start should play. Reads the sleep
     /// timer's hold once, so the paused load plays as soon as the viewer asks.
     /// A Play pressed after the timer ran out, while the load was still
@@ -44,6 +42,8 @@ extension PlayerViewModel {
         return !sleepTimerHoldsPendingLoad || vividPlaybackController.shouldPlayWhenReady
     }
 
+    /// A timed sleep timer ran out: pause, and stop a Next Up countdown that
+    /// would otherwise start the next episode over the paused player.
     func sleepTimerFired() {
         guard !isDisposed else { return }
         cancelNextUpAutoPlay()
