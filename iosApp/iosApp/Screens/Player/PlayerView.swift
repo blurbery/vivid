@@ -1204,7 +1204,7 @@ struct PlayerNextUpScreen: View {
                         .vividPrimaryGlass(in: Capsule())
                         .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .plainOrDuoPressButtonStyle()
                     .disabled(player.isNextUpTransitioning)
                     .accessibilityIdentifier("next-up-play-now")
                 }

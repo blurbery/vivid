@@ -89,6 +89,13 @@ final class AppRouter {
     }
     /// Stays true until the sheet has finished going away.
     private(set) var isItemDetailPresentationActive = false
+    /// Counts sheets a tab's own page has opened over itself, which the
+    /// router doesn't otherwise see. The shell minimises its tab bar on each.
+    private(set) var tabSheetPresentations = 0
+
+    func tabSheetDidPresent() {
+        tabSheetPresentations &+= 1
+    }
     var itemDetailPath = NavigationPath()
     #endif
 

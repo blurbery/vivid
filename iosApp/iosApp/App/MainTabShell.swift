@@ -9,7 +9,6 @@ struct MainTabView: View {
 
     @AppStorage private var showsDownloadsTab: Bool
     @AppStorage private var showsCalendarTab: Bool
-    @State private var tabBarScroll = MobileTabBarScrollState()
     @State private var showsSearchPage = false
     /// A search to run as the Search page opens, such as one asked for by a
     /// switch to another saved profile.
@@ -17,11 +16,13 @@ struct MainTabView: View {
     @State private var showsSettingsPage = false
     @State private var duoSideStrip: PhoneDuo.SideStrip?
     @State private var duoControlCorner: PhoneDuo.ControlCorner?
-    @State private var usesPadSideBar = false
-    /// The Duo's tab bar, in the side strip or the portrait corner, shows
-    /// only Search and the current tab's symbol until that symbol is tapped,
-    /// and minimises again once a tab, Search or Settings is picked.
-    @State private var duoTabBarExpanded = false
+    /// The tab bar, in the bottom corner or the Duo's side strip, shows only
+    /// Search and the current tab's symbol until that symbol is tapped, and
+    /// minimises again once a tab, Search or Settings is picked.
+    @State private var tabBarExpanded = false
+    /// This window's bottom safe area, for the home indicator, read while
+    /// neither Search nor Settings is open, so it never includes a keyboard.
+    @State private var windowBottomInset: CGFloat = 0
     @State private var selectedID: MainTabDestinationID = .app(.home)
     @State private var librarySnapshot: MainTabLibrarySnapshot
     @State private var libraryRefreshes = 0
@@ -83,10 +84,10 @@ struct MainTabView: View {
                 applyRequestedSearch()
             }
             .onChange(of: showsDownloadsTab) {
-                keepSelectionVisible(resettingTabBar: true)
+                keepSelectionVisible()
             }
             .onChange(of: showsCalendarTab) {
-                keepSelectionVisible(resettingTabBar: true)
+                keepSelectionVisible()
             }
             .onChange(of: UICustomizationPreferences.shared.primaryMenu) {
                 keepSelectionVisible()
@@ -109,8 +110,8 @@ struct MainTabView: View {
                     .allowsHitTesting(!isPageShown)
                     .accessibilityHidden(isPageShown)
 
-                if usesDuoCornerTabBar, router.path.isEmpty {
-                    duoCornerTabBar
+                if usesCornerTabBar, router.path.isEmpty {
+                    cornerTabBar
                         .allowsHitTesting(!isPageShown)
                         .accessibilityHidden(isPageShown)
                 }
@@ -143,6 +144,9 @@ struct MainTabView: View {
             .onChange(of: LayoutFrame(geometry), initial: true) {
                 updateLayout(geometry)
             }
+            .onChange(of: isPageShown) {
+                updateLayout(geometry)
+            }
             .onChange(of: PhoneDuo.isInnerScreen(geometry)) { _, isInnerScreen in
                 guard PhoneDuo.isDuo else { return }
                 // Folding moves the app between screens.
@@ -160,22 +164,13 @@ struct MainTabView: View {
                 .id(selectedID)
                 .toolbar(.hidden, for: .tabBar)
                 .safeAreaInset(edge: .bottom, spacing: duoSideStrip == nil ? 2 : 0) {
-                    if router.path.isEmpty, duoSideStrip == nil, !usesDuoCornerTabBar, !usesPadSideBar {
-                        bottomTabBar
-                    } else if router.path.isEmpty, usesDuoCornerTabBar {
+                    if router.path.isEmpty, usesCornerTabBar {
                         // The corner bar floats over the page. This keeps as
                         // much room under the content as the bar takes, so
                         // the last row scrolls clear of it.
                         Color.clear
-                            .frame(height: max(0, Self.duoCornerBarClearance - PhoneDuo.windowBottomInset))
+                            .frame(height: max(0, Self.cornerBarClearance - windowBottomInset))
                             .allowsHitTesting(false)
-                    }
-                }
-                .safeAreaInset(edge: .trailing, spacing: 2) {
-                    if router.path.isEmpty, usesPadSideBar {
-                        glassTabBar(isVertical: true)
-                            .frame(maxHeight: .infinity)
-                            .padding(.trailing, 16)
                     }
                 }
                 .navigationDestination(for: Route.self) { route in
@@ -184,21 +179,13 @@ struct MainTabView: View {
                 }
         }
         .environment(\.zoomNamespace, zoomNamespace)
-        .environment(tabBarScroll)
-        .onChange(of: selectedID) { tabBarScroll.reset() }
-        .onChange(of: router.path.count) { tabBarScroll.reset() }
-    }
-
-    private var bottomTabBar: some View {
-        let isHidden = tabBarScroll.isHidden
-        return glassTabBar(isVertical: false)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 0)
-            .offset(y: isHidden ? 90 : 0)
-            .opacity(isHidden ? 0 : 1)
-            .allowsHitTesting(!isHidden)
-            .accessibilityHidden(isHidden)
-            .animation(.easeInOut(duration: 0.22), value: isHidden)
+        // An open bar never waits behind a pushed page, a title's detail
+        // page, the player, a tab's own sheet or another tab.
+        .onChange(of: selectedID) { setTabBarExpanded(false) }
+        .onChange(of: router.path.count) { setTabBarExpanded(false) }
+        .onChange(of: router.isItemDetailPresentationActive) { setTabBarExpanded(false) }
+        .onChange(of: router.presentedPlayer != nil) { setTabBarExpanded(false) }
+        .onChange(of: router.tabSheetPresentations) { setTabBarExpanded(false) }
     }
 
     /// On the Duo the bar stands in the status bar strip, on the status
@@ -208,7 +195,7 @@ struct MainTabView: View {
         let growth = DuoStatusArea.shared.growth
         let alignment: Alignment = strip.edge == .trailing ? .bottomTrailing : .bottomLeading
         let columnWidth: CGFloat = 2 * 36
-        return glassTabBar(isVertical: true, isCompact: true, isCollapsed: !duoTabBarExpanded)
+        return glassTabBar(isVertical: true)
             .frame(width: columnWidth)
             .padding(.top, 150 + growth)
             .padding(.bottom, PhoneDuo.statusPlatterInset)
@@ -217,33 +204,36 @@ struct MainTabView: View {
             .offset(x: strip.edge == .trailing ? columnWidth : -columnWidth)
     }
 
-    /// The inner screen in portrait has no side strip: the status platter
-    /// lies across its top trailing corner. The tab bar lies across the
-    /// bottom trailing corner, as far from the screen's edges as the
-    /// platter is from its own.
-    private var usesDuoCornerTabBar: Bool {
-        PhoneDuo.isDuo && duoSideStrip == nil && duoControlCorner != nil
+    /// Without a side strip the tab bar lies across the bottom trailing
+    /// corner: on iPhone and iPad, and on the Duo's inner screen in portrait,
+    /// where the status platter lies across the top trailing corner and the
+    /// bar is as far from the screen's edges as the platter is from its own.
+    private var usesCornerTabBar: Bool {
+        // The Duo's strip and corner are both unset until its first layout.
+        PhoneDuo.isDuo ? duoSideStrip == nil && duoControlCorner != nil : true
     }
 
     /// From the bottom of the screen to 8 points above the corner bar.
-    private static let duoCornerBarClearance =
+    private static let cornerBarClearance =
         PhoneDuo.ControlCorner.centreFromEdge + PhoneDuo.stripControlWidth / 2 + 8
 
-    private var duoCornerTabBar: some View {
+    private var cornerTabBar: some View {
         let barHeight = PhoneDuo.stripControlWidth
-        return glassTabBar(isVertical: false, isCompact: true, isCollapsed: !duoTabBarExpanded)
-            .padding(.trailing, PhoneDuo.statusPlatterInset)
+        return glassTabBar(isVertical: false)
+            // The same margin at both ends, for a window too narrow for
+            // the open bar.
+            .padding(.horizontal, PhoneDuo.statusPlatterInset)
             .padding(.bottom, PhoneDuo.ControlCorner.centreFromEdge - barHeight / 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .ignoresSafeArea()
     }
 
-    private func setDuoTabBarExpanded(_ expanded: Bool) {
-        guard duoTabBarExpanded != expanded else { return }
-        withAnimation(.easeInOut(duration: 0.25)) { duoTabBarExpanded = expanded }
+    private func setTabBarExpanded(_ expanded: Bool) {
+        guard tabBarExpanded != expanded else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { tabBarExpanded = expanded }
     }
 
-    private func glassTabBar(isVertical: Bool, isCompact: Bool = false, isCollapsed: Bool = false) -> some View {
+    private func glassTabBar(isVertical: Bool) -> some View {
         let destinations = visibleDestinations
         return MobileGlassNavigationBar(
             items: destinations.map {
@@ -255,14 +245,14 @@ struct MainTabView: View {
                 if let destination = destinations.first(where: { Self.itemID($0.id) == itemID }) {
                     selectedID = destination.id
                 }
-                setDuoTabBarExpanded(false)
+                setTabBarExpanded(false)
             },
             onSearch: presentSearch,
             onProfile: presentSettings,
             isVertical: isVertical,
-            isCompact: isCompact,
-            isCollapsed: isCollapsed,
-            onExpand: { setDuoTabBarExpanded(true) }
+            isCompact: true,
+            isCollapsed: !tabBarExpanded,
+            onExpand: { setTabBarExpanded(true) }
         )
     }
 
@@ -331,7 +321,7 @@ struct MainTabView: View {
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(!orientation.rotatesBrowsing)
         showsSettingsPage = false
-        setDuoTabBarExpanded(false)
+        setTabBarExpanded(false)
         withAnimation(.easeInOut(duration: 0.34)) { showsSearchPage = true }
     }
 
@@ -339,7 +329,7 @@ struct MainTabView: View {
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(!orientation.rotatesBrowsing)
         showsSearchPage = false
-        setDuoTabBarExpanded(false)
+        setTabBarExpanded(false)
         withAnimation(.easeInOut(duration: 0.34)) { showsSettingsPage = true }
     }
 
@@ -378,10 +368,11 @@ struct MainTabView: View {
     }
 
     private func updateLayout(_ geometry: GeometryProxy) {
-        let insets = geometry.safeAreaInsets
-        let windowWidth = geometry.size.width + insets.leading + insets.trailing
-        let windowHeight = geometry.size.height + insets.top + insets.bottom
-        usesPadSideBar = UIDevice.current.userInterfaceIdiom == .pad && windowWidth > windowHeight
+        // While Search or Settings is open the shell makes room for the
+        // keyboard, which would count as bottom safe area here.
+        if !isPageShown, windowBottomInset != geometry.safeAreaInsets.bottom {
+            windowBottomInset = geometry.safeAreaInsets.bottom
+        }
         guard PhoneDuo.isDuo else { return }
         duoSideStrip = PhoneDuo.sideStrip(geometry)
         duoControlCorner = PhoneDuo.controlCorner(geometry)
@@ -434,9 +425,8 @@ struct MainTabView: View {
         if !showsSearchPage { presentSearch() }
     }
 
-    private func keepSelectionVisible(resettingTabBar: Bool = false) {
+    private func keepSelectionVisible() {
         selectedID = resolvedVisibleMainTabDestination(selectedID, visibleDestinations: visibleDestinations)
-        if resettingTabBar { tabBarScroll.reset() }
     }
 
     /// Offline at launch with something to watch: start on Downloads.

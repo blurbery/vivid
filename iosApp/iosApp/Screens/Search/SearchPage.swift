@@ -310,9 +310,9 @@ struct SearchView: View {
         .contentShape(Capsule())
         .vividGlass(in: Capsule())
         .overlay(
-            // The Duo's platter glass has no rim.
+            // The platter glass has no rim.
             Capsule()
-                .strokeBorder(Color.white.opacity(PhoneDuo.isDuo ? 0 : 0.12), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(PhoneDuo.usesPlatterGlass ? 0 : 0.12), lineWidth: 1)
                 .allowsHitTesting(false)
         )
         .frame(maxWidth: isPad ? 520 : .infinity)

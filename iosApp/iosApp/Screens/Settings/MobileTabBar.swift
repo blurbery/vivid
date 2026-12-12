@@ -2,8 +2,9 @@
 import SwiftUI
 
 /// The iPhone and iPad tab bar: the tabs on a glass capsule between the
-/// Search and Profile buttons. Laid out across the bottom, or down the side
-/// on the iPad landscape side bar and the Duo's side strip.
+/// Search and Profile buttons. The app shows the compact bar, across the
+/// bottom trailing corner or down the Duo's side strip; Settings previews
+/// the full-width one.
 struct MobileGlassNavigationBar: View {
     struct Item: Identifiable {
         let id: String
@@ -18,12 +19,12 @@ struct MobileGlassNavigationBar: View {
     let onSearch: () -> Void
     let onProfile: () -> Void
     let isVertical: Bool
-    /// The Duo's side strip: a vertical bar only as tall as what it shows, with
-    /// a round highlight on the selected one. Other vertical bars stretch
-    /// their tabs to fill the height they're given.
+    /// The app's own bar: only as long as what it shows, with a round
+    /// highlight on the selected tab. The full-width bar stretches its tabs
+    /// to fill the width it's given.
     let isCompact: Bool
-    /// The Duo's side strip minimised: only Search and the selected tab's
-    /// symbol show, and tapping the symbol opens the bar.
+    /// The compact bar minimised: only Search and the selected tab's symbol
+    /// show, and tapping the symbol opens the bar.
     let isCollapsed: Bool
     let onExpand: () -> Void
 
@@ -52,7 +53,8 @@ struct MobileGlassNavigationBar: View {
 
     /// How long the compact bar is when open with this many tabs: its end
     /// padding, Search, the tabs and the profile, with their dividers and
-    /// 4-point gaps. The Duo's page tabs are capped to the same length.
+    /// 4-point gaps. Beside the Duo's side strip, page tabs are capped to
+    /// the same length.
     static func compactLength(tabCount: Int) -> CGFloat {
         let tabs = CGFloat(max(tabCount, 1))
         let contents = 2 * 44 + 2 * 1 + tabs * compactRowHeight
@@ -70,17 +72,9 @@ struct MobileGlassNavigationBar: View {
                 .buttonStyle(.plain)
                 .padding(isVertical ? .vertical : .horizontal, 7)
                 .frame(width: isVertical ? 50 : nil, height: isVertical ? nil : 50)
-                .modifier(VerticalBarSurface(isCompact: true))
-        } else if isVertical {
-            ViewThatFits(in: .vertical) {
-                verticalArrangement(spacing: 4)
-                verticalArrangement(spacing: 2)
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 7)
-            .frame(width: 50)
-            .modifier(VerticalBarSurface(isCompact: isCompact))
-            .frame(maxHeight: isCompact ? nil : 420)
+                .vividGlass(in: Capsule())
+                // The platter glass has no rim.
+                .overlay(Capsule().strokeBorder(.white.opacity(PhoneDuo.usesPlatterGlass ? 0 : 0.22), lineWidth: 1).allowsHitTesting(false))
         } else {
             ViewThatFits(in: .horizontal) {
                 horizontalArrangement(spacing: 4)
@@ -101,7 +95,7 @@ struct MobileGlassNavigationBar: View {
             divider(width: 1, height: 24)
             HStack(spacing: spacing) {
                 ForEach(items) { item in
-                    itemButton(item, vertical: false)
+                    itemButton(item)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -112,30 +106,13 @@ struct MobileGlassNavigationBar: View {
         }
     }
 
-    private func verticalArrangement(spacing: CGFloat) -> some View {
-        VStack(spacing: spacing) {
-            leadingUtility
-            divider(width: 24, height: 1)
-            VStack(spacing: spacing) {
-                ForEach(items) { item in
-                    itemButton(item, vertical: true)
-                        .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .frame(width: 44)
-            divider(width: 24, height: 1)
-            trailingUtility
-        }
-    }
-
     /// The divider between the compact bar's groups, across its axis.
     private var compactDivider: some View {
         divider(width: isVertical ? 24 : 1, height: isVertical ? 1 : 24)
     }
 
-    /// The Duo's compact bar, down the side strip or across the bottom
-    /// trailing corner of the inner screen in portrait, in the usual order:
+    /// The compact bar, across the bottom trailing corner or down the Duo's
+    /// side strip, in the usual order:
     /// Search, the tabs, then the profile. Minimised, only Search and the selected tab show. The
     /// same views stay on screen as the bar opens, so they slide to their
     /// places rather than swap. Swapping the utilities puts Search last.
@@ -177,14 +154,14 @@ struct MobileGlassNavigationBar: View {
             .frame(width: width, height: height)
     }
 
-    private func itemButton(_ item: Item, vertical: Bool) -> some View {
+    private func itemButton(_ item: Item) -> some View {
         let isSelected = item.id == selectedID
         let icon = isSelected ? (item.selectedIcon ?? item.icon) : item.icon
         return Button { onSelect(item.id) } label: {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
-                .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
-                .frame(width: vertical ? 34 : nil, height: vertical ? nil : 34)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
                 .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.7))
                 .background(isSelected ? Color.white : Color.clear, in: Capsule())
                 .contentShape(Rectangle())
@@ -193,8 +170,8 @@ struct MobileGlassNavigationBar: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// A row up to 44 points tall, shrinking if widgets leave the strip
-    /// short, with the selected tab in a circle.
+    /// A row up to 44 points long, shrinking if the bar is short of room,
+    /// with the selected tab in a circle.
     private func compactItemButton(_ item: Item) -> some View {
         let isSelected = item.id == selectedID
         let icon = isSelected ? (item.selectedIcon ?? item.icon) : item.icon
@@ -212,6 +189,7 @@ struct MobileGlassNavigationBar: View {
         }
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(isCollapsed ? Text("Shows all tabs and your profile") : Text(verbatim: ""))
     }
 
     @ViewBuilder
@@ -244,18 +222,6 @@ struct MobileGlassNavigationBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Profile settings")
-    }
-}
-
-/// The vertical bar's surface: glass, with a rim except on the Duo's
-/// compact bar, which matches the rimless platter behind the status icons.
-private struct VerticalBarSurface: ViewModifier {
-    let isCompact: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .vividGlass(in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(isCompact ? 0 : 0.22), lineWidth: 1).allowsHitTesting(false))
     }
 }
 #endif

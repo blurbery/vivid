@@ -6,16 +6,16 @@ import UIKit
 extension View {
     /// Liquid Glass behind the view in `shape`. Before iOS 26 the view sits on
     /// ultra-thin material instead, and the tint and interactivity are ignored.
-    /// On the iPhone Duo every glass surface uses glass shaded towards the
-    /// platter behind the status icons instead; see
-    /// `duoPlatterGlass(in:interactive:)`.
+    /// On iPhone and iPad every glass surface uses the glass first made for
+    /// the iPhone Duo, shaded towards the platter behind its status icons,
+    /// and the tint is ignored; see `duoPlatterGlass(in:interactive:)`.
     @ViewBuilder
     func vividGlass(in shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if os(tvOS)
         glassEffect(GlassRecipe.make(tint: tint, interactive: interactive), in: shape)
         #else
         if #available(iOS 26, *) {
-            if PhoneDuo.isDuo {
+            if PhoneDuo.usesPlatterGlass {
                 duoPlatterGlass(in: shape, interactive: interactive)
             } else {
                 glassEffect(GlassRecipe.make(tint: tint, interactive: interactive), in: shape)
@@ -45,13 +45,14 @@ extension View {
         #endif
     }
 
-    /// The emphasised glass of a menu's main action, with a bright rim. The
-    /// iPhone Duo leaves the rim off, matching the platter glass.
+    /// The emphasised glass of a menu's main action, with a bright rim on
+    /// Apple TV. iPhone and iPad leave the rim off, matching the platter
+    /// glass.
     func vividPrimaryGlass(in shape: some InsettableShape) -> some View {
         vividGlass(in: shape, tint: .black.opacity(0.26), interactive: true)
             .overlay {
                 shape.strokeBorder(LinearGradient.vividPrimaryRim, lineWidth: 1)
-                    .opacity(PhoneDuo.isDuo ? 0 : 1)
+                    .opacity(PhoneDuo.usesPlatterGlass ? 0 : 1)
             }
     }
 }
@@ -60,8 +61,8 @@ extension View {
 extension View {
     /// Glass close to what iOS draws behind the iPhone Duo's camera and status
     /// icons: UIKit's regular Liquid Glass under a 30% black shade, which
-    /// brings it down towards the platter's darker body. On the Duo every
-    /// glass surface uses this. Colour tints are left out, so the surfaces
+    /// brings it down towards the platter's darker body. Every glass surface
+    /// on iPhone and iPad uses this. Colour tints are left out, so the surfaces
     /// stay as neutral as the platter.
     @available(iOS 26, *)
     func duoPlatterGlass(in shape: some Shape, interactive: Bool = false) -> some View {
@@ -104,17 +105,29 @@ private struct DuoPlatterGlass: UIViewRepresentable {
 
     private static let platterShade = UIColor.black.withAlphaComponent(0.3)
 
+    /// What the view was last set up with. SwiftUI updates this view every
+    /// time the surface in front of it redraws, and the glass only needs
+    /// setting up again when its shape or interactivity changes.
+    final class Coordinator {
+        var applied: (corners: Corners, interactive: Bool)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> UIVisualEffectView {
         let view = UIVisualEffectView()
         view.isUserInteractionEnabled = false
         // Keep the glass under the SwiftUI content drawn in front of it.
         view.layer.zPosition = -1
         apply(to: view)
+        context.coordinator.applied = (corners, interactive)
         return view
     }
 
     func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        if let applied = context.coordinator.applied, applied == (corners, interactive) { return }
         apply(to: view)
+        context.coordinator.applied = (corners, interactive)
     }
 
     private func apply(to view: UIVisualEffectView) {
@@ -136,7 +149,7 @@ private struct DuoPlatterGlass: UIViewRepresentable {
     }
 }
 
-/// The system glass button style, redrawn on the Duo's platter glass: the
+/// The system glass button style, redrawn on the platter glass: the
 /// label padded in a capsule, dimming while pressed.
 @available(iOS 26, *)
 struct DuoPlatterGlassButtonStyle: ButtonStyle {

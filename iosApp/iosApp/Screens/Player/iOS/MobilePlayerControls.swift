@@ -301,7 +301,8 @@ struct MobilePlayerControls: View {
     static let centreHitSize: CGFloat = VividTheme.topBarIconHitSize + 36
 
     /// Every circle matches the detail page's 44-point close and remote
-    /// controls. Play and pause keep a white tint without a larger disc.
+    /// controls. Play and pause are white like the others: neither the
+    /// platter glass nor the flat fill before iOS 26 takes a tint.
     private var centerCluster: some View {
         HStack(spacing: 0) {
             Button {
@@ -320,13 +321,13 @@ struct MobilePlayerControls: View {
             } label: {
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.85))
+                    .foregroundStyle(.white)
                     // play.fill looks left-heavy in a circle, so it moves
                     // towards the optical centre.
                     .offset(x: viewModel.isPlaying ? 0 : 1.5)
                     .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
             }
-            .buttonStyle(MobilePlayerGlassButtonStyle(tint: .white.opacity(0.9), hitSize: Self.centreHitSize))
+            .buttonStyle(MobilePlayerGlassButtonStyle(hitSize: Self.centreHitSize))
             .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
 
             Button {

@@ -249,10 +249,10 @@ extension MobilePlayerControls {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: isPrimary ? 30 : 24, weight: isPrimary ? .semibold : .medium))
-                .foregroundStyle(isPrimary ? Color.black.opacity(0.85) : .white)
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(MobilePlayerTileButtonStyle(tint: isPrimary ? .white.opacity(0.9) : nil))
+        .buttonStyle(MobilePlayerTileButtonStyle())
         .accessibilityLabel(accessibilityLabel)
     }
 }

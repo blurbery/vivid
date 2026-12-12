@@ -38,6 +38,9 @@ struct DownloadsView: View {
             .sheet(isPresented: $showsReclaim) {
                 DownloadScreens.ReclaimSheet()
             }
+            .onChange(of: showsReclaim) { _, shown in
+                if shown { router.tabSheetDidPresent() }
+            }
             .confirmationDialog(
                 "Delete downloaded files?",
                 isPresented: pendingDeletionShown,
@@ -206,7 +209,6 @@ struct DownloadsView: View {
             .padding(.bottom, 8)
             .animation(.easeInOut(duration: 0.2), value: isSelecting)
         }
-        .reportsPageChromeScroll()
     }
 
     @ViewBuilder
@@ -347,7 +349,7 @@ struct DownloadsView: View {
             .frame(height: 50)
             .downloadMenuActionSurface(cornerRadius: 16)
         }
-        .buttonStyle(.plain)
+        .plainOrDuoPressButtonStyle()
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)

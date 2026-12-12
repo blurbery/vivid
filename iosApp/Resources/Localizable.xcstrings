@@ -58759,6 +58759,9 @@
         }
       }
     },
+    "Shows all tabs and your profile" : {
+      "extractionState" : "manual"
+    },
     "Shows the months ahead, to jump to a day" : {
       "extractionState" : "manual",
       "localizations" : {

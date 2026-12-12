@@ -35,7 +35,7 @@ Reference the owner’s approval in any PR that changes the design; unapproved d
     <tr><td>First-run components</td><td><a href="../iosApp/iosApp/DesignSystem/FirstRun/FirstRunControls.swift">FirstRunControls.swift</a>, with the fields in <a href="../iosApp/iosApp/DesignSystem/FirstRun/FirstRunTextField.swift">FirstRunTextField.swift</a> (iPhone and iPad) and <a href="../iosApp/iosApp/DesignSystem/FirstRun/FirstRunInputField.swift">FirstRunInputField.swift</a> (Apple TV)</td></tr>
     <tr><td>Glass surfaces</td><td><a href="../iosApp/iosApp/DesignSystem/Surfaces/GlassSurfaces.swift">GlassSurfaces.swift</a></td></tr>
     <tr><td>Page backgrounds</td><td><a href="../iosApp/iosApp/DesignSystem/Surfaces/PageCanvas.swift">PageCanvas.swift</a></td></tr>
-    <tr><td>Page chrome and tab bar scroll state</td><td><a href="../iosApp/iosApp/DesignSystem/Surfaces/PageChromeScroll.swift">PageChromeScroll.swift</a></td></tr>
+    <tr><td>Page chrome scroll state</td><td><a href="../iosApp/iosApp/DesignSystem/Surfaces/PageChromeScroll.swift">PageChromeScroll.swift</a></td></tr>
     <tr><td>Media rails and Apple TV Home rows</td><td><a href="../iosApp/iosApp/DesignSystem/Layout/MediaRails.swift">MediaRails.swift</a>, <a href="../iosApp/iosApp/DesignSystem/Layout/TVHomeRows.swift">TVHomeRows.swift</a></td></tr>
     <tr><td>Navigation, list, search and alert helpers</td><td><a href="../iosApp/iosApp/DesignSystem/Navigation/NavigationModifiers.swift">NavigationModifiers.swift</a></td></tr>
     <tr><td>Vivid identity</td><td><a href="branding/README.md">Branding guide</a></td></tr>
@@ -149,17 +149,23 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 
 ### Navigation and saved lists
 
-The bottom bar is one continuous glass capsule, centred and capped at 420 points so it does not stretch across iPad.
-On iPad in landscape the same capsule stands vertically on the right, centred, and pages lay out beside it while rows scroll under it.
-Beside the iPhone Duo's side status bar it stands vertically in the strip instead, and on the Duo's inner screen in portrait a compact bar lies in the bottom trailing corner in place of the centred one; see [iPhone Duo](#iphone-duo).
-Icons occupy fixed, evenly spaced slots with a white selected pill; they do not expand into text labels or scroll sideways.
+The tab bar is one continuous glass capsule in the bottom trailing corner on iPhone and iPad, in both iPad orientations: 20 points in from the trailing edge and centred 48 points above the bottom of the screen.
+It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
+Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title, the player or one of the tab's own sheets.
+Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
+The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
+It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
+Pages keep room under their content for the bar, so the last row scrolls clear of it.
+This is the iPhone Duo's tab bar, on the same rimless glass; beside the Duo's side status bar it stands vertically in the strip instead; see [iPhone Duo](#iphone-duo).
+Icons do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Calendar and Downloads when they are on.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
-The bottom bar hides on downward scrolling and returns when scrolling upward; the vertical iPad bar and both iPhone Duo bars stay put.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 Tab Bar configuration uses the same component and icon definitions, provides a grey “Swap Search and Profile” button, and includes Downloads and Calendar visibility controls.
+Its preview shows every tab on a full-width capsule, capped at 420 points, with a white pill on the selected tab.
+With the utilities swapped, the profile leads the open bar and Search ends it, and Search still shows minimised.
 Downloads appears immediately when enabled, without waiting for a server capability response.
 Download permissions still apply when the page opens.
 Calendar is on by default and always sits just before Downloads.
@@ -335,7 +341,7 @@ On the iPhone Duo, closing the player only re-checks the supported orientations,
 
 Next Up uses a top-right preview and bottom-left episode information and actions.
 On iPad and the iPhone Duo the preview grows with the screen, and half folded on the Duo the video keeps the top half, with the panel below the crease; see [iPhone Duo](#iphone-duo).
-Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, the same tinted glass capsule with its bright rim on iPhone and iPad, and the shaded platter glass without the rim or a colour tint on the iPhone Duo) with the countdown beside it, followed by a round glass X that closes the player.
+Play Now is the Apple TV detail pages' glass Play pill on every device (the 280-point pill itself on Apple TV, and the shaded platter glass without the rim or a colour tint on iPhone and iPad) with the countdown beside it, followed by a round glass X that closes the player.
 There are no Keep Watching or Back buttons: tapping the preview returns to the episode full screen, or closes the player when there is no playback left to return to (an autoplay failure can end it).
 The series logo (the movie's logo for a movie) takes the place of the name, falling back to the name as text when there's no logo or it hasn't loaded; on Apple TV an episode keeps its heading above the logo (Up Next, or Playing Next once the episode has ended) and its details below, while iPhone and iPad have no heading and show the episode line under the logo.
 A movie shows the logo alone.
@@ -618,7 +624,9 @@ The same application sources were subsequently uploaded as iPhone/iPad TestFligh
 
 Vivid lays itself out for both iPhone Duo screens: the 466 × 678-point cover screen and the 669 × 951-point inner screen.
 Every Duo change keys off the Duo's model identifier, through `PhoneDuo.isDuo` or the `onDuo` modifier, which applies a Duo-only change on the Duo and leaves the view exactly as it was elsewhere, so other iPhones, iPads and Apple TV are unchanged.
-The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDetail` modifier also switch on for iPad, which shares the Duo's detail parallax and artwork glass under its own Apple TV-style hero.
+The exceptions are detail pages, the tab bar and glass.
+`PhoneDuo.usesDuoDetailDesign` and the `onDuoDetail` modifier also switch on for iPad, which shares the Duo's detail parallax and artwork glass under its own Apple TV-style hero.
+The minimised corner tab bar and the platter glass, both first made for the Duo, are used on every iPhone and iPad; see [Navigation and saved lists](#navigation-and-saved-lists) and Glass below.
 `PhoneDuoSafeguardTests`, which CI runs on an iPhone that isn't a Duo, check that the gate stays off there and that the shared detail actions keep their usual sizes, gaps and stacking.
 
 - **Orientation:** the cover screen browses in portrait like other iPhones.
@@ -647,7 +655,7 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
 - **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
-  The same minimised tab bar lies across the bottom trailing corner in place of the full-width bottom bar: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
+  The same minimised tab bar lies across the bottom trailing corner, as on other iPhones and iPad: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
   It opens towards the leading edge, so its trailing end stays put.
   It floats over the page and stays put while scrolling, as the side bar does; pages keep room under their content for it, so the last row scrolls clear.
   Page tabs stay at the top of their pages there at full width, 50 points tall like the tab bar.
@@ -656,12 +664,14 @@ The exception is detail pages: `PhoneDuo.usesDuoDetailDesign` and the `onDuoDeta
   On the Duo, Search and Settings stay at their resting position through the open and close slides, and the whole drawn page slides as one layer in a 0.34-second Core Animation.
   Pulling a page down to dismiss it still moves the page itself, as before, so the bar's layout may shift while it's dragged; that hasn't been looked at.
   Other iPhones and iPad keep the usual move from the bottom.
-- **Glass:** every glass surface on the Duo uses UIKit's regular Liquid Glass under a 30% black shade, with no colour tint, to sit close to the platter behind the camera and status icons.
+- **Glass:** every glass surface on iPhone and iPad uses the glass made for the Duo: UIKit's regular Liquid Glass under a 30% black shade, with no colour tint, to sit close to the platter behind the Duo's camera and status icons.
   On iOS 27.2 the platter's body is darker than regular glass, close to the app's page background, so it disappears on a flat dark page; the shade brings Vivid's surfaces down towards that.
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
-  `vividGlass` and Vivid's glass button styles switch to it on the Duo.
-  The rims Vivid draws on the side tab bar, Search's type tabs, Play and a menu's main action are left off, as is the rim of the tab bar the inner screen shows in portrait.
-  UIKit's glass can't react to a touch, so the X, back and Play buttons shrink and dim a little while they're held.
+  `vividGlass` and Vivid's glass button styles use it on iOS 26 and later, through `PhoneDuo.usesPlatterGlass`; iOS 18 to 25 keeps its material and rims, and Apple TV keeps SwiftUI's Liquid Glass with its tints and rims.
+  It started as a Duo-only change and now covers every iPhone and iPad, so their glass pills, buttons and player controls match.
+  The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
+  With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc (on iOS 18 to 25 too, where the player's flat fill never took the tint), and an expanded series card in Downloads has the same glass as a collapsed one.
+  UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
   In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
@@ -918,7 +928,7 @@ Their installation is not a claim that the owner completed every interaction che
 
 Four `MobilePosterLayoutTests` checks passed on an iPad Pro 13-inch (M5) simulator running iOS 26.5.
 The focused checks exercise actual SwiftUI poster-card sizing across 320–1366-point widths, compact and regular grid densities, all poster scales, and width changes: 240 poster configurations and 40 tab-bar configurations.
-The tab bar remains at most 420 points wide and tightens its spacing when a narrow window requires it.
+The full-width tab bar, now shown only in the Tab Bar settings preview, remains at most 420 points wide and tightens its spacing when a narrow window requires it.
 An unconstrained-card control reproduces the narrow-window overflow that fitted widths prevent.
 These checks do not establish authenticated, end-to-end verification of every page.
 

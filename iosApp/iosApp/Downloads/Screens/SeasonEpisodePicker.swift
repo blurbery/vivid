@@ -282,7 +282,7 @@ extension DownloadScreens {
                 .frame(height: 50)
                 .downloadMenuActionSurface(cornerRadius: 15, isEnabled: !picked.isEmpty)
             }
-            .buttonStyle(.plain)
+            .plainOrDuoPressButtonStyle()
             .disabled(picked.isEmpty || isWorking)
             .padding(.horizontal, 16)
             .padding(.top, 10)

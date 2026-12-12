@@ -557,7 +557,7 @@ The action row (Play or Resume, Audio Tracks, Subtitles, Watchlist and More) sho
 The focused control is the wide one; the last control used stays wide while its menu is open and after Back, so opening a menu never swaps it for Play.
 Play is wide when the page opens.
 Icons stay fixed where they sit in the circle; a label is centred between the drawn edge of its symbol and the end of the pill.
-The controls use the tinted glass of the iOS Play button with no fill, and the focused control adds that button's bright gradient rim at 2.5 points.
+The controls use Liquid Glass with a 26% black tint and no fill, and the focused control adds a bright gradient rim at 2.5 points.
 
 Movie, series, season and episode pages play the title's theme song from the server quietly in the background while Settings > Playback > Play Theme Music is on, as described in [Detail pages and validation](app-design.md#detail-pages-and-validation).
 The song fades in when the page opens, plays once, carries on while moving between a show, its seasons and its episodes when they share it, and fades out when the page closes.
