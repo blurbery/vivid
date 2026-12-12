@@ -330,7 +330,7 @@ Quality, Audio, Subtitles, Song and Chapters each have a separate round glass bu
 An open popover pins the controls, and the mobile presentation host stays mounted during buffering and quality reloads.
 Quality changes use the existing position-preserving reload path.
 Chapters and subtitles come from the media, except on Silo HLS streams and remuxes, where the file's embedded text subtitles come from Silo's files for them; chapter ticks are absent from the timeline.
-Rotate, Lock, PiP and AirPlay remain separate round buttons.
+Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 The AirPlay button shows for a server video playing on Lucid's own route; it's hidden for downloads, for Silo servers without the native v2 API and while Picture in Picture is active.
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
@@ -652,8 +652,8 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
 - **Player controls:** on the cover screen the video fills the whole screen, but the safe area leaves out the side strip, so controls laid out in it stood to one side of the picture.
   The player hides the status icons, which leaves only the camera at one end of the strip to avoid.
   So on the Duo the controls layer, the skip buttons and the loading dots run under the strip and are centred on the whole screen, in portrait and landscape.
-  Only the row at the camera's end of the strip stays beside the strip: the top row (close, the title, PiP, AirPlay and Lock) in portrait and when the strip is on the left in landscape, and the bottom rows (the selectors, timeline, times and skip buttons) when the strip is on the right in landscape, where the camera is at the bottom.
-  The close button shown while loading and player notices always stay beside the strip.
+  The top row (close, the title, PiP and AirPlay) always stays beside the strip, in line with Lock, the close button shown while loading and player notices, which are separate layers that keep to the safe area.
+  The camera is at the top of the strip in portrait and when the strip is on the left in landscape; with the strip on the right in landscape it's at the bottom, and there the bottom rows (the selectors, timeline, times and skip buttons) stay beside the strip as well.
   The inner screen has no strip under the player and is unchanged, as are other devices.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
   The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.

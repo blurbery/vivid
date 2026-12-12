@@ -106,8 +106,9 @@ struct MobilePlayerControls: View {
     /// in portrait.
     ///
     /// On the iPhone Duo's cover screen the layer runs under the side status
-    /// strip, so the controls are centred on the video, and only the row
-    /// beside the camera keeps clear of it (see `PlayerCameraInsets`).
+    /// strip, so the controls are centred on the video. The top row stays
+    /// beside the strip, and the bottom rows do when the camera is at their
+    /// end of it (see `PlayerCameraInsets`).
     private var overlay: some View {
         GeometryReader { proxy in
             let camera = cameraInsets
@@ -668,12 +669,14 @@ struct MobilePlayerControls: View {
 /// status strip down one side, while the video fills the whole screen, so
 /// controls laid out in the safe area stood to one side of the picture. The
 /// player hides the status icons, which leaves only the camera at one end of
-/// the strip to avoid, so the Duo's controls run under the strip and only
-/// the row at the camera's end keeps the strip's width clear.
+/// the strip to avoid, so the Duo's controls run under the strip.
 ///
-/// The camera is at the top of the strip in portrait, and when the strip is
-/// on the left in landscape. Turned the other way, with the strip on the
-/// right in landscape, it's at the bottom.
+/// The top row always keeps the strip's width clear: Lock and the close
+/// button shown while loading are separate layers in `PlayerView` that stay
+/// in the safe area, and the row has to line up with them. The camera is
+/// at the top of the strip in portrait, and when the strip is on the left
+/// in landscape. Turned the other way, with the strip on the right in
+/// landscape, it's at the bottom, and the bottom rows keep clear as well.
 struct PlayerCameraInsets: Equatable {
     var topLeading: CGFloat = 0
     var topTrailing: CGFloat = 0
@@ -688,8 +691,10 @@ struct PlayerCameraInsets: Equatable {
         // language.
         let cameraAtBottomOfTrailing = isLandscape && !isRightToLeft
         let cameraAtBottomOfLeading = isLandscape && isRightToLeft
-        if cameraAtBottomOfLeading { bottomLeading = leading } else { topLeading = leading }
-        if cameraAtBottomOfTrailing { bottomTrailing = trailing } else { topTrailing = trailing }
+        topLeading = leading
+        topTrailing = trailing
+        if cameraAtBottomOfLeading { bottomLeading = leading }
+        if cameraAtBottomOfTrailing { bottomTrailing = trailing }
     }
 }
 

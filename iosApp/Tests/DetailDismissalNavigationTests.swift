@@ -679,9 +679,10 @@ final class DetailDismissalNavigationTests: XCTestCase {
         }
     }
 
-    /// The Duo's controls run under its 84-point side strip, and only the
-    /// row at the camera's end of the strip stays clear of it.
-    func testDuoPlayerRowsKeepClearOfTheCameraOnly() {
+    /// The Duo's controls run under its 84-point side strip. The top row
+    /// stays beside it, in line with Lock, and the bottom rows do when the
+    /// camera is at the bottom of the strip.
+    func testDuoPlayerRowsKeepClearOfTheStripAndCamera() {
         let strip: CGFloat = 84
         let trailingStrip = EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: strip)
         let leadingStrip = EdgeInsets(top: 0, leading: strip, bottom: 21, trailing: 0)
@@ -690,15 +691,17 @@ final class DetailDismissalNavigationTests: XCTestCase {
                                             isRightToLeft: rtl, runsUnderStrip: duo)
             return [camera.topLeading, camera.topTrailing, camera.bottomLeading, camera.bottomTrailing]
         }
-        // Portrait: the camera is at the top of the strip.
+        // Portrait: the camera is at the top of the strip, so only the top
+        // row keeps clear.
         XCTAssertEqual(insets(trailingStrip, landscape: false), [0, strip, 0, 0])
         XCTAssertEqual(insets(leadingStrip, landscape: false, rtl: true), [strip, 0, 0, 0])
-        // Landscape: at the top with the strip on the left, at the bottom
-        // with it on the right, whichever way the language reads.
+        // Landscape: the camera is at the top with the strip on the left
+        // and at the bottom with it on the right, whichever way the language
+        // reads, and there the bottom rows keep clear too.
         XCTAssertEqual(insets(leadingStrip, landscape: true), [strip, 0, 0, 0])
-        XCTAssertEqual(insets(trailingStrip, landscape: true), [0, 0, 0, strip])
+        XCTAssertEqual(insets(trailingStrip, landscape: true), [0, strip, 0, strip])
         XCTAssertEqual(insets(trailingStrip, landscape: true, rtl: true), [0, strip, 0, 0])
-        XCTAssertEqual(insets(leadingStrip, landscape: true, rtl: true), [0, 0, strip, 0])
+        XCTAssertEqual(insets(leadingStrip, landscape: true, rtl: true), [strip, 0, strip, 0])
         // The inner screen has no strip under the player.
         XCTAssertEqual(insets(EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: 0), landscape: true), [0, 0, 0, 0])
         XCTAssertEqual(insets(EdgeInsets(top: 0, leading: -1, bottom: 0, trailing: -1), landscape: false), [0, 0, 0, 0])
