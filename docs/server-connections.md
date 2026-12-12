@@ -770,6 +770,8 @@ Seerr's list carries no titles or artwork, so Vivid looks each title on a page u
 A lookup that fails isn't remembered, so it is tried again the next time the title is listed.
 Seerr answers 401 both for an expired session and for a request the account may not delete, so a 401 signs in once more and asks again before it counts as a refusal.
 The list reloads when it opens, when you pull down on iPhone and iPad, and when a request is made or cancelled on another screen; a cancel also updates Search results and an open request page.
+Seerr deletes a cancelled request, so after a cancel there the row is removed, the paging position is dropped and the list reloads from the first page; if that reload fails, the last request appearing again asks for the first page once more.
+Silo keeps the cancelled record, so its list is updated in place.
 A list, a further page or a cancel answer that arrives after the account, profile or request source changed is dropped, and a cancel is never sent for a list loaded under another account.
 `MyRequestsTests` cover the Silo routes, queries and bodies (and that Emby, Jellyfin and v1-only Silo accounts send nothing), the Seerr list and cancel, the status and cancel rules, the Calendar Trending actions and the account-switch cases.
 

@@ -792,6 +792,35 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertEqual(model.requests.last?.id, "r-22")
     }
 
+    /// A further page asked for before the cancel is obsolete. While it is
+    /// still on its way it must not hold up the retry of a failed reload.
+    @MainActor
+    func testAnObsoleteFurtherPageDoesNotHoldUpTheFirstPageRetry() async {
+        let fake = FakeSource()
+        fake.removes = true
+        let model = await loaded(fake, ids: (1...20).map { "r-\($0)" }, next: "20")
+        let obsolete = Task { await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1]) }
+        while fake.requestedCursors.count < 2 { await Task.yield() }
+        let cancel = Task { await model.cancel(model.requests[0]) }
+        await fake.cancels.answer(.success(record("r-1").cancelled()))
+        while fake.requestedCursors.count < 3 { await Task.yield() }
+        // The reload fails while the obsolete further page is still waiting.
+        await fake.pages.answer(.failure(URLError(.timedOut)), at: 1)
+        await cancel.value
+
+        let retry = Task { await model.loadMoreIfNeeded(after: model.requests[model.requests.count - 1]) }
+        while fake.requestedCursors.count < 4 { await Task.yield() }
+        XCTAssertEqual(fake.requestedCursors, [nil, "20", nil, nil])
+        await fake.pages.answer(.success(page((2...21).map { "r-\($0)" })), at: 1)
+        await retry.value
+        XCTAssertEqual(model.requests.last?.id, "r-21")
+        // The obsolete page's late answer changes nothing.
+        await fake.pages.answer(.success(page(["r-99"])))
+        await obsolete.value
+        XCTAssertEqual(model.requests.count, 20)
+        XCTAssertFalse(model.requests.contains { $0.id == "r-99" })
+    }
+
     @MainActor
     func testACancelAnswerForThePreviousAccountIsDroppedAndNotPublished() async {
         let fake = FakeSource()

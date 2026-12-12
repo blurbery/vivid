@@ -69,6 +69,9 @@ final class MyRequestsModel {
     /// request up one, so the cursor no longer fits. No further page is
     /// asked for until a fresh first page has arrived.
     @ObservationIgnored private var needsFreshFirstPage = false
+    /// First pages asked for and not yet answered. A further page still on
+    /// its way from before a cancel doesn't hold up the first-page retry.
+    @ObservationIgnored private var firstPagesInFlight = 0
     /// The record this model last published, which its own broadcast
     /// doesn't reload for.
     @ObservationIgnored private var ownBroadcast: MediaRequest?
@@ -93,7 +96,11 @@ final class MyRequestsModel {
         }
         error = nil
         pagesInFlight += 1
-        defer { pagesInFlight -= 1 }
+        firstPagesInFlight += 1
+        defer {
+            pagesInFlight -= 1
+            firstPagesInFlight -= 1
+        }
         do {
             let page = try await source.page(nil)
             guard !Task.isCancelled, generation == loadGeneration, identity == source.identity() else { return }
@@ -116,7 +123,7 @@ final class MyRequestsModel {
         if needsFreshFirstPage {
             // The reload after a cancel failed. The last request appearing
             // again asks for the first page once more, never the old cursor.
-            if item.id == requests.last?.id, pagesInFlight == 0 { await load() }
+            if item.id == requests.last?.id, firstPagesInFlight == 0 { await load() }
             return
         }
         let generation = loadGeneration
