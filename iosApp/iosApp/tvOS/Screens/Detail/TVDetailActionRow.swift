@@ -348,8 +348,8 @@ struct TVDetailExpandingButton<Label: View, Control: View>: View {
             alignment: .leading
         )
         .foregroundStyle(Color.white)
-        // The tinted glass of the iOS Play button. Its bright rim, with the
-        // pill widening, is what shows focus, so there is no fill.
+        // Glass with a dark tint. Its bright rim, with the pill widening,
+        // is what shows focus, so there is no fill.
         .clipShape(Capsule())
         .vividGlass(in: Capsule(), tint: .black.opacity(0.26))
         .overlay {
