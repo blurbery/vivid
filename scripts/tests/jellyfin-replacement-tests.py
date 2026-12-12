@@ -51,7 +51,7 @@ struct FileVersion {
     let codecVideo: String? = nil
     let bitrate: Int? = nil
 }
-struct UserData { let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil }
+struct UserData { let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
 struct WatchDetail {
     let contentId: String
     var versions: [FileVersion] { [FileVersion()] }
