@@ -654,6 +654,8 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
+  The spotlight's slides run under the strip too: the logo, metadata and page dots are centred on the whole screen rather than beside the strip, and a swiped slide comes in from the screen's edge.
+  The logo and metadata keep the width they had beside the strip, so a logo that fills it reaches 22 points into the strip on the cover screen.
 - **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
   The same minimised tab bar lies across the bottom trailing corner, as on other iPhones and iPad: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
   It opens towards the leading edge, so its trailing end stays put.
@@ -713,6 +715,8 @@ The player opening in portrait on the cover screen, turning to landscape after a
 Edge swipe back, the player turning with the device on the inner screen, its lock release on a fold, the Rotate button followed by a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.
 Artwork across a fold was checked by folding and unfolding with Home showing; an iPad turning or resizing its window and a new size failing to load are described from the code and haven't been run, and the blurred spotlight never showed in the simulator before the change.
+Home's spotlight centring was checked in the simulator on iOS 27.2 on the cover screen and on the inner screen in both orientations, and the swipe by hand on the cover screen; no frame was captured mid-swipe.
+A strip on the leading side, status bar widgets, VoiceOver and Reduce Motion weren't checked for the spotlight.
 
 ## Diagnostics reports
 
