@@ -4585,7 +4585,7 @@
       }
     },
     "%lld ms" : {
-      "comment" : "Subtitle delay in milliseconds",
+      "comment" : "Audio or subtitle delay in milliseconds",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -6678,7 +6678,7 @@
       "extractionState" : "manual"
     },
     "+%lld ms" : {
-      "comment" : "Subtitle delay in milliseconds, later",
+      "comment" : "Audio or subtitle delay in milliseconds, later",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -11495,6 +11495,41 @@
         }
       }
     },
+    "Audio Delay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audioverzögerung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retardo del audio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décalage audio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オーディオの遅延"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频延迟"
+          }
+        }
+      }
+    },
     "Audio Language" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14873,8 +14908,43 @@
         }
       }
     },
-    "Changes apply the next time a video starts. While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound, and the loudest moments can distort at higher boost levels." : {
+    "Changes apply straight away, including to a video that’s playing." : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderungen gelten sofort, auch für ein Video, das gerade läuft."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los cambios se aplican al instante, también en un vídeo que se esté reproduciendo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les modifications s’appliquent immédiatement, y compris à une vidéo en cours de lecture."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更はすぐに適用され、再生中のビデオにも反映されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改会立即生效，包括正在播放的视频。"
+          }
+        }
+      }
+    },
+    "Changes apply the next time a video starts. While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound, and the loudest moments can distort at higher boost levels." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -39540,6 +39610,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下个月"
+          }
+        }
+      }
+    },
+    "Night Mode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachtmodus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo nocturno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode nuit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ナイトモード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夜间模式"
           }
         }
       }
@@ -66043,6 +66148,41 @@
         }
       }
     },
+    "The loudest moments can distort at higher boost levels." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei höherer Verstärkung können die lautesten Stellen verzerren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los momentos más fuertes pueden distorsionarse con niveles de aumento altos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les passages les plus forts peuvent saturer aux niveaux d’amplification élevés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブーストレベルが高いと、最も大きな音の部分が歪むことがあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "增强幅度较高时，最响的片段可能会失真。"
+          }
+        }
+      }
+    },
     "The main address can’t be removed" : {
       "extractionState" : "manual"
     },
@@ -70992,6 +71132,41 @@
         }
       }
     },
+    "Turn loud sounds down and quiet sounds up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laute Töne leiser und leise Töne lauter wiedergeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja los sonidos fuertes y sube los suaves."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atténuer les sons forts et renforcer les sons faibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きな音を小さく、小さな音を大きくします。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调低响亮的声音，调高轻柔的声音。"
+          }
+        }
+      }
+    },
     "Turn on the parent setting to make changes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -75829,6 +76004,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "时间：%@"
+          }
+        }
+      }
+    },
+    "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solange „Lautstärke-Boost“ oder „Dialogverbesserung“ aktiv ist, wird Dolby Atmos als normaler Surround-Sound wiedergegeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras Aumento de volumen o Diálogo realzado estén activados, Dolby Atmos se reproduce como sonido envolvente estándar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand Amplification du volume ou Dialogues améliorés est activé, le Dolby Atmos est lu en son surround standard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「音量ブースト」または「ダイアログ強調」がオンのあいだは、Dolby Atmosは通常のサラウンドとして再生されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“音量增强”或“对白增强”时，Dolby Atmos 会以标准环绕声播放。"
+          }
+        }
+      }
+    },
+    "While Volume Boost, Enhanced Dialogue or Night Mode is on, Dolby Atmos plays as standard surround sound." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solange „Lautstärke-Boost“, „Dialogverbesserung“ oder „Nachtmodus“ aktiv ist, wird Dolby Atmos als normaler Surround-Sound wiedergegeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras Aumento de volumen, Diálogo realzado o Modo nocturno estén activados, Dolby Atmos se reproduce como sonido envolvente estándar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand Amplification du volume, Dialogues améliorés ou Mode nuit est activé, le Dolby Atmos est lu en son surround standard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「音量ブースト」、「ダイアログ強調」、または「ナイトモード」がオンのあいだは、Dolby Atmosは通常のサラウンドとして再生されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“音量增强”、“对白增强”或“夜间模式”时，Dolby Atmos 会以标准环绕声播放。"
           }
         }
       }

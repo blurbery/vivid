@@ -373,26 +373,38 @@ final class PlayerSettingsTests: XCTestCase {
         XCTAssertEqual(reset.volumeBoostPercent, VividAudioEnhancement.defaultBoostLevel)
     }
 
-    func testAudioEnhancementsDecodeDolbyAndSetOnlyTheirOwnLucidOptions() {
-        XCTAssertEqual(VividMPVAudio.spdifCodecs(rate: 1, enhancement: .off), "ac3,eac3")
-        XCTAssertEqual(VividMPVAudio.spdifCodecs(rate: 1.5, enhancement: .off), "")
-        XCTAssertTrue(VividMPVAudio.enhancementOptions(.off).isEmpty)
-        // 20 log10(percent / 100): 200% doubles the signal level.
-        for (percent, decibels) in [(125, "1.94"), (150, "3.52"), (175, "4.86"), (200, "6.02")] {
-            let boost = VividAudioEnhancement(boostPercent: percent)
-            XCTAssertEqual(VividMPVAudio.spdifCodecs(rate: 1, enhancement: boost), "")
-            let options = VividMPVAudio.enhancementOptions(boost)
-            XCTAssertEqual(options.map(\.0), ["volume-gain"])
-            XCTAssertEqual(options.first?.1, decibels)
+    func testNightModeAndAudioDelayPersistSnapAndReset() async throws {
+        let harness = try PlayerSettingsHarness()
+        let settings = harness.settings
+        XCTAssertFalse(settings.nightModeEnabled)
+        XCTAssertEqual(settings.audioDelayMs, 0)
+
+        // Night Mode is saved whatever the engine can do, and applied only
+        // by an engine with a compressor.
+        settings.audioCapabilities = .none
+        settings.setNightModeEnabled(true)
+        XCTAssertFalse(settings.nightModeAvailable)
+        XCTAssertEqual(settings.audioEnhancement, .off, "Night Mode alone must not end passthrough without a compressor")
+        settings.audioCapabilities = .all
+        XCTAssertTrue(settings.nightModeAvailable)
+        XCTAssertEqual(settings.audioEnhancement, VividAudioEnhancement(nightMode: true))
+        XCTAssertTrue(PlayerSettings(defaults: harness.defaults).nightModeEnabled)
+
+        settings.setAudioDelayMs(150)
+        XCTAssertEqual(PlayerSettings(defaults: harness.defaults).audioDelayMs, 150)
+        for (requested, stored) in [(-2_000, -2_000), (2_000, 2_000), (-2_050, -2_000), (9_999, 2_000),
+                                    (74, 50), (76, 100), (-74, -50), (-76, -100), (Int.min, -2_000), (Int.max, 2_000)] {
+            settings.setAudioDelayMs(requested)
+            XCTAssertEqual(settings.audioDelayMs, stored, "\(requested)")
         }
-        let dialogue = VividAudioEnhancement(enhancedDialogue: true)
-        XCTAssertEqual(VividMPVAudio.spdifCodecs(rate: 1, enhancement: dialogue), "")
-        XCTAssertEqual(VividMPVAudio.enhancementOptions(dialogue).map(\.0), ["af"])
-        XCTAssertEqual(VividMPVAudio.enhancementOptions(dialogue).first?.1, VividMPVAudio.dialogueFilter)
-        // mpv ends a bracketed value at the first closing bracket.
-        XCTAssertTrue(VividMPVAudio.dialogueFilter.hasPrefix("lavfi=[firequalizer="))
-        XCTAssertEqual(VividMPVAudio.dialogueFilter.filter { $0 == "]" }.count, 1)
-        XCTAssertTrue(VividMPVAudio.dialogueFilter.hasSuffix("]"))
+        // A value another build stored reads back as one of the steps.
+        settings.audioDelayMs = 333
+        XCTAssertEqual(PlayerSettings(defaults: harness.defaults).audioDelayMs, 350)
+
+        await settings.resetAllDeviceSettings()
+        let reset = PlayerSettings(defaults: harness.defaults)
+        XCTAssertFalse(reset.nightModeEnabled)
+        XCTAssertEqual(reset.audioDelayMs, 0)
     }
 
     func testPlaybackAndSubtitlePreferencesSurviveLocalReload() async throws {

@@ -329,6 +329,10 @@ The wobble honours Reduce Motion.
 Quality, Audio, Subtitles, Song and Chapters each have a separate round glass button above the playback bar and open scrollable anchored popovers.
 An open popover pins the controls, and the mobile presentation host stays mounted during buffering and quality reloads.
 Quality changes use the existing position-preserving reload path.
+The Audio popover lists the tracks and then, under a divider, the audio settings: an Audio Delay stepper (50 ms per tap, with the value under its title and a Reset button beside the value while it isn't 0 ms), the Volume Boost toggle, a Boost Level menu that is dimmed and disabled while Volume Boost is off, the Enhanced Dialogue toggle and, when the engine has a compressor, the Night Mode toggle.
+Choosing a track closes the popover; changing a setting doesn't.
+The iPhone Duo's deck uses the same popover.
+This placement is as implemented and awaits blurbery's design sign-off.
 Chapters and subtitles come from the media, except on Silo HLS streams and remuxes, where the file's embedded text subtitles come from Silo's files for them; chapter ticks are absent from the timeline.
 Rotate, Lock, PiP and AirPlay remain separate round buttons.
 The AirPlay button shows for a server video playing on Lucid's own route; it's hidden for downloads, for Silo servers without the native v2 API and while Picture in Picture is active.
@@ -431,7 +435,10 @@ A synopsis is therefore always a clear step apart from the name above it and the
 Intro & Credit Skipper remains a native toggle, and Episodes ends with the Hide Episode Spoilers toggle described in [Playback](playback/README.md).
 On a Silo server, in a build that carries the direct-connection engine, Streaming ends with a Direct Connections toggle under Background Playback, on by default, with a one-line description under its title like Volume Boost's; see [Silo direct connections](cores/silo.md#direct-connections).
 It is kept for the device rather than for a profile, and Reset Playback Settings turns it back on.
-An Audio section after Streaming holds Audio Language, the Volume Boost toggle, a Boost Level picker that is disabled while Volume Boost is off, and the Enhanced Dialogue toggle; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
+An Audio section after Streaming holds Audio Language, the Volume Boost toggle, a Boost Level picker that is disabled while Volume Boost is off, the Enhanced Dialogue toggle and, only when the linked engine has a compressor, a Night Mode toggle described as "Turn loud sounds down and quiet sounds up."; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
+Lucid Engine 0.2.0, which the app pins, has no compressor, so Night Mode is not shown with it.
+The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
+Audio Delay is not in Settings; it is set in the player.
 A Theme Music section between Audio and Episodes holds the Play Theme Music toggle and a Volume slider from 5% to 100% in 5% steps, built like the subtitle Background Opacity row and dimmed and disabled while Play Theme Music is off; see [Detail pages and validation](#detail-pages-and-validation).
 On iPhone and iPad, Audio Language, Boost Level and Show Next Up open their own pages in the Settings theme, like Quality, rather than a plain pushed list, and choosing an option returns to Playback as before; Apple TV keeps its native menus.
 Playback offers Auto, Original Quality and three capped choices with a one-time buffering fallback; see [Quality controls](playback/README.md#quality-controls).

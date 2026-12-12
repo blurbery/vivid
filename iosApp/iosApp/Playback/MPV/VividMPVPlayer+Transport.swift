@@ -23,10 +23,9 @@ extension VividMPVPlayer {
         guard rate.isFinite, rate > 0 else { return }
         trace?.event("mpv_rate_requested", fields: "rate=\(rate) previous=\(requestedRate)")
         // Crossing 1x on an AC-3 or E-AC-3 track swaps compressed output for
-        // PCM, or back, which replaces the audio output. With Volume Boost or
-        // Enhanced Dialogue on, those tracks are decoded at every speed.
-        let codec = audioTracks.first { $0.id == activeAudioTrackIndex }?.codec ?? ""
-        let swapsAudioOutput = (rate == 1) != (requestedRate == 1) && ["ac3", "eac3"].contains(codec)
+        // PCM, or back, which replaces the audio output. With an audio
+        // enhancement on, those tracks are decoded at every speed.
+        let swapsAudioOutput = (rate == 1) != (requestedRate == 1) && activeAudioPassesThrough
             && !audioEnhancement.isActive
         requestedRate = rate
         guard let core else { return }
@@ -42,6 +41,17 @@ extension VividMPVPlayer {
             await previous?.value
             guard let self, let core, generation == token, !Task.isCancelled else { return }
             do {
+                // An enhancement change that stopped part-way may have left a
+                // filter or gain with Lucid. Neither can stay when
+                // passthrough returns, so both are cleared first.
+                if !spdif.isEmpty, audioEnhancementWritesIncomplete {
+                    for (name, value) in [("af", ""), ("volume-gain", VividMPVAudio.defaultVolumeGain)] {
+                        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                            core.setPropertyAsync(name, value: value) { continuation.resume(with: $0) }
+                        }
+                        guard generation == token, !Task.isCancelled else { return }
+                    }
+                }
                 for (name, value) in changes {
                     guard generation == token, !Task.isCancelled else { return }
                     if name == "audio-spdif", swapsAudioOutput {
@@ -57,11 +67,120 @@ extension VividMPVPlayer {
                         core.setPropertyAsync(name, value: value) { continuation.resume(with: $0) }
                     }
                 }
+                guard generation == token, !Task.isCancelled else { return }
+                appliedRate = rate
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid could not change playback speed."))
             }
         }
+    }
+
+    /// Whether the playing audio track is one Lucid passes through compressed
+    /// at 1x with every enhancement off.
+    var activeAudioPassesThrough: Bool {
+        let codec = audioTracks.first { $0.id == activeAudioTrackIndex }?.codec ?? ""
+        return ["ac3", "eac3"].contains(codec)
+    }
+
+    /// Applies Volume Boost, Enhanced Dialogue and Night Mode to playback
+    /// that is already running, and keeps them for speed changes. With no
+    /// load there is nothing to change: the next one reads Settings.
+    func setAudioEnhancement(_ requested: VividAudioEnhancement) {
+        guard !audioChangesHeld else { return }
+        let enhancement = requested.supported(by: audioCapabilities)
+        guard enhancement != audioEnhancement || audioEnhancementWritesIncomplete else { return }
+        // Speed changes read this at once, so they plan for where the queue ends up.
+        audioEnhancement = enhancement
+        guard let core else {
+            appliedAudioEnhancement = enhancement
+            return
+        }
+        PlaybackSessionRecorder.shared.settling()
+        let token = generation
+        // Queued behind any speed change: both write `audio-spdif`.
+        let previousTask = rateTask
+        rateTask = Task { @MainActor [weak self, weak core] in
+            await previousTask?.value
+            guard let self, let core, generation == token, !Task.isCancelled else { return }
+            // A hand-off began while this waited its turn. Lucid is left as
+            // it is, and the change is asked for again when the hand-off ends.
+            guard !audioChangesHeld else {
+                if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
+                return
+            }
+            // Planned here, not when it was asked for, from what Lucid was
+            // last given and the track playing now: an earlier change in the
+            // queue may have failed, and the track may have changed since.
+            // The speed is the one Lucid has, not the newest one asked for: a
+            // speed change queued behind this one writes `audio-spdif` itself,
+            // after its own `speed`.
+            let changes = VividMPVAudio.liveChanges(from: appliedAudioEnhancement, to: enhancement,
+                                                    rate: appliedRate,
+                                                    passesThroughCodec: activeAudioPassesThrough,
+                                                    capabilities: audioCapabilities,
+                                                    rewritingAll: audioEnhancementWritesIncomplete)
+            trace?.event("mpv_audio_enhancement", fields: "boost=\(enhancement.boostPercent) "
+                + "dialogue=\(enhancement.enhancedDialogue) night=\(enhancement.nightMode) "
+                + "sets=\(changes.map(\.name).joined(separator: ","))")
+            for change in changes {
+                guard generation == token, !Task.isCancelled else { return }
+                // A hand-off began between two writes. The rest is left
+                // unwritten, and the change asked for again afterwards
+                // writes everything.
+                guard !audioChangesHeld else {
+                    audioEnhancementWritesIncomplete = true
+                    if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
+                    return
+                }
+                // Drops the old output's queue, as in `setRate`.
+                if change.seeksInPlace { core.command(["seek", "0", "relative+exact"]) }
+                do {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        core.setPropertyAsync(change.name, value: change.value) { continuation.resume(with: $0) }
+                    }
+                } catch {
+                    guard generation == token, !Task.isCancelled else { return }
+                    // Playback carries on. The writes are ordered so that
+                    // stopping part-way never leaves a filter or gain on a
+                    // bitstream: Lucid is left decoding with at most part of
+                    // the change. The adapter goes back to what Lucid last
+                    // took in full for the next speed change, and the next
+                    // enhancement change, the same one asked again included,
+                    // writes all three properties, since Lucid may hold some
+                    // of this one's.
+                    trace?.event("mpv_audio_enhancement_failed", fields: "property=\(change.name)")
+                    audioEnhancementWritesIncomplete = true
+                    if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
+                    return
+                }
+            }
+            guard generation == token, !Task.isCancelled else { return }
+            appliedAudioEnhancement = enhancement
+            audioEnhancementWritesIncomplete = false
+        }
+    }
+
+    /// Holds every audio change back from Lucid, a queued one included,
+    /// while an AirPlay receiver plays the title, and lets them through again
+    /// afterwards. The caller applies the saved settings again then.
+    func holdAudioChanges(_ held: Bool) {
+        audioChangesHeld = held
+    }
+
+    /// Moves the sound later (above zero) or earlier against the picture.
+    /// Lucid only reschedules the picture against its audio clock, so the
+    /// audio output, its queue and passthrough are untouched.
+    func setAudioDelay(milliseconds: Int) {
+        guard !audioChangesHeld else { return }
+        let delay = VividAudioDelay.snapped(milliseconds)
+        guard delay != audioDelayMs else { return }
+        audioDelayMs = delay
+        guard let core else { return }
+        // The picture drops or holds frames for a moment to take up the change.
+        PlaybackSessionRecorder.shared.settling()
+        trace?.event("mpv_audio_delay", fields: "ms=\(delay)")
+        core.setProperty("audio-delay", value: VividMPVAudio.audioDelay(milliseconds: delay))
     }
 
     /// Seeks exactly, within the duration once it's known, and fails playback

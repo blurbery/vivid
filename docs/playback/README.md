@@ -21,6 +21,12 @@ The [Lucid Engine patch specification](lucid-engine-patch-spec.md) does the same
 Vivid supplies the player UI for every playback path.
 On Apple TV, the bar uses a slim timeline, with a subtitle shortcut beside a round sliders control above its right end.
 The sliders control opens a compact panel with Home-style tabs for Info, Stats, Video, Audio, Song and Chapters when applicable.
+The Audio tab lists the tracks beside an Options column, which shows the track's Channels and Codec and holds Delay, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
+The column scrolls as focus moves down its rows, and Boost Level is dimmed and disabled while Volume Boost is off.
+This layout is as implemented and awaits blurbery's design sign-off.
+Delay opens the panel's picker, titled Audio Delay, with 81 values from −2000 to +2000 ms, and Boost Level opens the same kind of picker and is disabled while Volume Boost is off.
+The three switches flip in place, focus returns to the row when a picker closes, and movement between the rows and columns is native.
+Each change applies to the playing video straight away; see [Changing audio settings during playback](../cores/player-engine.md#changing-audio-settings-during-playback).
 Song identifies the music playing with Shazam and can save it to the viewer's Shazam library; see [Song identification](architecture.md#song-identification).
 Chapters scroll vertically with remote focus.
 The subtitle shortcut opens a glass selection menu, with embedded tracks, Off and a native OpenSubtitles submenu; subtitle options include the opened media’s tracks and, when connected in Plugins, manual OpenSubtitles search and temporary SRT downloads.
@@ -77,6 +83,12 @@ Quality shows the selected mode and compact one-line descriptions; choosing anot
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
 Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
+Under the tracks and a divider, the Audio popover holds the audio settings: Audio Delay, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
+Audio Delay is a stepper that moves 50 ms per tap, with the value under its title and a Reset button beside the value while it isn't 0 ms.
+During an AirPlay video hand-off these settings are dimmed and disabled, because the receiver plays its own stream.
+Boost Level is a menu, dimmed and disabled while Volume Boost is off.
+Choosing a track still closes the popover; changing a setting doesn't, and the change applies to the playing video straight away.
+The iPhone Duo's deck uses the same popover.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 Translation is not offered.
 Rotate, Lock, PiP and AirPlay remain separate round buttons.
@@ -152,7 +164,10 @@ Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
 Receiver output requires device verification.
 Settings > Playback > Audio holds Audio Language, Volume Boost (125%, 150%, 175% or 200% of the standard level) and Enhanced Dialogue, which lowers music and effects so voices stand out.
-While either enhancement is on, AC-3 and E-AC-3 are decoded at every speed, so Dolby Atmos plays as surround sound; see [Volume Boost and Enhanced Dialogue](../cores/player-engine.md#volume-boost-and-enhanced-dialogue).
+It also holds Night Mode, which turns loud sounds down and quiet sounds up, but only when the linked engine has a compressor; Lucid Engine 0.2.0, which the app pins, has none, so the switch is not shown.
+While any of these enhancements is on, AC-3 and E-AC-3 are decoded at every speed, so Dolby Atmos plays as surround sound; see [Volume Boost and Enhanced Dialogue](../cores/player-engine.md#volume-boost-and-enhanced-dialogue).
+Changes apply straight away, including to a video that is playing.
+Audio Delay, from −2000 to +2000 ms in 50 ms steps, is set only in the player and saved like the other playback settings; see [Audio Delay](../cores/player-engine.md#audio-delay).
 Settings > Playback > Theme Music, right after Audio, holds Play Theme Music, on by default, and its Volume, from 5% to 100% with 30% as the default.
 iPhone and iPad set the volume with a slider in 5% steps, and Apple TV with a menu of 10% steps that shows the nearest step for any other saved value.
 Both are saved per device and profile like the other playback preferences, and Reset Playback Settings on iPhone and iPad turns Theme Music back on at 30%.
@@ -189,7 +204,7 @@ A transcode that carries only the track it was asked for keeps that track throug
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.
 Emby and Jellyfin progress reports name the playing audio and the viewer's subtitle selection, not the ones the session started with; a skip-back replay's track isn't reported, and an OpenSubtitles file is reported as no subtitles because the server doesn't have it.
 On a transcode, which carries only the audio it was asked for, the audio and any embedded subtitle stay as the session asked; a server subtitle file is still named.
-Volume Boost and Enhanced Dialogue apply to whichever track plays.
+Volume Boost, Enhanced Dialogue, Night Mode and Audio Delay apply to whichever track plays.
 
 Silo original-file and offline audio ordinals resolve to actual stream IDs inside the normal demux open, before decoder creation.
 Emby and Jellyfin map the selected ordinal to their native stream index during PlaybackInfo negotiation.

@@ -156,7 +156,11 @@ extension PlayerViewModel {
         case .externalPlaybackChanged(let supported, let active):
             supportsExternalPlayback = supported
             isExternalPlaybackActive = active
+            let wasHandedOff = isAirPlayVideoHandedOff
             isAirPlayVideoHandedOff = vividPlaybackController.isAirPlayHandOffEngaged
+            // Audio settings changed during the hand-off were held back from
+            // Lucid. A reload reads them itself; this covers Lucid carrying on.
+            if wasHandedOff, !isAirPlayVideoHandedOff { applyAudioSettingsToPlayer() }
             if isAirPlayVideoHandedOff {
                 // A replay started while the receiver stream was being
                 // prepared ends here, so Lucid never takes the title back

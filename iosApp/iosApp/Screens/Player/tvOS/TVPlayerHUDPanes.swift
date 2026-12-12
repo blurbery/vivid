@@ -350,40 +350,132 @@ extension TVPlayerInfoHUD {
 
     // MARK: - Audio
 
+    /// The audio tracks, and the audio settings that apply to playback as
+    /// it runs. Delay and Boost Level open the picker; the On/Off settings
+    /// flip in place. Movement between rows and across the columns is native.
     struct AudioPane: View {
         let viewModel: PlayerViewModel
 
+        @State private var picker = HUDPickerState<Field>()
+        @FocusState private var focusedField: Field?
+
+        /// The picker rows, so focus can go back to one when its picker closes.
+        private enum Field: Hashable {
+            case delay
+            case boostLevel
+        }
+
         var body: some View {
-            HStack(alignment: .top, spacing: 48) {
-                PaneColumn("Tracks") {
-                    ScrollView(showsIndicators: false) {
-                        // Every row stays mounted, so native movement and
-                        // keep-visible scrolling share one owner.
-                        VStack(spacing: 2) {
-                            ForEach(viewModel.audioTracks) { track in
-                                HUDTrackRow(
-                                    name: track.primaryLabel,
-                                    attributes: track.attributesLabel,
-                                    isSelected: viewModel.selectedAudioId == track.trackId
-                                ) {
-                                    viewModel.selectAudio(track)
+            ZStack {
+                HStack(alignment: .top, spacing: 48) {
+                    PaneColumn("Tracks") {
+                        ScrollView(showsIndicators: false) {
+                            // Every row stays mounted, so native movement and
+                            // keep-visible scrolling share one owner.
+                            VStack(spacing: 2) {
+                                ForEach(viewModel.audioTracks) { track in
+                                    HUDTrackRow(
+                                        name: track.primaryLabel,
+                                        attributes: track.attributesLabel,
+                                        isSelected: viewModel.selectedAudioId == track.trackId
+                                    ) {
+                                        viewModel.selectAudio(track)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                .focusSection()
+                    .focusSection()
 
-                PaneColumn("Options") {
-                    LabelValueRow(label: String(localized: "Channels", comment: "Audio row: channel layout"), value: selectedTrack?.channelCountLabel ?? "—")
-                    LabelValueRow(label: String(localized: "Codec", comment: "Audio row: audio codec"), value: selectedTrack?.codec?.uppercased() ?? "—")
+                    PaneColumn("Options") {
+                        optionRows
+                    }
+                    .focusSection()
                 }
+                .disabled(picker.isPresented)
+                .opacity(picker.isPresented ? 0.28 : 1)
+
+                if let presentation = picker.presentation {
+                    HUDPickerDialog(presentation, onClose: closePicker)
+                }
+            }
+            .animation(.easeOut(duration: VividTheme.fastDuration), value: picker.presentation?.id)
+        }
+
+        private var optionRows: some View {
+            let settings = viewModel.settings
+            // Channels and Codec scroll with the rows, so the column's whole
+            // height is there for the settings as focus moves down them.
+            return ScrollView(showsIndicators: false) {
+                VStack(spacing: 2) {
+                    LabelValueRow(label: String(localized: "Channels", comment: "Audio row: channel layout"), value: selectedTrack?.channelCountLabel ?? "—")
+                        .padding(.horizontal, 14)
+                    LabelValueRow(label: String(localized: "Codec", comment: "Audio row: audio codec"), value: selectedTrack?.codec?.uppercased() ?? "—")
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
+                    HUDSettingRow(label: "Delay", value: HUDPickerOptions.delayLabel(settings.audioDelayMs)) {
+                        picker.present(
+                            HUDPickerPresentation(
+                                title: "Audio Delay",
+                                options: HUDPickerOptions.audioDelayOptions,
+                                selection: String(settings.audioDelayMs),
+                                onSelect: { value in
+                                    if let ms = Int(value) { settings.setAudioDelayMs(ms) }
+                                }
+                            ),
+                            returningTo: .delay
+                        )
+                    }
+                    .focused($focusedField, equals: .delay)
+                    .id(Field.delay)
+                    HUDToggleRow(label: "Volume Boost", isOn: settings.volumeBoostEnabled) {
+                        settings.setVolumeBoostEnabled($0)
+                    }
+                    HUDSettingRow(label: "Boost Level", value: Self.percent(settings.volumeBoostPercent)) {
+                        picker.present(
+                            HUDPickerPresentation(
+                                title: "Boost Level",
+                                options: Self.boostOptions,
+                                selection: String(settings.volumeBoostPercent),
+                                onSelect: { value in
+                                    if let level = Int(value) { settings.setVolumeBoostPercent(level) }
+                                }
+                            ),
+                            returningTo: .boostLevel
+                        )
+                    }
+                    .focused($focusedField, equals: .boostLevel)
+                    .id(Field.boostLevel)
+                    .disabled(!settings.volumeBoostEnabled)
+                    .opacity(settings.volumeBoostEnabled ? 1 : 0.42)
+                    HUDToggleRow(label: "Enhanced Dialogue", isOn: settings.enhancedDialogueEnabled) {
+                        settings.setEnhancedDialogueEnabled($0)
+                    }
+                    if settings.nightModeAvailable {
+                        HUDToggleRow(label: "Night Mode", isOn: settings.nightModeEnabled) {
+                            settings.setNightModeEnabled($0)
+                        }
+                    }
+                }
+            }
+        }
+
+        private func closePicker() {
+            if let field = picker.close() {
+                focusedField = field
             }
         }
 
         private var selectedTrack: PlayerTrack? {
             viewModel.audioTracks.first(where: { $0.trackId == viewModel.selectedAudioId })
         }
+
+        private static func percent(_ level: Int) -> String {
+            String(localized: "\(level)%")
+        }
+
+        private static let boostOptions: [HUDDropdownOption] =
+            VividAudioEnhancement.boostLevels.map { .init(id: String($0), label: AudioPane.percent($0)) }
     }
 
     // MARK: - Chapters

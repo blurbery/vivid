@@ -120,7 +120,8 @@ extension VividMPVPlayer {
         trace?.event("mpv_initialised", fields: "backend=mpv compressed_sink=avplayer pcm_sink=samplebuffer")
         let layouts = instance.airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"
         trace?.event("mpv_audio_policy", fields: "airplay_pcm=\(instance.airPlayPCM) layouts=\(layouts) "
-            + "boost=\(audioEnhancement.boostPercent) dialogue=\(audioEnhancement.enhancedDialogue)")
+            + "boost=\(audioEnhancement.boostPercent) dialogue=\(audioEnhancement.enhancedDialogue) "
+            + "night=\(audioEnhancement.nightMode) limiter=\(audioCapabilities.limiter) delay_ms=\(audioDelayMs)")
 
         let openURL = registerManagedSource(url: url, headers: options.httpHeaders, core: instance) ?? url
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -154,9 +155,15 @@ extension VividMPVPlayer {
         instance.autoplay = options.autoplay
         instance.audioOnly = options.audioOnly
         instance.initialRate = requestedRate
+        appliedRate = requestedRate
         instance.initialVolume = volume
-        audioEnhancement = PlayerSettings.shared.audioEnhancement
+        audioEnhancement = PlayerSettings.shared.audioEnhancement.supported(by: audioCapabilities)
+        appliedAudioEnhancement = audioEnhancement
+        audioEnhancementWritesIncomplete = false
         instance.audioEnhancement = audioEnhancement
+        instance.audioCapabilities = audioCapabilities
+        audioDelayMs = VividAudioDelay.snapped(PlayerSettings.shared.audioDelayMs)
+        instance.audioDelayMs = audioDelayMs
         instance.audioLanguages = options.preferredAudioLanguages
         instance.plannedAudio = (audioSourceStreamIndex, options.audioTrackOrdinal)
         #if os(tvOS)

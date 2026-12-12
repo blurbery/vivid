@@ -1,0 +1,4 @@
+module VividAudioFilterC {
+    header "VividAudioFilterC.h"
+    export *
+}

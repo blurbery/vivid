@@ -409,6 +409,29 @@ final class VividPlaybackController {
 
     func setSpeed(_ rate: Double) { setRate(Float(rate)) }
 
+    /// Volume Boost, Enhanced Dialogue and Night Mode, applied to playback
+    /// that is already running. A new load reads them from Settings itself.
+    ///
+    /// Not during an AirPlay video hand-off: the receiver plays its own
+    /// stream, and Lucid, paused, must not seek or reopen its audio output
+    /// under it. The view model applies the settings again when Lucid takes
+    /// the title back.
+    func setAudioEnhancement(_ enhancement: VividAudioEnhancement) {
+        #if os(iOS)
+        guard !handOffEngaged else { return }
+        #endif
+        engine.setAudioEnhancement(enhancement)
+    }
+
+    /// Audio Delay, applied to playback that is already running, and held
+    /// back during an AirPlay video hand-off like the enhancements.
+    func setAudioDelay(milliseconds: Int) {
+        #if os(iOS)
+        guard !handOffEngaged else { return }
+        #endif
+        engine.setAudioDelay(milliseconds: milliseconds)
+    }
+
     func setVolume(_ volume: Float) {
         transport.volume = min(max(volume, 0), 1)
         applyVolume()
@@ -1130,6 +1153,7 @@ final class VividPlaybackController {
         guard !handOffEngaged else { return }
         _ = startTransportIntent()
         handOffEngaged = true
+        engine.holdAudioChanges(true)
         engine.pause()
         applyVolume()
         engine.backgroundPlaybackEnabled = true
@@ -1140,6 +1164,7 @@ final class VividPlaybackController {
     private func disengageHandOff() {
         guard handOffEngaged else { return }
         handOffEngaged = false
+        engine.holdAudioChanges(false)
         receiverStreams.removeAll()
         applyVolume()
         syncBackgroundPlaybackSetting()
