@@ -63,16 +63,35 @@ extension PlayerViewModel {
     /// Keeps running playback on the saved audio settings, whoever changes
     /// them: the player's Audio controls, Settings > Playback while Picture in
     /// Picture plays, or Reset Playback Settings.
+    ///
+    /// The enhancements and the delay are watched apart, so a delay step
+    /// never asks the engine for the enhancements again.
     func observeAudioSettings() {
+        observeAudioEnhancement()
+        observeAudioDelay()
+    }
+
+    private func observeAudioEnhancement() {
         withObservationTracking {
             _ = settings.audioEnhancement
-            _ = settings.audioDelayMs
         } onChange: { [weak self] in
             // Called before the new value is stored, and only once.
             Task { @MainActor [weak self] in
                 guard let self, !isDisposed else { return }
-                applyAudioSettingsToPlayer()
-                observeAudioSettings()
+                vividPlaybackController.setAudioEnhancement(settings.audioEnhancement)
+                observeAudioEnhancement()
+            }
+        }
+    }
+
+    private func observeAudioDelay() {
+        withObservationTracking {
+            _ = settings.audioDelayMs
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !isDisposed else { return }
+                vividPlaybackController.setAudioDelay(milliseconds: settings.audioDelayMs)
+                observeAudioDelay()
             }
         }
     }

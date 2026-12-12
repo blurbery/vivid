@@ -41,6 +41,17 @@ extension VividMPVPlayer {
             await previous?.value
             guard let self, let core, generation == token, !Task.isCancelled else { return }
             do {
+                // An enhancement change that stopped part-way may have left a
+                // filter or gain with Lucid. Neither can stay when
+                // passthrough returns, so both are cleared first.
+                if !spdif.isEmpty, audioEnhancementWritesIncomplete {
+                    for (name, value) in [("af", ""), ("volume-gain", VividMPVAudio.defaultVolumeGain)] {
+                        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                            core.setPropertyAsync(name, value: value) { continuation.resume(with: $0) }
+                        }
+                        guard generation == token, !Task.isCancelled else { return }
+                    }
+                }
                 for (name, value) in changes {
                     guard generation == token, !Task.isCancelled else { return }
                     if name == "audio-spdif", swapsAudioOutput {
@@ -114,6 +125,14 @@ extension VividMPVPlayer {
                 + "sets=\(changes.map(\.name).joined(separator: ","))")
             for change in changes {
                 guard generation == token, !Task.isCancelled else { return }
+                // A hand-off began between two writes. The rest is left
+                // unwritten, and the change asked for again afterwards
+                // writes everything.
+                guard !audioChangesHeld else {
+                    audioEnhancementWritesIncomplete = true
+                    if audioEnhancement == enhancement { audioEnhancement = appliedAudioEnhancement }
+                    return
+                }
                 // Drops the old output's queue, as in `setRate`.
                 if change.seeksInPlace { core.command(["seek", "0", "relative+exact"]) }
                 do {

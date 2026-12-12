@@ -259,11 +259,11 @@ Before this, Lucid read them only when it loaded a title.
 It calls `VividPlaybackController.setAudioEnhancement` and `setAudioDelay`, which call `VividMPVPlayer.setAudioEnhancement(_:)` and `setAudioDelay(milliseconds:)` in `iosApp/iosApp/Playback/MPV/VividMPVPlayer+Transport.swift`.
 The adapter ignores a value it already has, and each load still reads the saved settings.
 
-`VividMPVAudio.liveChanges(...)` plans the property writes for an enhancement change, and only values that differ are written: `af`, `volume-gain` and `audio-spdif`.
+`VividMPVAudio.liveChanges(...)` plans the property writes for an enhancement change, and only values that differ are written, except after a failed change (below): `af`, `volume-gain` and `audio-spdif`.
 - When the first enhancement turns on at 1x, `audio-spdif` is emptied first and `af` and `volume-gain` follow, because neither can work on a bitstream.
 - When the last one turns off at 1x, `af` and `volume-gain` are cleared first and `audio-spdif` then returns to `ac3,eac3`.
 - Only when that `audio-spdif` write swaps the output, which is on an AC-3 or E-AC-3 track, does the adapter queue `seek 0 relative+exact` just before it, the same pattern as a speed change.
-- Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes.
+- Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes. The one exception is the change after a failed one, which writes `audio-spdif` again and so seeks on an AC-3 or E-AC-3 track.
 - On any other codec at 1x, `audio-spdif` is still written, as a speed change does, so mpv rebuilds its decoder and filters but keeps the output, and nothing seeks.
 
 The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
@@ -272,7 +272,8 @@ A failed write stops the rest and playback carries on; the failure is traced (`m
 The order of the writes means stopping part-way never leaves a filter or gain on a bitstream, and the adapter goes back to the enhancement Lucid last took in full for the next speed change.
 Lucid may still hold part of the failed change, so the next enhancement change, the same one asked again included, writes all three properties rather than only the ones that differ.
 During an AirPlay video hand-off on iPhone or iPad the receiver plays its own stream, which these settings don't reach, so `VividPlaybackController` holds them back from the paused Lucid and the player's audio settings are dimmed and disabled.
-The adapter holds back a change that was already queued when the hand-off began as well.
+The adapter holds back a change that was already queued when the hand-off began as well, and stops one that is part-way through its writes, which the next change then rewrites in full.
+A speed change that returns to passthrough after a failed enhancement change clears `af` and `volume-gain` first.
 When Lucid takes the title back without a reload, the view model applies the saved settings again; a reload reads them itself.
 The Settings pages read these switches from `PlayerSettings` directly, so a change made in the player shows there too.
 Writing `af` rebuilds mpv's filters and keeps the output.

@@ -231,6 +231,8 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   On iOS, touch-and-hold 2x makes two crossings in quick succession.
 - **Audio setting changes.**
   When the viewer changes Volume Boost, its level, Enhanced Dialogue or Night Mode during playback, the adapter writes `af`, `volume-gain` and `audio-spdif` as asynchronous property writes, and only the ones whose value differs.
+  After a change that stopped part-way, on a failed write or because an AirPlay video hand-off began, the next change writes all three, with the seek in place on an AC-3 or E-AC-3 track, and a speed change that returns to passthrough first clears `af` and `volume-gain`.
+  During a hand-off the adapter writes none of them, a change already queued included.
   At 1x, turning the first of them on writes `audio-spdif` empty first and then `af` and `volume-gain`; turning the last one off clears `af` (the empty string) and `volume-gain` (`0.00`) first and then writes `audio-spdif` `ac3,eac3`.
   That `audio-spdif` write follows the speed-change rule above: the adapter queues `seek 0 relative+exact` just before it only when the active track is AC-3 or E-AC-3, where the AO is replaced, and on any other track the decoder and filters are rebuilt and the AO is kept.
   At any other speed, with another of them already on, or when only the level changes, `audio-spdif` keeps its value and is not written, and nothing seeks.

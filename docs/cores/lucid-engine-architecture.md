@@ -312,7 +312,7 @@ flowchart LR
 - **Enhancement changes.**
   Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only.
   The adapter empties `audio-spdif` before it writes `af` and `volume-gain`, and clears those two before it restores `ac3,eac3`.
-  Any other enhancement change writes only `af` or `volume-gain`, which keeps the output, and Audio Delay writes only `audio-delay`, which the output never reads ([player engine](player-engine.md#changing-audio-settings-during-playback)).
+  Any other enhancement change writes only `af` or `volume-gain`, which keeps the output (the change after one that failed part-way writes all three again), and Audio Delay writes only `audio-delay`, which the output never reads ([player engine](player-engine.md#changing-audio-settings-during-playback)).
 - **Audio session.**
   With `manage-audio-session=no` the output never sets the category or mode and never activates or deactivates the session, but it still declares multichannel content and sets the preferred channel count for PCM (engine 3.2.4).
 
