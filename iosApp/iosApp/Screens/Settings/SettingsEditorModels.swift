@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// The Audio section's footer in Settings > Playback, on iPhone, iPad and
+/// Apple TV. It names only what the linked engine can do: Night Mode needs
+/// its compressor, and with its limiter a boosted peak no longer distorts.
+enum AudioSettingsCopy {
+    static func footer(_ capabilities: LucidAudioCapabilities) -> String {
+        var sentences = [
+            String(localized: "Changes apply straight away, including to a video that’s playing."),
+            capabilities.compressor
+                ? String(localized: "While Volume Boost, Enhanced Dialogue or Night Mode is on, Dolby Atmos plays as standard surround sound.")
+                : String(localized: "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound."),
+        ]
+        if !capabilities.limiter {
+            sentences.append(String(localized: "The loudest moments can distort at higher boost levels."))
+        }
+        return sentences.joined(separator: " ")
+    }
+}
+
 /// Reads and choices shared by the iPhone, iPad and Apple TV settings
 /// models. Everything is stored by `PlayerSettings`; nothing here keeps a
 /// value of its own.
@@ -55,9 +73,27 @@ final class SettingsViewModel {
     var autoSkipIntro: Bool
     var autoSkipCredits: Bool
     var backgroundPlaybackEnabled: Bool
-    var volumeBoostEnabled: Bool
-    var volumeBoostPercent: Int
-    var enhancedDialogueEnabled: Bool
+    // The audio switches read `PlayerSettings` itself rather than a copy:
+    // the player's Audio controls change them too, while this page may be
+    // open behind Picture in Picture or kept mounted in its tab.
+    var volumeBoostEnabled: Bool {
+        get { PlayerSettings.shared.volumeBoostEnabled }
+        set { PlayerSettings.shared.setVolumeBoostEnabled(newValue) }
+    }
+    var volumeBoostPercent: Int {
+        get { PlayerSettings.shared.volumeBoostPercent }
+        set { PlayerSettings.shared.setVolumeBoostPercent(newValue) }
+    }
+    var enhancedDialogueEnabled: Bool {
+        get { PlayerSettings.shared.enhancedDialogueEnabled }
+        set { PlayerSettings.shared.setEnhancedDialogueEnabled(newValue) }
+    }
+    var nightModeEnabled: Bool {
+        get { PlayerSettings.shared.nightModeEnabled }
+        set { PlayerSettings.shared.setNightModeEnabled(newValue) }
+    }
+    /// Whether the linked engine can apply Night Mode; its row is left out when it can't.
+    var nightModeAvailable: Bool { PlayerSettings.shared.nightModeAvailable }
     var themeMusicEnabled: Bool
     var themeMusicVolumePercent: Int
     /// Silo's direct connections: the switch itself. See `SiloDirectFeature`.
@@ -76,9 +112,6 @@ final class SettingsViewModel {
         autoSkipIntro = settings.autoSkipIntro
         autoSkipCredits = settings.autoSkipCredits
         backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
-        volumeBoostEnabled = settings.volumeBoostEnabled
-        volumeBoostPercent = settings.volumeBoostPercent
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
         directConnectionsEnabled = SiloDirectFeature.isEnabled
@@ -176,17 +209,18 @@ final class SettingsViewModel {
 
     func setVolumeBoostEnabled(_ value: Bool) {
         settings.setVolumeBoostEnabled(value)
-        volumeBoostEnabled = settings.volumeBoostEnabled
     }
 
     func setVolumeBoostPercent(_ value: Int) {
         settings.setVolumeBoostPercent(value)
-        volumeBoostPercent = settings.volumeBoostPercent
     }
 
     func setEnhancedDialogueEnabled(_ value: Bool) {
         settings.setEnhancedDialogueEnabled(value)
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
+    }
+
+    func setNightModeEnabled(_ value: Bool) {
+        settings.setNightModeEnabled(value)
     }
 
     func setThemeMusicEnabled(_ value: Bool) {
@@ -238,9 +272,6 @@ final class SettingsViewModel {
         autoSkipIntro = settings.autoSkipIntro
         autoSkipCredits = settings.autoSkipCredits
         backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
-        volumeBoostEnabled = settings.volumeBoostEnabled
-        volumeBoostPercent = settings.volumeBoostPercent
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
         directConnectionsEnabled = SiloDirectFeature.isEnabled
@@ -261,9 +292,6 @@ final class SettingsViewModel {
         autoSkipIntro = settings.autoSkipIntro
         autoSkipCredits = settings.autoSkipCredits
         backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
-        volumeBoostEnabled = settings.volumeBoostEnabled
-        volumeBoostPercent = settings.volumeBoostPercent
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
         directConnectionsEnabled = SiloDirectFeature.isEnabled
@@ -286,9 +314,27 @@ final class TVSettingsViewModel {
     var nextUpPromptSeconds: Int
     var autoSkipIntro: Bool
     var autoSkipCredits: Bool
-    var volumeBoostEnabled: Bool
-    var volumeBoostPercent: Int
-    var enhancedDialogueEnabled: Bool
+    // The audio switches read `PlayerSettings` itself rather than a copy:
+    // the player's Audio controls change them too, while this page may be
+    // open behind Picture in Picture or kept mounted in its tab.
+    var volumeBoostEnabled: Bool {
+        get { PlayerSettings.shared.volumeBoostEnabled }
+        set { PlayerSettings.shared.setVolumeBoostEnabled(newValue) }
+    }
+    var volumeBoostPercent: Int {
+        get { PlayerSettings.shared.volumeBoostPercent }
+        set { PlayerSettings.shared.setVolumeBoostPercent(newValue) }
+    }
+    var enhancedDialogueEnabled: Bool {
+        get { PlayerSettings.shared.enhancedDialogueEnabled }
+        set { PlayerSettings.shared.setEnhancedDialogueEnabled(newValue) }
+    }
+    var nightModeEnabled: Bool {
+        get { PlayerSettings.shared.nightModeEnabled }
+        set { PlayerSettings.shared.setNightModeEnabled(newValue) }
+    }
+    /// Whether the linked engine can apply Night Mode; its row is left out when it can't.
+    var nightModeAvailable: Bool { PlayerSettings.shared.nightModeAvailable }
     var themeMusicEnabled: Bool
     var themeMusicVolumePercent: Int
     /// Silo's direct connections: the switch itself. See `SiloDirectFeature`.
@@ -306,9 +352,6 @@ final class TVSettingsViewModel {
         nextUpPromptSeconds = settings.nextUpPromptSeconds
         autoSkipIntro = settings.autoSkipIntro
         autoSkipCredits = settings.autoSkipCredits
-        volumeBoostEnabled = settings.volumeBoostEnabled
-        volumeBoostPercent = settings.volumeBoostPercent
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
         directConnectionsEnabled = SiloDirectFeature.isEnabled
@@ -398,17 +441,18 @@ final class TVSettingsViewModel {
 
     func setVolumeBoostEnabled(_ value: Bool) {
         settings.setVolumeBoostEnabled(value)
-        volumeBoostEnabled = settings.volumeBoostEnabled
     }
 
     func setVolumeBoostPercent(_ value: Int) {
         settings.setVolumeBoostPercent(value)
-        volumeBoostPercent = settings.volumeBoostPercent
     }
 
     func setEnhancedDialogueEnabled(_ value: Bool) {
         settings.setEnhancedDialogueEnabled(value)
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
+    }
+
+    func setNightModeEnabled(_ value: Bool) {
+        settings.setNightModeEnabled(value)
     }
 
     func setThemeMusicEnabled(_ value: Bool) {
@@ -467,9 +511,6 @@ final class TVSettingsViewModel {
         nextUpPromptSeconds = settings.nextUpPromptSeconds
         autoSkipIntro = settings.autoSkipIntro
         autoSkipCredits = settings.autoSkipCredits
-        volumeBoostEnabled = settings.volumeBoostEnabled
-        volumeBoostPercent = settings.volumeBoostPercent
-        enhancedDialogueEnabled = settings.enhancedDialogueEnabled
         themeMusicEnabled = settings.themeMusicEnabled
         themeMusicVolumePercent = settings.themeMusicVolumePercent
         directConnectionsEnabled = SiloDirectFeature.isEnabled

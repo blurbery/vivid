@@ -85,8 +85,10 @@ flowchart TB
 ### App screens and the player view model
 
 The player screen and its view model never call libmpv.
-One part of the app outside the bridge calls the package's FFmpeg libraries directly: the keyframe still reader in [`iosApp/iosApp/Playback/Stills/`](../../iosApp/iosApp/Playback/Stills), through the C shim in `iosApp/CShims/VividStillC/`.
+Three parts of the app outside the bridge call the package's FFmpeg libraries directly.
+The first is the keyframe still reader in [`iosApp/iosApp/Playback/Stills/`](../../iosApp/iosApp/Playback/Stills), through the C shim in `iosApp/CShims/VividStillC/`.
 It uses libavformat, libavcodec and libswscale with its own demuxer and a single-threaded software decoder, shares no context, option or thread with the player, and runs only for loads the server has no preview sheets for (see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews)).
+The other two are the song clip reader, through `iosApp/CShims/VividAudioClipC/` ([Song identification](../playback/architecture.md#song-identification)), and `LucidAudioCapabilities`, which asks the linked libavfilter through `iosApp/CShims/VividAudioFilterC/` whether it has the `alimiter` and `acompressor` filters ([Filters the engine has](player-engine.md#filters-the-engine-has)).
 They own product state (controls, queues, resume and Next Up, progress reporting and server sessions) and reach the engine through one controller.
 All of them run on the main actor.
 
@@ -109,14 +111,14 @@ All of them run on the main actor.
 
 [`VividMPVPlayer`](../../iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift) (aliased as `VividEngine`) is a main-actor class that turns Vivid's load options into one engine session per load.
 `VividMPVPlayer.swift` holds its state, the load's core (`VividMPVCore`) with the engine options, and the delegate proxy.
-The rest of the class is in extensions beside it: `VividMPVPlayer+Loading.swift` (loading and the audio session), `VividMPVPlayer+EngineEvents.swift` (property changes and events), `VividMPVPlayer+Transport.swift` (play, pause, rate and seek), `VividMPVPlayer+Tracks.swift` (audio tracks and subtitles), `VividMPVPlayer+Lifecycle.swift` (header updates, reloads and stopping) and `VividMPVPlayer+PlaybackReport.swift` (the latest-playback sampler).
+The rest of the class is in extensions beside it: `VividMPVPlayer+Loading.swift` (loading and the audio session), `VividMPVPlayer+EngineEvents.swift` (property changes and events), `VividMPVPlayer+Transport.swift` (play, pause, rate, seek, and audio enhancement and delay changes during playback), `VividMPVPlayer+Tracks.swift` (audio tracks and subtitles), `VividMPVPlayer+Lifecycle.swift` (header updates, reloads and stopping) and `VividMPVPlayer+PlaybackReport.swift` (the latest-playback sampler).
 `VividMPVSurface.swift` holds the host view and its SwiftUI wrapper.
 
 - **One core per load.**
   Each load creates a `VividMPVCore`, a subclass of the bridge's `VividPlayerCore`, sets its options, calls `initialize(in:hostView:)`, registers 21 property observations and issues `loadfile`.
   The previous core is disposed with `preserveDisplayCriteria: true`, so consecutive episodes of one format keep the TV's mode; the final stop disposes with `false` (bridge 8.13).
 - **Engine options.**
-  Its options hook, `configurePlatformMpvOptions(mpv:)`, runs inside `initialize`, after the bridge's own options and before `mpv_initialize`: `ao=avfoundation`, `audio-spdif`, `ao-avfoundation-manage-audio-session=no`, `volume-gain` and `af` while Volume Boost or Enhanced Dialogue is on, the packet cache limits, `cache-secs` on tvOS, the six `ao-avfoundation-*` AirPlay options on tvOS, `http-header-fields` as a typed string list, `tls-verify` through `LucidTLS`, and the `vividstream` protocol when Vivid's managed reader is used (bridge 6.3, 6.19).
+  Its options hook, `configurePlatformMpvOptions(mpv:)`, runs inside `initialize`, after the bridge's own options and before `mpv_initialize`: `ao=avfoundation`, `audio-spdif`, `ao-avfoundation-manage-audio-session=no`, `audio-delay`, `volume-gain` and `af` as Volume Boost, Enhanced Dialogue and Night Mode need them ([player engine](player-engine.md#volume-boost-and-enhanced-dialogue)), the packet cache limits, `cache-secs` on tvOS, the six `ao-avfoundation-*` AirPlay options on tvOS, `http-header-fields` as a typed string list, `tls-verify` through `LucidTLS`, and the `vividstream` protocol when Vivid's managed reader is used (bridge 6.3, 6.19).
 - **Audio session.**
   Vivid owns `AVAudioSession`, not the engine.
   The adapter sets category playback, mode moviePlayback and long-form route sharing (long-form video on iOS, so video can follow an AirPlay video route, and long-form audio on tvOS) and activates the session before each load, retrying briefly while a new route settles.
@@ -287,8 +289,9 @@ flowchart LR
 ```
 
 - **Which path.**
-  At 1x the adapter sets `audio-spdif=ac3,eac3` unless Volume Boost or Enhanced Dialogue is on, so AC-3 and E-AC-3 go to mpv's `ad_spdif`, which wraps them in IEC 61937 bursts, and everything else (DTS, TrueHD, AAC and the rest) is decoded to PCM.
-  At any other speed, or while either of those is on, `audio-spdif` is empty and everything is PCM.
+  At 1x the adapter sets `audio-spdif=ac3,eac3` unless Volume Boost, Enhanced Dialogue or Night Mode is on, so AC-3 and E-AC-3 go to mpv's `ad_spdif`, which wraps them in IEC 61937 bursts, and everything else (DTS, TrueHD, AAC and the rest) is decoded to PCM.
+  At any other speed, or while any of those is on, `audio-spdif` is empty and everything is PCM.
+  Night Mode counts only when the linked engine has a compressor, which Lucid Engine 0.2.0 does not.
 - **PCM.**
   The sink asks `ao_read_data` for up to 100 ms at a time and enqueues timed sample buffers on the renderer; the end time of each read, measured on the synchroniser, becomes mpv's audio clock.
   On tvOS with an AirPlay route the adapter sets `ao-avfoundation-max-lookahead=4`, which selects the bounded mode: a 50 ms timer on the AO queue tops the renderer up to at most four seconds ahead, and every reset starts a fresh renderer (engine 3.3).
@@ -303,9 +306,13 @@ flowchart LR
   If passthrough cannot go on (it never engages, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the whole process and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
   A PCM `init` clears the block, so the next title tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
 - **Speed changes.**
-  Crossing 1x toggles `audio-spdif`, except while Volume Boost or Enhanced Dialogue is on, when it stays empty and the crossing swaps nothing and seeks nothing.
+  Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the crossing swaps nothing and seeks nothing.
   Otherwise, on an AC-3 or E-AC-3 track that swaps passthrough and PCM, so mpv opens a new audio output, and the adapter first seeks `0 relative+exact` so audio queued for the old output is dropped.
   On any other track the same output is kept (engine 1.7, bridge 17.11).
+- **Enhancement changes.**
+  Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only.
+  The adapter empties `audio-spdif` before it writes `af` and `volume-gain`, and clears those two before it restores `ac3,eac3`.
+  Any other enhancement change writes only `af` or `volume-gain`, which keeps the output, and Audio Delay writes only `audio-delay`, which the output never reads ([player engine](player-engine.md#changing-audio-settings-during-playback)).
 - **Audio session.**
   With `manage-audio-session=no` the output never sets the category or mode and never activates or deactivates the session, but it still declares multichannel content and sets the preferred channel count for PCM (engine 3.2.4).
 
@@ -504,7 +511,8 @@ The simulator suites link the pinned package's simulator slices, so they exercis
     <tr><td><code>VividPlayerConversionTests</code></td><td>both</td><td>Bridge 6.16: node conversion, its budgets and the dimension rule, and C string decoding.</td></tr>
     <tr><td><code>VividPlayerDisplayCriteriaTests</code></td><td>both</td><td>Bridge 8: frame rate and snapping, profile 7, dynamic range, format hints, the holds, and both display writes.</td></tr>
     <tr><td><code>VividPlayerEngineTests</code></td><td>both</td><td>Bridge 4.6, 4.7, 6.6 to 6.15 and 6.17 through a real mpv context in the simulator: event payloads, property types, request replies, background filtering, the preload hook and teardown.</td></tr>
-    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost and Enhanced Dialogue through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values to mpv's PCM file output, each channel's level, and no disabled filter.</td></tr>
+    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost, Enhanced Dialogue and Night Mode through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values, built for the filters the linked engine has, to mpv's PCM file output, each channel's level, the largest sample, and no disabled filter. With an engine that has the limiter and compressor it measures both; with Lucid Engine 0.2.0 it checks that no graph names them and that mono, stereo, 5.1 and 7.1 play without a filter error. One test writes a live change's properties and an <code>audio-delay</code> to a paused load, then plays and measures.</td></tr>
+    <tr><td><code>AudioEngineOptionsTests</code></td><td>both</td><td>Without an mpv context: the option and filter graph composition for engines with and without the limiter and compressor, the live-change plans (order, which values are written and when the seek in place is queued), Audio Delay's bounds and labels, and the Settings footer.</td></tr>
     <tr><td><code>PlaybackEndRecoveryTests</code></td><td>both</td><td>How the player view model ends an item: an end the timeline cannot confirm is recovered, a confirmed end completes the item once, and Next Up advances only from settled playback.</td></tr>
     <tr><td><code>VividEndOfStreamConfirmationTests</code></td><td>both</td><td>The adapter's end-of-stream confirmation, in which a queued error, a stop, a new load or a seek still wins.</td></tr>
     <tr><td><code>PlayerSurfaceLayoutTests</code></td><td>iOS</td><td>Real media through the adapter, the bridge and the engine's video output: the Picture in Picture layer is the core's layer, the two-level nesting, <code>isReadyForDisplay</code>, and one new layer per load (bridge 4.1, 7.3; engine 2.5).</td></tr>

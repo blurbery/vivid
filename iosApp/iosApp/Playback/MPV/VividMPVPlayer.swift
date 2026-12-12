@@ -96,8 +96,16 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var managedSource: VividManagedStreamSource?
     var managedSourceURL: URL?
     var requestedRate: Float = 1
-    /// Read from Settings at each load, so a change applies from the next one.
+    /// Read from Settings at each load and changed live by
+    /// `setAudioEnhancement(_:)`.
     var audioEnhancement = VividAudioEnhancement.off
+    /// The enhancement Lucid was last given in full: the load's, then each
+    /// live change once all its writes have succeeded.
+    var appliedAudioEnhancement = VividAudioEnhancement.off
+    /// The filters the linked engine has.
+    var audioCapabilities = LucidAudioCapabilities.linked
+    /// Read from Settings at each load and changed live by `setAudioDelay(milliseconds:)`.
+    var audioDelayMs = 0
     var rateTask: Task<Void, Never>?
     var endConfirmationTask: Task<Void, Never>?
     var wantsPlay = false
@@ -257,6 +265,8 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var initialRate: Float = 1
     var initialVolume: Float = 1
     var audioEnhancement = VividAudioEnhancement.off
+    var audioCapabilities = LucidAudioCapabilities.linked
+    var audioDelayMs = 0
     var audioLanguages: [String] = []
     var plannedAudio: (streamIndex: Int32?, ordinal: Int?) = (nil, nil)
     var airPlayPCM = false
@@ -277,6 +287,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
          ("ao-avfoundation-manage-audio-session", "no"),
          ("audio-exclusive", "yes"),
          ("audio-channels", airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"),
+         ("audio-delay", VividMPVAudio.audioDelay(milliseconds: audioDelayMs)),
          ("config", "no"),
          ("load-scripts", "no"),
          ("input-default-bindings", "no"),
@@ -308,7 +319,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
             if option.name == "load-scripts", status == MPV_ERROR_OPTION_NOT_FOUND.rawValue { continue }
             checkError(status, option: option.name)
         }
-        for (name, value) in VividMPVAudio.enhancementOptions(audioEnhancement) {
+        for (name, value) in VividMPVAudio.enhancementOptions(audioEnhancement, capabilities: audioCapabilities) {
             checkError(mpv_set_option_string(mpv, name, value), option: name)
         }
         // Checks HTTPS certificates when the linked FFmpeg uses Secure Transport.
@@ -378,7 +389,7 @@ enum VividMPVHeaders {
     }
 }
 
-/// Volume Boost and Enhanced Dialogue as Lucid options.
+/// Volume Boost, Enhanced Dialogue, Night Mode and Audio Delay as Lucid options.
 enum VividMPVAudio {
     /// The codecs Lucid may pass through compressed: AC-3 and E-AC-3 at 1x,
     /// unless an enhancement is on. mpv's gain and filters leave a bitstream
@@ -389,18 +400,56 @@ enum VividMPVAudio {
     }
 
     /// Set only while an enhancement is on, so the default options are unchanged.
-    static func enhancementOptions(_ enhancement: VividAudioEnhancement) -> [(String, String)] {
+    static func enhancementOptions(_ enhancement: VividAudioEnhancement,
+                                   capabilities: LucidAudioCapabilities) -> [(String, String)] {
         var options: [(String, String)] = []
-        // mpv's `volume` is cubic, so the boost uses its gain in decibels,
-        // applied to decoded audio after the filters. 200% is +6.02 dB,
-        // inside mpv's default 12 dB limit.
-        if enhancement.boostPercent > 100 {
-            options.append(("volume-gain", String(format: "%.2f", enhancement.boostDecibels)))
-        }
-        if enhancement.enhancedDialogue {
-            options.append(("af", dialogueFilter))
-        }
+        let gain = volumeGain(enhancement, capabilities: capabilities)
+        if gain != defaultVolumeGain { options.append(("volume-gain", gain)) }
+        let filters = filterChain(enhancement, capabilities: capabilities)
+        if !filters.isEmpty { options.append(("af", filters)) }
         return options
+    }
+
+    /// mpv's `volume-gain` when nothing boosts through it.
+    static let defaultVolumeGain = "0.00"
+
+    /// Volume Boost as mpv's gain in decibels, applied to decoded audio after
+    /// the filters. mpv's `volume` is cubic, so the boost can't use it. 200%
+    /// is +6.02 dB, inside mpv's default 12 dB limit.
+    ///
+    /// Nothing after that gain can catch a peak it pushes over full scale.
+    /// An engine with a limiter boosts inside the filter graph instead
+    /// (``filterChain(_:capabilities:)``), and this gain stays at zero.
+    static func volumeGain(_ enhancement: VividAudioEnhancement, capabilities: LucidAudioCapabilities) -> String {
+        guard enhancement.boostPercent > 100, !capabilities.limiter else { return defaultVolumeGain }
+        return String(format: "%.2f", enhancement.boostDecibels)
+    }
+
+    /// mpv's `af` for these enhancements: one `lavfi` graph, or nothing.
+    /// The stages run in this order, each only when it's on and the engine
+    /// has its filter:
+    /// 1. Enhanced Dialogue (`firequalizer`), which never adds gain.
+    /// 2. Night Mode (`acompressor`).
+    /// 3. Volume Boost and the peak limiter (`alimiter`), last, so nothing
+    ///    after it can push a peak back over full scale.
+    ///
+    /// Every stage takes any channel layout and keeps the channel count, and
+    /// the compressor and limiter turn every channel down together, so a
+    /// surround mix keeps its balance. A stage whose filter the engine lacks
+    /// is left out: mpv disables a whole graph that names a missing filter.
+    static func filterChain(_ enhancement: VividAudioEnhancement, capabilities: LucidAudioCapabilities) -> String {
+        let compresses = enhancement.nightMode && capabilities.compressor
+        let boostsInGraph = enhancement.boostPercent > 100 && capabilities.limiter
+        // The compressor's make-up gain needs the limiter behind it: the
+        // start of a loud sound passes before the compressor reacts.
+        let makeUp = compresses && capabilities.limiter
+        var stages: [String] = []
+        if enhancement.enhancedDialogue { stages.append(dialogueStage) }
+        if compresses { stages.append(nightModeStage(makeUp: makeUp ? nightModeMakeUp : 1)) }
+        if boostsInGraph || makeUp {
+            stages.append(limiterStage(gain: boostsInGraph ? Double(enhancement.boostPercent) / 100 : 1))
+        }
+        return stages.isEmpty ? "" : "lavfi=[" + stages.joined(separator: ",") + "]"
     }
 
     /// Enhanced Dialogue as one FIR equaliser. It handles every channel
@@ -415,10 +464,82 @@ enum VividMPVAudio {
     /// It runs before mpv mixes down to the route, so a stereo route still
     /// hears the louder centre. Zero-phase mode moves the timestamps back by
     /// the filter's 10 ms delay, which keeps the audio in sync.
-    static let dialogueFilter = "lavfi=[firequalizer=multi=on:zero_phase=on"
+    static let dialogueStage = "firequalizer=multi=on:zero_phase=on"
         + ":gain_entry='entry(0,-8);entry(120,-8);entry(300,-3);entry(1000,-2);"
         + "entry(1500,0);entry(4000,0);entry(6000,-3);entry(24000,-3)'"
-        + ":gain='if(gte(chs,3)*mod(floor(chlayout/4),2),if(eq(chid,2),0,-6),gain_interpolate(f))']"
+        + ":gain='if(gte(chs,3)*mod(floor(chlayout/4),2),if(eq(chid,2),0,-6),gain_interpolate(f))'"
+
+    /// Enhanced Dialogue alone, as mpv's `af`.
+    static let dialogueFilter = "lavfi=[" + dialogueStage + "]"
+
+    /// The gain Night Mode adds after compressing, so quiet sound comes up: +6 dB.
+    static let nightModeMakeUp = 2.0
+
+    /// Night Mode as FFmpeg's compressor. Sound above -20 dBFS (RMS, on the
+    /// loudest channel) rises a quarter as fast, so a full-scale explosion
+    /// drops about 15 dB against quiet speech. It reacts in 10 ms, lets go
+    /// over 300 ms and looks at nothing ahead of time, so it adds no delay,
+    /// unlike `loudnorm`, whose analysis window holds audio back for seconds.
+    static func nightModeStage(makeUp: Double) -> String {
+        "acompressor=threshold=0.1:ratio=4:attack=10:release=300:knee=2.8"
+            + ":link=maximum:detection=rms:makeup=" + String(format: "%.2f", makeUp)
+    }
+
+    /// The highest sample the limiter lets through: -0.45 dBFS.
+    static let limiterCeiling = 0.95
+
+    /// Volume Boost inside the graph, with FFmpeg's look-ahead limiter. The
+    /// limiter applies the boost itself (`level_in`), then holds peaks to the
+    /// ceiling, so a boosted loud moment is turned down smoothly rather than
+    /// clipped. `level=0` stops it raising the result back to full scale, and
+    /// `latency=1` takes its 5 ms look-ahead back off the timestamps.
+    static func limiterStage(gain: Double) -> String {
+        "alimiter=level_in=" + String(format: "%.4f", gain)
+            + ":limit=" + String(limiterCeiling) + ":attack=5:release=50:level=0:latency=1"
+    }
+
+    /// One property a live enhancement change sets, in order.
+    struct LiveChange: Equatable {
+        var name: String
+        var value: String
+        /// Seek in place just before setting it, because it replaces the
+        /// audio output (compressed for PCM, or back).
+        var seeksInPlace = false
+    }
+
+    /// The properties to set, in order, to move running playback from one
+    /// enhancement to another. Only what differs is set, so changing the
+    /// boost level while boosted, or anything on a track that is already
+    /// decoded, swaps no output and seeks nothing.
+    ///
+    /// Passthrough ends before a filter or gain is set and starts again only
+    /// after they are cleared, because neither can work on a bitstream. That
+    /// swap seeks in place on an AC-3 or E-AC-3 track, as a speed change does.
+    static func liveChanges(from old: VividAudioEnhancement, to new: VividAudioEnhancement, rate: Float,
+                            passesThroughCodec: Bool, capabilities: LucidAudioCapabilities) -> [LiveChange] {
+        // A setting the engine can't apply changes nothing, passthrough included.
+        let old = old.supported(by: capabilities)
+        let new = new.supported(by: capabilities)
+        var decoded: [LiveChange] = []
+        let filters = filterChain(new, capabilities: capabilities)
+        if filters != filterChain(old, capabilities: capabilities) {
+            decoded.append(LiveChange(name: "af", value: filters))
+        }
+        let gain = volumeGain(new, capabilities: capabilities)
+        if gain != volumeGain(old, capabilities: capabilities) {
+            decoded.append(LiveChange(name: "volume-gain", value: gain))
+        }
+        let spdif = spdifCodecs(rate: rate, enhancement: new)
+        guard spdif != spdifCodecs(rate: rate, enhancement: old) else { return decoded }
+        let output = LiveChange(name: "audio-spdif", value: spdif, seeksInPlace: passesThroughCodec)
+        return spdif.isEmpty ? [output] + decoded : decoded + [output]
+    }
+
+    /// mpv's `audio-delay` in seconds: above zero the sound plays later than
+    /// the picture. mpv doesn't check the range, so it's bounded here.
+    static func audioDelay(milliseconds: Int) -> String {
+        String(format: "%.3f", Double(VividAudioDelay.snapped(milliseconds)) / 1000)
+    }
 }
 
 // MARK: - Delivery and surface

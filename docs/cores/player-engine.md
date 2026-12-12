@@ -52,13 +52,15 @@ Playback on physical devices has not been tested with them yet: the device tests
 
 ## Audio support
 
-At normal speed, AC-3 and E-AC-3 use compressed output through the Apple AVPlayer resource loader, unless Volume Boost or Enhanced Dialogue is on.
+At normal speed, AC-3 and E-AC-3 use compressed output through the Apple AVPlayer resource loader, unless Volume Boost, Enhanced Dialogue or Night Mode is on.
 Other formats use decoded PCM through sample-buffer audio.
 Lucid owns scheduling; Vivid adds no second audio clock, fixed synchronisation offset or local HLS producer.
 Non-unit playback speed switches to PCM before applying the tempo change and restores compressed output on return to 1x.
 On AC-3 and E-AC-3 tracks each switch first seeks in place, so Lucid drops the audio already queued for the old output.
 Otherwise it plays that queue out, several seconds over AirPlay, with the picture held, then shows the picture without sound until it catches up.
-While Volume Boost or Enhanced Dialogue is on, AC-3 and E-AC-3 are decoded at every speed, so a speed change switches nothing and seeks nothing; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so a speed change switches nothing and seeks nothing; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+Turning the first of them on, or the last off, during playback makes the same switch as a speed change; see [Changing audio settings during playback](#changing-audio-settings-during-playback).
+[Audio Delay](#audio-delay) only reschedules the picture and changes nothing in the audio path.
 
 When tvOS playback starts with AirPlay selected, the PCM layout list permits 7.1, 5.1 and stereo, choosing the closest source layout instead of forcing stereo or upmixing.
 DTS remains locally decoded; Vivid does not request DTS-to-AAC server conversion.
@@ -133,32 +135,148 @@ An Atmos badge requires Apple’s reported Dolby Atmos rendering mode; an E-AC-3
 ### Volume Boost and Enhanced Dialogue
 
 Settings > Playback has an Audio section on iPhone, iPad and Apple TV.
-It holds Audio Language (moved there from Streaming on iOS and from the Playback group on tvOS), Volume Boost with its Boost Level, and Enhanced Dialogue.
-Volume Boost and Enhanced Dialogue are off by default.
+It holds Audio Language (moved there from Streaming on iOS and from the Playback group on tvOS), Volume Boost with its Boost Level, Enhanced Dialogue and, when the linked engine has a compressor, [Night Mode](#night-mode).
+Volume Boost, Enhanced Dialogue and Night Mode are off by default.
 Boost Level offers 125%, 150%, 175% and 200% of the standard level, starts at 150%, keeps its value while Volume Boost is off and is disabled until it is turned on.
-All three are saved locally for each server, profile and device, like the other playback preferences, and never sync.
-Reset Playback Settings on iOS turns both off and restores 150%.
-Lucid reads them when it loads a title, so a change applies from the next video, episode or reload rather than to playback already running.
+All of them are saved locally for each server, profile and device, like the other playback preferences, and never sync.
+Reset Playback Settings on iOS turns the three switches off, restores 150% and sets [Audio Delay](#audio-delay) back to 0 ms.
+A change applies straight away, to a video that is already playing as well as to the next load; see [Changing audio settings during playback](#changing-audio-settings-during-playback).
+The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV player panel hold the same switches, with Audio Delay.
 
-- **Volume Boost** sets mpv's `volume-gain` to 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level. mpv's `volume` property is not used for this, because its scale is cubic (`volume=200` is eight times the level).
-  The gain is mpv's software gain on decoded audio, applied after any filter, and it combines with the player's existing 0 to 1 volume and mute.
-  Lucid Engine's FFmpeg build includes no limiter or compressor, so a boosted peak above full scale clips; the loudest moments can distort at higher levels, which the Settings footer says.
-- **Enhanced Dialogue** sets `af` to a single FFmpeg `firequalizer`, which handles any channel layout and never adds gain.
+`VividMPVAudio` in `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift` turns the three into Lucid options.
+The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
+Its stages run in a fixed order, and each is present only when its setting is on and the engine has its filter: Enhanced Dialogue's `firequalizer`, Night Mode's `acompressor`, then the `alimiter` that applies Volume Boost.
+Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
+Lucid Engine 0.2.0, which the app pins, has `firequalizer` but neither `acompressor` nor `alimiter`; see [Filters the engine has](#filters-the-engine-has).
+
+- **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
+  mpv's `volume` property is not used for this, because its scale is cubic (`volume=200` is eight times the level).
+  The boost combines with the player's existing 0 to 1 volume and mute.
+  Without a limiter, which is the case with Lucid Engine 0.2.0, the boost is mpv's `volume-gain`: software gain in decibels on decoded audio, applied after any filter.
+  Nothing follows that gain, so a boosted peak above full scale clips; the loudest moments can distort at higher levels, which the Settings footer says.
+  With a limiter, the boost moves into the graph as its last stage, `alimiter=level_in=<gain>:limit=0.95:attack=5:release=50:level=0:latency=1`, and `volume-gain` stays at its default of 0.
+  `level_in` is the boost as a linear gain, from `1.2500` to `2.0000`, and the limiter then holds peaks to 0.95 of full scale (−0.45 dBFS), turning a boosted loud moment down instead of clipping it.
+  `volume-gain` cannot be used there, because mpv applies it after the filters, where nothing could limit it.
+  `level=0` stops the limiter raising its result back to full scale, and `latency=1` takes its 5 ms look-ahead back off the timestamps.
+  The Settings footer leaves out the distortion sentence when the engine has a limiter.
+- **Enhanced Dialogue** is a single FFmpeg `firequalizer` stage, which handles any channel layout and never adds gain.
   With a front centre channel (3.0 and up), the centre keeps its level and every other channel, LFE included, drops 6 dB.
   Without one (mono, stereo, quad and the rest), the 1.5 to 4 kHz speech band keeps its level, bass below 120 Hz drops 8 dB and the rest drops 2 to 3 dB.
   It runs before mpv mixes down to the route, so iPhone speakers and headphones also hear the louder centre of a 5.1 or 7.1 track.
   Zero-phase mode moves timestamps back by the filter's 10 ms delay, keeping audio in sync, and mpv rebuilds the filter for the new layout when the audio track changes.
-- **Passthrough.** mpv's gain and filters cannot change a bitstream, so while either one is on `audio-spdif` stays empty at every speed.
+- **Passthrough.** mpv's gain and filters cannot change a bitstream, so while any of the three is on `audio-spdif` stays empty at every speed.
   AC-3 and E-AC-3 are then decoded to PCM like every other format: E-AC-3 with Dolby Atmos plays its 5.1 or 7.1 bed without height objects, and a receiver shows multichannel PCM.
   A speed change then writes `audio-spdif` empty in both directions and skips the seek in place, because the output is never swapped.
-  With both off, Lucid's options are exactly as before.
+  With all of them off, Lucid's options are exactly as before, apart from `audio-delay`, which is always set and is `0.000` by default.
 
 Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.0.2, whose `firequalizer` differs from Lucid's FFmpeg 8.0.1 only by an extra input check: with the exact `af` string Vivid builds, 1 kHz, 3 kHz and 60 Hz tones on every channel came out with the front centre unchanged (within 0.03 dB) and the other channels 6.0 dB lower in 5.1(side) and 7.1, and at −2, 0 and −8 dB in stereo and mono.
 `volume-gain` raised the level by exactly the four values above.
 Switching between stereo, 5.1 and mono tracks during playback and seeking kept the filter running, with no "Disabling filter" error, and the filter added roughly 0.2% of one Mac core on 96 kHz 7.1.
-`LucidAudioEnhancementTests` repeats the measurement through Lucid itself: it decodes generated tones with the adapter's options to mpv's PCM file output and checks each channel's level and that no filter was disabled.
-It passes in the iPhone and Apple TV simulators, and CI runs it on both.
-Listening tests on Apple devices, receiver output and AirPlay have not been recorded yet.
+
+The limiter and compressor stages were measured on a Mac with Homebrew's FFmpeg 9.1, not with Lucid's FFmpeg 8.0.1, which cannot run them until an engine is built with the two filters.
+The measurement used the exact stage strings Vivid builds and 3 kHz sines on every channel, in mono, stereo, 5.1(side) and 7.1.
+The results were identical on all four layouts, and each kept its channel count.
+- A full-scale sine boosted to 200% peaked at −0.45 dBFS, the limiter's ceiling, instead of 6 dB over full scale.
+- A sine peaking at −20 dBFS came out exactly 6.02 dB higher at 200%.
+- Night Mode with the limiter raised a sine peaking at −40 dBFS by 6.02 dB and lowered a full-scale sine by 8.6 dB, which brings the two 14.6 dB closer together.
+- Neither the compressor nor the limiter (with `latency=1`) moved the onset of a tone burst by a single sample.
+
+`LucidAudioEnhancementTests` measures through Lucid itself: it decodes generated tones with the adapter's options to mpv's PCM file output and checks each channel's level, the largest sample and that no filter was disabled.
+It builds the options for the filters the linked engine has.
+When the engine has the limiter and compressor, it measures the limiter's ceiling, the exact boost below it and Night Mode's effect on a quiet and a full-scale tone.
+With Lucid Engine 0.2.0 it checks that the graph names neither filter, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
+One test loads paused, writes the properties a live change plans and an `audio-delay`, then plays and measures the result.
+With Lucid Engine 0.2.0 linked, the class passes in the iPhone and Apple TV simulators, and CI runs it on both.
+The limiter and Night Mode measurements have not run through Lucid yet, because no engine with the two filters has been built.
+`AudioEngineOptionsTests` covers the option strings and the live-change plans for engines with and without the two filters, without an mpv context.
+Listening tests on Apple devices, receivers, AirPlay and Bluetooth have not been run for Volume Boost with the limiter, Night Mode, Audio Delay or changes during playback.
+
+### Night Mode
+
+Night Mode turns loud sounds down and quiet sounds up, for listening at low volume.
+It is FFmpeg's compressor: `acompressor=threshold=0.1:ratio=4:attack=10:release=300:knee=2.8:link=maximum:detection=rms:makeup=<gain>`.
+Sound above −20 dBFS RMS, measured on the loudest channel, rises a quarter as fast as it does in the source.
+The compressor reacts in 10 ms and lets go over 300 ms.
+With a limiter after it, the stage adds 6 dB of make-up gain (`makeup=2.00`), so quiet sound comes up, and the limiter stage follows with `level_in=1.0000` when Volume Boost is off.
+The make-up gain needs the limiter, because the start of a loud sound passes before the compressor reacts; without a limiter the stage uses `makeup=1.00` and only turns loud sound down.
+The engine pipeline enables the two filters together, so the second case is not expected in a published engine.
+The compressor looks at nothing ahead of time, so it adds no delay.
+`loudnorm`, which the engine also has, is deliberately not used, because its analysis window holds audio back for seconds.
+
+Night Mode counts as an enhancement like the other two: while it is on, AC-3 and E-AC-3 are decoded to PCM, and Dolby Atmos plays as its surround bed.
+Without a compressor, which is the case with Lucid Engine 0.2.0, a saved Night Mode is ignored entirely (`VividAudioEnhancement.supported(by:)`): no filter is set, passthrough stays, and the Night Mode switch is left out of Settings and the player.
+The saved value is kept, so it applies once the app links an engine that has the compressor.
+
+### Filters the engine has
+
+Lucid Engine's FFmpeg enables an explicit list of filters.
+Release 0.2.0, which both app specs pin, has neither `alimiter` nor `acompressor`.
+The [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) now enables both, so the next package built from it will have them.
+No such package has been published, and the app's pin has not changed: publishing a package and moving the pin each need blurbery's authorisation.
+
+mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
+The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
+`LucidAudioCapabilities` (`iosApp/iosApp/Playback/MPV/LucidAudioCapabilities.swift`) holds two flags, `limiter` and `compressor`, and reads them once for the process (`.linked`).
+The adapter and `PlayerSettings.audioCapabilities` both start from that value.
+The adapter's copy is private state that nothing outside it writes.
+Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
+With Lucid Engine 0.2.0 nothing changes: Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
+When a later engine with the filters is pinned, the limiter and Night Mode turn on without an app change.
+
+### Audio Delay
+
+Audio Delay moves the sound later or earlier against the picture, for speakers and headphones that add their own delay.
+It runs from −2000 to +2000 ms in 50 ms steps (`VividAudioDelay`), and a positive value plays the sound later than the picture.
+It is set only in the player: the Audio popover on iPhone and iPad and the Audio tab of the Apple TV player panel.
+`PlayerSettings.audioDelayMs` saves it under `player.audioDelayMs` for each server, profile and device, like the other playback settings, and it never syncs.
+A stored value is snapped to a step when it is read, and Reset Playback Settings sets it to 0.
+
+The delay is mpv's `audio-delay`, in seconds.
+The adapter sets it as an option on every load, so it survives reloads, track switches and next episodes, and as a property when it changes during playback.
+It works the same for compressed passthrough and PCM.
+
+Checked against the mpv 0.41.0 source and Vivid's patches:
+- `audio-delay` never touches the audio output or its samples.
+  mpv only reschedules video against its audio clock (`mpctx->delay` in mpv's `player/command.c` and `player/video.c`).
+- A change during playback does no reset, reinitialisation or seek.
+- Vivid's audio output patches (mpv `0012` to `0016`) never read it, so the AirPlay anchor, grace and recovery logic and the bounded tvOS PCM look-ahead are unaffected.
+- Both timing modes of Vivid's video output (the host clock on tvOS, media time on iOS) follow mpv's schedule, so the delay applies once.
+
+Consequences:
+- A step briefly holds a few video frames (sound earlier) or drops a few (sound later) while the picture takes up the change.
+  Each change calls the session recorder's settling window, so the frame-drop and A/V sync statistics ignore the adjustment.
+- With a positive delay the picture can run for up to that long without sound at a file start, a keyframe seek or a resume, before the audio joins, because mpv 0.41 pads no silence there.
+- A compressed start is only as fine as one AC-3 frame, about 32 ms.
+- Subtitles follow the picture, and `time-pos` follows video.
+
+Audio Delay has not been tested on devices yet.
+
+### Changing audio settings during playback
+
+Volume Boost, Boost Level, Enhanced Dialogue, Night Mode and Audio Delay apply to a video that is already playing.
+Before this, Lucid read them only when it loaded a title.
+`PlayerViewModel.observeAudioSettings()` watches `PlayerSettings` through Observation, so the in-player controls, Settings > Playback while Picture in Picture plays, and Reset Playback Settings all reach the engine.
+It calls `VividPlaybackController.setAudioEnhancement` and `setAudioDelay`, which call `VividMPVPlayer.setAudioEnhancement(_:)` and `setAudioDelay(milliseconds:)` in `iosApp/iosApp/Playback/MPV/VividMPVPlayer+Transport.swift`.
+The adapter ignores a value it already has, and each load still reads the saved settings.
+
+`VividMPVAudio.liveChanges(...)` plans the property writes for an enhancement change, and only values that differ are written: `af`, `volume-gain` and `audio-spdif`.
+- When the first enhancement turns on at 1x, `audio-spdif` is emptied first and `af` and `volume-gain` follow, because neither can work on a bitstream.
+- When the last one turns off at 1x, `af` and `volume-gain` are cleared first and `audio-spdif` then returns to `ac3,eac3`.
+- Only when that `audio-spdif` write swaps the output, which is on an AC-3 or E-AC-3 track, does the adapter queue `seek 0 relative+exact` just before it, the same pattern as a speed change.
+- Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes.
+- On any other codec at 1x, `audio-spdif` is still written, as a speed change does, so mpv rebuilds its decoder and filters but keeps the output, and nothing seeks.
+
+The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
+The plan is made when the queued change runs, not when it is asked for, from the enhancement Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.
+A failed write stops the rest and playback carries on; the failure is traced (`mpv_audio_enhancement_failed`).
+The order of the writes means stopping part-way never leaves a filter or gain on a bitstream, and the adapter goes back to the enhancement Lucid last took in full, so the next change or speed change plans from there.
+During an AirPlay video hand-off on iPhone or iPad the receiver plays its own stream, which these settings don't reach, so `VividPlaybackController` holds them back from the paused Lucid and the player's audio settings are dimmed and disabled.
+When Lucid takes the title back without a reload, the view model applies the saved settings again; a reload reads them itself.
+The Settings pages read these switches from `PlayerSettings` directly, so a change made in the player shows there too.
+Writing `af` rebuilds mpv's filters and keeps the output.
+`volume-gain` is applied as the driver reads, so over tvOS AirPlay PCM a change is heard after the audio already queued, up to the four-second look-ahead.
+Audio Delay is a single `audio-delay` write, described [above](#audio-delay).
+These changes have not been tested on devices yet.
 
 ## Buffering and quality
 

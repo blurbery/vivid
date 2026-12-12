@@ -121,10 +121,16 @@ extension SettingsView {
                     described("Enhanced Dialogue", "Lower music and effects so voices are easier to hear.")
                 }
                 .foregroundStyle(Color.vividOnSurface)
+                if model.nightModeAvailable {
+                    Toggle(isOn: live(\.nightModeEnabled, model.setNightModeEnabled)) {
+                        described("Night Mode", "Turn loud sounds down and quiet sounds up.")
+                    }
+                    .foregroundStyle(Color.vividOnSurface)
+                }
             } header: {
                 PhoneSettingsSectionHeader("Audio")
             } footer: {
-                Text("Changes apply the next time a video starts. While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound, and the loudest moments can distort at higher boost levels.")
+                Text(AudioSettingsCopy.footer(PlayerSettings.shared.audioCapabilities))
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }

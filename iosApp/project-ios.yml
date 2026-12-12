@@ -24,6 +24,8 @@ targets:
         compilerFlags: ["-fno-modules"]
       - path: CShims/VividAudioClipC/VividAudioClipC.c
         compilerFlags: ["-fno-modules"]
+      - path: CShims/VividAudioFilterC/VividAudioFilterC.c
+        compilerFlags: ["-fno-modules"]
       - path: Resources
         buildPhase: resources
     # PRODUCT_BUNDLE_IDENTIFIER and CODE_SIGN_ENTITLEMENTS live in
@@ -37,7 +39,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Vivid
-        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/CShims/VividStillC $(SRCROOT)/CShims/VividAudioClipC"
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/CShims/VividStillC $(SRCROOT)/CShims/VividAudioClipC $(SRCROOT)/CShims/VividAudioFilterC"
         # Embeds VDC.framework (Silo direct connections) through the
         # "Embed Silo direct engine (not linked)" phase below.
         SILO_DIRECT_ENGINE: "YES"
@@ -242,7 +244,7 @@ targets:
         PRODUCT_NAME: VividTests
         # The app imports its C shim modules, so `@testable import` has to
         # find those modules too.
-        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/CShims/VividStillC $(SRCROOT)/CShims/VividAudioClipC"
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/CShims/VividStillC $(SRCROOT)/CShims/VividAudioClipC $(SRCROOT)/CShims/VividAudioFilterC"
         PRODUCT_BUNDLE_IDENTIFIER: com.blurbery.vivid.iostest.SettingsTests
         CODE_SIGN_ENTITLEMENTS: ""
         GENERATE_INFOPLIST_FILE: "YES"

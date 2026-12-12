@@ -101,8 +101,15 @@ extension TVSettingsView {
                         model.enhancedDialogueEnabled = enabled
                         Task { model.setEnhancedDialogueEnabled(enabled) }
                     }
+                    if model.nightModeAvailable {
+                        TVSettingsToggleRow(title: "Night Mode", isOn: model.nightModeEnabled) {
+                            let enabled = !model.nightModeEnabled
+                            model.nightModeEnabled = enabled
+                            Task { model.setNightModeEnabled(enabled) }
+                        }
+                    }
                 }
-                TVSettingsFooter("Changes apply the next time a video starts. While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound, and the loudest moments can distort at higher boost levels.")
+                TVSettingsFooter(AudioSettingsCopy.footer(PlayerSettings.shared.audioCapabilities))
                 TVSettingsSectionHeader("THEME MUSIC")
                 themeMusicGroup
                 TVSettingsFooter("Plays a title’s theme song from your server quietly while its page is open, and stops when a video starts. Saved for this profile on this Apple TV.")

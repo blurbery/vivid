@@ -190,7 +190,7 @@ Every signature, label, default, optionality and return type is exact.
 | command | `func command(_ args: [String])` | core | Adapter, main | Fire and forget: `commandAsync` with an empty completion. |
 | async command | `func commandAsync(_ args: [String], completion: @escaping (Result<Int64?, Error>) -> Void)` | core | Adapter, main (`loadfile`, `sub-add`) | Section 6.13. |
 | set | `func setProperty(_ name: String, value: String)` | core | Adapter, main | Fire and forget: `setPropertyAsync` with an empty completion. |
-| async set | `func setPropertyAsync(_ name: String, value: String, completion: @escaping (Result<Void, Error>) -> Void)` | core | Adapter, main (`speed`, `audio-spdif`) | Section 6.13. |
+| async set | `func setPropertyAsync(_ name: String, value: String, completion: @escaping (Result<Void, Error>) -> Void)` | core | Adapter, main (`speed`, `audio-spdif`, `af`, `volume-gain`) | Section 6.13. |
 | async get | `func getPropertyAsync(_ name: String, completion: @escaping (Result<String?, Error>) -> Void)` | core | Adapter, main (diagnostic sampling) | Section 6.13. |
 | error check | `func checkError(_ status: CInt, option: String? = nil, file: StaticString = #fileID, line: UInt = #line)` | core | `VividMPVCore.configurePlatformMpvOptions`, main, with and without `option:` | Section 10.2. Never throws, never aborts, no return value. |
 | dispose | `func dispose(preserveDisplayCriteria: Bool = false, completion: (@Sendable () -> Void)? = nil)` | core | Adapter, main, once per core, right after clearing `delegate` | Section 6.17. |
@@ -452,10 +452,11 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 | Option | Value |
 | --- | --- |
 | `ao` | `avfoundation` |
-| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and neither Volume Boost nor Enhanced Dialogue is on, otherwise the empty string |
+| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and none of Volume Boost, Enhanced Dialogue and Night Mode is on, otherwise the empty string |
 | `ao-avfoundation-manage-audio-session` | `no` (Vivid owns the audio session) |
 | `audio-exclusive` | `yes` |
 | `audio-channels` | `7.1,5.1,stereo` when the tvOS route is AirPlay at load time, otherwise `auto-safe` |
+| `audio-delay` | the saved Audio Delay in seconds with three decimals, from `-2.000` to `2.000`; `0.000` by default |
 | `config`, `load-scripts`, `input-default-bindings`, `input-vo-keyboard`, `terminal` | `no`; a refused `load-scripts` is not reported when the option doesn't exist, as in an engine built with `-Dcplugins=disabled` and without Lua and JavaScript |
 | `osd-level` | `0` |
 | `pause` | `no` when autoplaying, otherwise `yes` |
@@ -932,9 +933,10 @@ These options belong to the engine's AVFoundation audio output; upstream mpv's m
 | Option | Value the adapter sets | Meaning |
 | --- | --- | --- |
 | `ao` | `avfoundation` | The engine's AVFoundation audio output. At normal speed, AC-3 and E-AC-3 that `audio-spdif` allows are passed through compressed via an `AVPlayer` resource loader; everything else is decoded to PCM and played through sample-buffer audio. The audio output schedules audio and drives mpv's audio clock, and video follows that clock. |
-| `audio-spdif` | `ac3,eac3` at rate 1, otherwise empty; always empty while Volume Boost or Enhanced Dialogue is on | Which codecs may be passed through compressed. The adapter changes it with the playback speed (seeking in place first on AC-3 and E-AC-3, so queued audio for the old output is dropped). While either enhancement is on it writes the empty string in both directions and skips that seek, because the output never changes. |
-| `volume-gain` | Only while Volume Boost is on: 20·log10(level/100) dB, from `1.94` (125%) to `6.02` (200%) | Upstream mpv option: software gain in decibels on decoded audio, after the filters. |
-| `af` | Only while Enhanced Dialogue is on: one `lavfi` `firequalizer` graph | Upstream mpv option. Keeps the front centre and lowers the other channels by 6 dB, or without a centre keeps the speech band and lowers the rest; see the [player engine core](../cores/player-engine.md#volume-boost-and-enhanced-dialogue). |
+| `audio-spdif` | `ac3,eac3` at rate 1, otherwise empty; always empty while Volume Boost, Enhanced Dialogue or Night Mode is on | Which codecs may be passed through compressed. The adapter changes it with the playback speed, and during playback when the first enhancement turns on or the last turns off at rate 1 (seeking in place first on AC-3 and E-AC-3, so queued audio for the old output is dropped). While an enhancement is on, a speed change writes the empty string in both directions and skips that seek, because the output never changes. Night Mode counts only when the linked FFmpeg has `acompressor`, which Lucid Engine 0.2.0 does not. |
+| `volume-gain` | Only while Volume Boost is on and the linked FFmpeg has no `alimiter` (Lucid Engine 0.2.0): 20·log10(level/100) dB, from `1.94` (125%) to `6.02` (200%). With `alimiter` the adapter leaves it at mpv's default of 0 and boosts inside `af`. | Upstream mpv option: software gain in decibels on decoded audio, after the filters. The adapter also writes it as a property when Volume Boost changes during playback, `0.00` to clear it. |
+| `af` | Only while a filter stage is needed: one `lavfi` graph with, in order, Enhanced Dialogue's `firequalizer`, Night Mode's `acompressor` and Volume Boost's `alimiter`, each only when its setting is on and the linked FFmpeg has the filter. With Lucid Engine 0.2.0 that is the `firequalizer` alone. | Upstream mpv option. The `firequalizer` keeps the front centre and lowers the other channels by 6 dB, or without a centre keeps the speech band and lowers the rest; see the [player engine core](../cores/player-engine.md#volume-boost-and-enhanced-dialogue). The adapter also writes it as a property when an enhancement changes during playback, the empty string to clear it. |
+| `audio-delay` | The saved Audio Delay in seconds, from `-2.000` to `2.000` in steps of `0.050`; `0.000` by default. Set on every load. | Upstream mpv option: above zero the sound plays later than the picture. mpv reschedules video against its audio clock and does not touch the audio output; see [Audio Delay](../cores/player-engine.md#audio-delay). The adapter also writes it as a property when the viewer changes the delay during playback. |
 | `audio-exclusive` | `yes` | Upstream mpv option. It has no effect on this audio output. |
 | `audio-channels` | `7.1,5.1,stereo` on tvOS when the route is AirPlay at load time, otherwise `auto-safe` | The PCM layouts the output may use. |
 | `ao-avfoundation-manage-audio-session` | `no` | The output neither activates nor deactivates the shared `AVAudioSession` and sets no category or mode. It still declares multichannel content (passthrough, or more than two channels) and sets the preferred output channel count for decoded audio. Vivid activates the session and waits for the `dispose` completions of retired cores before deactivating. |
@@ -1944,7 +1946,7 @@ The previous bridge contained code that nothing in Vivid reached.
 The replacement omits it.
 Each row gives the evidence, from a repository-wide search before the switch-over, that it was unreached.
 
-Evidence used by several rows: the complete set of property names the adapter passes to `setProperty` and `setPropertyAsync` is `volume`, `pause`, `hr-seek`, `speed`, `audio-spdif`, `aid`, `sid`, `secondary-sid`, `sub-delay`, `secondary-sub-delay` and the subtitle style keys `sub-ass-override`, `secondary-sub-ass-override`, `sub-font`, `sub-bold`, `sub-font-size`, `sub-color`, `sub-border-style`, `sub-back-color`, `sub-outline-color`, `sub-outline-size`, `sub-shadow-offset`, `sub-align-y`, `sub-margin-x`, `sub-margin-y`, `sub-pos`, `secondary-sub-pos`, `sub-scale-with-window` and `sub-use-margins`.
+Evidence used by several rows: the complete set of property names the adapter passes to `setProperty` and `setPropertyAsync` is `volume`, `pause`, `hr-seek`, `speed`, `audio-spdif`, `af`, `volume-gain`, `audio-delay`, `aid`, `sid`, `secondary-sid`, `sub-delay`, `secondary-sub-delay` and the subtitle style keys `sub-ass-override`, `secondary-sub-ass-override`, `sub-font`, `sub-bold`, `sub-font-size`, `sub-color`, `sub-border-style`, `sub-back-color`, `sub-outline-color`, `sub-outline-size`, `sub-shadow-offset`, `sub-align-y`, `sub-margin-x`, `sub-margin-y`, `sub-pos`, `secondary-sub-pos`, `sub-scale-with-window` and `sub-use-margins`.
 Nothing else calls the setters.
 
 | Omitted from the previous bridge **[unreached]** | Evidence | What the replacement does instead |
@@ -2356,6 +2358,14 @@ There the adapter's `audio-spdif` write swaps passthrough for decoded PCM or bac
 On any other track (DTS, TrueHD, AAC and the rest, decoded to PCM at every speed), the crossing still changes `audio-spdif`, so mpv rebuilds its audio decoder and filters, but it keeps the same audio output: no new instance, no reset and no fresh sink.
 If mpv's queued audio runs out before the rebuilt chain refills it, mpv starts that same output again.
 Those tracks never use the compressed sink, so the option does not apply to them; the earlier wording would only have led a tester to expect output replacements that never happen.
-While Volume Boost or Enhanced Dialogue is on, the adapter writes `audio-spdif` empty in both directions, so a crossing changes neither the option nor the output, on any track, and the adapter queues no seek.
+While Volume Boost, Enhanced Dialogue or Night Mode is on, the adapter writes `audio-spdif` empty in both directions, so a crossing changes neither the option nor the output, on any track, and the adapter queues no seek.
 
-Nothing changes for the bridge: it sets no audio option, and the adapter's speed and `audio-spdif` writes (section 6.19) are as before.
+A speed crossing is no longer the only thing that swaps the output.
+Turning the first of those enhancements on at 1x during playback, or the last one off, changes `audio-spdif` in the same way and follows the same rule.
+On an AC-3 or E-AC-3 track the adapter queues `seek 0 relative+exact` just before the `audio-spdif` write and mpv opens a new audio output; on any other track the write rebuilds the decoder and filters and keeps the output, with no seek.
+Turning one on, the adapter empties `audio-spdif` before it writes `af` and `volume-gain`; turning the last one off, it clears `af` and `volume-gain` before it restores `ac3,eac3`.
+At any other speed, with another enhancement already on, or when only the boost level changes, `audio-spdif` is not written and nothing seeks.
+These writes queue behind any speed change in the adapter's one serial task, so each is planned from the state the one before it leaves.
+An `audio-delay` write never changes the output.
+
+Nothing changes for the bridge: it sets no audio option, the adapter's speed writes (section 6.19) are as before, and its enhancement writes use the same `setPropertyAsync` and `command` calls.

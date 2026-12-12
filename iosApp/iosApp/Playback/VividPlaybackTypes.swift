@@ -359,7 +359,7 @@ struct LoadOptions: Equatable, Sendable {
     var managedHTTPReader = false
 }
 
-/// Volume Boost and Enhanced Dialogue, as one load applies them.
+/// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.
 struct VividAudioEnhancement: Equatable, Sendable {
     /// The boost levels Settings offers, as a percentage of the standard level.
     static let boostLevels = [125, 150, 175, 200]
@@ -370,9 +370,20 @@ struct VividAudioEnhancement: Equatable, Sendable {
     var boostPercent = 100
     /// Lowers everything except dialogue, so voices stand out.
     var enhancedDialogue = false
+    /// Night Mode: turns loud sounds down and quiet ones up. Only an engine
+    /// with a compressor can apply it (``LucidAudioCapabilities``).
+    var nightMode = false
 
-    /// Both work on decoded audio, so either one turns passthrough off.
-    var isActive: Bool { boostPercent > 100 || enhancedDialogue }
+    /// They all work on decoded audio, so any one turns passthrough off.
+    var isActive: Bool { boostPercent > 100 || enhancedDialogue || nightMode }
+
+    /// What an engine with these filters can apply. Night Mode without a
+    /// compressor would only turn passthrough off, so it's dropped.
+    func supported(by capabilities: LucidAudioCapabilities) -> VividAudioEnhancement {
+        var supported = self
+        if !capabilities.compressor { supported.nightMode = false }
+        return supported
+    }
 
     /// The boost as a signal gain: 200% doubles the level, which is +6.02 dB.
     var boostDecibels: Double {
@@ -385,6 +396,28 @@ struct VividAudioEnhancement: Equatable, Sendable {
         // Bounded first, so a corrupt stored value can't overflow the distance.
         let percent = min(max(percent, 0), 1_000)
         return boostLevels.min { abs($0 - percent) < abs($1 - percent) } ?? defaultBoostLevel
+    }
+}
+
+/// Audio Delay: how much later (or, below zero, earlier) the sound plays than
+/// the picture, for speakers and headphones that add their own delay.
+enum VividAudioDelay {
+    static let rangeMs = -2_000...2_000
+    static let stepMs = 50
+
+    /// A delay as the player shows it, signed when it is later. Subtitle
+    /// Delay shows its value the same way.
+    static func label(_ milliseconds: Int) -> String {
+        if milliseconds > 0 {
+            return String(localized: "+\(milliseconds) ms", comment: "Audio or subtitle delay in milliseconds, later")
+        }
+        return String(localized: "\(milliseconds) ms", comment: "Audio or subtitle delay in milliseconds")
+    }
+
+    /// A stored or requested delay as one of the offered steps.
+    static func snapped(_ milliseconds: Int) -> Int {
+        let bounded = min(max(milliseconds, rangeMs.lowerBound), rangeMs.upperBound)
+        return Int((Double(bounded) / Double(stepMs)).rounded()) * stepMs
     }
 }
 

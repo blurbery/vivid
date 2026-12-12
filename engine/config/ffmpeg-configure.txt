@@ -95,6 +95,11 @@
 --enable-filter=vflip
 --enable-filter=volume
 --enable-filter=loudnorm
+# added --enable-filter=alimiter and --enable-filter=acompressor: Volume
+# Boost's peak limiter and Night Mode's compressor. Both are LGPL-2.1-or-later
+# (af_alimiter.c, af_sidechaincompress.c) and neither has a configure dependency.
+--enable-filter=alimiter
+--enable-filter=acompressor
 --enable-filter=w3fdif
 --enable-filter=yadif
 --enable-filter=avgblur_vulkan

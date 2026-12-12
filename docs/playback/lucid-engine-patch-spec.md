@@ -174,9 +174,10 @@ Do not look at the current engine or its patches to settle it.
 | `target-colorspace-hint` | `auto` | always; the VO never reads it |
 | `keep-open` | `yes` | always |
 | `ao` | `avfoundation` | always |
-| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and neither Volume Boost nor Enhanced Dialogue is on, otherwise the empty string | |
-| `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on |
-| `af` | Enhanced Dialogue's `lavfi` `firequalizer` graph | only while Enhanced Dialogue is on |
+| `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and none of Volume Boost, Enhanced Dialogue and Night Mode is on, otherwise the empty string | Night Mode counts only when the linked FFmpeg has `acompressor` |
+| `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on and the linked FFmpeg has no `alimiter`, as with Lucid Engine 0.2.0 |
+| `af` | one `lavfi` graph: Enhanced Dialogue's `firequalizer`, then Night Mode's `acompressor`, then Volume Boost's `alimiter` | only while one of those stages is on and the linked FFmpeg has its filter; with Lucid Engine 0.2.0, only the `firequalizer` while Enhanced Dialogue is on |
+| `audio-delay` | the saved Audio Delay in seconds, from `-2.000` to `2.000` in steps of `0.050` | always; `0.000` by default |
 | `ao-avfoundation-manage-audio-session` | `no` | always |
 | `audio-exclusive` | `yes` | always |
 | `audio-channels` | `7.1,5.1,stereo` on tvOS when the route is AirPlay at load, otherwise `auto-safe` | |
@@ -219,7 +220,7 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
 - **Speed changes.**
   Every change of rate writes both `speed` and `audio-spdif`: towards 1x, `speed` first and then `audio-spdif` `ac3,eac3`; away from 1x, `audio-spdif` empty first and then `speed`.
   So `audio-spdif` changes value on every crossing of 1x, whatever the audio codec.
-  The exception is a load with Volume Boost or Enhanced Dialogue on: `audio-spdif` is empty from the start and every write keeps it empty, so no crossing changes it and the adapter never queues the seek below.
+  The exception is while Volume Boost, Enhanced Dialogue or Night Mode is on: `audio-spdif` is empty and every speed write keeps it empty, so no crossing changes it and the adapter queues no seek for it.
   It is an `UPDATE_AD` option, so each crossing that changes it tears down and rebuilds the audio decoder and filter chain, for every codec.
   Whether the AO is replaced depends on the track:
   - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so mpv closes the AO and opens a new one, which starts again from `init` (3.1);
@@ -228,6 +229,17 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
 
   Only when the active track is AC-3 or E-AC-3 and the change crosses 1x does the adapter queue `seek 0 relative+exact` just before the `audio-spdif` write.
   On iOS, touch-and-hold 2x makes two crossings in quick succession.
+- **Audio setting changes.**
+  When the viewer changes Volume Boost, its level, Enhanced Dialogue or Night Mode during playback, the adapter writes `af`, `volume-gain` and `audio-spdif` as asynchronous property writes, and only the ones whose value differs.
+  At 1x, turning the first of them on writes `audio-spdif` empty first and then `af` and `volume-gain`; turning the last one off clears `af` (the empty string) and `volume-gain` (`0.00`) first and then writes `audio-spdif` `ac3,eac3`.
+  That `audio-spdif` write follows the speed-change rule above: the adapter queues `seek 0 relative+exact` just before it only when the active track is AC-3 or E-AC-3, where the AO is replaced, and on any other track the decoder and filters are rebuilt and the AO is kept.
+  At any other speed, with another of them already on, or when only the level changes, `audio-spdif` keeps its value and is not written, and nothing seeks.
+  These writes run in the same serial task as speed changes, after any that is pending, and a failed write stops the rest of that change.
+  An `af` write rebuilds mpv's filter chain and keeps the AO.
+  `volume-gain` reaches the samples as the driver reads them, so on bounded tvOS PCM a change is heard after the audio already enqueued, up to the four-second look-ahead.
+- **Audio Delay.**
+  `audio-delay` is written as a plain property write whenever the viewer changes Audio Delay during playback.
+  mpv applies it by rescheduling video against the audio clock (`mpctx->delay`); the AO never reads it and gets no `reset`, `init` or `start` edge from it, for PCM or passthrough.
 
 **A second mpv context.**
 Vivid's subtitle probe opens its own headless context, possibly while a player is alive in the same process.
