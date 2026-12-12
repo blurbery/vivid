@@ -342,7 +342,7 @@ Choosing a track closes the popover; changing a setting doesn't.
 The iPhone Duo's deck uses the same popover.
 This placement is as implemented and awaits blurbery's design sign-off.
 Chapters and subtitles come from the media, except on Silo HLS streams and remuxes, where the file's embedded text subtitles come from Silo's files for them; chapter ticks are absent from the timeline.
-Rotate, Lock, PiP and AirPlay remain separate round buttons.
+Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 The AirPlay button shows for a server video playing on Lucid's own route; it's hidden for downloads, for Silo servers without the native v2 API and while Picture in Picture is active.
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
@@ -350,7 +350,7 @@ The left brightness and right system-volume capsules appear with the controls; v
 A hardware keyboard has shortcuts for play or pause, skipping, volume, mute, subtitles, the picture mode and closing, with no visible change to the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 Player unlock uses physical orientation when available, except on the iPhone Duo, where iOS turns the screen unless its Portrait Orientation Lock is on; see [iPhone Duo](#iphone-duo).
 On iPhone, closing landscape playback restores portrait browsing without rotating the outgoing player. iPad retains its portrait and landscape browsing policy, including Search and Settings.
-On the iPhone Duo, closing the player only re-checks the supported orientations, so the inner screen keeps the video's orientation, and half folded the player uses its own control deck without Rotate and Lock; see [iPhone Duo](#iphone-duo).
+On the iPhone Duo, closing the player only re-checks the supported orientations, so the inner screen keeps the video's orientation, the player has no Rotate button, and half folded it uses its own control deck without Lock; see [iPhone Duo](#iphone-duo).
 
 Next Up uses a top-right preview and bottom-left episode information and actions.
 On iPad and the iPhone Duo the preview grows with the screen, and half folded on the Duo the video keeps the top half, with the panel below the crease; see [iPhone Duo](#iphone-duo).
@@ -653,12 +653,28 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   Folding or unfolding only asks iOS to re-check the supported orientations; Vivid sends no rotation request, because iOS replays one after the next unfold and pins the inner screen in portrait.
   Opening or closing Search or Settings follows the same rule on the Duo, so a page opened on the cover screen leaves the inner screen free to rotate after an unfold, and it comes up the way the device is held.
   Other iPhones still get a portrait request when one of these pages opens.
-  The player follows the same rule: on the Duo it opens the way the device is held instead of locked to landscape, whatever the saved lock, and sends no rotation request to open, to follow the device or to lock.
+  The player follows the same rule: on the Duo it opens the way the device is held instead of locked to landscape, whatever the saved lock, and sends no rotation request at all.
   So a video started on the cover screen in portrait plays in portrait, unfolding shows it in landscape on the inner screen, and folding again brings it back to portrait on the cover.
   A fold releases the player's lock, and the Duo's lock isn't saved for the next video.
-  Only the Rotate button sends a request there.
-  Vivid no longer turns the Duo's player from the motion sensor, so with iOS's Portrait Orientation Lock on the video turns only if iOS turns it, which may leave it in portrait after an unfold; the Rotate button still turns it.
+  The Duo's player has no Rotate button, only Lock.
+  The button could only work by sending a rotation request, and a request made on the cover screen held the inner screen that way after an unfold, against the device, through closing the player, until the app was quit.
+  The inner screen takes no rotation requests at all (iOS reports its orientation mode as `alwaysAll`, as on iPad), so the button did nothing there and nothing sent there could undo the hold.
+  Marking the app as requiring full screen doesn't help: iOS then answers a portrait request on the inner screen by shrinking the app into a phone-sized window.
+  The Duo's screens turn with the device.
+  Lock holds the cover screen through the supported orientations.
+  The inner screen ignores those, so on the Duo a lock also asks iOS to hold the scene's orientation through `UIViewController.prefersInterfaceOrientationLocked` (iOS 26 and later), the control iOS gives iPad-style windows.
+  SwiftUI has no modifier for it and the player's view controllers are SwiftUI's own, so on the Duo Vivid answers through `UIViewController`'s default getter; other devices are untouched.
+  Half folded, the player's portrait hold goes the same way, since that only happens on the inner screen.
+  In the simulator on iOS 27.2 the inner screen's scene reported `isInterfaceOrientationLocked` as true with Lock on and false with it off, and blurbery confirmed that Lock holds the screen against a turn; the half-fold hold wasn't tried.
+  Vivid no longer turns the Duo's player from the motion sensor, so with iOS's Portrait Orientation Lock on the video turns only if iOS turns it, which may leave it in portrait after an unfold.
   That case hasn't been tested.
+- **Player controls:** on the cover screen the video fills the whole screen, but the safe area leaves out the side strip, so controls laid out in it stood to one side of the picture.
+  The player hides the status icons, which leaves only the camera at one end of the strip to avoid.
+  So on the Duo the controls layer, the Skip Intro and Skip Credits buttons and the loading dots run under the strip, in portrait and landscape, and the play and 10-second skip buttons, the brightness and volume capsules and the loading dots are centred on the whole screen.
+  The selectors, timeline and times reach both edges, and the Skip Intro and Skip Credits buttons, which sit at the bottom right, stand 24 points from the screen's edge, in each case except with the strip on the right in landscape.
+  The top row (close, the title, PiP and AirPlay) always stays beside the strip, in line with Lock, the close button shown while loading and player notices, which are separate layers that keep to the safe area.
+  The camera is at the top of the strip in portrait and when the strip is on the left in landscape; with the strip on the right in landscape it's at the bottom, and there the bottom rows (the selectors, timeline, times and the Skip Intro and Skip Credits buttons) stay beside the strip as well.
+  The inner screen has no strip under the player and is unchanged, as are other devices.
 - **Side status bar:** on the cover screen, and on the inner screen in landscape, iOS runs the status bar down an 84-point strip on one side.
   The tab bar stands vertically in that strip on the status icons' line, only as tall as what it shows, with a round highlight on the selected tab.
   It ends 20 points above the bottom of the screen, as far as the platter behind the camera and status icons starts below the top.
@@ -731,7 +747,9 @@ blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1
 No physical iPhone Duo has been tested.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
-Edge swipe back, the player turning with the device on the inner screen, its lock release on a fold, the Rotate button followed by a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
+The centred player controls and loading dots on the cover screen in portrait were checked in the simulator on iOS 27.2, with Chapters tapped in the strip and its popover opening from the button.
+The cover screen in landscape, either way round, and the camera's place at the bottom of the strip there weren't looked at; that place is worked out from the portrait layout.
+Edge swipe back, the player turning with the device on the inner screen, its lock on the inner screen and its release on a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.
 Artwork across a fold was checked by folding and unfolding with Home showing; an iPad turning or resizing its window and a new size failing to load are described from the code and haven't been run, and the blurred spotlight never showed in the simulator before the change.
 Home's spotlight centring was checked in the simulator on iOS 27.2 on the cover screen and on the inner screen in both orientations, and the swipe by hand on the cover screen; no frame was captured mid-swipe.

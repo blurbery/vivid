@@ -33,6 +33,10 @@ struct MobilePlayerControls: View {
     @State var deckSeriesPosterURL: String?
     @State var activePopover: PlayerPopover?
     @State var viewportSize: CGSize = .zero
+    /// The safe area around the controls, read outside the layer that runs
+    /// under the iPhone Duo's side strip.
+    @State private var safeArea = EdgeInsets()
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var bottomControlsHeight: CGFloat = 112
     /// The trailing time label shows the time left when true and the total
     /// duration otherwise. Tapping the label flips it.
@@ -88,6 +92,7 @@ struct MobilePlayerControls: View {
         }
         .onDisappear { brightness.restore() }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
         .onChange(of: activePopover) { _, value in
             if value != nil { viewModel.pinControlsVisible() }
             else { viewModel.resumeAutoHide() }
@@ -103,8 +108,14 @@ struct MobilePlayerControls: View {
     /// notice, and inside the full-screen cover a bar wider than the screen
     /// would otherwise stretch that layer and push the notice off both edges
     /// in portrait.
+    ///
+    /// On the iPhone Duo's cover screen the layer runs under the side status
+    /// strip, so the controls are centred on the video. The top row stays
+    /// beside the strip, and the bottom rows do when the camera is at their
+    /// end of it (see `PlayerCameraInsets`).
     private var overlay: some View {
         GeometryReader { proxy in
+            let camera = cameraInsets
             ZStack {
                 Color.black.opacity(viewModel.isTimelineScrubbing ? 0.55 : 0.4)
                     .ignoresSafeArea()
@@ -123,9 +134,13 @@ struct MobilePlayerControls: View {
 
                 VStack(spacing: 0) {
                     topStrip(compact: proxy.size.width < proxy.size.height)
+                        .padding(.leading, camera.topLeading)
+                        .padding(.trailing, camera.topTrailing)
                         .opacity(recedingOpacity)
                     Spacer()
                     bottomStack
+                        .padding(.leading, camera.bottomLeading)
+                        .padding(.trailing, camera.bottomTrailing)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                             bottomControlsHeight = max(112, $0)
                         }
@@ -139,6 +154,18 @@ struct MobilePlayerControls: View {
                 .animation(.easeOut(duration: 0.18), value: viewModel.isTimelineScrubbing)
             }
         }
+        .duoPlayerFullWidth()
+    }
+
+    /// Where the controls keep clear of the iPhone Duo's camera. Zero on
+    /// every other device.
+    private var cameraInsets: PlayerCameraInsets {
+        PlayerCameraInsets(
+            safeArea: safeArea,
+            isLandscape: viewportSize.width > viewportSize.height,
+            isRightToLeft: layoutDirection == .rightToLeft,
+            runsUnderStrip: PhoneDuo.isDuo
+        )
     }
 
     /// The top strip, centre buttons and selector row fade back while
@@ -636,10 +663,55 @@ struct MobilePlayerControls: View {
                 pill()
             }
             .padding(.horizontal, 24)
+            .padding(.leading, cameraInsets.bottomLeading)
+            .padding(.trailing, cameraInsets.bottomTrailing)
             .padding(.bottom, tabletop == nil ? bottomControlsHeight + 24 : 16)
         }
+        .duoPlayerFullWidth()
         .duoTabletopTopHalf(tabletop)
         .transition(.opacity)
+    }
+}
+/// How far the player's top and bottom rows stay in from the screen's sides
+/// on the iPhone Duo. The player's layers normally stay inside the safe
+/// area. On the Duo's cover screen the safe area leaves out the 84-point
+/// status strip down one side, while the video fills the whole screen, so
+/// controls laid out in the safe area stood to one side of the picture. The
+/// player hides the status icons, which leaves only the camera at one end of
+/// the strip to avoid, so the Duo's controls run under the strip.
+///
+/// The top row always keeps the strip's width clear: Lock and the close
+/// button shown while loading are separate layers in `PlayerView` that stay
+/// in the safe area, and the row has to line up with them. The camera is
+/// at the top of the strip in portrait, and when the strip is on the left
+/// in landscape. Turned the other way, with the strip on the right in
+/// landscape, it's at the bottom, and the bottom rows keep clear as well.
+struct PlayerCameraInsets: Equatable {
+    var topLeading: CGFloat = 0
+    var topTrailing: CGFloat = 0
+    var bottomLeading: CGFloat = 0
+    var bottomTrailing: CGFloat = 0
+
+    init(safeArea: EdgeInsets, isLandscape: Bool, isRightToLeft: Bool, runsUnderStrip: Bool) {
+        guard runsUnderStrip else { return }
+        let leading = max(0, safeArea.leading)
+        let trailing = max(0, safeArea.trailing)
+        // The screen's right side is trailing, or leading in a right-to-left
+        // language.
+        let cameraAtBottomOfTrailing = isLandscape && !isRightToLeft
+        let cameraAtBottomOfLeading = isLandscape && isRightToLeft
+        topLeading = leading
+        topTrailing = trailing
+        if cameraAtBottomOfLeading { bottomLeading = leading }
+        if cameraAtBottomOfTrailing { bottomTrailing = trailing }
+    }
+}
+
+extension View {
+    /// Lets a player layer run under the iPhone Duo's side status strip, so
+    /// it's centred on the video. Other devices keep the safe area.
+    func duoPlayerFullWidth() -> some View {
+        onDuo { $0.ignoresSafeArea(.container, edges: .horizontal) }
     }
 }
 #endif

@@ -645,6 +645,72 @@ final class DetailDismissalNavigationTests: XCTestCase {
         XCTAssertTrue(PlayerOrientationCoordinator.browsingChangeRequestsGeometry(isDuo: false))
     }
 
+    /// A rotation request from the Rotate button on the iPhone Duo's cover
+    /// screen held the inner screen that way after the next unfold, and the
+    /// inner screen takes no requests, so the Duo has no Rotate button.
+    func testOnlyTheDuoPlayerHasNoRotateButton() {
+        XCTAssertFalse(PlayerOrientationCoordinator.playerHasRotateButton(isDuo: true))
+        XCTAssertTrue(PlayerOrientationCoordinator.playerHasRotateButton(isDuo: false))
+        XCTAssertFalse(PlayerOrientationCoordinator.playerFollowsDeviceWithGeometryRequests(isDuo: true))
+        // With no player open nothing asks iOS to hold the orientation.
+        XCTAssertFalse(PlayerOrientationCoordinator.shared.prefersSceneOrientationLocked)
+        XCTAssertEqual(MobilePlayerRotationControls.width(hasRotateButton: true),
+                       MobilePlayerRotationControls.height * 2 + 8)
+        XCTAssertEqual(MobilePlayerRotationControls.width(hasRotateButton: false),
+                       MobilePlayerRotationControls.height)
+    }
+
+    /// The inner screen ignores the supported orientations, so on the Duo a
+    /// lock, or the half fold's portrait hold, asks iOS to hold the scene.
+    func testOnlyTheDuoPlayerAsksIOSToHoldTheSceneOrientation() {
+        typealias Coordinator = PlayerOrientationCoordinator
+        for isLocked in [false, true] {
+            for isTabletop in [false, true] {
+                XCTAssertEqual(Coordinator.prefersSceneOrientationLocked(
+                    isDuo: true, isPlayerActive: true, isLocked: isLocked, isTabletop: isTabletop
+                ), isLocked || isTabletop)
+                XCTAssertFalse(Coordinator.prefersSceneOrientationLocked(
+                    isDuo: true, isPlayerActive: false, isLocked: isLocked, isTabletop: isTabletop
+                ))
+                XCTAssertFalse(Coordinator.prefersSceneOrientationLocked(
+                    isDuo: false, isPlayerActive: true, isLocked: isLocked, isTabletop: isTabletop
+                ))
+            }
+        }
+    }
+
+    /// The Duo's controls run under its 84-point side strip. The top row
+    /// stays beside it, in line with Lock, and the bottom rows do when the
+    /// camera is at the bottom of the strip.
+    func testDuoPlayerRowsKeepClearOfTheStripAndCamera() {
+        let strip: CGFloat = 84
+        let trailingStrip = EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: strip)
+        let leadingStrip = EdgeInsets(top: 0, leading: strip, bottom: 21, trailing: 0)
+        func insets(_ safeArea: EdgeInsets, landscape: Bool, rtl: Bool = false, duo: Bool = true) -> [CGFloat] {
+            let camera = PlayerCameraInsets(safeArea: safeArea, isLandscape: landscape,
+                                            isRightToLeft: rtl, runsUnderStrip: duo)
+            return [camera.topLeading, camera.topTrailing, camera.bottomLeading, camera.bottomTrailing]
+        }
+        // Portrait: the camera is at the top of the strip, so only the top
+        // row keeps clear.
+        XCTAssertEqual(insets(trailingStrip, landscape: false), [0, strip, 0, 0])
+        XCTAssertEqual(insets(leadingStrip, landscape: false, rtl: true), [strip, 0, 0, 0])
+        // Landscape: the camera is at the top with the strip on the left
+        // and at the bottom with it on the right, whichever way the language
+        // reads, and there the bottom rows keep clear too.
+        XCTAssertEqual(insets(leadingStrip, landscape: true), [strip, 0, 0, 0])
+        XCTAssertEqual(insets(trailingStrip, landscape: true), [0, strip, 0, strip])
+        XCTAssertEqual(insets(trailingStrip, landscape: true, rtl: true), [0, strip, 0, 0])
+        XCTAssertEqual(insets(leadingStrip, landscape: true, rtl: true), [strip, 0, strip, 0])
+        // The inner screen has no strip under the player.
+        XCTAssertEqual(insets(EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: 0), landscape: true), [0, 0, 0, 0])
+        XCTAssertEqual(insets(EdgeInsets(top: 0, leading: -1, bottom: 0, trailing: -1), landscape: false), [0, 0, 0, 0])
+        // Other devices keep their safe area and add nothing.
+        let notch = EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62)
+        XCTAssertEqual(insets(notch, landscape: true, duo: false), [0, 0, 0, 0])
+        XCTAssertEqual(insets(notch, landscape: false, duo: false), [0, 0, 0, 0])
+    }
+
     func testManualRotationDoesNotImplicitlyEnableTheLock() {
         var state = PlayerRotationState()
         state.activate()

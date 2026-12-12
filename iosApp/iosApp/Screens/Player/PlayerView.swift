@@ -215,6 +215,7 @@ struct PlayerView: View {
                     currentTime: { player.currentTime }
                 )
                 #if os(iOS)
+                .duoPlayerFullWidth()
                 .duoTabletopTopHalf(duoTabletop)
                 #endif
             }

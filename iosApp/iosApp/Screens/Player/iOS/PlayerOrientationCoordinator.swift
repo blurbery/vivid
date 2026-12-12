@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreMotion
+import ObjectiveC
 import Observation
 import UIKit
 
@@ -187,8 +188,19 @@ final class PlayerOrientationCoordinator {
     /// replays the last request after the next fold or unfold, which would
     /// hold the other screen the wrong way up. There the player only has the
     /// orientations queried again and iOS turns the screen with the device.
-    /// The rotate button still asks on every device.
     static func playerFollowsDeviceWithGeometryRequests(isDuo: Bool) -> Bool {
+        !isDuo
+    }
+
+    /// Whether the player has a rotate button. Not on the iPhone Duo, where
+    /// the button could only work by asking the scene to turn. A request
+    /// made on the cover screen held the inner screen that way after the
+    /// next unfold, against the device, through closing the player, until
+    /// the app was quit. The inner screen takes no requests at all (iOS
+    /// reports its orientation mode as `alwaysAll`), so the button did
+    /// nothing there and nothing sent there could undo the hold. The Duo's
+    /// screens turn with the device.
+    static func playerHasRotateButton(isDuo: Bool) -> Bool {
         !isDuo
     }
 
@@ -244,6 +256,27 @@ final class PlayerOrientationCoordinator {
         observedOrientation.toggled
     }
 
+    /// Whether the player's lock asks iOS to hold the scene's orientation.
+    /// The iPhone Duo's inner screen ignores the supported orientations, as
+    /// an iPad window does (iOS reports its orientation mode as `alwaysAll`),
+    /// so a lock there has to go through
+    /// `UIViewController.prefersInterfaceOrientationLocked`.
+    ///
+    /// Half folded counts as a lock too: the player holds portrait there,
+    /// which only happens on the inner screen.
+    static func prefersSceneOrientationLocked(
+        isDuo: Bool, isPlayerActive: Bool, isLocked: Bool, isTabletop: Bool
+    ) -> Bool {
+        isDuo && isPlayerActive && (isLocked || isTabletop)
+    }
+
+    var prefersSceneOrientationLocked: Bool {
+        Self.prefersSceneOrientationLocked(
+            isDuo: PhoneDuo.isDuo, isPlayerActive: isPlayerActive,
+            isLocked: isRotationLocked, isTabletop: isDuoTabletop
+        )
+    }
+
     private var currentBrowsingOrientations: UIInterfaceOrientationMask {
         Self.browsingOrientations(
             isPad: rotatesBrowsing,
@@ -274,6 +307,27 @@ final class PlayerOrientationCoordinator {
                 MainActor.assumeIsolated { self?.beginMotionTracking() }
             }
         )
+        if PhoneDuo.isDuo { answerOrientationLockPreference() }
+    }
+
+    /// Makes every view controller that doesn't override
+    /// `prefersInterfaceOrientationLocked` answer with the player's lock.
+    /// iOS asks a view controller for that preference and SwiftUI has no
+    /// modifier for it; the player's view controllers are SwiftUI's own, so
+    /// the only place to answer is `UIViewController`'s default getter. A
+    /// view controller class that overrides the getter keeps its own answer,
+    /// so if SwiftUI's hosting controllers ever do, this stops holding the
+    /// inner screen. Installed on the iPhone Duo only, last in `init`.
+    private func answerOrientationLockPreference() {
+        guard #available(iOS 26, *) else { return }
+        let getter = #selector(getter: UIViewController.prefersInterfaceOrientationLocked)
+        guard let method = class_getInstanceMethod(UIViewController.self, getter) else { return }
+        let answer: @convention(block) (UIViewController) -> Bool = { [weak self] _ in
+            // UIKit reads view controller preferences on the main thread.
+            guard Thread.isMainThread else { return false }
+            return MainActor.assumeIsolated { self?.prefersSceneOrientationLocked ?? false }
+        }
+        method_setImplementation(method, imp_implementationWithBlock(answer))
     }
 
     // MARK: - Player sessions
@@ -370,9 +424,9 @@ final class PlayerOrientationCoordinator {
 
     /// The rotate button. It reads the real interface orientation on every
     /// tap, works whether or not the lock is on, and never touches the
-    /// video session.
+    /// video session. The iPhone Duo has no rotate button.
     func togglePlayerOrientation() {
-        if !isPlayerActive { return }
+        if !isPlayerActive || !Self.playerHasRotateButton(isDuo: PhoneDuo.isDuo) { return }
         refreshInterfaceOrientation()
         let target: UIInterfaceOrientationMask =
             nextPlayerOrientation == .landscape ? landscapeSideToUse() : .portrait
@@ -507,6 +561,9 @@ final class PlayerOrientationCoordinator {
     /// orientations again.
     private func invalidateOrientations(from controller: UIViewController) {
         controller.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if PhoneDuo.isDuo, #available(iOS 26, *) {
+            controller.setNeedsUpdateOfPrefersInterfaceOrientationLocked()
+        }
         (controller as? UINavigationController)?.visibleViewController?
             .setNeedsUpdateOfSupportedInterfaceOrientations()
         (controller as? UITabBarController)?.selectedViewController?
