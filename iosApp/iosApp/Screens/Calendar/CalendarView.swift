@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The Calendar tab: Upcoming episodes of the profile's own series, and
-/// popular movies and series coming soon from TMDb. Days and times are the
+/// TMDb's popular movies and series, out in the past year and coming soon. Days and times are the
 /// device's own, in its locale.
 struct CalendarView: View {
     private enum Page: String, CaseIterable {
@@ -39,6 +39,8 @@ struct CalendarView: View {
     /// The Trending titles the profile's library has, by title ID, with
     /// each one's content ID there.
     @State private var libraryTitles: [String: String] = [:]
+    /// The profile `libraryTitles` was read for.
+    @State private var markedContext: String?
     @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var showsMonth = false
     /// The day picked in the month view, used once it closes.
@@ -72,6 +74,7 @@ struct CalendarView: View {
                 router.requestZoomSourceID = zoomNamespace == nil ? nil : Self.zoomID(title)
                 router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
             case nil:
+                router.requestZoomSourceID = nil
                 selectedTitle = title
             }
         }
@@ -79,9 +82,21 @@ struct CalendarView: View {
 
     private static func zoomID(_ title: TrendingTitle) -> String { "trending:" + title.id }
 
+    private struct LibraryMarksKey: Equatable {
+        let counts: [Int]
+        let context: String
+        let libraryRevision: Int
+    }
+
     /// Looks every Trending title up in the saved library index, so the
     /// ones the profile already has can say so.
     private func markLibraryTitles() async {
+        // Another profile's marks never show while this one's are read.
+        let context = tmdb.contextKey
+        if markedContext != context {
+            markedContext = context
+            libraryTitles = [:]
+        }
         var found: [String: String] = [:]
         for title in store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies {
             if let contentId = await StudiosNetworksStore.shared.libraryContentId(
@@ -166,7 +181,13 @@ struct CalendarView: View {
             case .trending: await store.loadTrending()
             }
         }
-        .task(id: [store.popularSeries.count, store.popularMovies.count, store.trendingSeries.count, store.trendingMovies.count]) {
+        // Again when the lists change, when the profile does, and when the
+        // saved library index has been read or rebuilt.
+        .task(id: LibraryMarksKey(
+            counts: [store.popularSeries.count, store.popularMovies.count, store.trendingSeries.count, store.trendingMovies.count],
+            context: tmdb.contextKey,
+            libraryRevision: StudiosNetworksStore.shared.movieLookupRevision
+        )) {
             await markLibraryTitles()
         }
         .sheet(item: $selectedTitle, onDismiss: {
@@ -366,7 +387,7 @@ struct CalendarView: View {
                 .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
             }
         }
-        if store.trendingSeries.isEmpty, store.trendingMovies.isEmpty {
+        if store.hasNoTrendingTitles {
             if store.isLoadingTrending {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
             } else {

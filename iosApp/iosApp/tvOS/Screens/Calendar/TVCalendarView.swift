@@ -198,7 +198,7 @@ struct TVCalendarView: View {
 
     @ViewBuilder
     private var trending: some View {
-        if store.trendingSeries.isEmpty, store.trendingMovies.isEmpty {
+        if store.hasNoTrendingTitles {
             if store.isLoadingTrending {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 360)
             } else {

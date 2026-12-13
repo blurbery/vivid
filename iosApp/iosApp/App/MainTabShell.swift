@@ -459,12 +459,19 @@ private struct RequestPageZoom: ViewModifier {
         self.namespace = namespace
     }
 
+    @Environment(AppRouter.self) private var router
+
     func body(content: Content) -> some View {
-        if let sourceID {
-            content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
-        } else {
-            content
+        Group {
+            if let sourceID {
+                content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            } else {
+                content
+            }
         }
+        // Used once: the next request page, from a sheet or a list, doesn't
+        // zoom out of this card.
+        .onAppear { router.requestZoomSourceID = nil }
     }
 }
 

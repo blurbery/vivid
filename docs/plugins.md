@@ -19,7 +19,7 @@ This guide walks through setting each one up and what you get once it's connecte
     <tr><th align="left">Plugin</th><th align="left" width="10000">What you get</th><th align="left">What you need</th></tr>
   </thead>
   <tbody>
-    <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home and movie collection rows</td><td>Nothing. It's built in</td></tr>
+    <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home, movie collection rows and the logo on a requestable title's page</td><td>Nothing. It's built in</td></tr>
     <tr><td><a href="#mdblist"><strong>MDBList</strong></a></td><td>Finished movies and episodes sent to MDBList, and your watchlist kept in sync both ways</td><td>A free MDBList account and API key</td></tr>
     <tr><td><a href="#simkl"><strong>Simkl</strong></a></td><td>Finished movies and episodes sent to Simkl, and your watchlist kept in step with Simkl's Plan to Watch</td><td>A free Simkl account, signed in on each device</td></tr>
     <tr><td><a href="#opensubtitles"><strong>OpenSubtitles</strong></a></td><td>Subtitles searched and downloaded from a movie or episode page, or while you watch</td><td>A free OpenSubtitles.com account and API key</td></tr>
@@ -73,6 +73,7 @@ Vivid deletes any personal TMDb key an earlier version saved, for every saved pr
     <tr><td><strong>TMDb rating</strong></td><td>TMDb's user score on movie and series pages, next to the other badges. It only appears when TMDb has votes for the title.</td></tr>
     <tr><td><strong>Studios &amp; Networks</strong></td><td>A row of up to 20 studio and network logos pinned under the Spotlight on Home. Each one opens a page for that studio or network with Popular TV Shows and Popular Movies (led by what's trending on TMDb this week and filled from its popular titles, without talk shows or anime except on Crunchyroll and Studio Ghibli; each row shows once at least six of your titles match), plus All in Your Library: every title in your library from that studio or network, with a filter.</td></tr>
     <tr><td><strong>Collections</strong></td><td>On a movie that's part of a collection, a row such as "Scream Collection" with the films from it that are in your library, in release order. It appears when you have at least two of them.</td></tr>
+    <tr><td><strong>Request page logos</strong></td><td>The title logo on the page of a movie or series you can request, which Silo and Seerr don't send. A title TMDb has no logo for shows its name as text.</td></tr>
   </tbody>
 </table>
 

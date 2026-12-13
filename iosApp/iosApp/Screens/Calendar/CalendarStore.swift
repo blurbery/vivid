@@ -96,6 +96,10 @@ final class CalendarStore {
     /// a list that fails keeps what it had.
     private(set) var popularSeries: [TrendingTitle] = []
     private(set) var popularMovies: [TrendingTitle] = []
+    /// True when Trending has nothing at all to show.
+    var hasNoTrendingTitles: Bool {
+        trendingSeries.isEmpty && trendingMovies.isEmpty && popularSeries.isEmpty && popularMovies.isEmpty
+    }
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
     var isLoadingTrending: Bool { trendingLoad?.context == context }
     private(set) var upcomingFailed = false
@@ -725,10 +729,11 @@ final class CalendarStore {
             trendingMovies = moviesResult
             saved.trendingMovies = moviesResult
         }
-        // A list that failed is tried again on the next visit, not in 6 hours.
+        // A list that failed is tried again on the next visit, not in 6
+        // hours, the Popular ones included.
         trendingSeriesFailed = seriesResult == nil
         trendingMoviesFailed = moviesResult == nil
-        if !trendingFailed {
+        if !trendingFailed, popularSeriesResult != nil, popularMoviesResult != nil {
             trendingLoadedAt = Date()
             saved.trendingSavedAt = trendingLoadedAt
         }

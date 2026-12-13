@@ -177,18 +177,20 @@ Dragging down closes Search or the Settings overview; Settings subpages keep the
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
-While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
+A press within a second of the page opening is ignored on every platform, so the double tap or second Select that opened the page doesn't send a request; that guard hasn't been tried on screen.
 A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
+On Seerr, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
 Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
 They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
 Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
-A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
+The cards there aren't buttons, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
 Request sources send no logo, so the page asks TMDb, through the relay, for the title's logo (Vivid's language, then English, then one with no words) and shows it in place of the spelled-out title once it arrives; a title with none, or a relay that doesn't have the route yet, keeps the text.
 While the title loads, iPhone and iPad show only the loading dots, in the middle of the whole screen.
@@ -263,16 +265,16 @@ Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
-Either page zooms out of the poster and back into it, as a title does from Home.
-A title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
+On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
+On iPhone and iPad a title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
 With neither, a sheet shows its poster, date and overview.
-Apple TV still shows the sheet first, with a Request or Open in Library button.
+Apple TV still shows the sheet first, and the rest of this paragraph is about its sheet.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
 Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
 With neither, the sheet is as before.
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
-Trending's marks release days for the titles its filter shows and narrows Trending to the picked day, with Show all to go back.
+Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 

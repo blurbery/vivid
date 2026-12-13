@@ -31,12 +31,13 @@ final class RequestDetailModel {
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
     @ObservationIgnored private var broadcastReload: Task<Void, Never>?
-    /// When the title first loaded.
-    @ObservationIgnored private var firstShown: Date?
+    /// When the page was opened.
+    @ObservationIgnored private let opened: Date
 
     init(mediaType: RequestMediaType, tmdbId: Int) {
         self.mediaType = mediaType
         self.tmdbId = tmdbId
+        opened = Date()
     }
 
     var primaryAction: RequestPrimaryAction {
@@ -90,20 +91,25 @@ final class RequestDetailModel {
             let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
             guard !Task.isCancelled else { return }
             let before = requestableSeasons
-            if firstShown == nil { firstShown = Date() }
             detail = loaded
             if logoURL == nil, logoLookup == nil {
                 let media = mediaType == .series ? "tv" : "movie"
                 let id = tmdbId
                 logoLookup = Task { [weak self] in
-                    let url = try? await TVTMDbStore.shared.titleLogoURL(media: media, id: id)
-                    guard let url, !Task.isCancelled else { return }
-                    self?.logoURL = url
+                    do {
+                        let url = try await TVTMDbStore.shared.titleLogoURL(media: media, id: id)
+                        guard !Task.isCancelled else { return }
+                        self?.logoURL = url
+                    } catch {
+                        // A lookup that failed is tried again on the next
+                        // load; one TMDb answered with no logo is not.
+                        self?.logoLookup = nil
+                    }
                 }
             }
             loadedIdentity = identity
             // A choice already made is kept unless the seasons on offer
-            // changed.
+            // changed. With none chosen, they're all chosen again.
             if requestableSeasons != before || selectedSeasons.isEmpty {
                 selectedSeasons = requestableSeasons
             }
@@ -125,15 +131,16 @@ final class RequestDetailModel {
         broadcastReload = Task { await load() }
     }
 
-    /// A press this soon after the title first shows is taken as the tail
-    /// of the one that opened the page, a double tap or a second Select,
-    /// and sends nothing: the button stands where that press lands, and
-    /// has focus as the page opens on Apple TV.
+    /// A press this soon after the page opens is taken as the tail of the
+    /// one that opened it, a double tap or a second Select, and sends
+    /// nothing: the button stands where that press lands, and has focus as
+    /// the page opens on Apple TV. Counted from the page opening, not from
+    /// the title loading, so a slow load doesn't swallow a real press.
     private static let settleTime: TimeInterval = 1
 
     func requestTapped() {
         guard primaryAction == .request, hasSeasonsToRequest else { return }
-        guard let firstShown, Date().timeIntervalSince(firstShown) >= Self.settleTime else { return }
+        guard Date().timeIntervalSince(opened) >= Self.settleTime else { return }
         Task { await submit() }
     }
 
@@ -200,32 +207,5 @@ final class RequestDetailModel {
         if case HTTPError.requestIdentityChanged = error { return true }
         if case HTTPError.network(let underlying) = error, isCancellation(underlying) { return true }
         return false
-    }
-}
-
-/// The facts line under a request page's title.
-enum RequestMetaLine {
-    static func text(for detail: RequestMediaDetail) -> String {
-        var parts: [String] = []
-        if let year = detail.year, year > 0 {
-            parts.append(String(year))
-        }
-        if let genres = detail.genres, !genres.isEmpty {
-            parts.append(genres.prefix(3).joined(separator: ", "))
-        }
-        if detail.mediaType == .series {
-            if let seasons = detail.numberOfSeasons, seasons > 0 {
-                parts.append(String(localized: "\(seasons) seasons"))
-            }
-        } else if let runtime = detail.runtime, runtime > 0 {
-            parts.append(String(localized: "\(runtime) min", comment: "Runtime in minutes"))
-        }
-        if let creators = detail.creators, !creators.isEmpty {
-            parts.append(creators.prefix(2).joined(separator: ", "))
-        }
-        if let rating = detail.voteAverage, rating > 0 {
-            parts.append("TMDB " + rating.formatted(.number.precision(.fractionLength(1))))
-        }
-        return parts.joined(separator: " · ")
     }
 }

@@ -112,6 +112,9 @@ actor TVSeerrClient {
 
     func detail(type: RequestMediaType, id: Int) async throws -> RequestMediaDetail {
         let item: SeerrItem = try await request("\(Self.path(type))/\(id)")
+        let seasons = type == .series ? Self.seasons(item) : nil
+        let requestState = stateAllowingMoreSeasons(
+            state(item.mediaInfo, type: type), info: item.mediaInfo, seasons: seasons)
         return RequestMediaDetail(
             mediaType: type, tmdbId: id,
             imdbId: item.externalIds?.imdbId, tvdbId: item.externalIds?.tvdbId,
@@ -135,8 +138,22 @@ actor TVSeerrClient {
             writers: item.credits?.names(jobs: ["writer", "screenplay", "story"]),
             creators: item.createdBy?.map(\.name), recommendations: nil,
             availability: Self.availability(item.mediaInfo), libraryContentId: nil,
-            request: state(item.mediaInfo, type: type),
-            seasons: Self.seasons(item))
+            request: requestState,
+            seasons: seasons)
+    }
+
+    /// A series whose open request covers only some seasons can still be
+    /// asked for the rest, so its page keeps the request button and marks
+    /// the seasons already asked for. Seerr takes a further request for
+    /// other seasons while one is open.
+    private func stateAllowingMoreSeasons(
+        _ state: RequestState, info: SeerrMediaInfo?, seasons: [RequestMediaSeason]?
+    ) -> RequestState {
+        guard state.status != nil, !state.requestable,
+              seasons?.contains(where: \.requested) == true, seasons?.contains(where: \.isRequestable) == true,
+              permissions & SeerrPermission.requests(for: .series) != 0,
+              info?.status != SeerrMediaInfo.blocked, info?.status != SeerrMediaInfo.available else { return state }
+        return RequestState(status: nil, requestable: true, reason: nil, requestId: nil)
     }
 
     /// The regular seasons, with what Seerr knows of each: in the library

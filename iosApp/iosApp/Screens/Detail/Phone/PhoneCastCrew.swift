@@ -7,6 +7,9 @@ struct MobileCastCrewSection: View {
     let cast: [CastMember]
     let crew: [CrewMember]
     let onSelectPerson: (String) -> Void
+    /// False where nobody can be opened, as on a request page: the cards
+    /// are then plain pictures with names, not buttons.
+    var opensPeople = true
 
     @State private var preferences = UICustomizationPreferences.shared
 
@@ -58,12 +61,24 @@ struct MobileCastCrewSection: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    @ViewBuilder
     private func card(_ person: CastCrewPerson, width: CGFloat, height: CGFloat) -> some View {
-        Button {
-            if let personId = person.personId {
-                onSelectPerson(personId)
+        if opensPeople {
+            Button {
+                if let personId = person.personId {
+                    onSelectPerson(personId)
+                }
+            } label: {
+                cardLabel(person, width: width, height: height)
             }
-        } label: {
+            .buttonStyle(.plain)
+        } else {
+            cardLabel(person, width: width, height: height)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func cardLabel(_ person: CastCrewPerson, width: CGFloat, height: CGFloat) -> some View {
             VStack(alignment: .center, spacing: 8) {
                 photo(person, width: width, height: height)
                 VStack(alignment: .center, spacing: 2) {
@@ -83,8 +98,6 @@ struct MobileCastCrewSection: View {
             }
             .frame(width: width)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func photo(_ person: CastCrewPerson, width: CGFloat, height: CGFloat) -> some View {

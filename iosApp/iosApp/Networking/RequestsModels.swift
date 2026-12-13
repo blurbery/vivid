@@ -123,8 +123,6 @@ struct RequestMediaPage: Codable {
 
 // MARK: - Detail
 
-/// Everything shown on a requestable title's page, with the same
-/// availability and request state as a result.
 /// How much of a season the library has.
 enum RequestSeasonAvailability: String, Codable, Hashable, RequestWireEnum {
     case missing
@@ -158,6 +156,8 @@ struct RequestCastMember: Codable, Hashable {
     let order: Int?
 }
 
+/// Everything shown on a requestable title's page, with the same
+/// availability and request state as a result.
 struct RequestMediaDetail: Codable {
     let mediaType: RequestMediaType
     let tmdbId: Int

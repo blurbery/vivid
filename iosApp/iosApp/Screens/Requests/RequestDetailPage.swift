@@ -139,8 +139,8 @@ private struct RequestDetailContent: View {
                         }
                         if CastCrewGrouping.hasPeople(cast: cast, crew: crew) {
                             // Request sources don't say who a person is in
-                            // the library, so a card opens nothing.
-                            MobileCastCrewSection(cast: cast, crew: crew, onSelectPerson: { _ in })
+                            // the library, so the cards aren't buttons.
+                            MobileCastCrewSection(cast: cast, crew: crew, onSelectPerson: { _ in }, opensPeople: false)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -279,6 +279,10 @@ private struct RequestDetailContent: View {
         .plainOrDuoPressButtonStyle()
         .disabled(!season.isRequestable)
         .accessibilityLabel(Text("Season \(number)"))
+        // Says why a season can't be chosen.
+        .accessibilityValue(Text(verbatim: season.requested
+            ? RequestBadge.pending.label
+            : season.isRequestable ? "" : RequestBadge.inLibrary.label))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
