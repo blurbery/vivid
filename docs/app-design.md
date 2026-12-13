@@ -179,7 +179,14 @@ On the iPhone Duo the X moves to the side strip or the top corner, and the inner
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
-When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV, and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
+On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
+The request button is the page's Play button, so it has the same glass, and iPad's hero gives it the same white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
+It fills the width on a narrow page and is as wide as its title on a wide one.
+The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
+A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
+The page has no navigation bar title or background, so the artwork runs to the top.
+Apple TV's request page is unchanged.
+When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV (on the iPhone Duo it stands next to the X instead; see [iPhone Duo](#iphone-duo)), and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
@@ -709,16 +716,30 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
   With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc (on iOS 18 to 25 too, where the player's flat fill never took the tint), and an expanded series card in Downloads has the same glass as a collapsed one.
   UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
-- **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
+- **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands where iOS stands a navigation bar's own back button on the Duo.
+  On the cover and in landscape that's in the strip: centred on the status icons' line 48 points in from the screen's edge, 4 points under the band iOS keeps for the icons, so its centre is 199 points down on the cover and 149 in landscape.
+  On the inner screen in portrait it's the top leading corner, centred 44 points in and 48 points down, level with the status icons in the opposite corner.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
-  In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
-  The field keeps that inset when widgets push the X further down.
-  Search's X sits above its navigation bar rather than in the page, because while the field is being edited the search bar takes every touch across its width; a page pushed from Search shows its back button there instead.
+  The positions were measured against Apple's Settings and a plain navigation bar in the simulator on iOS 27.2.
+  On pages inside a navigation stack the button is added to the navigation controller's view, above the navigation bar, while its page is the one on screen.
+  Drawn in the page it sat under the bar, and a bar that reached down over it took its taps: My Requests' large title did in portrait.
   The Search page doesn't move for the keyboard (its pages make room for it themselves), so the X stays put on the cover screen while typing.
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
+- **Search:** the Duo's Search has no navigation bar, so nothing darkens behind a bar as the page scrolls.
+  Its field is a 50-point glass pill on the line a navigation bar's row takes, 48 points down, and results fade out under it as they scroll up.
+  On the inner screen the field, the recent searches, the page's messages and the type tabs are centred on the whole screen: in portrait the field stands between the X and the status icons, 140 points clear of each edge, and in landscape it keeps the strip's width clear at both sides and is at most 640 points wide.
+  Results keep the width beside the strip there, like every other grid.
+  The cover is too narrow for that, so there the field and the tabs stay beside the strip, in line with the results.
+  The recent searches and the bin wrap onto as many centred lines as they need instead of scrolling sideways.
+  Before anything is typed, the Search Vivid prompt is centred in the room under the recent searches and above the keyboard; when a full history leaves too little room on the cover, the prompt is left out.
+  Scrolling the results, or tapping the empty page, puts the keyboard away.
+  My Requests is a second glass circle next to the X, under it in the strip and beside it in portrait, where the keyboard never covers it and it stays in reach while results are showing; the Duo's page has no My Requests button of its own.
+  Beside the strip the type tabs stand at the bottom, 8 points above the keyboard while it's up.
+  My Requests has no navigation bar on the Duo either: its title stands on the same line, centred like Search's field, and on the inner screen its No requests yet, loading and error messages are centred on the whole screen.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
-  When widgets make it longer, the X and back buttons and the Settings avatar bar move down by the same amount.
+  When widgets make it longer, the X and back buttons in the strip, Search's My Requests button under the X and the Settings avatar bar move down by the same amount.
+  In portrait the X and back buttons are in the opposite corner and stay put.
   The tab bar stays put until the band comes down to about its top, and then its tab rows get shorter so its bottom stays put.
   Builds without the iOS 27.1 SDK keep the usual positions.
 - **Scroll bars:** pages are meant to show no scroll bar on the Duo.
@@ -748,6 +769,7 @@ No physical iPhone Duo has been tested.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
 The centred player controls and loading dots on the cover screen in portrait were checked in the simulator on iOS 27.2, with Chapters tapped in the strip and its popover opening from the button.
+Search, My Requests and the X, back and My Requests buttons were checked in the simulator on iOS 27.2 (Xcode 27.2) on the cover and on the inner screen in portrait and landscape, with the keyboard up and down and across folds with a page pushed, in Search, Settings and a page opened from Home; no widgets were added to the status bar for it.
 The cover screen in landscape, either way round, and the camera's place at the bottom of the strip there weren't looked at; that place is worked out from the portrait layout.
 Edge swipe back, the player turning with the device on the inner screen, its lock on the inner screen and its release on a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.

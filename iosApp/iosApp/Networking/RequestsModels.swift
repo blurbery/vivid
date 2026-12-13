@@ -125,6 +125,15 @@ struct RequestMediaPage: Codable {
 
 /// Everything shown on a requestable title's page, with the same
 /// availability and request state as a result.
+/// One billed actor on a requestable title.
+struct RequestCastMember: Codable, Hashable {
+    let name: String
+    let character: String?
+    /// A raw TMDb image path.
+    let profilePath: String?
+    let order: Int?
+}
+
 struct RequestMediaDetail: Codable {
     let mediaType: RequestMediaType
     let tmdbId: Int
@@ -145,7 +154,11 @@ struct RequestMediaDetail: Codable {
     let numberOfSeasons: Int?
     let numberOfEpisodes: Int?
     let networks: [String]?
+    /// The billed cast, in billing order.
+    let cast: [RequestCastMember]?
     let director: String?
+    /// Writing credits. Seerr sends them; Silo's own requests don't.
+    let writers: [String]?
     let creators: [String]?
     let recommendations: [RequestMediaResult]?
     let availability: RequestAvailability

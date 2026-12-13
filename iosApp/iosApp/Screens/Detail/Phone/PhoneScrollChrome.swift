@@ -128,7 +128,7 @@ struct PhoneDetailTopChrome: View {
             .padding(.top, 9)
             if let corner = controlCorner, let leadingSystemName {
                 control(systemName: leadingSystemName, glassShown: glassShown, size: PhoneDuo.stripControlWidth)
-                    .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
+                    .frame(width: 2 * corner.inset)
                     .padding(.top, corner.top)
                     .frame(
                         maxWidth: .infinity,

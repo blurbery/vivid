@@ -22,10 +22,13 @@ struct RequestDetailView: View {
             }
         }
         #if !os(tvOS)
-        .navigationTitle(model.detail?.title ?? "")
+        // The title is in the page's hero, and the artwork runs up under
+        // the bar.
+        .navigationTitle("")
         .vividNavigationTitleDisplayMode(.inline)
         .vividToolbarColorSchemeDark()
-        .vividNavigationBarSurfaceBackground()
+        .vividNavigationBarBackgroundHidden()
+        .modifier(MobileTopScrollEdgeModifier())
         #endif
         .task { await model.load() }
         .onChange(of: RequestsEventBus.shared.latest) { _, record in
@@ -93,29 +96,35 @@ private struct RequestDetailContent: View {
             backdrop
         }
         #else
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: VividTheme.padding) {
-                hero
-                VStack(alignment: .leading, spacing: VividTheme.padding) {
-                    RequestPrimaryButton(model: model)
-                    if let message = model.actionMessage {
-                        Text(message)
-                            .font(.vividCaption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .frame(maxWidth: .infinity)
+        // The same page a library movie or series has: its artwork hero,
+        // pills, rating row, synopsis, credit line and Cast & Crew rail,
+        // with the request button where Play goes.
+        MobileDetailSurface(backdropUrl: backdropUrl, backdropThumbhash: nil, isArtworkGlassEnabled: true) {
+            GeometryReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: PhoneDuo.usesPhoneDetailLayout(horizontalSizeClass) ? 32 : 16) {
+                        MobileDetailHero(content: heroContent) {
+                            actions
+                        } underOverview: {
+                            EmptyView()
+                        }
+                        if CastCrewGrouping.hasPeople(cast: cast, crew: crew) {
+                            // Request sources don't say who a person is in
+                            // the library, so a card opens nothing.
+                            MobileCastCrewSection(cast: cast, crew: crew, onSelectPerson: { _ in })
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
-                    if let overview {
-                        Text(overview)
-                            .font(.vividBody)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, VividTheme.padding)
-                .padding(.bottom, VividTheme.largePadding)
+                .ignoresSafeArea(edges: .top)
+                .coordinateSpace(.named("phone-detail-scroll"))
+                .environment(\.detailViewportSize, CGSize(
+                    width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                ))
             }
         }
-        .vividPageBackground()
         #endif
     }
 
@@ -148,47 +157,98 @@ private struct RequestDetailContent: View {
         .ignoresSafeArea()
     }
     #else
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let url = RequestArtworkURL.backdrop(detail.backdropPath) {
-                AsyncImageView(url: url, contentMode: .fill)
-                    .frame(maxWidth: .infinity, minHeight: 210, maxHeight: 210)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(
-                            colors: [.clear, Color.vividBackground.opacity(0.65), Color.vividBackground],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-            } else {
-                Rectangle()
-                    .fill(Color.vividSurfaceElevated)
-                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-            }
-            HStack(alignment: .bottom, spacing: VividTheme.padding) {
-                if let url = RequestArtworkURL.poster(detail.posterPath) {
-                    AsyncImageView(url: url, contentMode: .fill)
-                        .frame(width: 96, height: 144)
-                        .clipShape(RoundedRectangle(cornerRadius: VividTheme.cornerRadius))
-                        .shadow(color: Color.black.opacity(0.5), radius: 12, y: 6)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(detail.title)
-                        .font(.vividTitle)
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(2)
-                    Text(metaLine)
-                        .font(.vividCaption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(2)
-                }
-                .padding(.bottom, 4)
-            }
-            .padding(.horizontal, VividTheme.padding)
-            .offset(y: 48)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var backdropUrl: String? {
+        RequestArtworkURL.backdrop(detail.backdropPath)
+    }
+
+    private var heroContent: MobileHeroContent {
+        var content = MobileHeroContent(title: detail.title)
+        content.posterUrl = RequestArtworkURL.poster(detail.posterPath)
+        content.backdropUrl = backdropUrl
+        content.sourceTokens = [(detail.genres ?? []).prefix(3).joined(separator: ", ")].filter { !$0.isEmpty }
+        if let rating = detail.contentRating, !rating.isEmpty {
+            content.ageRating = rating
         }
-        .padding(.bottom, 48)
+        content.overview = overview
+        content.credit = credit
+        content.factsTokens = facts
+        content.parallax = true
+        if let score = detail.voteAverage, score > 0 {
+            content.tmdbScore = score
+        }
+        content.headingTokens = [detail.mediaType.displayName]
+        content.releaseFacts = MobileHeroRules.releaseFacts(
+            year: detail.year, runtime: detail.mediaType == .series ? nil : detail.runtime)
+        return content
+    }
+
+    /// The year, then a series' seasons or a movie's running time.
+    private var facts: [String] {
+        var tokens: [String] = []
+        if let year = detail.year, year > 0 {
+            tokens.append(String(year))
+        }
+        if detail.mediaType == .series {
+            if let seasons = detail.numberOfSeasons, seasons > 0 {
+                tokens.append(String(localized: "\(seasons) Seasons"))
+            }
+        } else if let runtime = detail.runtime, runtime > 0 {
+            tokens.append(runtime >= 60
+                ? String(localized: "\(runtime / 60)h \(runtime % 60)m")
+                : String(localized: "\(runtime) min"))
+        }
+        return tokens
+    }
+
+    /// A movie names its director and a series its leading cast, as their
+    /// library pages do.
+    private var credit: String? {
+        if detail.mediaType != .series, let director = detail.director, !director.isEmpty {
+            return String(localized: "Directed by \(director)")
+        }
+        let names = cast.prefix(3).map(\.name)
+        guard detail.mediaType == .series, !names.isEmpty else { return nil }
+        return String(localized: "Starring \(names.joined(separator: ", "))")
+    }
+
+    private var cast: [CastMember] {
+        (detail.cast ?? []).map { member in
+            CastMember(
+                name: member.name, character: member.character, order: member.order, personId: nil,
+                tmdbId: nil, tvdbId: nil, imdbId: nil,
+                photoUrl: RequestArtworkURL.profile(member.profilePath), photoThumbhash: nil)
+        }
+    }
+
+    /// The director, then the writers, then a series' creators, for the
+    /// Cast & Crew rail's first groups.
+    private var crew: [CrewMember] {
+        func member(_ name: String, job: String) -> CrewMember {
+            CrewMember(
+                name: name, job: job, personId: nil, tmdbId: nil, tvdbId: nil, imdbId: nil,
+                photoUrl: nil, photoThumbhash: nil)
+        }
+        var crew: [CrewMember] = []
+        if let director = detail.director, !director.isEmpty {
+            crew.append(member(director, job: "Director"))
+        }
+        crew += (detail.writers ?? []).map { member($0, job: "Writer") }
+        crew += (detail.creators ?? []).map { member($0, job: "Creator") }
+        return crew
+    }
+
+    private var actions: some View {
+        VStack(spacing: 12) {
+            RequestPrimaryButton(model: model)
+            if let message = model.actionMessage {
+                Text(message)
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                    .multilineTextAlignment(.center)
+            }
+        }
     }
     #endif
 }
@@ -205,11 +265,7 @@ private struct RequestPrimaryButton: View {
     private let horizontalPadding: CGFloat = 44
     private let verticalPadding: CGFloat = 22
     #else
-    private let spacing: CGFloat = 8
-    private let dotSize: CGFloat = 8
-    private let font: Font = .vividHeadline
-    private let horizontalPadding: CGFloat = 20
-    private let verticalPadding: CGFloat = 13
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
     private var action: RequestPrimaryAction { model.primaryAction }
@@ -245,22 +301,49 @@ private struct RequestPrimaryButton: View {
         }
     }
 
+    #if os(tvOS)
     var body: some View {
         Button {
             model.requestTapped()
         } label: {
             label
         }
-        #if os(tvOS)
         .buttonStyle(.plain)
-        #else
-        .buttonStyle(.borderless)
-        .disabled(!isInteractive)
-        #endif
         .accessibilityLabel(title)
         .animation(.easeOut(duration: 0.15), value: isInteractive)
     }
+    #else
+    /// The detail page's Play button, so it has the same glass, and the
+    /// white capsule in iPad's hero. It fills the width on a narrow page
+    /// and is as wide as its title on a wide one, where Play shares its row.
+    var body: some View {
+        PhonePrimaryPillButton(
+            icon: symbol,
+            title: title,
+            action: { model.requestTapped() },
+            fullWidth: horizontalSizeClass != .regular
+        )
+        .disabled(!isInteractive)
+        .animation(.easeOut(duration: 0.15), value: isInteractive)
+    }
 
+    private var symbol: String {
+        switch action {
+        case .loading, .request: "plus"
+        case .submitting: "arrow.up.circle"
+        case .status(let badge):
+            switch badge {
+            case .pending: "clock"
+            case .onTheWay: "arrow.down.circle"
+            case .inLibrary: "checkmark.circle.fill"
+            case .needsAttention: "exclamationmark.triangle"
+            case .unavailable: "xmark.circle"
+            }
+        }
+    }
+    #endif
+
+    #if os(tvOS)
     private var label: some View {
         HStack(spacing: spacing) {
             icon
@@ -272,13 +355,12 @@ private struct RequestPrimaryButton: View {
         .foregroundStyle(isInteractive ? Color.vividBackground : Color.vividOnSurface)
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
-        #if !os(tvOS)
-        .frame(maxWidth: .infinity)
-        #endif
         .background(Capsule().fill(isInteractive ? Color.vividOnSurface : Color.vividChromeRestingFill))
         .overlay(Capsule().stroke(isInteractive ? Color.clear : Color.vividChromeRestingBorder, lineWidth: 1))
     }
+    #endif
 
+    #if os(tvOS)
     @ViewBuilder
     private var icon: some View {
         switch action {
@@ -294,4 +376,5 @@ private struct RequestPrimaryButton: View {
                 .frame(width: dotSize, height: dotSize)
         }
     }
+    #endif
 }

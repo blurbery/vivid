@@ -124,7 +124,15 @@ actor TVSeerrClient {
             // Specials (season 0) aren't counted.
             numberOfSeasons: item.seasons?.filter { $0.seasonNumber != 0 }.count,
             numberOfEpisodes: item.numberOfEpisodes,
-            networks: item.networks?.map(\.name), director: nil,
+            networks: item.networks?.map(\.name),
+            cast: item.credits?.cast?.compactMap { member in
+                member.name.map {
+                    RequestCastMember(
+                        name: $0, character: member.character, profilePath: member.profilePath, order: member.order)
+                }
+            },
+            director: item.credits?.names(jobs: ["director"]).first,
+            writers: item.credits?.names(jobs: ["writer", "screenplay", "story"]),
             creators: item.createdBy?.map(\.name), recommendations: nil,
             availability: Self.availability(item.mediaInfo), libraryContentId: nil,
             request: state(item.mediaInfo, type: type))
@@ -508,6 +516,8 @@ private struct SeerrItem: Decodable {
     let createdBy: [SeerrName]?
     let externalIds: SeerrExternalIDs?
     let mediaInfo: SeerrMediaInfo?
+    /// On a movie or series, not on a search result.
+    let credits: SeerrCredits?
 
     /// People and anything else that isn't a movie or series is nil.
     var type: RequestMediaType? {
@@ -520,6 +530,34 @@ private struct SeerrItem: Decodable {
     var displayTitle: String { title ?? name ?? String(localized: "Untitled") }
     var date: String? { releaseDate ?? firstAirDate }
     var year: Int? { date.flatMap { Int($0.prefix(4)) } }
+}
+
+private struct SeerrCredits: Decodable {
+    struct Cast: Decodable {
+        let name: String?
+        let character: String?
+        let profilePath: String?
+        let order: Int?
+    }
+
+    struct Crew: Decodable {
+        let name: String?
+        let job: String?
+    }
+
+    let cast: [Cast]?
+    let crew: [Crew]?
+
+    /// The crew with one of these jobs, in lower case, each named once.
+    func names(jobs: Set<String>) -> [String] {
+        var names: [String] = []
+        for member in crew ?? [] {
+            guard let name = member.name, let job = member.job?.lowercased(), jobs.contains(job),
+                  !names.contains(name) else { continue }
+            names.append(name)
+        }
+        return names
+    }
 }
 
 // MARK: - Saved connection

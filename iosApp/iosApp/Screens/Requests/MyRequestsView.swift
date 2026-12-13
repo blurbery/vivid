@@ -19,6 +19,7 @@ struct MyRequestsView: View {
     #else
     /// The title whose request page this list has pushed.
     @State private var opened: OpenedTitle?
+    @Environment(\.duoSideStrip) private var duoSideStrip
 
     private struct OpenedTitle: Hashable {
         let mediaType: RequestMediaType
@@ -32,6 +33,9 @@ struct MyRequestsView: View {
             .navigationTitle("My Requests")
             .vividNavigationTitleDisplayMode(.large)
             #if os(iOS)
+            // The Duo has no navigation bar here: the title stands on the
+            // bar's line, centred on the whole screen.
+            .onDuo { $0.duoPageHeader { duoTitle } }
             .refreshable { await model.load() }
             // Pushed here, not through the router, so the list opens a
             // title the same way from Search and from Settings.
@@ -82,19 +86,46 @@ struct MyRequestsView: View {
                 .padding(.top, VividTheme.smallPadding)
                 .padding(.bottom, VividTheme.largePadding)
             }
+            #if os(iOS)
+            .onDuo { $0.duoHeaderScrollContent(spacing: 8) }
+            #endif
         } else if let error = model.error {
-            ErrorView(state: error, onRetry: { Task { await model.load() } })
+            centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.load() } }))
         } else if !model.hasLoaded {
-            LoadingView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            centredOnScreen(LoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity))
         } else {
-            EmptyStateView(
+            centredOnScreen(EmptyStateView(
                 icon: "tray",
                 title: "No requests yet",
                 subtitle: "Movies and series you request appear here."
-            )
+            ))
         }
     }
+
+    /// On the iPhone Duo's inner screen a message that fills the page is
+    /// centred on the whole screen, not beside the side strip. Elsewhere
+    /// it's unchanged.
+    private func centredOnScreen(_ view: some View) -> some View {
+        #if os(iOS)
+        view.onDuo {
+            $0.ignoresSafeArea(.container, edges: duoSideStrip?.centresOnScreen == true ? .horizontal : [])
+        }
+        #else
+        view
+        #endif
+    }
+
+    #if os(iOS)
+    private var duoTitle: some View {
+        Text("My Requests")
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(Color.vividOnSurface)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityAddTraits(.isHeader)
+    }
+    #endif
 
     private var cancelHint: String {
         #if os(tvOS)

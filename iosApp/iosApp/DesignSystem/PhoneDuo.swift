@@ -105,10 +105,15 @@ enum PhoneDuo {
         let edge: HorizontalEdge
         let width: CGFloat
         let isInnerScreen: Bool
-        /// Where controls start, 14 points under the status icons. The time
-        /// and connectivity icons end about 100 points down on the inner
-        /// screen and 146 on the cover, where the camera sits above them.
-        var usualControlsTop: CGFloat { isInnerScreen ? 114 : 160 }
+        /// Where controls start: 4 points under the band iOS keeps for the
+        /// status icons, which ends 120 points down on the inner screen and
+        /// 170 on the cover, where the camera sits above them. iOS stands
+        /// its own navigation bar's back button at the same height.
+        var usualControlsTop: CGFloat { isInnerScreen ? 124 : 174 }
+        /// The inner screen is wide enough to centre a page's header,
+        /// messages and tabs on the whole screen. On the cover they stay
+        /// beside the strip, in line with the results under them.
+        var centresOnScreen: Bool { isInnerScreen }
         /// Widgets added to the strip push the controls further down.
         @MainActor var controlsTop: CGFloat { usualControlsTop + DuoStatusArea.shared.growth }
     }
@@ -152,25 +157,87 @@ enum PhoneDuo {
         #endif
     }
 
-    /// Where a page's X or back button stands on the Duo: centred on the
-    /// same line as the status icons, which iOS keeps 48 points in from the
-    /// screen's edge, 14 points under the connectivity icon. That's in the
-    /// side strip on the cover and in landscape, and the top corner on the
-    /// inner screen in portrait, where the icons end about 62 points down.
-    /// Widgets added to the status bar push it further down.
+    /// Where a page's X or back button stands on the Duo, which is where
+    /// iOS stands a navigation bar's own back button there. On the cover
+    /// and in landscape that's in the side strip: centred on the status
+    /// icons' line, 48 points in from the screen's edge, 4 points under the
+    /// band iOS keeps for the icons, and further down when widgets added to
+    /// the status bar make that band longer. On the inner screen in portrait
+    /// it's the top leading corner: centred 44 points in and 48 points down,
+    /// level with the status icons in the opposite corner, where widgets
+    /// don't reach.
     struct ControlCorner: Equatable {
         let edge: HorizontalEdge
         let usualTop: CGFloat
-        @MainActor var top: CGFloat { usualTop + DuoStatusArea.shared.growth }
+        /// From the screen's edge to the button's centre.
+        let inset: CGFloat
+        /// True in the side strip, where the button stands under the icons.
+        let followsStatusArea: Bool
+        @MainActor var top: CGFloat { usualTop + (followsStatusArea ? DuoStatusArea.shared.growth : 0) }
+        /// The status icons' line, from the screen's edge beside them and,
+        /// in portrait, from the top.
         static let centreFromEdge: CGFloat = 48
+        /// Between the X or back button and a shortcut next to it.
+        static let buttonSpacing: CGFloat = 12
     }
 
     @MainActor static func controlCorner(_ geometry: GeometryProxy) -> ControlCorner? {
         guard isDuo else { return nil }
         if let strip = sideStrip(geometry) {
-            return ControlCorner(edge: strip.edge, usualTop: strip.usualControlsTop)
+            return ControlCorner(
+                edge: strip.edge,
+                usualTop: strip.usualControlsTop,
+                inset: ControlCorner.centreFromEdge,
+                followsStatusArea: true
+            )
         }
-        return isOnInnerScreen(geometry) ? ControlCorner(edge: .trailing, usualTop: 76) : nil
+        guard isOnInnerScreen(geometry) else { return nil }
+        return ControlCorner(
+            edge: .leading,
+            usualTop: ControlCorner.centreFromEdge - stripControlWidth / 2,
+            inset: 44,
+            followsStatusArea: false
+        )
+    }
+
+    /// The line a page's own header stands on when it replaces its
+    /// navigation bar on the Duo: Search's field and My Requests' title. It's
+    /// where iOS centres a navigation bar's row, 48 points down, which on
+    /// the inner screen in portrait is the line of the X and the status
+    /// icons. On the inner screen the header is centred on the whole screen,
+    /// so it keeps as much room clear on one side as the other needs. The
+    /// cover is too narrow for that: there it fills the width beside the
+    /// strip, in line with the page under it.
+    struct HeaderLine: Equatable {
+        /// Kept clear from the screen's leading and trailing edges.
+        let leadingInset: CGFloat
+        let trailingInset: CGFloat
+        /// From the top of the screen to the top of the header.
+        static let top: CGFloat = ControlCorner.centreFromEdge - height / 2
+        static let height: CGFloat = stripControlWidth
+        static let bottom: CGFloat = top + height
+        /// A header is never wider than this.
+        static let maxWidth: CGFloat = 640
+        /// In portrait the platter with the time and connectivity icon
+        /// reaches about 125 points in from the trailing edge.
+        static let portraitSideInset: CGFloat = 140
+    }
+
+    /// On the inner screen in landscape the header keeps the strip's width
+    /// clear at both sides, and in portrait the status icons' platter, with
+    /// as much on the X's side. On the cover it keeps the page's margin on
+    /// one side and the strip and a margin on the other.
+    static func headerLine(strip: SideStrip?) -> HeaderLine {
+        guard let strip else {
+            return HeaderLine(leadingInset: HeaderLine.portraitSideInset, trailingInset: HeaderLine.portraitSideInset)
+        }
+        if strip.centresOnScreen {
+            return HeaderLine(leadingInset: strip.width, trailingInset: strip.width)
+        }
+        let margin: CGFloat = 16
+        return strip.edge == .trailing
+            ? HeaderLine(leadingInset: margin, trailingInset: strip.width + margin)
+            : HeaderLine(leadingInset: strip.width + margin, trailingInset: margin)
     }
 
     /// The cover screen, and the inner screen in landscape, put the status

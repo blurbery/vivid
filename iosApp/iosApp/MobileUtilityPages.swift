@@ -22,6 +22,9 @@ struct MobileSearchPage: View {
         MobileUtilityPage(safeAreaInsets: safeAreaInsets, ignoresKeyboardOnDuo: true, onDismiss: dismissPage) {
             NavigationStack(path: $searchRouter.path) {
                 SearchView(blurRequest: blurRequest, seededQuery: $seededQuery)
+                    // A pushed page shows its back button in the same
+                    // corner instead.
+                    .duoStripCloseButton("Close search", action: dismissPage)
                     .toolbar {
                         if duoControlCorner == nil {
                             MobileUtilityCloseToolbar(accessibilityLabel: "Close search", action: dismissPage)
@@ -38,16 +41,6 @@ struct MobileSearchPage: View {
                         .duoStripBackButton()
                     }
             }
-            // Over the whole stack, not the page: on the Duo's inner screen
-            // in portrait the X sits on the search bar's line, and while the
-            // field is being edited the search bar keeps every touch across
-            // its width, so an X under the navigation bar never gets the tap.
-            // A pushed page shows its back button in the same corner instead.
-            .overlay {
-                if let duoControlCorner, searchRouter.path.isEmpty {
-                    DuoStripButton(corner: duoControlCorner, systemName: "xmark", accessibilityLabel: "Close search", action: dismissPage)
-                }
-            }
             .environment(\.zoomNamespace, zoomNamespace)
             .modifier(ItemDetailPresentationModifier(router: searchRouter, zoomNamespace: zoomNamespace))
             .modifier(PlayerPresentationModifier(router: searchRouter))
@@ -55,7 +48,7 @@ struct MobileSearchPage: View {
         }
         // The pages inside the stack make room for the keyboard themselves.
         // Left to SwiftUI, the whole page also slides up with the keyboard on
-        // the Duo's cover screen, taking the X above up under the status icons.
+        // the Duo's cover screen, taking the X up under the status icons.
         .onDuo { $0.ignoresSafeArea(.keyboard) }
         // A result from another saved profile switches the whole app, so
         // this page's own router needs a way back to the app's.
@@ -96,11 +89,7 @@ struct MobileSettingsPage: View {
                             MobileUtilityCloseToolbar(accessibilityLabel: "Close settings", action: onDismiss)
                         }
                     }
-                    .overlay {
-                        if let duoControlCorner {
-                            DuoStripButton(corner: duoControlCorner, systemName: "xmark", accessibilityLabel: "Close settings", action: onDismiss)
-                        }
-                    }
+                    .duoStripCloseButton("Close settings", action: onDismiss)
             }
             .modifier(MobileTopScrollEdgeModifier())
             .toolbarBackground(.hidden, for: .navigationBar)
