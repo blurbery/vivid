@@ -36,6 +36,10 @@ struct CalendarView: View {
     @State private var titleAction: TrendingTitleAction?
     /// The library lookup for the Trending title that was last tapped.
     @State private var openingTitle: Task<Void, Never>?
+    /// The Trending titles the profile's library has, by title ID, with
+    /// each one's content ID there.
+    @State private var libraryTitles: [String: String] = [:]
+    @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var showsMonth = false
     /// The day picked in the month view, used once it closes.
     @State private var monthPick: Date?
@@ -59,15 +63,45 @@ struct CalendarView: View {
             let actions = TrendingTitleActionModel(title: title)
             await actions.load()
             guard !Task.isCancelled else { return }
+            // Either page zooms out of the poster, as a title does on Home.
             switch actions.action {
             case .openInLibrary(let contentId):
+                router.pendingZoomSourceID = Self.zoomID(title)
                 router.navigate(to: .itemDetail(contentId: contentId))
             case .request(let mediaType, let tmdbId):
+                router.requestZoomSourceID = zoomNamespace == nil ? nil : Self.zoomID(title)
                 router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
             case nil:
                 selectedTitle = title
             }
         }
+    }
+
+    private static func zoomID(_ title: TrendingTitle) -> String { "trending:" + title.id }
+
+    /// Looks every Trending title up in the saved library index, so the
+    /// ones the profile already has can say so.
+    private func markLibraryTitles() async {
+        var found: [String: String] = [:]
+        for title in store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies {
+            if let contentId = await StudiosNetworksStore.shared.libraryContentId(
+                tmdbId: title.tmdbId, media: title.kind == .movie ? .movie : .series
+            ) {
+                found[title.id] = contentId
+            }
+            if Task.isCancelled { return }
+        }
+        libraryTitles = found
+    }
+
+    private func poster(_ title: TrendingTitle, width: CGFloat?, showsDate: Bool) -> some View {
+        Button { open(title) } label: {
+            TrendingPoster(
+                title: title, width: width, showsDate: showsDate, isInLibrary: libraryTitles[title.id] != nil
+            )
+            .zoomTransitionSource(id: Self.zoomID(title), in: zoomNamespace)
+        }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
@@ -131,6 +165,9 @@ struct CalendarView: View {
             case .upcoming: await store.loadUpcoming()
             case .trending: await store.loadTrending()
             }
+        }
+        .task(id: [store.popularSeries.count, store.popularMovies.count, store.trendingSeries.count, store.trendingMovies.count]) {
+            await markLibraryTitles()
         }
         .sheet(item: $selectedTitle, onDismiss: {
             guard let action = titleAction else { return }
@@ -419,10 +456,7 @@ struct CalendarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(titles) { title in
-                        Button { open(title) } label: {
-                            TrendingPoster(title: title, width: 110, showsDate: showsDates)
-                        }
-                            .buttonStyle(.plain)
+                        poster(title, width: 110, showsDate: showsDates)
                     }
                 }
             }
@@ -434,10 +468,7 @@ struct CalendarView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: isPad ? 5 : 3), spacing: 16) {
             ForEach(titles) { title in
                 // Only a title still to come has a day badge.
-                Button { open(title) } label: {
-                    TrendingPoster(title: title, width: nil, showsDate: title.day >= Calendar.current.startOfDay(for: Date()))
-                }
-                .buttonStyle(.plain)
+                poster(title, width: nil, showsDate: title.day >= Calendar.current.startOfDay(for: Date()))
             }
         }
     }
@@ -630,6 +661,8 @@ private struct TrendingPoster: View {
     let width: CGFloat?
     /// The day badge. A title that's out already has none.
     var showsDate = true
+    /// Shows the ribbon a request card has for a title in the library.
+    var isInLibrary = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -645,6 +678,11 @@ private struct TrendingPoster: View {
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(Color.white, in: Capsule())
                         .padding(6)
+                }
+                if isInLibrary {
+                    RequestStatusRibbon(badge: .inLibrary)
+                        .padding(6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
             }
             .aspectRatio(2 / 3, contentMode: .fit)

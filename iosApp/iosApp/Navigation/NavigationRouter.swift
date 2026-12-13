@@ -80,6 +80,9 @@ final class AppRouter {
     private(set) var stackRootReplacements = 0
     /// Written by a card just before it opens a detail; never redraws.
     @ObservationIgnored var pendingZoomSourceID: String?
+    /// The card a request page zooms out of, written just before the page
+    /// is pushed. Nil pushes it the usual way.
+    @ObservationIgnored var requestZoomSourceID: String?
     var presentedPlayer: PlayerPresentation?
     var requestedTab: AppTab?
 
