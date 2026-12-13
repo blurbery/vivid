@@ -368,10 +368,15 @@ struct CalendarView: View {
             case .all:
                 trendingRail("New series coming soon", titles: store.trendingSeries)
                 trendingRail("Movies coming soon", titles: store.trendingMovies)
+                // Out already, so there's more to open or request.
+                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
+                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
             case .movies:
                 filteredTrending(store.trendingMovies, failed: store.trendingMoviesFailed)
+                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
             case .series:
                 filteredTrending(store.trendingSeries, failed: store.trendingSeriesFailed)
+                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
             }
             Text("From TMDb, most popular first.")
                 .font(.vividSmall)
@@ -407,13 +412,17 @@ struct CalendarView: View {
     }
 
     @ViewBuilder
-    private func trendingRail(_ heading: LocalizedStringKey, titles: [TrendingTitle]) -> some View {
+    private func trendingRail(
+        _ heading: LocalizedStringKey, titles: [TrendingTitle], showsDates: Bool = true
+    ) -> some View {
         if !titles.isEmpty {
             Text(heading).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(titles) { title in
-                        Button { open(title) } label: { TrendingPoster(title: title, width: 110) }
+                        Button { open(title) } label: {
+                            TrendingPoster(title: title, width: 110, showsDate: showsDates)
+                        }
                             .buttonStyle(.plain)
                     }
                 }
@@ -617,6 +626,8 @@ private struct TrendingPoster: View {
     let title: TrendingTitle
     /// Nil fills a grid column.
     let width: CGFloat?
+    /// The day badge. A title that's out already has none.
+    var showsDate = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -625,12 +636,14 @@ private struct TrendingPoster: View {
                 if let url = title.posterURL {
                     AsyncImageView(url: url.absoluteString, targetSize: CGSize(width: width ?? 120, height: (width ?? 120) * 1.5), contentMode: .fill)
                 }
-                Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Color.white, in: Capsule())
-                    .padding(6)
+                if showsDate {
+                    Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.white, in: Capsule())
+                        .padding(6)
+                }
             }
             .aspectRatio(2 / 3, contentMode: .fit)
             .frame(width: width)

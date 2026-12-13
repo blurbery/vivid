@@ -416,7 +416,7 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending shows rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
+Trending shows rails of series and movies coming soon with local date badges, then Popular Series and Popular Movies rails of titles that came out in the past year, without badges, and choosing a poster shows its date and overview.
 When the profile's saved library index already has the title, that sheet has an Open in Library button, which closes the sheet and opens the title's page; otherwise, when the account has a request source (Silo's own requests or Seerr), it has a Request Movie or Request Series button, which closes the sheet and opens the title's request page.
 The button is then the sheet's one focus target; with neither, the sheet is as before.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.

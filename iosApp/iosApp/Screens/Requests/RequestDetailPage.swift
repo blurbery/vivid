@@ -16,9 +16,20 @@ struct RequestDetailView: View {
                 ErrorView(state: error, onRetry: { model.retry() })
                     .vividPageBackground()
             } else {
+                #if os(tvOS)
                 LoadingView(usesPageBackground: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .vividPageBackground()
+                #else
+                // Just the loading dots, in the middle of the whole screen,
+                // over the black the page's surface starts from.
+                ProgressView()
+                    .progressViewStyle(VividLoadingProgressStyle())
+                    .tint(Color.vividOnSurface)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+                    .ignoresSafeArea()
+                #endif
             }
         }
         #if !os(tvOS)

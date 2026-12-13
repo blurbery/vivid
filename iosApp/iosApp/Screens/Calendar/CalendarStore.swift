@@ -71,6 +71,8 @@ final class CalendarStore {
     /// How far ahead Upcoming and Trending look.
     nonisolated static let upcomingDays = 90
     nonisolated static let trendingDays = 60
+    /// How far back the Popular rails look.
+    nonisolated static let popularDays = 365
     /// Enough series for a busy Continue Watching and Watchlist.
     nonisolated static let maxSeries = 60
     /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
@@ -89,6 +91,11 @@ final class CalendarStore {
     private(set) var upcoming: [UpcomingEpisode] = []
     private(set) var trendingSeries: [TrendingTitle] = []
     private(set) var trendingMovies: [TrendingTitle] = []
+    /// TMDb's most popular titles that came out in the past year, for the
+    /// Popular rails under what's coming soon. They load with Trending, and
+    /// a list that fails keeps what it had.
+    private(set) var popularSeries: [TrendingTitle] = []
+    private(set) var popularMovies: [TrendingTitle] = []
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
     var isLoadingTrending: Bool { trendingLoad?.context == context }
     private(set) var upcomingFailed = false
@@ -128,6 +135,8 @@ final class CalendarStore {
         let today = Calendar.current.startOfDay(for: Date())
         trendingSeries = saved.trendingSeries.filter { $0.day >= today }
         trendingMovies = saved.trendingMovies.filter { $0.day >= today }
+        popularSeries = saved.popularSeries ?? []
+        popularMovies = saved.popularMovies ?? []
         trendingLoadedAt = saved.trendingSavedAt
         trendingSeriesFailed = false
         trendingMoviesFailed = false
@@ -672,7 +681,10 @@ final class CalendarStore {
             await trendingLoad.task.value
             return
         }
-        if !force, let trendingLoadedAt, Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
+        // A file saved before the Popular rails has none yet, so it loads
+        // now rather than in 6 hours.
+        if !force, saved.popularSeries != nil, saved.popularMovies != nil,
+           let trendingLoadedAt, Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
         guard TVTMDbStore.shared.isConfigured else { return }
         let task = Task { await fetchTrending(context: context) }
         trendingLoad = (context, task)
@@ -686,8 +698,25 @@ final class CalendarStore {
         let from = Self.dayString(start), to = Self.dayString(end)
         async let series = trending(media: "tv", kind: .series, query: ["first_air_date.gte": from, "first_air_date.lte": to])
         async let movies = trending(media: "movie", kind: .movie, query: ["primary_release_date.gte": from, "primary_release_date.lte": to])
+        // Out already: the year up to yesterday.
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: start) ?? start
+        let yearAgo = Calendar.current.date(byAdding: .day, value: -Self.popularDays, to: start) ?? start
+        let since = Self.dayString(yearAgo), until = Self.dayString(yesterday)
+        async let popularTV = trending(
+            media: "tv", kind: .series, query: ["first_air_date.gte": since, "first_air_date.lte": until])
+        async let popularFilms = trending(
+            media: "movie", kind: .movie, query: ["primary_release_date.gte": since, "primary_release_date.lte": until])
         let (seriesResult, moviesResult) = await (series, movies)
+        let (popularSeriesResult, popularMoviesResult) = await (popularTV, popularFilms)
         guard self.context == context, !Task.isCancelled else { return }
+        if let popularSeriesResult {
+            popularSeries = popularSeriesResult
+            saved.popularSeries = popularSeriesResult
+        }
+        if let popularMoviesResult {
+            popularMovies = popularMoviesResult
+            saved.popularMovies = popularMoviesResult
+        }
         if let seriesResult {
             trendingSeries = seriesResult
             saved.trendingSeries = seriesResult
@@ -745,6 +774,9 @@ final class CalendarStore {
         var trendingSeries: [TrendingTitle] = []
         var trendingMovies: [TrendingTitle] = []
         var trendingSavedAt: Date?
+        /// Optional, so a file saved before the Popular rails still reads.
+        var popularSeries: [TrendingTitle]?
+        var popularMovies: [TrendingTitle]?
     }
 
     /// Reads and writes in order, off the main thread.

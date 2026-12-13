@@ -190,6 +190,7 @@ Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
+While the title loads, iPhone and iPad show only the loading dots, in the middle of the whole screen.
 On Apple TV the page is built from the native movie and series page's parts; see [Apple TV browsing](apple-tv-browsing.md).
 On iPhone and iPad a request card's year follows its title directly, whether the title takes one line or two.
 When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV (on the iPhone Duo it stands next to the X instead; see [iPhone Duo](#iphone-duo)), and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
@@ -260,7 +261,7 @@ Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
-Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, with All, Movies and Series filters; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
+Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, then Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, with All, Movies and Series filters; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
 With neither, a sheet shows its poster, date and overview.
 Apple TV still shows the sheet first, with a Request or Open in Library button.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
