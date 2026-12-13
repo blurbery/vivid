@@ -184,7 +184,10 @@ The request button is the page's Play button, so it has the same glass, and it k
 It fills the width on a narrow page and is as wide as its title on a wide one.
 A press within a second of the page opening is ignored on every platform, so the double tap or second Select that opened the page doesn't send a request; that guard hasn't been tried on screen.
 A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
-On Seerr, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
+On Seerr, on iPhone and iPad, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
+Apple TV, which has no season choice, shows that open request's state.
+A season Seerr reports as pending or processing counts as requested, and a blocked one can't be chosen.
+When the source rules every listed season out, the button is disabled, since a request would ask for nothing.
 Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
 They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.

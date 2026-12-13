@@ -208,7 +208,11 @@ private struct RequestDetailContent: View {
         if let score = detail.voteAverage, score > 0 {
             content.tmdbScore = score
         }
+        // iPad's hero shows these in place of the pills.
         content.headingTokens = [detail.mediaType.displayName]
+        if detail.mediaType == .series, let seasons = detail.numberOfSeasons, seasons > 0 {
+            content.headingTokens.append(String(localized: "\(seasons) Seasons"))
+        }
         content.releaseFacts = MobileHeroRules.releaseFacts(
             year: detail.year, runtime: detail.mediaType == .series ? nil : detail.runtime)
         return content
@@ -237,12 +241,12 @@ private struct RequestDetailContent: View {
     /// already requested, shows as that and can't be chosen.
     private var seasonChips: some View {
         // Every season shows, however many: they wrap onto centred lines.
-        FlowLayout(spacing: 8, centresLines: true) {
+        FlowLayout(spacing: 8, centresLines: !usesLeadingHero) {
             ForEach(model.seasons) { season in
                 seasonChip(season)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: usesLeadingHero ? .leading : .center)
         .padding(.top, 4)
     }
 
@@ -294,8 +298,14 @@ private struct RequestDetailContent: View {
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
+    /// iPad's hero lines everything up on its leading edge, so the button
+    /// and the seasons under it do too. Elsewhere they're centred.
+    private var usesLeadingHero: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
+
     private var actions: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: usesLeadingHero ? .leading : .center, spacing: 12) {
             RequestPrimaryButton(model: model)
             if model.primaryAction == .request, !model.seasons.isEmpty {
                 seasonChips

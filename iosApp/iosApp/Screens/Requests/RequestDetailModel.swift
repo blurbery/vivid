@@ -60,9 +60,12 @@ final class RequestDetailModel {
         Set(seasons.filter(\.isRequestable).map(\.seasonNumber))
     }
 
-    /// False when seasons are offered and none is chosen.
+    /// False when seasons are offered and none is chosen, and when the
+    /// source rules every listed season out, as Seerr does for a series it
+    /// has part of each season of: a request would then ask for nothing.
     var hasSeasonsToRequest: Bool {
-        requestableSeasons.isEmpty || !selectedSeasons.isEmpty
+        if requestableSeasons.isEmpty { return !seasons.contains { $0.requestable == false } }
+        return !selectedSeasons.isEmpty
     }
 
     func toggleSeason(_ number: Int) {
@@ -148,7 +151,7 @@ final class RequestDetailModel {
     }
 
     func submit() async {
-        guard primaryAction == .request, let detail else { return }
+        guard primaryAction == .request, hasSeasonsToRequest, let detail else { return }
         isSubmitting = true
         actionMessage = nil
         defer { isSubmitting = false }

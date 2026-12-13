@@ -36,6 +36,7 @@ struct CalendarView: View {
     @State private var titleAction: TrendingTitleAction?
     /// The library lookup for the Trending title that was last tapped.
     @State private var openingTitle: Task<Void, Never>?
+    @State private var isOpeningTitle = false
     /// The Trending titles the profile's library has, by title ID, with
     /// each one's content ID there.
     @State private var libraryTitles: [String: String] = [:]
@@ -60,8 +61,13 @@ struct CalendarView: View {
     /// profile has it, or its request page when the account can request.
     /// With neither, the sheet shows what TMDb says about it.
     private func open(_ title: TrendingTitle) {
+        // A second tap while the first is still opening its page is
+        // dropped, so the page isn't pushed twice.
+        guard !isOpeningTitle else { return }
+        isOpeningTitle = true
         openingTitle?.cancel()
         openingTitle = Task {
+            defer { isOpeningTitle = false }
             let actions = TrendingTitleActionModel(title: title)
             await actions.load()
             guard !Task.isCancelled else { return }
@@ -78,6 +84,13 @@ struct CalendarView: View {
                 selectedTitle = title
             }
         }
+    }
+
+    /// The popular titles, then the coming ones the popular list doesn't
+    /// already have, which a title can be in both of around its release day.
+    private static func mixed(_ popular: [TrendingTitle], _ coming: [TrendingTitle]) -> [TrendingTitle] {
+        let shown = Set(popular.map(\.id))
+        return popular + coming.filter { !shown.contains($0.id) }
     }
 
     private static func zoomID(_ title: TrendingTitle) -> String { "trending:" + title.id }
@@ -182,7 +195,10 @@ struct CalendarView: View {
             }
         }
         // A lookup still running when Calendar goes opens nothing later.
-        .onDisappear { openingTitle?.cancel() }
+        .onDisappear {
+            openingTitle?.cancel()
+            isOpeningTitle = false
+        }
         // Again when the lists change, when the profile does, and when the
         // saved library index has been read or rebuilt.
         .task(id: LibraryMarksKey(
@@ -433,9 +449,9 @@ struct CalendarView: View {
                 trendingRail("Movies coming soon", titles: store.trendingMovies)
             case .movies:
                 // One grid: the popular titles, then the ones coming.
-                filteredTrending(store.popularMovies + store.trendingMovies, failed: store.trendingMoviesFailed)
+                filteredTrending(Self.mixed(store.popularMovies, store.trendingMovies), failed: store.trendingFailed)
             case .series:
-                filteredTrending(store.popularSeries + store.trendingSeries, failed: store.trendingSeriesFailed)
+                filteredTrending(Self.mixed(store.popularSeries, store.trendingSeries), failed: store.trendingFailed)
             }
             Text("From TMDb, most popular first.")
                 .font(.vividSmall)

@@ -355,8 +355,9 @@ private struct DuoNavigationCornerButton: UIViewControllerRepresentable {
                 UIView.animate(withDuration: 0.2) { face.alpha = 1 }
                 // A navigation bar that comes out of hiding is put back
                 // above everything else, so the button follows it up.
+                // After the change has been made, not during it.
                 order = container.layer.observe(\.sublayers) { [weak self] _, _ in
-                    MainActor.assumeIsolated { self?.keepInFront() }
+                    Task { @MainActor [weak self] in self?.keepInFront() }
                 }
             } else {
                 keepInFront()
@@ -366,13 +367,31 @@ private struct DuoNavigationCornerButton: UIViewControllerRepresentable {
 
         private var order: NSKeyValueObservation?
 
+        /// Moves the button above the navigation bar when the bar, or the
+        /// view that holds it, has been put over it. Each of a page's
+        /// buttons checks the bar, not which view is last, so two of them
+        /// never leave one behind or take turns. If UIKit keeps putting the
+        /// bar back on top, the button gives up after a few moves rather
+        /// than going round for ever.
         private func keepInFront() {
             guard let face = button.viewIfLoaded, let container = face.superview,
-                  container.subviews.last !== face,
-                  // Two buttons of one page don't take turns.
-                  !(container.subviews.last?.next is UIHostingController<AnyView>) else { return }
+                  let bar = navigationController?.navigationBar else { return }
+            let subviews = container.subviews
+            guard let own = subviews.firstIndex(of: face),
+                  let barIndex = subviews.lastIndex(where: { bar.isDescendant(of: $0) }),
+                  own < barIndex else { return }
+            let now = Date()
+            if now.timeIntervalSince(movesStarted) > 1 {
+                movesStarted = now
+                moves = 0
+            }
+            guard moves < 4 else { return }
+            moves += 1
             container.bringSubviewToFront(face)
         }
+
+        private var movesStarted = Date.distantPast
+        private var moves = 0
 
         func remove() {
             order = nil
