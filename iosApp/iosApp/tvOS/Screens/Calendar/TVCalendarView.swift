@@ -230,11 +230,11 @@ struct TVCalendarView: View {
             }
             .padding(.horizontal, VividTheme.safePadding)
         } else {
-            trendingRail("New series coming soon", titles: store.trendingSeries)
-            trendingRail("Movies coming soon", titles: store.trendingMovies)
-            // Out already, so there's more to open or request.
+            // What's out already leads, then what's coming.
             trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
             trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
+            trendingRail("New series coming soon", titles: store.trendingSeries)
+            trendingRail("Movies coming soon", titles: store.trendingMovies)
             Text("From TMDb, most popular first.")
                 .font(.system(size: 20))
                 .foregroundStyle(Color.vividSecondaryText)

@@ -366,17 +366,16 @@ struct CalendarView: View {
         } else {
             switch trendingFilter {
             case .all:
+                // What's out already leads, then what's coming.
+                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
+                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
                 trendingRail("New series coming soon", titles: store.trendingSeries)
                 trendingRail("Movies coming soon", titles: store.trendingMovies)
-                // Out already, so there's more to open or request.
-                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
-                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
             case .movies:
-                filteredTrending(store.trendingMovies, failed: store.trendingMoviesFailed)
-                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
+                // One grid: the popular titles, then the ones coming.
+                filteredTrending(store.popularMovies + store.trendingMovies, failed: store.trendingMoviesFailed)
             case .series:
-                filteredTrending(store.trendingSeries, failed: store.trendingSeriesFailed)
-                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
+                filteredTrending(store.popularSeries + store.trendingSeries, failed: store.trendingSeriesFailed)
             }
             Text("From TMDb, most popular first.")
                 .font(.vividSmall)
@@ -434,8 +433,11 @@ struct CalendarView: View {
     private func trendingGrid(_ titles: [TrendingTitle]) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: isPad ? 5 : 3), spacing: 16) {
             ForEach(titles) { title in
-                Button { open(title) } label: { TrendingPoster(title: title, width: nil) }
-                    .buttonStyle(.plain)
+                // Only a title still to come has a day badge.
+                Button { open(title) } label: {
+                    TrendingPoster(title: title, width: nil, showsDate: title.day >= Calendar.current.startOfDay(for: Date()))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
