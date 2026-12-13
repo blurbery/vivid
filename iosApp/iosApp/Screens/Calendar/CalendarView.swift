@@ -671,19 +671,21 @@ private struct TrendingPoster: View {
                 if let url = title.posterURL {
                     AsyncImageView(url: url.absoluteString, targetSize: CGSize(width: width ?? 120, height: (width ?? 120) * 1.5), contentMode: .fill)
                 }
-                if showsDate {
-                    Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Color.white, in: Capsule())
-                        .padding(6)
+                // The top corner holds the day, the In library ribbon, or
+                // the day with the ribbon under it.
+                VStack(alignment: .leading, spacing: 4) {
+                    if showsDate {
+                        Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Color.white, in: Capsule())
+                    }
+                    if isInLibrary {
+                        RequestStatusRibbon(badge: .inLibrary)
+                    }
                 }
-                if isInLibrary {
-                    RequestStatusRibbon(badge: .inLibrary)
-                        .padding(6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                }
+                .padding(6)
             }
             .aspectRatio(2 / 3, contentMode: .fit)
             .frame(width: width)
