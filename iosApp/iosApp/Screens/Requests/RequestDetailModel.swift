@@ -20,6 +20,10 @@ final class RequestDetailModel {
     private(set) var error: ErrorState?
     private(set) var isSubmitting = false
     private(set) var actionMessage: String?
+    /// The title's logo from TMDb, when it has one and the lookup worked.
+    /// The page spells the title out until then, and if not.
+    private(set) var logoURL: URL?
+    @ObservationIgnored private var logoLookup: Task<Void, Never>?
     /// The seasons of a series that will be requested. Every season that
     /// can be requested starts chosen.
     private(set) var selectedSeasons: Set<Int> = []
@@ -88,6 +92,15 @@ final class RequestDetailModel {
             let before = requestableSeasons
             if firstShown == nil { firstShown = Date() }
             detail = loaded
+            if logoURL == nil, logoLookup == nil {
+                let media = mediaType == .series ? "tv" : "movie"
+                let id = tmdbId
+                logoLookup = Task { [weak self] in
+                    let url = try? await TVTMDbStore.shared.titleLogoURL(media: media, id: id)
+                    guard let url, !Task.isCancelled else { return }
+                    self?.logoURL = url
+                }
+            }
             loadedIdentity = identity
             // A choice already made is kept unless the seasons on offer
             // changed.

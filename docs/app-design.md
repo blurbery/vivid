@@ -190,6 +190,7 @@ Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
+Request sources send no logo, so the page asks TMDb, through the relay, for the title's logo (Vivid's language, then English, then one with no words) and shows it in place of the spelled-out title once it arrives; a title with none, or a relay that doesn't have the route yet, keeps the text.
 While the title loads, iPhone and iPad show only the loading dots, in the middle of the whole screen.
 On Apple TV the page is built from the native movie and series page's parts; see [Apple TV browsing](apple-tv-browsing.md).
 On iPhone and iPad a request card's year follows its title directly, whether the title takes one line or two.

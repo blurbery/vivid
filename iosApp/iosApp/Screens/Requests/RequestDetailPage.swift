@@ -73,7 +73,7 @@ private struct RequestDetailContent: View {
         TVDetailNativeShell(
             backdropUrl: RequestArtworkURL.backdrop(detail.backdropPath),
             backdropThumbhash: nil,
-            logoUrl: nil,
+            logoUrl: model.logoURL?.absoluteString,
             title: detail.title,
             pinsLogo: true
         ) { showcase in
@@ -194,6 +194,7 @@ private struct RequestDetailContent: View {
 
     private var heroContent: MobileHeroContent {
         var content = MobileHeroContent(title: detail.title)
+        content.logoUrl = model.logoURL?.absoluteString
         content.posterUrl = RequestArtworkURL.poster(detail.posterPath)
         content.backdropUrl = backdropUrl
         content.sourceTokens = [(detail.genres ?? []).prefix(3).joined(separator: ", ")].filter { !$0.isEmpty }
