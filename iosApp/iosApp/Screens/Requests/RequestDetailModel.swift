@@ -27,6 +27,8 @@ final class RequestDetailModel {
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
     @ObservationIgnored private var broadcastReload: Task<Void, Never>?
+    /// When the title first loaded.
+    @ObservationIgnored private var firstShown: Date?
 
     init(mediaType: RequestMediaType, tmdbId: Int) {
         self.mediaType = mediaType
@@ -84,6 +86,7 @@ final class RequestDetailModel {
             let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
             guard !Task.isCancelled else { return }
             let before = requestableSeasons
+            if firstShown == nil { firstShown = Date() }
             detail = loaded
             loadedIdentity = identity
             // A choice already made is kept unless the seasons on offer
@@ -109,8 +112,15 @@ final class RequestDetailModel {
         broadcastReload = Task { await load() }
     }
 
+    /// A press this soon after the title first shows is taken as the tail
+    /// of the one that opened the page, a double tap or a second Select,
+    /// and sends nothing: the button stands where that press lands, and
+    /// has focus as the page opens on Apple TV.
+    private static let settleTime: TimeInterval = 1
+
     func requestTapped() {
         guard primaryAction == .request, hasSeasonsToRequest else { return }
+        guard let firstShown, Date().timeIntervalSince(firstShown) >= Self.settleTime else { return }
         Task { await submit() }
     }
 
