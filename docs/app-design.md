@@ -182,8 +182,9 @@ Movie and series results open above the retained search page, as full-screen pag
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
-A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, is marked and can't be chosen.
-Up to 12 seasons wrap onto centred lines; more scroll sideways in one row.
+A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
+Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
+They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
 Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.

@@ -71,7 +71,6 @@ private struct RequestDetailContent: View {
                 poster: TVDetailHeroPoster(url: RequestArtworkURL.poster(detail.posterPath), thumbhash: nil),
                 // The shell pins the title over the page.
                 logo: nil,
-                eyebrow: eyebrow,
                 creditLine: credit
             ) {
                 TVDetailCompactPrimary(
@@ -148,17 +147,6 @@ private struct RequestDetailContent: View {
     }
 
     #if os(tvOS)
-    private var eyebrow: String {
-        var parts = [
-            String(localized: "REQUEST", comment: "Eyebrow above a requestable title on Apple TV"),
-            detail.mediaType.displayName.uppercased(),
-        ]
-        if detail.availability != .available {
-            parts.append(String(localized: "NOT IN YOUR LIBRARY", comment: "Eyebrow above a requestable title on Apple TV"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
     /// The kind of title, then a series' seasons.
     private var headingTokens: [String] {
         var tokens = [detail.mediaType.displayName]
@@ -235,32 +223,22 @@ private struct RequestDetailContent: View {
     /// A series' seasons under the request button, to choose which to ask
     /// for. They all start chosen. A season the library already has, or one
     /// already requested, shows as that and can't be chosen.
-    @ViewBuilder
     private var seasonChips: some View {
-        if model.seasons.count > Self.mostWrappedSeasons {
-            // A long-running series would fill the page, so its seasons
-            // scroll sideways in one row instead.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(model.seasons) { season in
-                        seasonChip(season)
-                    }
-                }
-                .padding(.horizontal, 2)
+        // Every season shows, however many: they wrap onto centred lines.
+        FlowLayout(spacing: 8, centresLines: true) {
+            ForEach(model.seasons) { season in
+                seasonChip(season)
             }
-            .padding(.top, 4)
-        } else {
-            FlowLayout(spacing: 8, centresLines: true) {
-                ForEach(model.seasons) { season in
-                    seasonChip(season)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
     }
 
-    private static let mostWrappedSeasons = 12
+    private func seasonMark(_ season: RequestMediaSeason, isChosen: Bool) -> String? {
+        if season.requested { return "clock" }
+        if !season.isRequestable { return "checkmark" }
+        return isChosen ? "plus" : nil
+    }
 
     private func seasonChip(_ season: RequestMediaSeason) -> some View {
         let isChosen = model.selectedSeasons.contains(season.seasonNumber)
@@ -269,20 +247,24 @@ private struct RequestDetailContent: View {
             model.toggleSeason(season.seasonNumber)
         } label: {
             HStack(spacing: 5) {
-                if !season.isRequestable {
-                    Image(systemName: season.requested ? "clock" : "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                }
                 Text(verbatim: "S" + number)
                     .font(.system(size: 14, weight: .semibold))
+                // A plus on a season the request will ask for, a tick on
+                // one the library has, a clock on one already asked for.
+                if let mark = seasonMark(season, isChosen: isChosen) {
+                    Image(systemName: mark)
+                        .font(.system(size: 11, weight: .bold))
+                }
             }
             .foregroundStyle(isChosen ? Color.black : Color.white.opacity(season.isRequestable ? 1 : 0.5))
             .padding(.horizontal, 14)
             .frame(height: 38)
-            .background(Capsule().fill(isChosen ? Color.white : Color.white.opacity(0.1)))
+            // The app's glass, with the white fill a chosen tab has.
+            .background { if isChosen { Capsule().fill(Color.white) } }
+            .vividGlass(in: Capsule(), interactive: true)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .plainOrDuoPressButtonStyle()
         .disabled(!season.isRequestable)
         .accessibilityLabel(Text("Season \(number)"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])

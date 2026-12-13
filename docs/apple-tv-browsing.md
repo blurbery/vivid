@@ -433,7 +433,7 @@ The capsule above the poster still says the title is a request and whether it is
 The request button stands where Play goes and is the Play button itself, kept wide and widened further when its title is longer than Play's label; its symbol and title follow the request's state as on iPhone and iPad, it dims while the page checks or sends a request, and only Request Movie or Request Series does anything when selected.
 Moving down scrolls the hero away to a Cast & Crew rail with the director, then writers and a series' creators, then the cast; selecting a card does nothing, because a request source doesn't say who a person is in the library.
 A title with no credits has no rail.
-This page compiles for Apple TV but has not been run: the simulator could not be opened when it was written, so its layout, its focus on opening, the move to the cast rail and back, and Menu have not been checked on a simulator or a device.
+A series page was checked in the Apple TV simulator on tvOS 27.2 with a Silo account, for a series already requested: the page's layout, the request button taking focus as it opens, Down to the Cast & Crew rail, Up back to the button and Menu back to Search. A movie's page, a title that can still be requested and the button's other states have not been run on Apple TV, and nothing was checked on a physical Apple TV.
 The results sit closer to the Top Results, Movies and Series tabs.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
 

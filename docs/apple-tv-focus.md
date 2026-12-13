@@ -344,7 +344,8 @@ The request button is the page's default focus, and the page gives it focus once
 It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select.
 The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.
 Cast cards take focus and ignore Select.
-None of this has been checked on a simulator or a device yet.
+In the Apple TV simulator on tvOS 27.2, for a series already requested, the button had focus as the page opened, Down reached the rail, Up returned to the button and Menu went back to Search; the synopsis, Select on a cast card and a title that can still be requested weren't tried.
+Because the button has focus as the page opens, a second Select straight after choosing a title sends the request.
 
 ## References
 
