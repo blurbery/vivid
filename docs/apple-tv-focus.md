@@ -339,6 +339,13 @@ UIKit's own alert looks the same and turns the focused label dark itself.
 My Requests' Cancel Request? confirmation uses `tvSystemAlert` on Apple TV for the same reason.
 Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been checked for this yet.
 
+A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.
+The request button is the page's default focus, and the page gives it focus once when it appears.
+It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select.
+The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.
+Cast cards take focus and ignore Select.
+None of this has been checked on a simulator or a device yet.
+
 ## References
 
 - Human Interface Guidelines, Focus and selection (system focus effects, do not move focus without user interaction, every tvOS element must be reachable):

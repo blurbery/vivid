@@ -319,6 +319,9 @@ struct TVDetailExpandingButton<Label: View, Control: View>: View {
     let isPressed: Bool
     var isEnabled = true
     var labelNudge: CGFloat = 0
+    /// The pill's width while expanded. The request page's button is wider
+    /// than Play for its longer titles.
+    var expandedWidth: CGFloat = TVDetailActionRowLayout.expandedWidth
     @ViewBuilder let label: () -> Label
     @ViewBuilder let control: () -> Control
 
@@ -332,7 +335,11 @@ struct TVDetailExpandingButton<Label: View, Control: View>: View {
                 .contentTransition(.symbolEffect(.replace))
                 .padding(.leading, Layout.iconInset)
 
-            TVDetailPillLabelLayout(iconEdge: Layout.visibleIconEdge(systemImage), extraNudge: labelNudge) {
+            TVDetailPillLabelLayout(
+                iconEdge: Layout.visibleIconEdge(systemImage),
+                extraNudge: labelNudge,
+                pillWidth: expandedWidth
+            ) {
                 label()
                     .font(.system(size: 29, weight: .semibold))
                     .lineLimit(1)
@@ -343,7 +350,7 @@ struct TVDetailExpandingButton<Label: View, Control: View>: View {
         }
         .opacity(isEnabled ? 1 : 0.55)
         .frame(
-            width: isExpanded ? Layout.expandedWidth : Layout.controlHeight,
+            width: isExpanded ? expandedWidth : Layout.controlHeight,
             height: Layout.controlHeight,
             alignment: .leading
         )
@@ -380,18 +387,23 @@ private struct TVDetailPillLabelLayout: Layout {
     /// Where the drawn symbol ends.
     let iconEdge: CGFloat
     var extraNudge: CGFloat = 0
+    var pillWidth: CGFloat = Metrics.expandedWidth
+
+    /// The widest the label can be: Play's label width, plus whatever a
+    /// wider pill adds.
+    private var labelWidth: CGFloat { Metrics.labelWidth + pillWidth - Metrics.expandedWidth }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: Metrics.expandedWidth, height: Metrics.controlHeight)
+        CGSize(width: pillWidth, height: Metrics.controlHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let subview = subviews.first else { return }
         let earliest = iconEdge + Metrics.labelSpacing
-        let latest = Metrics.expandedWidth - Metrics.iconInset
-        let size = subview.sizeThatFits(ProposedViewSize(width: Metrics.labelWidth, height: bounds.height))
-        let width = min(size.width, Metrics.labelWidth)
-        let centre = (iconEdge + Metrics.expandedWidth) / 2
+        let latest = pillWidth - Metrics.iconInset
+        let size = subview.sizeThatFits(ProposedViewSize(width: labelWidth, height: bounds.height))
+        let width = min(size.width, labelWidth)
+        let centre = (iconEdge + pillWidth) / 2
         let x = min(max(earliest, centre - width / 2), latest - width) - Metrics.labelNudge - extraNudge
         subview.place(
             at: CGPoint(x: bounds.minX + x, y: bounds.midY),

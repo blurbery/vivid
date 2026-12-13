@@ -180,12 +180,12 @@ Search opens its keyboard only after the search bar is tapped and resigns it as 
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
-The request button is the page's Play button, so it has the same glass, and iPad's hero gives it the same white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
+The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
-Apple TV's request page is unchanged.
+On Apple TV the page is built from the native movie and series page's parts; see [Apple TV browsing](apple-tv-browsing.md).
 When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV (on the iPhone Duo it stands next to the X instead; see [iPhone Duo](#iphone-duo)), and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
@@ -255,6 +255,7 @@ Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, with All, Movies and Series filters; tapping a title shows its poster, date and overview.
+That sheet's Request or Open in Library button is the detail page's glass Play button.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
 Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
 With neither, the sheet is as before.

@@ -428,6 +428,12 @@ Available to request results, from Silo's own requests or Seerr, use the same se
 Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.
 My Requests shows the user's requests seven across as the same cards with a status ribbon; choosing one opens its request page, and pressing and holding a pending request offers Cancel Request, which asks for confirmation.
 Its grid uses the native focus graph, as the request results do.
+A requestable title's page is built from the native movie and series page's parts: the backdrop behind the page, the title pinned in the top-left corner (a request source sends no logo, so it is always text), the poster, the heading (Movie, or Series and its number of seasons, then up to two genres and the age rating), the synopsis, which opens the full description, a credit line (Directed by for a movie, Starring for a series), and the technical row with the year, a movie's running time and the TMDb score.
+The capsule above the poster still says the title is a request and whether it is in the library.
+The request button stands where Play goes and is the Play button itself, kept wide and widened further when its title is longer than Play's label; its symbol and title follow the request's state as on iPhone and iPad, it dims while the page checks or sends a request, and only Request Movie or Request Series does anything when selected.
+Moving down scrolls the hero away to a Cast & Crew rail with the director, then writers and a series' creators, then the cast; selecting a card does nothing, because a request source doesn't say who a person is in the library.
+A title with no credits has no rail.
+This page compiles for Apple TV but has not been run: the simulator could not be opened when it was written, so its layout, its focus on opening, the move to the cast rail and back, and Menu have not been checked on a simulator or a device.
 The results sit closer to the Top Results, Movies and Series tabs.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
 

@@ -683,16 +683,15 @@ private struct TrendingTitleSheet: View {
                         }
                     }
                     if let action = actions.action {
-                        Button { onAction(action) } label: {
-                            Text(action.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 14).padding(.vertical, 10)
-                                .frame(maxWidth: .infinity)
-                                .foregroundStyle(.white)
-                                .background(Color.white.opacity(0.1), in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                        // The detail page's glass Play button, as the
+                        // request page it leads to has.
+                        PhonePrimaryPillButton(
+                            icon: action.symbol,
+                            title: action.title,
+                            action: { onAction(action) },
+                            fullWidth: true
+                        )
+                        .environment(\.phoneDetailUsesTVStyle, false)
                     }
                     if let overview = title.overview, !overview.isEmpty {
                         Text(overview).font(.system(size: 15)).foregroundStyle(Color.vividOnSurface)

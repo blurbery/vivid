@@ -42,58 +42,77 @@ private struct RequestDetailContent: View {
     let model: RequestDetailModel
     let detail: RequestMediaDetail
 
-    private var metaLine: String { RequestMetaLine.text(for: detail) }
-
     private var overview: String? {
         guard let overview = detail.overview, !overview.isEmpty else { return nil }
         return overview
     }
 
+    #if os(tvOS)
+    @FocusState private var heroFocus: TVDetailHeroFocus?
+    @Namespace private var scope
+    @State private var buttonHadFocus = false
+    @State private var claimedFocus = false
+    #endif
+
     var body: some View {
         #if os(tvOS)
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 40) {
-                Spacer(minLength: 240)
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(eyebrow)
-                        .font(.system(size: 24, weight: .bold, design: .monospaced))
-                        .tracking(3)
-                        .foregroundStyle(Color.vividSecondaryText)
-                    Text(detail.title)
-                        .font(.system(size: 68, weight: .heavy))
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(2)
-                    Text(metaLine)
-                        .font(.vividCaption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(1)
-                    if let overview {
-                        Text(overview)
-                            .font(.vividBody)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .lineLimit(3)
-                            .frame(maxWidth: 980, alignment: .leading)
-                    }
-                }
-                HStack(spacing: 24) {
-                    RequestPrimaryButton(model: model)
-                    if let message = model.actionMessage {
-                        Text(message)
-                            .font(.vividCaption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                    } else if model.primaryAction == .request {
-                        Text("Reviewed by your server admin")
-                            .font(.vividSmall)
-                            .foregroundStyle(Color.vividSecondaryText.opacity(0.7))
-                    }
-                }
-                .focusSection()
+        // The native page a library movie or series has: the pinned title,
+        // poster, heading, synopsis, credit line and technical row, with
+        // the request button where Play goes and Cast & Crew underneath.
+        TVDetailNativeShell(
+            backdropUrl: RequestArtworkURL.backdrop(detail.backdropPath),
+            backdropThumbhash: nil,
+            logoUrl: nil,
+            title: detail.title,
+            pinsLogo: true
+        ) { showcase in
+            TVDetailHeroPanel(
+                layout: .showcase(height: showcase),
+                poster: TVDetailHeroPoster(url: RequestArtworkURL.poster(detail.posterPath), thumbhash: nil),
+                // The shell pins the title over the page.
+                logo: nil,
+                eyebrow: eyebrow,
+                creditLine: credit
+            ) {
+                TVDetailCompactPrimary(
+                    headingTokens: headingTokens,
+                    genres: Array((detail.genres ?? []).prefix(2)),
+                    contentRating: TVHeroMetadata.contentRating(detail.contentRating),
+                    overview: overview,
+                    // The synopsis can't take focus before the button has.
+                    synopsisEnabled: buttonHadFocus,
+                    focus: $heroFocus
+                )
+            } summary: {
+                TVDetailTechnicalRow(
+                    releaseFacts: TVHeroMetadata.releaseFacts(
+                        year: detail.year, runtime: detail.mediaType == .series ? nil : detail.runtime),
+                    badges: [],
+                    tmdbScore: detail.voteAverage.flatMap { $0 > 0 ? $0 : nil }
+                )
+            } actions: {
+                actionRow
             }
-            .padding(.horizontal, 80)
+        } shelves: {
+            if CastCrewGrouping.hasPeople(cast: cast, crew: crew) {
+                TVDetailSection(title: "Cast & Crew") {
+                    // Request sources don't say who a person is in the
+                    // library, so a card opens nothing.
+                    TVCastAndCrewRail(cast: cast, crew: crew, onSelectPerson: { _ in })
+                }
+            }
         }
-        .vividPageBackground()
-        .background(alignment: .top) {
-            backdrop
+        .focusScope(scope)
+        .defaultFocus($heroFocus, .play, priority: .userInitiated)
+        .onChange(of: heroFocus) { _, focus in
+            if focus == .play { buttonHadFocus = true }
+        }
+        .onAppear {
+            // The page opens on the button, once, even if the system would
+            // pick a cast card.
+            guard !claimedFocus else { return }
+            claimedFocus = true
+            if heroFocus != .play { heroFocus = .play }
         }
         #else
         // The same page a library movie or series has: its artwork hero,
@@ -140,21 +159,32 @@ private struct RequestDetailContent: View {
         return parts.joined(separator: " · ")
     }
 
-    private var backdrop: some View {
-        ZStack {
-            if let url = RequestArtworkURL.backdrop(detail.backdropPath) {
-                AsyncImageView(url: url, contentMode: .fill)
-            } else {
-                Color.vividSurface
-            }
-            LinearGradient(
-                colors: [Color.black.opacity(0.35), Color.black.opacity(0.72), Color.vividBackground],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+    /// The kind of title, then a series' seasons.
+    private var headingTokens: [String] {
+        var tokens = [detail.mediaType.displayName]
+        if detail.mediaType == .series, let seasons = detail.numberOfSeasons, seasons > 0 {
+            tokens.append(String(localized: "\(seasons) Seasons"))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
+        return tokens
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 24) {
+            RequestPrimaryButton(model: model, focus: $heroFocus, scope: scope)
+            if let message = model.actionMessage {
+                Text(message)
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+            } else if model.primaryAction == .request {
+                Text("Reviewed by your server admin")
+                    .font(.vividSmall)
+                    .foregroundStyle(Color.vividSecondaryText.opacity(0.7))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+        // Up at the top of the page must never act as Back.
+        .onMoveCommand { _ in }
     }
     #else
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -202,6 +232,19 @@ private struct RequestDetailContent: View {
         return tokens
     }
 
+    private var actions: some View {
+        VStack(spacing: 12) {
+            RequestPrimaryButton(model: model)
+            if let message = model.actionMessage {
+                Text(message)
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+    #endif
+
     /// A movie names its director and a series its leading cast, as their
     /// library pages do.
     private var credit: String? {
@@ -238,19 +281,6 @@ private struct RequestDetailContent: View {
         crew += (detail.creators ?? []).map { member($0, job: "Creator") }
         return crew
     }
-
-    private var actions: some View {
-        VStack(spacing: 12) {
-            RequestPrimaryButton(model: model)
-            if let message = model.actionMessage {
-                Text(message)
-                    .font(.vividCaption)
-                    .foregroundStyle(Color.vividSecondaryText)
-                    .multilineTextAlignment(.center)
-            }
-        }
-    }
-    #endif
 }
 
 /// The request page's main button. It stays one button while it moves from
@@ -259,11 +289,9 @@ private struct RequestPrimaryButton: View {
     let model: RequestDetailModel
 
     #if os(tvOS)
-    private let spacing: CGFloat = 16
-    private let dotSize: CGFloat = 14
-    private let font: Font = .system(size: 30, weight: .semibold)
-    private let horizontalPadding: CGFloat = 44
-    private let verticalPadding: CGFloat = 22
+    var focus: FocusState<TVDetailHeroFocus?>.Binding
+    let scope: Namespace.ID
+    @State private var isPressed = false
     #else
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -301,32 +329,6 @@ private struct RequestPrimaryButton: View {
         }
     }
 
-    #if os(tvOS)
-    var body: some View {
-        Button {
-            model.requestTapped()
-        } label: {
-            label
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .animation(.easeOut(duration: 0.15), value: isInteractive)
-    }
-    #else
-    /// The detail page's Play button, so it has the same glass, and the
-    /// white capsule in iPad's hero. It fills the width on a narrow page
-    /// and is as wide as its title on a wide one, where Play shares its row.
-    var body: some View {
-        PhonePrimaryPillButton(
-            icon: symbol,
-            title: title,
-            action: { model.requestTapped() },
-            fullWidth: horizontalSizeClass != .regular
-        )
-        .disabled(!isInteractive)
-        .animation(.easeOut(duration: 0.15), value: isInteractive)
-    }
-
     private var symbol: String {
         switch action {
         case .loading, .request: "plus"
@@ -341,40 +343,57 @@ private struct RequestPrimaryButton: View {
             }
         }
     }
-    #endif
 
     #if os(tvOS)
-    private var label: some View {
-        HStack(spacing: spacing) {
-            icon
-            Text(title)
-                .fontWeight(.bold)
-                .lineLimit(1)
+    /// The detail page's Play button, kept wide and made as wide as its
+    /// title needs. It stays focusable in every state (a disabled control
+    /// can't hold focus) and only requests in the first.
+    var body: some View {
+        TVDetailExpandingButton(
+            systemImage: symbol,
+            isExpanded: true,
+            isFocused: focus.wrappedValue == .play,
+            isPressed: isPressed,
+            isEnabled: action != .loading && action != .submitting,
+            expandedWidth: width
+        ) {
+            Text(verbatim: title)
+        } control: {
+            Button {
+                model.requestTapped()
+            } label: {
+                TVDetailCircleHitArea()
+            }
+            .buttonStyle(TVDetailInvisibleControlStyle { isPressed = isInteractive && $0 })
+            .focusEffectDisabled()
+            .focused(focus, equals: .play)
+            .prefersDefaultFocus(true, in: scope)
+            .accessibilityLabel(title)
         }
-        .font(font)
-        .foregroundStyle(isInteractive ? Color.vividBackground : Color.vividOnSurface)
-        .padding(.horizontal, horizontalPadding)
-        .padding(.vertical, verticalPadding)
-        .background(Capsule().fill(isInteractive ? Color.vividOnSurface : Color.vividChromeRestingFill))
-        .overlay(Capsule().stroke(isInteractive ? Color.clear : Color.vividChromeRestingBorder, lineWidth: 1))
     }
-    #endif
 
-    #if os(tvOS)
-    @ViewBuilder
-    private var icon: some View {
-        switch action {
-        case .loading, .request:
-            Image(systemName: "plus")
-        case .submitting:
-            ProgressView()
-                .controlSize(.small)
-                .tint(Color.vividSecondaryText)
-        case .status(let badge):
-            Circle()
-                .fill(badge.tint)
-                .frame(width: dotSize, height: dotSize)
-        }
+    /// Play's width, or more when the title is longer than Play's label.
+    private var width: CGFloat {
+        typealias Layout = TVDetailActionRowLayout
+        let font = UIFont.systemFont(ofSize: 29, weight: .semibold)
+        let text = (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        let chrome = Layout.expandedWidth - Layout.labelWidth
+        return min(max(Layout.expandedWidth, text + chrome + 8), 760)
+    }
+    #else
+    /// The detail page's glass Play button on every iPhone and iPad,
+    /// including in iPad's hero. It fills the width on a narrow page and is
+    /// as wide as its title on a wide one, where Play shares its row.
+    var body: some View {
+        PhonePrimaryPillButton(
+            icon: symbol,
+            title: title,
+            action: { model.requestTapped() },
+            fullWidth: horizontalSizeClass != .regular
+        )
+        .environment(\.phoneDetailUsesTVStyle, false)
+        .disabled(!isInteractive)
+        .animation(.easeOut(duration: 0.15), value: isInteractive)
     }
     #endif
 }
