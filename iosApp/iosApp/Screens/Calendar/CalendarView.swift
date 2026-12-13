@@ -181,10 +181,10 @@ struct CalendarView: View {
             case .trending: await store.loadTrending()
             }
         }
-        // Again when the lists change, when the profile does, and when the
-        // saved library index has been read or rebuilt.
         // A lookup still running when Calendar goes opens nothing later.
         .onDisappear { openingTitle?.cancel() }
+        // Again when the lists change, when the profile does, and when the
+        // saved library index has been read or rebuilt.
         .task(id: LibraryMarksKey(
             titles: (store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies).map(\.id),
             context: tmdb.contextKey,

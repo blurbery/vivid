@@ -86,14 +86,6 @@ final class RequestDetailModel {
         return selectedSeasons.intersection(requestable).sorted()
     }
 
-    /// What a season already asked for is called: the title's own request
-    /// state when it has one, otherwise pending.
-    var requestedSeasonLabel: String {
-        let badge = detail.flatMap { RequestBadge.forCard(availability: $0.availability, request: $0.request) }
-        if case .onTheWay = badge { return RequestBadge.onTheWay.label }
-        return RequestBadge.pending.label
-    }
-
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil

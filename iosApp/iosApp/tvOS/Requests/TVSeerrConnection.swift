@@ -161,10 +161,11 @@ actor TVSeerrClient {
     private static func seasons(_ item: SeerrItem) -> [RequestMediaSeason]? {
         guard let listed = item.seasons?.filter({ $0.seasonNumber != 0 }), !listed.isEmpty else { return nil }
         let info = item.mediaInfo
-        let requested = Set((info?.requests ?? [])
+        let open = (info?.requests ?? [])
             .filter { ($0.status == SeerrRequest.pending || $0.status == SeerrRequest.approved) && $0.is4k != true }
-            .flatMap { $0.seasons ?? [] }
-            .map(\.seasonNumber))
+        let requested = Set(open.flatMap { $0.seasons ?? [] }.map(\.seasonNumber))
+        let approved = Set(open.filter { $0.status == SeerrRequest.approved }
+            .flatMap { $0.seasons ?? [] }.map(\.seasonNumber))
         return listed.map { season in
             let status = info?.seasons?.first { $0.seasonNumber == season.seasonNumber }?.status
             let availability: RequestSeasonAvailability = switch status {
@@ -178,7 +179,8 @@ actor TVSeerrClient {
                 airDate: season.airDate, availability: availability,
                 requested: isRequested,
                 // Seerr takes a request only for a season it has none of.
-                requestable: availability == .missing && !isRequested)
+                requestable: availability == .missing && !isRequested,
+                requestApproved: isRequested ? approved.contains(season.seasonNumber) : nil)
         }
     }
 

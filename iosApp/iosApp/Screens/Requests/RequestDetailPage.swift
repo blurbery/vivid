@@ -246,9 +246,19 @@ private struct RequestDetailContent: View {
         .padding(.top, 4)
     }
 
+    /// Why a season can't be chosen, in the request badges' words.
+    private func seasonState(_ season: RequestMediaSeason) -> String {
+        if season.requested {
+            return (season.requestApproved == true ? RequestBadge.onTheWay : RequestBadge.pending).label
+        }
+        return season.availability == .available ? RequestBadge.inLibrary.label : ""
+    }
+
     private func seasonMark(_ season: RequestMediaSeason, isChosen: Bool) -> String? {
         if season.requested { return "clock" }
-        if !season.isRequestable { return "checkmark" }
+        // A season the library has only part of, which Seerr won't take a
+        // request for, is unmarked and can't be chosen.
+        if !season.isRequestable { return season.availability == .available ? "checkmark" : nil }
         return isChosen ? "plus" : nil
     }
 
@@ -280,9 +290,7 @@ private struct RequestDetailContent: View {
         .disabled(!season.isRequestable)
         .accessibilityLabel(Text("Season \(number)"))
         // Says why a season can't be chosen.
-        .accessibilityValue(Text(verbatim: season.requested
-            ? model.requestedSeasonLabel
-            : season.isRequestable ? "" : RequestBadge.inLibrary.label))
+        .accessibilityValue(Text(verbatim: seasonState(season)))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 

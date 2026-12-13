@@ -188,7 +188,7 @@ On Seerr, a series whose open request covers only some seasons keeps the request
 Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
 They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
-On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request.
+On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request; such a season has no mark.
 Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 The cards there aren't buttons, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.

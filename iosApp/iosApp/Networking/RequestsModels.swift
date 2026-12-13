@@ -144,6 +144,9 @@ struct RequestMediaSeason: Codable, Hashable, Identifiable {
     /// Seerr drops a season it has in part from a request. Nil uses the
     /// usual rule.
     var requestable: Bool? = nil
+    /// True when the request covering this season has been approved. Only
+    /// Seerr says; nil reads as pending.
+    var requestApproved: Bool? = nil
 
     var id: Int { seasonNumber }
     /// A season the library has whole, or one already asked for, can't be
