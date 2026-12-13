@@ -191,6 +191,7 @@ The rail lists the director, then writers and a series' creators, then the cast;
 A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
 On Apple TV the page is built from the native movie and series page's parts; see [Apple TV browsing](apple-tv-browsing.md).
+On iPhone and iPad a request card's year follows its title directly, whether the title takes one line or two.
 When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV (on the iPhone Duo it stands next to the X instead; see [iPhone Duo](#iphone-duo)), and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
@@ -743,6 +744,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   My Requests is a second glass circle next to the X, under it in the strip and beside it in portrait, where the keyboard never covers it and it stays in reach while results are showing; the Duo's page has no My Requests button of its own.
   Beside the strip the type tabs stand at the bottom, 8 points above the keyboard while it's up.
   My Requests has no navigation bar on the Duo either: its title stands on the same line, centred like Search's field, and on the inner screen its No requests yet, loading and error messages are centred on the whole screen.
+  Its cards fill the same columns as Search's results and the library's grids: three on the cover, four on the inner screen in portrait and six in landscape.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
   When widgets make it longer, the X and back buttons in the strip, Search's My Requests button under the X and the Settings avatar bar move down by the same amount.

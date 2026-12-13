@@ -20,6 +20,8 @@ struct MyRequestsView: View {
     /// The title whose request page this list has pushed.
     @State private var opened: OpenedTitle?
     @Environment(\.duoSideStrip) private var duoSideStrip
+    /// The grid's width, which decides the Duo's columns.
+    @State private var duoGridWidth: CGFloat = 0
 
     private struct OpenedTitle: Hashable {
         let mediaType: RequestMediaType
@@ -187,15 +189,29 @@ struct MyRequestsView: View {
         VividTheme.posterCardWidth * UICustomizationPreferences.shared.cardPresentation.posterSize.scale
     }
 
+    /// On the iPhone Duo the cards fill the same columns as Search's
+    /// results and the library's grids: three on the cover, four on the
+    /// inner screen in portrait and six in landscape.
+    private var duoColumns: Int { AdaptiveColumns.duoPosterCount(containerWidth: duoGridWidth) }
+
+    private var gridColumns: [GridItem] {
+        guard PhoneDuo.isDuo, duoGridWidth > 0 else {
+            return [GridItem(.adaptive(minimum: cardWidth), spacing: 12, alignment: .top)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: duoColumns)
+    }
+
     private var grid: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: cardWidth), spacing: 12, alignment: .top)],
+            columns: gridColumns,
             alignment: .leading,
             spacing: 16
         ) {
             ForEach(model.requests) { item in
                 RequestResultCard(
                     result: item.request.cardResult,
+                    width: PhoneDuo.isDuo && duoGridWidth > 0
+                        ? AdaptiveColumns.duoPosterWidth(containerWidth: duoGridWidth) : nil,
                     ribbon: ribbon(for: item.request),
                     onSelect: {
                         opened = OpenedTitle(mediaType: item.request.mediaType, tmdbId: item.request.tmdbId)
@@ -211,6 +227,7 @@ struct MyRequestsView: View {
                 .onDisappear { visibleIDs.remove(item.id) }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { duoGridWidth = $0 }
     }
     #endif
 
