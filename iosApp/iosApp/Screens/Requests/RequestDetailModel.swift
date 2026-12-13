@@ -76,11 +76,22 @@ final class RequestDetailModel {
 
     /// The seasons to name in the request. Nil, the whole series, when
     /// there's nothing to choose from or every choice is still on, so the
-    /// server decides which seasons that means as it always has.
+    /// server decides which seasons that means as it always has. A series
+    /// with a season already asked for always names the ones it wants, so
+    /// the rest of a partly requested series is never sent as the whole.
     private var seasonsToRequest: [Int]? {
         let requestable = requestableSeasons
-        guard !requestable.isEmpty, selectedSeasons != requestable else { return nil }
+        guard !requestable.isEmpty else { return nil }
+        if selectedSeasons == requestable, !seasons.contains(where: \.requested) { return nil }
         return selectedSeasons.intersection(requestable).sorted()
+    }
+
+    /// What a season already asked for is called: the title's own request
+    /// state when it has one, otherwise pending.
+    var requestedSeasonLabel: String {
+        let badge = detail.flatMap { RequestBadge.forCard(availability: $0.availability, request: $0.request) }
+        if case .onTheWay = badge { return RequestBadge.onTheWay.label }
+        return RequestBadge.pending.label
     }
 
     /// Fetches the title. A detail already shown stays until a fetch succeeds.

@@ -281,7 +281,7 @@ private struct RequestDetailContent: View {
         .accessibilityLabel(Text("Season \(number)"))
         // Says why a season can't be chosen.
         .accessibilityValue(Text(verbatim: season.requested
-            ? RequestBadge.pending.label
+            ? model.requestedSeasonLabel
             : season.isRequestable ? "" : RequestBadge.inLibrary.label))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }

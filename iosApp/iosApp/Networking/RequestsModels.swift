@@ -140,11 +140,15 @@ struct RequestMediaSeason: Codable, Hashable, Identifiable {
     let availability: RequestSeasonAvailability
     /// The title's active request already covers this season.
     let requested: Bool
+    /// Set when the source has its own rule for what can be asked for:
+    /// Seerr drops a season it has in part from a request. Nil uses the
+    /// usual rule.
+    var requestable: Bool? = nil
 
     var id: Int { seasonNumber }
     /// A season the library has whole, or one already asked for, can't be
     /// requested again.
-    var isRequestable: Bool { availability != .available && !requested }
+    var isRequestable: Bool { requestable ?? (availability != .available && !requested) }
 }
 
 /// One billed actor on a requestable title.

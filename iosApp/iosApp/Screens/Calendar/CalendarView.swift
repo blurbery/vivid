@@ -83,7 +83,7 @@ struct CalendarView: View {
     private static func zoomID(_ title: TrendingTitle) -> String { "trending:" + title.id }
 
     private struct LibraryMarksKey: Equatable {
-        let counts: [Int]
+        let titles: [String]
         let context: String
         let libraryRevision: Int
     }
@@ -183,8 +183,10 @@ struct CalendarView: View {
         }
         // Again when the lists change, when the profile does, and when the
         // saved library index has been read or rebuilt.
+        // A lookup still running when Calendar goes opens nothing later.
+        .onDisappear { openingTitle?.cancel() }
         .task(id: LibraryMarksKey(
-            counts: [store.popularSeries.count, store.popularMovies.count, store.trendingSeries.count, store.trendingMovies.count],
+            titles: (store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies).map(\.id),
             context: tmdb.contextKey,
             libraryRevision: StudiosNetworksStore.shared.movieLookupRevision
         )) {

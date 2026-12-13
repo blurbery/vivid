@@ -172,10 +172,13 @@ actor TVSeerrClient {
             case SeerrMediaInfo.partlyAvailable: .partial
             default: .missing
             }
+            let isRequested = requested.contains(season.seasonNumber)
             return RequestMediaSeason(
                 seasonNumber: season.seasonNumber, name: season.name, episodeCount: season.episodeCount,
                 airDate: season.airDate, availability: availability,
-                requested: requested.contains(season.seasonNumber))
+                requested: isRequested,
+                // Seerr takes a request only for a season it has none of.
+                requestable: availability == .missing && !isRequested)
         }
     }
 

@@ -345,7 +345,8 @@ It stays one focusable button in every state, because a disabled control can't h
 The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.
 Cast cards take focus and ignore Select.
 In the Apple TV simulator on tvOS 27.2, for a series already requested, the button had focus as the page opened, Down reached the rail, Up returned to the button and Menu went back to Search; the synopsis, Select on a cast card and a title that can still be requested weren't tried.
-Because the button has focus as the page opens, a press within a second of the title first showing is ignored on every platform, so a second Select or a double tap that opened the page doesn't send a request. That guard compiles but hasn't been tried.
+Because the button has focus as the page opens, a press within a second of the page opening is ignored on every platform, so a second Select or a double tap that opened the page doesn't send a request.
+That guard compiles but hasn't been tried.
 
 ## References
 

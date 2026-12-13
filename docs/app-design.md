@@ -187,7 +187,8 @@ A series whose source lists more than one season shows them under the button as 
 On Seerr, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
 Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
 They wrap onto as many centred lines as they need, so none is off screen.
-With every season chosen the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
+With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
+On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request.
 Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 The cards there aren't buttons, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
@@ -268,7 +269,7 @@ Trending leads with Popular Series and Popular Movies, TMDb's most popular title
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
 On iPhone and iPad a title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
 With neither, a sheet shows its poster, date and overview.
-Apple TV still shows the sheet first, and the rest of this paragraph is about its sheet.
+Apple TV still shows the sheet first, and the next three sentences are about its sheet.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
 Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
 With neither, the sheet is as before.

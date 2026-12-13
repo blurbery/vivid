@@ -487,8 +487,11 @@ final class TVTMDbStore {
         let wanted = ([own, "en", "null"] as [String?]).compactMap { $0 }
         var languages: [String] = []
         for language in wanted where !languages.contains(language) { languages.append(language) }
+        // In English nothing about the language is sent, as on every other
+        // lookup: TMDb answers with every logo and the choice is made here.
         let images: TitleImages = try await request(
-            "\(media)/\(id)/images", query: ["include_image_language": languages.joined(separator: ",")])
+            "\(media)/\(id)/images",
+            query: own == nil ? [:] : ["include_image_language": languages.joined(separator: ",")])
         for language in languages {
             let matching = images.logos.filter { ($0.iso_639_1 ?? "null") == language && !$0.file_path.hasSuffix(".svg") }
             if let best = matching.max(by: { ($0.vote_average ?? 0) < ($1.vote_average ?? 0) }) {
