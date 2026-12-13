@@ -34,6 +34,8 @@ struct CalendarView: View {
     @State private var selectedTitle: TrendingTitle?
     /// What a Trending title's sheet was asked to open, used once it closes.
     @State private var titleAction: TrendingTitleAction?
+    /// The library lookup for the Trending title that was last tapped.
+    @State private var openingTitle: Task<Void, Never>?
     @State private var showsMonth = false
     /// The day picked in the month view, used once it closes.
     @State private var monthPick: Date?
@@ -47,6 +49,26 @@ struct CalendarView: View {
     @Environment(\.duoTabBarLength) private var duoTabBarLength
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// A Trending title opens its full page: its library page when the
+    /// profile has it, or its request page when the account can request.
+    /// With neither, the sheet shows what TMDb says about it.
+    private func open(_ title: TrendingTitle) {
+        openingTitle?.cancel()
+        openingTitle = Task {
+            let actions = TrendingTitleActionModel(title: title)
+            await actions.load()
+            guard !Task.isCancelled else { return }
+            switch actions.action {
+            case .openInLibrary(let contentId):
+                router.navigate(to: .itemDetail(contentId: contentId))
+            case .request(let mediaType, let tmdbId):
+                router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
+            case nil:
+                selectedTitle = title
+            }
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -391,7 +413,7 @@ struct CalendarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(titles) { title in
-                        Button { selectedTitle = title } label: { TrendingPoster(title: title, width: 110) }
+                        Button { open(title) } label: { TrendingPoster(title: title, width: 110) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -403,7 +425,7 @@ struct CalendarView: View {
     private func trendingGrid(_ titles: [TrendingTitle]) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: isPad ? 5 : 3), spacing: 16) {
             ForEach(titles) { title in
-                Button { selectedTitle = title } label: { TrendingPoster(title: title, width: nil) }
+                Button { open(title) } label: { TrendingPoster(title: title, width: nil) }
                     .buttonStyle(.plain)
             }
         }

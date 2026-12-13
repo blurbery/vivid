@@ -135,13 +135,38 @@ actor TVSeerrClient {
             writers: item.credits?.names(jobs: ["writer", "screenplay", "story"]),
             creators: item.createdBy?.map(\.name), recommendations: nil,
             availability: Self.availability(item.mediaInfo), libraryContentId: nil,
-            request: state(item.mediaInfo, type: type))
+            request: state(item.mediaInfo, type: type),
+            seasons: Self.seasons(item))
     }
 
-    /// Always a standard (not 4K) request, and every season of a series.
+    /// The regular seasons, with what Seerr knows of each: in the library
+    /// whole or in part, and covered by a standard request still open.
+    private static func seasons(_ item: SeerrItem) -> [RequestMediaSeason]? {
+        guard let listed = item.seasons?.filter({ $0.seasonNumber != 0 }), !listed.isEmpty else { return nil }
+        let info = item.mediaInfo
+        let requested = Set((info?.requests ?? [])
+            .filter { ($0.status == SeerrRequest.pending || $0.status == SeerrRequest.approved) && $0.is4k != true }
+            .flatMap { $0.seasons ?? [] }
+            .map(\.seasonNumber))
+        return listed.map { season in
+            let status = info?.seasons?.first { $0.seasonNumber == season.seasonNumber }?.status
+            let availability: RequestSeasonAvailability = switch status {
+            case SeerrMediaInfo.available: .available
+            case SeerrMediaInfo.partlyAvailable: .partial
+            default: .missing
+            }
+            return RequestMediaSeason(
+                seasonNumber: season.seasonNumber, name: season.name, episodeCount: season.episodeCount,
+                airDate: season.airDate, availability: availability,
+                requested: requested.contains(season.seasonNumber))
+        }
+    }
+
+    /// Always a standard (not 4K) request. A series request names its
+    /// seasons, or asks for them all.
     func create(_ input: CreateRequestInput) async throws -> MediaRequest {
         var body: [String: Any] = ["mediaType": Self.path(input.mediaType), "mediaId": input.tmdbId, "is4k": false]
-        if input.mediaType == .series { body["seasons"] = "all" }
+        if input.mediaType == .series { body["seasons"] = input.seasons ?? "all" }
         let result: SeerrRequest = try await request("request", body: body)
         return MediaRequest(
             id: String(result.id), mediaType: input.mediaType, tmdbId: input.tmdbId,
@@ -445,11 +470,17 @@ private struct SeerrRequest: Decodable {
         let id: Int
     }
 
+    struct Season: Decodable {
+        let seasonNumber: Int
+    }
+
     let id: Int
     let status: Int
     let is4k: Bool?
     let type: String?
     let media: Media?
+    /// The seasons a series request covers.
+    let seasons: [Season]?
     let requestedBy: Requester?
     let createdAt: String?
     let updatedAt: String?
@@ -472,11 +503,18 @@ private struct SeerrRequest: Decodable {
 private struct SeerrMediaInfo: Decodable {
     static let pending = 2
     static let processing = 3
+    static let partlyAvailable = 4
     static let available = 5
     static let blocked = 6
 
+    struct Season: Decodable {
+        let seasonNumber: Int
+        let status: Int?
+    }
+
     let status: Int
     let requests: [SeerrRequest]?
+    let seasons: [Season]?
 }
 
 private struct SeerrName: Decodable {
@@ -485,6 +523,9 @@ private struct SeerrName: Decodable {
 
 private struct SeerrSeason: Decodable {
     let seasonNumber: Int
+    let name: String?
+    let episodeCount: Int?
+    let airDate: String?
 }
 
 private struct SeerrExternalIDs: Decodable {

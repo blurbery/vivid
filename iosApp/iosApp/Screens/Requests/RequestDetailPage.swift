@@ -232,9 +232,68 @@ private struct RequestDetailContent: View {
         return tokens
     }
 
+    /// A series' seasons under the request button, to choose which to ask
+    /// for. They all start chosen. A season the library already has, or one
+    /// already requested, shows as that and can't be chosen.
+    @ViewBuilder
+    private var seasonChips: some View {
+        if model.seasons.count > Self.mostWrappedSeasons {
+            // A long-running series would fill the page, so its seasons
+            // scroll sideways in one row instead.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(model.seasons) { season in
+                        seasonChip(season)
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .padding(.top, 4)
+        } else {
+            FlowLayout(spacing: 8, centresLines: true) {
+                ForEach(model.seasons) { season in
+                    seasonChip(season)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+        }
+    }
+
+    private static let mostWrappedSeasons = 12
+
+    private func seasonChip(_ season: RequestMediaSeason) -> some View {
+        let isChosen = model.selectedSeasons.contains(season.seasonNumber)
+        let number = String(season.seasonNumber)
+        return Button {
+            model.toggleSeason(season.seasonNumber)
+        } label: {
+            HStack(spacing: 5) {
+                if !season.isRequestable {
+                    Image(systemName: season.requested ? "clock" : "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                Text(verbatim: "S" + number)
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(isChosen ? Color.black : Color.white.opacity(season.isRequestable ? 1 : 0.5))
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .background(Capsule().fill(isChosen ? Color.white : Color.white.opacity(0.1)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!season.isRequestable)
+        .accessibilityLabel(Text("Season \(number)"))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
     private var actions: some View {
         VStack(spacing: 12) {
             RequestPrimaryButton(model: model)
+            if model.primaryAction == .request, !model.seasons.isEmpty {
+                seasonChips
+            }
             if let message = model.actionMessage {
                 Text(message)
                     .font(.vividCaption)
@@ -297,7 +356,7 @@ private struct RequestPrimaryButton: View {
     #endif
 
     private var action: RequestPrimaryAction { model.primaryAction }
-    private var isInteractive: Bool { action == .request }
+    private var isInteractive: Bool { action == .request && model.hasSeasonsToRequest }
 
     private var title: String {
         switch action {

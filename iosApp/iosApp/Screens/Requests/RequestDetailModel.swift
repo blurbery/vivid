@@ -20,6 +20,9 @@ final class RequestDetailModel {
     private(set) var error: ErrorState?
     private(set) var isSubmitting = false
     private(set) var actionMessage: String?
+    /// The seasons of a series that will be requested. Every season that
+    /// can be requested starts chosen.
+    private(set) var selectedSeasons: Set<Int> = []
 
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
@@ -39,6 +42,40 @@ final class RequestDetailModel {
         return .request
     }
 
+    /// A series' seasons, when its source lists more than one. Shown to
+    /// choose from while the series can be requested.
+    var seasons: [RequestMediaSeason] {
+        guard mediaType == .series, let seasons = detail?.seasons, seasons.count > 1 else { return [] }
+        return seasons
+    }
+
+    private var requestableSeasons: Set<Int> {
+        Set(seasons.filter(\.isRequestable).map(\.seasonNumber))
+    }
+
+    /// False when seasons are offered and none is chosen.
+    var hasSeasonsToRequest: Bool {
+        requestableSeasons.isEmpty || !selectedSeasons.isEmpty
+    }
+
+    func toggleSeason(_ number: Int) {
+        guard primaryAction == .request, requestableSeasons.contains(number) else { return }
+        if selectedSeasons.contains(number) {
+            selectedSeasons.remove(number)
+        } else {
+            selectedSeasons.insert(number)
+        }
+    }
+
+    /// The seasons to name in the request. Nil, the whole series, when
+    /// there's nothing to choose from or every choice is still on, so the
+    /// server decides which seasons that means as it always has.
+    private var seasonsToRequest: [Int]? {
+        let requestable = requestableSeasons
+        guard !requestable.isEmpty, selectedSeasons != requestable else { return nil }
+        return selectedSeasons.intersection(requestable).sorted()
+    }
+
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil
@@ -46,8 +83,14 @@ final class RequestDetailModel {
         do {
             let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
             guard !Task.isCancelled else { return }
+            let before = requestableSeasons
             detail = loaded
             loadedIdentity = identity
+            // A choice already made is kept unless the seasons on offer
+            // changed.
+            if requestableSeasons != before || selectedSeasons.isEmpty {
+                selectedSeasons = requestableSeasons
+            }
         } catch {
             guard !Task.isCancelled, detail == nil else { return }
             self.error = Self.loadFailureState(for: error)
@@ -67,7 +110,7 @@ final class RequestDetailModel {
     }
 
     func requestTapped() {
-        guard primaryAction == .request else { return }
+        guard primaryAction == .request, hasSeasonsToRequest else { return }
         Task { await submit() }
     }
 
@@ -90,7 +133,8 @@ final class RequestDetailModel {
             year: detail.year,
             overview: detail.overview,
             posterPath: detail.posterPath,
-            backdropPath: detail.backdropPath
+            backdropPath: detail.backdropPath,
+            seasons: seasonsToRequest
         )
         let record: MediaRequest
         do {

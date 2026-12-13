@@ -182,6 +182,10 @@ Movie and series results open above the retained search page, as full-screen pag
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
+A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, is marked and can't be chosen.
+Up to 12 seasons wrap onto centred lines; more scroll sideways in one row.
+With every season chosen the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
+Apple TV's page doesn't offer the choice yet and requests the whole series.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
 A card there opens nothing, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
@@ -254,8 +258,9 @@ Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
-Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, with All, Movies and Series filters; tapping a title shows its poster, date and overview.
-That sheet's Request or Open in Library button is the detail page's glass Play button.
+Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, with All, Movies and Series filters; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
+With neither, a sheet shows its poster, date and overview.
+Apple TV still shows the sheet first, with a Request or Open in Library button.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
 Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
 With neither, the sheet is as before.
