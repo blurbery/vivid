@@ -341,7 +341,7 @@ Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been c
 
 A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.
 The request button is the page's default focus, and the page gives it focus once when it appears.
-It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select.
+It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select, as does a Request Series dimmed because no season can be requested.
 The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.
 Cast cards take focus and ignore Select.
 In the Apple TV simulator on tvOS 27.2, for a series already requested, the button had focus as the page opened, Down reached the rail, Up returned to the button and Menu went back to Search; the synopsis, Select on a cast card and a title that can still be requested weren't tried.
