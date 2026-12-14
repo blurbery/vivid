@@ -112,6 +112,9 @@ actor TVSeerrClient {
 
     func detail(type: RequestMediaType, id: Int) async throws -> RequestMediaDetail {
         let item: SeerrItem = try await request("\(Self.path(type))/\(id)")
+        let seasons = type == .series ? Self.seasons(item) : nil
+        let requestState = stateAllowingMoreSeasons(
+            state(item.mediaInfo, type: type), info: item.mediaInfo, seasons: seasons)
         return RequestMediaDetail(
             mediaType: type, tmdbId: id,
             imdbId: item.externalIds?.imdbId, tvdbId: item.externalIds?.tvdbId,
@@ -124,16 +127,78 @@ actor TVSeerrClient {
             // Specials (season 0) aren't counted.
             numberOfSeasons: item.seasons?.filter { $0.seasonNumber != 0 }.count,
             numberOfEpisodes: item.numberOfEpisodes,
-            networks: item.networks?.map(\.name), director: nil,
+            networks: item.networks?.map(\.name),
+            cast: item.credits?.cast?.compactMap { member in
+                member.name.map {
+                    RequestCastMember(
+                        name: $0, character: member.character, profilePath: member.profilePath, order: member.order)
+                }
+            },
+            director: item.credits?.names(jobs: ["director"]).first,
+            writers: item.credits?.names(jobs: ["writer", "screenplay", "story"]),
             creators: item.createdBy?.map(\.name), recommendations: nil,
             availability: Self.availability(item.mediaInfo), libraryContentId: nil,
-            request: state(item.mediaInfo, type: type))
+            request: requestState,
+            seasons: seasons)
     }
 
-    /// Always a standard (not 4K) request, and every season of a series.
+    /// A series whose open request covers only some seasons can still be
+    /// asked for the rest, so its page keeps the request button and marks
+    /// the seasons already asked for. Seerr takes a further request for
+    /// other seasons while one is open.
+    private func stateAllowingMoreSeasons(
+        _ state: RequestState, info: SeerrMediaInfo?, seasons: [RequestMediaSeason]?
+    ) -> RequestState {
+        // Apple TV has no season choice to show which seasons are already
+        // asked for, so there the open request keeps its state.
+        #if os(tvOS)
+        return state
+        #else
+        guard state.status != nil, !state.requestable,
+              seasons?.contains(where: \.requested) == true, seasons?.contains(where: \.isRequestable) == true,
+              permissions & SeerrPermission.requests(for: .series) != 0,
+              info?.status != SeerrMediaInfo.blocked, info?.status != SeerrMediaInfo.available else { return state }
+        return RequestState(status: nil, requestable: true, reason: nil, requestId: nil)
+        #endif
+    }
+
+    /// The regular seasons, with what Seerr knows of each: in the library
+    /// whole or in part, and covered by a standard request still open.
+    private static func seasons(_ item: SeerrItem) -> [RequestMediaSeason]? {
+        guard let listed = item.seasons?.filter({ $0.seasonNumber != 0 }), !listed.isEmpty else { return nil }
+        let info = item.mediaInfo
+        let open = (info?.requests ?? [])
+            .filter { ($0.status == SeerrRequest.pending || $0.status == SeerrRequest.approved) && $0.is4k != true }
+        let requested = Set(open.flatMap { $0.seasons ?? [] }.map(\.seasonNumber))
+        let approved = Set(open.filter { $0.status == SeerrRequest.approved }
+            .flatMap { $0.seasons ?? [] }.map(\.seasonNumber))
+        return listed.map { season in
+            let status = info?.seasons?.first { $0.seasonNumber == season.seasonNumber }?.status
+            let availability: RequestSeasonAvailability = switch status {
+            case SeerrMediaInfo.available: .available
+            case SeerrMediaInfo.partlyAvailable: .partial
+            default: .missing
+            }
+            // A season Seerr has pending or processing is asked for even
+            // when the request isn't listed, as another user's isn't.
+            let isRequested = requested.contains(season.seasonNumber)
+                || status == SeerrMediaInfo.pending || status == SeerrMediaInfo.processing
+            let isApproved = approved.contains(season.seasonNumber) || status == SeerrMediaInfo.processing
+            return RequestMediaSeason(
+                seasonNumber: season.seasonNumber, name: season.name, episodeCount: season.episodeCount,
+                airDate: season.airDate, availability: availability,
+                requested: isRequested,
+                // Seerr takes a request only for a season it has none of.
+                requestable: availability == .missing && !isRequested && status != SeerrMediaInfo.blocked,
+                requestApproved: isRequested ? isApproved : nil)
+        }
+    }
+
+    /// Always a standard (not 4K) request. A series request names its
+    /// seasons, or asks for them all.
     func create(_ input: CreateRequestInput) async throws -> MediaRequest {
         var body: [String: Any] = ["mediaType": Self.path(input.mediaType), "mediaId": input.tmdbId, "is4k": false]
-        if input.mediaType == .series { body["seasons"] = "all" }
+        if input.mediaType == .series { body["seasons"] = input.seasons ?? "all" }
         let result: SeerrRequest = try await request("request", body: body)
         return MediaRequest(
             id: String(result.id), mediaType: input.mediaType, tmdbId: input.tmdbId,
@@ -437,11 +502,17 @@ private struct SeerrRequest: Decodable {
         let id: Int
     }
 
+    struct Season: Decodable {
+        let seasonNumber: Int
+    }
+
     let id: Int
     let status: Int
     let is4k: Bool?
     let type: String?
     let media: Media?
+    /// The seasons a series request covers.
+    let seasons: [Season]?
     let requestedBy: Requester?
     let createdAt: String?
     let updatedAt: String?
@@ -464,11 +535,18 @@ private struct SeerrRequest: Decodable {
 private struct SeerrMediaInfo: Decodable {
     static let pending = 2
     static let processing = 3
+    static let partlyAvailable = 4
     static let available = 5
     static let blocked = 6
 
+    struct Season: Decodable {
+        let seasonNumber: Int
+        let status: Int?
+    }
+
     let status: Int
     let requests: [SeerrRequest]?
+    let seasons: [Season]?
 }
 
 private struct SeerrName: Decodable {
@@ -477,6 +555,9 @@ private struct SeerrName: Decodable {
 
 private struct SeerrSeason: Decodable {
     let seasonNumber: Int
+    let name: String?
+    let episodeCount: Int?
+    let airDate: String?
 }
 
 private struct SeerrExternalIDs: Decodable {
@@ -508,6 +589,8 @@ private struct SeerrItem: Decodable {
     let createdBy: [SeerrName]?
     let externalIds: SeerrExternalIDs?
     let mediaInfo: SeerrMediaInfo?
+    /// On a movie or series, not on a search result.
+    let credits: SeerrCredits?
 
     /// People and anything else that isn't a movie or series is nil.
     var type: RequestMediaType? {
@@ -520,6 +603,34 @@ private struct SeerrItem: Decodable {
     var displayTitle: String { title ?? name ?? String(localized: "Untitled") }
     var date: String? { releaseDate ?? firstAirDate }
     var year: Int? { date.flatMap { Int($0.prefix(4)) } }
+}
+
+private struct SeerrCredits: Decodable {
+    struct Cast: Decodable {
+        let name: String?
+        let character: String?
+        let profilePath: String?
+        let order: Int?
+    }
+
+    struct Crew: Decodable {
+        let name: String?
+        let job: String?
+    }
+
+    let cast: [Cast]?
+    let crew: [Crew]?
+
+    /// The crew with one of these jobs, in lower case, each named once.
+    func names(jobs: Set<String>) -> [String] {
+        var names: [String] = []
+        for member in crew ?? [] {
+            guard let name = member.name, let job = member.job?.lowercased(), jobs.contains(job),
+                  !names.contains(name) else { continue }
+            names.append(name)
+        }
+        return names
+    }
 }
 
 // MARK: - Saved connection

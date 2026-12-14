@@ -60,6 +60,10 @@ struct RequestResultCard: View {
     let result: RequestMediaResult
     #if os(tvOS)
     let width: CGFloat
+    #else
+    /// The card's width when a grid fits its cards to its columns. Nil
+    /// uses the poster size chosen in Settings.
+    var width: CGFloat? = nil
     #endif
     /// Called as the card opens its request page.
     var onOpen: () -> Void = {}
@@ -89,7 +93,7 @@ struct RequestResultCard: View {
         #if os(tvOS)
         width
         #else
-        VividTheme.posterCardWidth * presentation.posterSize.scale
+        width ?? VividTheme.posterCardWidth * presentation.posterSize.scale
         #endif
     }
 
@@ -202,7 +206,10 @@ struct RequestResultCard: View {
         Text(result.title)
             .font(.vividSubheadline)
             .foregroundStyle(Color.vividOnSurface)
-            .lineLimit(2, reservesSpace: true)
+            // The year follows the title directly, as on a library card,
+            // whether the title takes one line or two.
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
         #endif
     }
 }

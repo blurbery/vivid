@@ -52,6 +52,7 @@ test('every path the app uses is accepted', async () => {
   for (const path of [
     '/3/movie/603', '/3/movie/603/videos', '/3/tv/1399', '/3/tv/1399/videos', '/3/tv/1399/season/8/videos',
     '/3/collection/10', '/3/company/420', '/3/network/213', '/3/find/tt0944947?external_source=imdb_id',
+    '/3/movie/603/images', '/3/tv/1399/images?include_image_language=fr,en,null',
     `/3/discover/tv?${discover}&with_networks=213`,
     `/3/discover/movie?${discover}&with_companies=420|19551`,
     `/3/discover/movie?${discover}&with_watch_providers=8|9&watch_region=AU&with_watch_monetization_types=flatrate`,

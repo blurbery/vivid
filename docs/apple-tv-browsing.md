@@ -416,7 +416,7 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending shows rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
+Trending shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
 When the profile's saved library index already has the title, that sheet has an Open in Library button, which closes the sheet and opens the title's page; otherwise, when the account has a request source (Silo's own requests or Seerr), it has a Request Movie or Request Series button, which closes the sheet and opens the title's request page.
 The button is then the sheet's one focus target; with neither, the sheet is as before.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.
@@ -428,6 +428,14 @@ Available to request results, from Silo's own requests or Seerr, use the same se
 Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.
 My Requests shows the user's requests seven across as the same cards with a status ribbon; choosing one opens its request page, and pressing and holding a pending request offers Cancel Request, which asks for confirmation.
 Its grid uses the native focus graph, as the request results do.
+A requestable title's page is built from the native movie and series page's parts: the backdrop behind the page, the title pinned in the top-left corner (its logo from TMDb, through the relay, when it has one, and text until that arrives or when there is none), the poster, the heading (Movie, or Series and its number of seasons, then up to two genres and the age rating), the synopsis, which opens the full description, a credit line (Directed by for a movie, Starring for a series), and the technical row with the year, a movie's running time and the TMDb score.
+The request button stands where Play goes and is the Play button itself, kept wide and widened further when its title is longer than Play's label; its symbol and title follow the request's state as on iPhone and iPad.
+It dims while the page checks or sends a request, and when the source rules out every season of a series.
+Select does something only on Request Movie or Request Series, and only while the button isn't dimmed.
+Moving down scrolls the hero away to a Cast & Crew rail with the cast, and the director, then writers and a series' creators ahead of it once a source sends their photos; selecting a card does nothing, because a request source doesn't say who a person is in the library.
+Crew show there only when the source sends their photos, which neither does yet, and a title whose people all come without photos has no rail.
+A series page was checked in the Apple TV simulator on tvOS 27.2 with a Silo account, for a series already requested: the page's layout, the request button taking focus as it opens, Down to the Cast & Crew rail, Up back to the button and Menu back to Search.
+A movie's page, a title that can still be requested and the button's other states have not been run on Apple TV, and nothing was checked on a physical Apple TV.
 The results sit closer to the Top Results, Movies and Series tabs.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
 

@@ -301,8 +301,10 @@ struct MainTabView: View {
         case .studioNetwork(let brandId):
             PhoneStudioNetworkPage(brandId: brandId)
         case .requestDetail(let mediaType, let tmdbId):
-            // Opened from a Calendar Trending title.
+            // Opened from a Calendar Trending title, out of its poster as
+            // a library title opens from Home.
             RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
+                .modifier(RequestPageZoom(sourceID: router.requestZoomSourceID, namespace: zoomNamespace))
         case .player:
             // The player is a cover, not a page.
             EmptyView()
@@ -442,6 +444,34 @@ struct MainTabView: View {
         guard downloads.downloadsEnabled, downloads.records.contains(where: \.isPlayableOffline),
               selectedID == .app(.home), router.requestedTab == nil else { return }
         selectedID = .app(.downloads)
+    }
+}
+
+/// Zooms a pushed request page out of the card that opened it, the
+/// transition a detail page has. The card's ID is read once, as the page is
+/// made, so a later tap elsewhere doesn't move the zoom.
+private struct RequestPageZoom: ViewModifier {
+    @State private var sourceID: String?
+    let namespace: Namespace.ID
+
+    init(sourceID: String?, namespace: Namespace.ID) {
+        _sourceID = State(initialValue: sourceID)
+        self.namespace = namespace
+    }
+
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        Group {
+            if let sourceID {
+                content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            } else {
+                content
+            }
+        }
+        // Used once: the next request page, from a sheet or a list, doesn't
+        // zoom out of this card.
+        .onAppear { router.requestZoomSourceID = nil }
     }
 }
 

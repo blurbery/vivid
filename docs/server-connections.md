@@ -739,7 +739,9 @@ Any other failure keeps an answer the server already gave, or else counts as a f
 The answer starts unknown after every reset, so a Silo account shows no request results until the first check answers or fails.
 
 Search, the request page and Request use `GET /api/v2/requests/search` (with the Search page's media type), `GET /api/v2/requests/detail/{media_type}/{tmdb_id}` and `POST /api/v2/requests`.
-A series request names no seasons, so Silo asks for every aired season the library doesn't have yet.
+On iPhone and iPad a series request names the seasons chosen when some are left out.
+With every season chosen and none already requested it names none, so Silo asks for every aired season the library doesn't have yet.
+Apple TV has no season choice and names none either, unless a season is already requested, when it names the rest.
 Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
 A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
@@ -748,8 +750,8 @@ Search, detail, Request, My Requests and Cancel run only after the status check 
 Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` routes are no longer used.
 An answer from Silo or Seerr that arrives after the account, profile or request source changed is dropped.
 
-Season picking, following another profile's request and Silo's Discover rows aren't in Vivid yet.
-Nor are a series' missing seasons: Silo's search lists a series already in the library as available, and Search leaves available titles out.
+Following another profile's request and Silo's Discover rows aren't in Vivid yet, and season picking is on iPhone and iPad only, not Apple TV.
+A series already in the library can't be opened to ask for its missing seasons: Silo's search lists it as available, and Search leaves available titles out.
 `SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body.
 
 ### My Requests
@@ -789,7 +791,8 @@ Redirects are rejected; configure the final URL, including any reverse-proxy bas
 A saved password can only be reused when both URL and username are unchanged.
 
 Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
-Movie requests use the default non-4K destination; series requests ask for all seasons.
+Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and the rest of a series with a season already requested.
+Apple TV keeps that open request's state there and sends nothing more.
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
 On a Silo account, the connection is used only once the server's status check has said [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) are off, not set up or unsupported, or the check has failed.

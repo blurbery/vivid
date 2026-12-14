@@ -20,14 +20,24 @@ final class RequestDetailModel {
     private(set) var error: ErrorState?
     private(set) var isSubmitting = false
     private(set) var actionMessage: String?
+    /// The title's logo from TMDb, when it has one and the lookup worked.
+    /// The page spells the title out until then, and if not.
+    private(set) var logoURL: URL?
+    @ObservationIgnored private var logoLookup: Task<Void, Never>?
+    /// The seasons of a series that will be requested. Every season that
+    /// can be requested starts chosen.
+    private(set) var selectedSeasons: Set<Int> = []
 
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
     @ObservationIgnored private var broadcastReload: Task<Void, Never>?
+    /// When the page was opened.
+    @ObservationIgnored private let opened: Date
 
     init(mediaType: RequestMediaType, tmdbId: Int) {
         self.mediaType = mediaType
         self.tmdbId = tmdbId
+        opened = Date()
     }
 
     var primaryAction: RequestPrimaryAction {
@@ -39,6 +49,53 @@ final class RequestDetailModel {
         return .request
     }
 
+    /// A series' seasons, when its source lists more than one. Shown to
+    /// choose from while the series can be requested.
+    var seasons: [RequestMediaSeason] {
+        guard mediaType == .series, let seasons = detail?.seasons, seasons.count > 1 else { return [] }
+        return seasons
+    }
+
+    /// Every season the source lists, a single one included. What can be
+    /// asked for is worked out from these; `seasons` only decides whether
+    /// there's a choice to show.
+    private var listedSeasons: [RequestMediaSeason] {
+        mediaType == .series ? detail?.seasons ?? [] : []
+    }
+
+    private var requestableSeasons: Set<Int> {
+        Set(listedSeasons.filter(\.isRequestable).map(\.seasonNumber))
+    }
+
+    /// False when seasons are offered and none is chosen, and when the
+    /// source rules every listed season out, as Seerr does for a series it
+    /// has part of each season of: a request would then ask for nothing.
+    var hasSeasonsToRequest: Bool {
+        if requestableSeasons.isEmpty { return !listedSeasons.contains { $0.requestable == false } }
+        return !selectedSeasons.isEmpty
+    }
+
+    func toggleSeason(_ number: Int) {
+        guard primaryAction == .request, requestableSeasons.contains(number) else { return }
+        if selectedSeasons.contains(number) {
+            selectedSeasons.remove(number)
+        } else {
+            selectedSeasons.insert(number)
+        }
+    }
+
+    /// The seasons to name in the request. Nil, the whole series, when
+    /// there's nothing to choose from or every choice is still on, so the
+    /// server decides which seasons that means as it always has. A series
+    /// with a season already asked for always names the ones it wants, so
+    /// the rest of a partly requested series is never sent as the whole.
+    private var seasonsToRequest: [Int]? {
+        let requestable = requestableSeasons
+        guard !requestable.isEmpty else { return nil }
+        if selectedSeasons == requestable, !listedSeasons.contains(where: \.requested) { return nil }
+        return selectedSeasons.intersection(requestable).sorted()
+    }
+
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil
@@ -46,8 +103,29 @@ final class RequestDetailModel {
         do {
             let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
             guard !Task.isCancelled else { return }
+            let before = requestableSeasons
             detail = loaded
+            if logoURL == nil, logoLookup == nil {
+                let media = mediaType == .series ? "tv" : "movie"
+                let id = tmdbId
+                logoLookup = Task { [weak self] in
+                    do {
+                        let url = try await TVTMDbStore.shared.titleLogoURL(media: media, id: id)
+                        guard !Task.isCancelled else { return }
+                        self?.logoURL = url
+                    } catch {
+                        // A lookup that failed is tried again on the next
+                        // load; one TMDb answered with no logo is not.
+                        self?.logoLookup = nil
+                    }
+                }
+            }
             loadedIdentity = identity
+            // A choice already made is kept unless the seasons on offer
+            // changed. With none chosen, they're all chosen again.
+            if requestableSeasons != before || selectedSeasons.isEmpty {
+                selectedSeasons = requestableSeasons
+            }
         } catch {
             guard !Task.isCancelled, detail == nil else { return }
             self.error = Self.loadFailureState(for: error)
@@ -66,13 +144,21 @@ final class RequestDetailModel {
         broadcastReload = Task { await load() }
     }
 
+    /// A press this soon after the page opens is taken as the tail of the
+    /// one that opened it, a double tap or a second Select, and sends
+    /// nothing: the button stands where that press lands, and has focus as
+    /// the page opens on Apple TV. Counted from the page opening, not from
+    /// the title loading, so a slow load doesn't swallow a real press.
+    private static let settleTime: TimeInterval = 1
+
     func requestTapped() {
-        guard primaryAction == .request else { return }
+        guard primaryAction == .request, hasSeasonsToRequest else { return }
+        guard Date().timeIntervalSince(opened) >= Self.settleTime else { return }
         Task { await submit() }
     }
 
     func submit() async {
-        guard primaryAction == .request, let detail else { return }
+        guard primaryAction == .request, hasSeasonsToRequest, let detail else { return }
         isSubmitting = true
         actionMessage = nil
         defer { isSubmitting = false }
@@ -90,7 +176,8 @@ final class RequestDetailModel {
             year: detail.year,
             overview: detail.overview,
             posterPath: detail.posterPath,
-            backdropPath: detail.backdropPath
+            backdropPath: detail.backdropPath,
+            seasons: seasonsToRequest
         )
         let record: MediaRequest
         do {
@@ -133,32 +220,5 @@ final class RequestDetailModel {
         if case HTTPError.requestIdentityChanged = error { return true }
         if case HTTPError.network(let underlying) = error, isCancellation(underlying) { return true }
         return false
-    }
-}
-
-/// The facts line under a request page's title.
-enum RequestMetaLine {
-    static func text(for detail: RequestMediaDetail) -> String {
-        var parts: [String] = []
-        if let year = detail.year, year > 0 {
-            parts.append(String(year))
-        }
-        if let genres = detail.genres, !genres.isEmpty {
-            parts.append(genres.prefix(3).joined(separator: ", "))
-        }
-        if detail.mediaType == .series {
-            if let seasons = detail.numberOfSeasons, seasons > 0 {
-                parts.append(String(localized: "\(seasons) seasons"))
-            }
-        } else if let runtime = detail.runtime, runtime > 0 {
-            parts.append(String(localized: "\(runtime) min", comment: "Runtime in minutes"))
-        }
-        if let creators = detail.creators, !creators.isEmpty {
-            parts.append(creators.prefix(2).joined(separator: ", "))
-        }
-        if let rating = detail.voteAverage, rating > 0 {
-            parts.append("TMDB " + rating.formatted(.number.precision(.fractionLength(1))))
-        }
-        return parts.joined(separator: " · ")
     }
 }

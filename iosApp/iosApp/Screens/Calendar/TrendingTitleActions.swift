@@ -21,6 +21,14 @@ enum TrendingTitleAction: Equatable {
         return .request(mediaType: kind == .movie ? .movie : .series, tmdbId: tmdbId)
     }
 
+    /// The button's symbol.
+    var symbol: String {
+        switch self {
+        case .openInLibrary: "play.rectangle"
+        case .request: "plus"
+        }
+    }
+
     /// The button's words.
     var title: String {
         switch self {

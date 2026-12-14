@@ -10,6 +10,11 @@ enum RequestArtworkURL {
         url(for: path, size: "w1280")
     }
 
+    /// A cast member's photo.
+    static func profile(_ path: String?) -> String? {
+        url(for: path, size: "w185")
+    }
+
     private static func url(for path: String?, size: String) -> String? {
         guard let path, !path.isEmpty else { return nil }
         if path.hasPrefix("http://") || path.hasPrefix("https://") { return path }

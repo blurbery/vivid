@@ -123,6 +123,46 @@ struct RequestMediaPage: Codable {
 
 // MARK: - Detail
 
+/// How much of a season the library has.
+enum RequestSeasonAvailability: String, Codable, Hashable, RequestWireEnum {
+    case missing
+    case partial
+    case available
+    case unknown
+}
+
+/// One regular season of a requestable series.
+struct RequestMediaSeason: Codable, Hashable, Identifiable {
+    let seasonNumber: Int
+    let name: String?
+    let episodeCount: Int?
+    let airDate: String?
+    let availability: RequestSeasonAvailability
+    /// The title's active request already covers this season.
+    let requested: Bool
+    /// Set when the source has its own rule for what can be asked for:
+    /// Seerr drops a season it has in part from a request. Nil uses the
+    /// usual rule.
+    var requestable: Bool? = nil
+    /// True when the request covering this season has been approved. Only
+    /// Seerr says; nil reads as pending.
+    var requestApproved: Bool? = nil
+
+    var id: Int { seasonNumber }
+    /// A season the library has whole, or one already asked for, can't be
+    /// requested again.
+    var isRequestable: Bool { requestable ?? (availability != .available && !requested) }
+}
+
+/// One billed actor on a requestable title.
+struct RequestCastMember: Codable, Hashable {
+    let name: String
+    let character: String?
+    /// A raw TMDb image path.
+    let profilePath: String?
+    let order: Int?
+}
+
 /// Everything shown on a requestable title's page, with the same
 /// availability and request state as a result.
 struct RequestMediaDetail: Codable {
@@ -145,12 +185,19 @@ struct RequestMediaDetail: Codable {
     let numberOfSeasons: Int?
     let numberOfEpisodes: Int?
     let networks: [String]?
+    /// The billed cast, in billing order.
+    let cast: [RequestCastMember]?
     let director: String?
+    /// Writing credits. Seerr sends them; Silo's own requests don't.
+    let writers: [String]?
     let creators: [String]?
     let recommendations: [RequestMediaResult]?
     let availability: RequestAvailability
     let libraryContentId: String?
     let request: RequestState
+    /// A series' regular seasons, specials left out. Nil or empty when the
+    /// source doesn't list them.
+    let seasons: [RequestMediaSeason]?
 }
 
 // MARK: - Requests
@@ -193,6 +240,9 @@ struct CreateRequestInput: Encodable {
     let overview: String?
     let posterPath: String?
     let backdropPath: String?
+    /// A series' season numbers to request. Nil asks for the whole series:
+    /// on Silo, every aired season the library doesn't have whole.
+    var seasons: [Int]? = nil
 }
 
 // MARK: - My Requests

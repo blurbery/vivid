@@ -177,9 +177,31 @@ Dragging down closes Search or the Settings overview; Settings subpages keep the
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
-While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page, where the result tabs appear once something is typed.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
-When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV, and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
+On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
+The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
+It fills the width on a narrow page and is as wide as its title on a wide one.
+A press within a second of the page opening is ignored on every platform, so the double tap or second Select that opened the page doesn't send a request; that guard hasn't been tried on screen.
+A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
+On Seerr, on iPhone and iPad, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
+Apple TV, which has no season choice, shows that open request's state.
+A season Seerr reports as pending or processing counts as requested, and a blocked one can't be chosen.
+When the source rules every listed season out, the button is disabled, since a request would ask for nothing.
+Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
+They wrap onto as many centred lines as they need, so none is off screen.
+With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
+On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request; such a season has no mark.
+Apple TV's page doesn't offer the choice yet: it requests the whole series, or the rest of one with a season already requested, and its button is dimmed when the source rules every season out.
+The rail lists the cast, with the director, then writers and a series' creators ahead of it once a source sends their photos; Silo's own requests send the cast, and the director and creators as names, and Seerr sends writers' names as well.
+The cards there aren't buttons, because a request source doesn't say who a person is in the library.
+Crew show only when the source sends their photos, which neither does yet, so the rail is the cast for now, and a title whose people all come without photos, such as a long-running series Silo sends no cast for, has no rail; a cast member without a photo among others shows the placeholder.
+The page has no navigation bar title or background, so the artwork runs to the top.
+Request sources send no logo, so the page asks TMDb, through the relay, for the title's logo (Vivid's language, then English, then one with no words) and shows it in place of the spelled-out title once it arrives; a title with none, or a relay that doesn't have the route yet, keeps the text.
+While the title loads, iPhone and iPad show only the loading dots, in the middle of the whole screen.
+On Apple TV the page is built from the native movie and series page's parts; see [Apple TV browsing](apple-tv-browsing.md).
+On iPhone and iPad a request card's year follows its title directly, whether the title takes one line or two.
+When the account has a request source (Silo's own requests or Seerr), a My Requests button styled like a recent-search chip sits where the Available to request results go, on iPhone, iPad and Apple TV (on the iPhone Duo it stands next to the X instead; see [iPhone Duo](#iphone-duo)), and opens [My Requests](server-connections.md#my-requests): the user's requests as the same poster cards, with a status ribbon, where touching and holding a pending request offers Cancel Request.
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
@@ -247,13 +269,17 @@ Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
-Trending shows TMDb's most popular series premiering and movies releasing in the next 60 days, with All, Movies and Series filters; tapping a title shows its poster, date and overview.
+Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
+On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
+On iPhone and iPad a title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
+With neither, a sheet shows its poster, date and overview.
+Apple TV still shows the sheet first, and the next three sentences are about its sheet.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
 Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
 With neither, the sheet is as before.
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
-Trending's marks release days for the titles its filter shows and narrows Trending to the picked day, with Show all to go back.
+Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 
@@ -709,16 +735,31 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
   With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc (on iOS 18 to 25 too, where the player's flat fill never took the tint), and an expanded series card in Downloads has the same glass as a collapsed one.
   UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
-- **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands under the connectivity icon, centred on the status icons' line 48 points in from the screen's edge: in the strip on the cover and in landscape, and in the top corner in portrait.
+- **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands where iOS stands a navigation bar's own back button on the Duo.
+  On the cover and in landscape that's in the strip: centred on the status icons' line 48 points in from the screen's edge, 4 points under the band iOS keeps for the icons, so its centre is 199 points down on the cover and 149 in landscape.
+  On the inner screen in portrait it's the top leading corner, centred 44 points in and 48 points down, level with the status icons in the opposite corner.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
-  In portrait, with just the time and connectivity icons, the X sits on the search field's line, so Search ends its field 96 points from the edge, where the X's column begins.
-  The field keeps that inset when widgets push the X further down.
-  Search's X sits above its navigation bar rather than in the page, because while the field is being edited the search bar takes every touch across its width; a page pushed from Search shows its back button there instead.
+  The positions were measured against Apple's Settings and a plain navigation bar in the simulator on iOS 27.2.
+  On pages inside a navigation stack the button is added to the navigation controller's view, above the navigation bar, while its page is the one on screen.
+  Drawn in the page it sat under the bar, and a bar that reached down over it took its taps: My Requests' large title did in portrait.
   The Search page doesn't move for the keyboard (its pages make room for it themselves), so the X stays put on the cover screen while typing.
   Vivid keeps edge swipe back on pages whose back button moved; that hasn't been tested yet.
+- **Search:** the Duo's Search has no navigation bar, so nothing darkens behind a bar as the page scrolls.
+  Its field is a 50-point glass pill on the line a navigation bar's row takes, 48 points down, and results fade out under it as they scroll up.
+  On the inner screen the field, the recent searches, the page's messages and the type tabs are centred on the whole screen: in portrait the field stands between the X and the status icons, 140 points clear of each edge, and in landscape it keeps the strip's width clear at both sides and is at most 640 points wide.
+  Results keep the width beside the strip there, like every other grid.
+  The cover is too narrow for that, so there the field and the tabs stay beside the strip, in line with the results.
+  The recent searches and the bin wrap onto as many centred lines as they need instead of scrolling sideways.
+  Before anything is typed, the Search Vivid prompt is centred in the room under the recent searches and above the keyboard; when a full history leaves too little room on the cover, the prompt is left out.
+  Scrolling the results, or tapping the empty page, puts the keyboard away.
+  My Requests is a second glass circle next to the X, under it in the strip and beside it in portrait, where the keyboard never covers it and it stays in reach while results are showing; the Duo's page has no My Requests button of its own.
+  Beside the strip the type tabs stand at the bottom, 8 points above the keyboard while it's up.
+  My Requests has no navigation bar on the Duo either: its title stands on the same line, centred like Search's field, and on the inner screen its No requests yet, loading and error messages are centred on the whole screen.
+  Its cards fill the same columns as Search's results and the library's grids: three on the cover, four on the inner screen in portrait and six in landscape.
 - **Status bar widgets:** iOS 27.1 reports the band it keeps clear at the top of the strip, or of the top corner in portrait, for the camera, the status icons and any widgets added there.
   With just the time and connectivity icons it ends 170 points down on the cover, 120 in the inner screen's landscape strip and 82 in its portrait corner, and the layouts above are placed for that.
-  When widgets make it longer, the X and back buttons and the Settings avatar bar move down by the same amount.
+  When widgets make it longer, the X and back buttons in the strip, Search's My Requests button under the X and the Settings avatar bar move down by the same amount.
+  In portrait the X and back buttons are in the opposite corner and stay put.
   The tab bar stays put until the band comes down to about its top, and then its tab rows get shorter so its bottom stays put.
   Builds without the iOS 27.1 SDK keep the usual positions.
 - **Scroll bars:** pages are meant to show no scroll bar on the Duo.
@@ -748,6 +789,7 @@ No physical iPhone Duo has been tested.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
 The centred player controls and loading dots on the cover screen in portrait were checked in the simulator on iOS 27.2, with Chapters tapped in the strip and its popover opening from the button.
+Search, My Requests and the X, back and My Requests buttons were checked in the simulator on iOS 27.2 (Xcode 27.2) on the cover and on the inner screen in portrait and landscape, with the keyboard up and down and across folds with a page pushed, in Search, Settings and a page opened from Home; no widgets were added to the status bar for it.
 The cover screen in landscape, either way round, and the camera's place at the bottom of the strip there weren't looked at; that place is worked out from the portrait layout.
 Edge swipe back, the player turning with the device on the inner screen, its lock on the inner screen and its release on a fold, real hinge angles and the PiP and AirPlay buttons in the half-folded deck, which the simulator can't show working or weren't run there, still need a device.
 Moving down for widgets was checked on the inner screen in landscape by making the band 40 points longer in a test build; adding a real widget hasn't been tried yet.

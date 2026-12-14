@@ -28,7 +28,7 @@ extension VividAPI {
         return try await siloRequests(method: "GET", path: "/api/v2/requests/detail/\(type.rawValue)/\(tmdbId)")
     }
 
-    /// A series request names no seasons, so Silo asks for every aired
+    /// A series request that names no seasons asks Silo for every aired
     /// season the library doesn't have yet.
     func siloCreateRequest(_ input: CreateRequestInput) async throws -> MediaRequest? {
         let body: Data

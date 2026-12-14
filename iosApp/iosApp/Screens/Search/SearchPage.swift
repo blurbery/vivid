@@ -20,7 +20,11 @@ struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
     @Environment(\.duoTabBarLength) private var duoTabBarLength
-    @Environment(\.duoControlCorner) private var duoControlCorner
+    @Environment(\.duoSideStrip) private var duoSideStrip
+    /// The room the Duo's page has for its content, under the field and
+    /// above the keyboard.
+    @State private var duoPageHeight: CGFloat = 0
+    @State private var duoRecentsHeight: CGFloat = 0
     #endif
 
     /// `usesTVTopMenuInset` is accepted for callers' sake; the Apple TV top
@@ -127,7 +131,7 @@ struct SearchView: View {
             Color.clear
         } else if let error = model.error, model.results.isEmpty {
             // A failed next page keeps the results already on screen.
-            ErrorView(state: error, onRetry: { Task { await model.search(reset: true) } })
+            centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.search(reset: true) } }))
         } else if model.hasSearched && model.results.isEmpty {
             emptyState(title: "No results", subtitle: "Try a different search term")
         } else if model.results.isEmpty {
@@ -156,10 +160,21 @@ struct SearchView: View {
     }
 
     private func emptyState(title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
-        VStack {
-            Spacer(minLength: 80)
+        centredOnScreen(VStack {
+            Spacer(minLength: emptyStateTopSpace)
             EmptyStateView(icon: "magnifyingglass", title: title, subtitle: subtitle)
-        }
+        })
+    }
+
+    /// Beside the side strip on the iPhone Duo's inner screen, centres a
+    /// view that fills the page's width on the whole screen. Elsewhere the
+    /// view is unchanged.
+    private func centredOnScreen(_ view: some View) -> some View {
+        #if os(iOS)
+        view.onDuo { $0.duoCentredOnScreen(duoSideStrip) }
+        #else
+        view
+        #endif
     }
 
     private var resultsGrid: some View {
@@ -197,15 +212,160 @@ struct SearchView: View {
 
     private var showsTypeTabs: Bool { !model.isQueryBlank }
 
-    /// On the Duo's inner screen in portrait the X stands in the top corner,
-    /// on the search field's line, so the field ends before the X's column.
-    /// Beside the side strip the safe area already keeps them apart.
-    private var searchFieldTrailingInset: CGFloat {
-        guard let duoControlCorner, duoControlCorner.edge == .trailing, !usesDuoSideTabBar else { return 0 }
-        return 2 * PhoneDuo.ControlCorner.centreFromEdge
-    }
+    /// The Duo's cover screen has little room above the keyboard.
+    private var emptyStateTopSpace: CGFloat { PhoneDuo.isDuo ? 24 : 80 }
 
     private var page: some View {
+        pageLayout
+            .onDuoTabletopChange { posture in
+                if posture != nil, router.presentedItemDetail == nil, router.presentedPlayer == nil, router.path.isEmpty {
+                    fieldFocused = true
+                }
+            }
+            .onChange(of: blurRequest) { fieldFocused = false }
+            .onChange(of: router.presentedItemDetail?.id) { _, id in
+                if id != nil { fieldFocused = false }
+            }
+            .onDisappear { fieldFocused = false }
+    }
+
+    @ViewBuilder
+    private var pageLayout: some View {
+        if PhoneDuo.isDuo {
+            duoPage
+        } else {
+            standardPage
+        }
+    }
+
+    // MARK: iPhone Duo
+
+    /// The Duo's Search has no navigation bar. Its field is a glass pill
+    /// on the line a navigation bar's row takes, which is the X's line on
+    /// the inner screen in portrait. On the inner screen the field, the
+    /// recent searches, the page's messages, My Requests and the type tabs
+    /// are centred on the whole screen, and results keep the width beside
+    /// the strip, as every other grid does. On the cover everything stays
+    /// beside the strip, in line with the results.
+    private var duoPage: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 16) {
+                if model.isQueryBlank {
+                    duoStartPage
+                } else {
+                    if !usesDuoSideTabBar {
+                        typeTabs
+                    }
+                    content
+                    otherProfileRows
+                    if MediaRequestsSource.isAvailable {
+                        RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            // Measures the room the page has, without taking any itself.
+            .background {
+                Color.clear
+                    .containerRelativeFrame(.vertical)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { duoPageHeight = $0 }
+                    .allowsHitTesting(false)
+            }
+        }
+        // With nothing to scroll, a swipe leaves the page where it is.
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.immediately)
+        .duoHeaderScrollContent()
+        .duoBottomPageTabs(isActive: showsTypeTabs && usesDuoSideTabBar) {
+            typeTabs
+                .duoCentredOnScreen(duoSideStrip)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+        }
+        .background(VividAppBackdrop())
+        .navigationTitle("Search")
+        .duoPageHeader { duoField }
+        // My Requests stands next to the X, where the keyboard never covers
+        // it and it's as close while results are showing.
+        .duoStripShortcutButton(
+            systemName: "tray.full",
+            accessibilityLabel: "My Requests",
+            isShown: MediaRequestsSource.isAvailable
+        ) {
+            router.navigate(to: .myRequests)
+        }
+    }
+
+    /// Before anything is typed: the recent searches at the top, and the
+    /// prompt centred in the room that's left, above the keyboard while
+    /// it's up. It's as tall as the page, so there's nothing to scroll
+    /// unless it can't all fit. When the recent searches leave too little
+    /// room above the keyboard for the prompt, it goes. A tap on the empty
+    /// page puts the keyboard away.
+    private var duoStartPage: some View {
+        VStack(spacing: 16) {
+            if showsRecentSearches {
+                duoRecentSearches
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { duoRecentsHeight = $0 }
+            }
+            Spacer(minLength: 0)
+            if duoShowsPrompt {
+                EmptyStateView(icon: "magnifyingglass", title: "Search Vivid", subtitle: "Find movies and series")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .duoCentredOnScreen(duoSideStrip)
+        .frame(minHeight: duoPageHeight)
+        .contentShape(Rectangle())
+        .onTapGesture { fieldFocused = false }
+    }
+
+    /// The prompt takes about 125 points with the gap above it.
+    private var duoShowsPrompt: Bool {
+        guard showsRecentSearches, duoPageHeight > 0 else { return true }
+        return duoPageHeight - duoRecentsHeight >= 125
+    }
+
+    private var duoField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.6))
+            TextField(String(localized: "Search movies and series..."), text: $model.query)
+                .focused($fieldFocused)
+                .font(.system(size: 17))
+                .foregroundStyle(Color.white)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { rememberSearch(model.query) }
+            if !model.query.isEmpty {
+                Button {
+                    model.query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .frame(width: 30, height: PhoneDuo.HeaderLine.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Clear search"))
+            }
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The whole pill takes the tap, not only its text.
+        .contentShape(Capsule())
+        .onTapGesture { fieldFocused = true }
+        .vividGlass(in: Capsule())
+    }
+
+    // MARK: iPhone and iPad
+
+    private var standardPage: some View {
         ScrollView(.vertical) {
             VStack(spacing: 16) {
                 if isPad {
@@ -214,7 +374,7 @@ struct SearchView: View {
                 if showsRecentSearches {
                     recentSearches
                 }
-                if showsTypeTabs && !usesDuoSideTabBar {
+                if showsTypeTabs {
                     typeTabs
                 }
                 content
@@ -227,34 +387,12 @@ struct SearchView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
-        .onDuo { scrollView in
-            scrollView.duoBottomPageTabs(isActive: showsTypeTabs && usesDuoSideTabBar) {
-                typeTabs
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-            }
-        }
         .background(VividAppBackdrop())
         .navigationTitle("Search")
         .vividNavigationTitleDisplayMode(.inline)
         .vividToolbarColorSchemeDark()
         .toolbarBackground(Color.black, for: .navigationBar)
-        .modifier(PhoneSearchField(
-            isActive: !isPad,
-            text: $model.query,
-            isFocused: $fieldFocused,
-            trailingInset: searchFieldTrailingInset
-        ))
-        .onDuoTabletopChange { posture in
-            if posture != nil, router.presentedItemDetail == nil, router.presentedPlayer == nil, router.path.isEmpty {
-                fieldFocused = true
-            }
-        }
-        .onChange(of: blurRequest) { fieldFocused = false }
-        .onChange(of: router.presentedItemDetail?.id) { _, id in
-            if id != nil { fieldFocused = false }
-        }
-        .onDisappear { fieldFocused = false }
+        .modifier(PhoneSearchField(isActive: !isPad, text: $model.query, isFocused: $fieldFocused))
     }
 
     private var inlineField: some View {
@@ -295,6 +433,7 @@ struct SearchView: View {
                     Text(verbatim: tabTitle(type))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(PhoneDuo.isDuo ? 0.85 : 1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, PhoneDuo.isDuo ? 0 : 11)
                         .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
@@ -338,41 +477,55 @@ struct SearchView: View {
 
     private var recentSearchRow: some View {
         HStack(spacing: 8) {
-            ForEach(recentQueries, id: \.self) { query in
-                Button {
-                    searchAgain(query)
-                } label: {
-                    Label {
-                        Text(verbatim: query).lineLimit(1)
-                    } icon: {
-                        Image(systemName: "clock.arrow.circlepath")
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.1), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button(role: .destructive) {
-                        forget(query)
-                    } label: {
-                        Label("Remove from Recent Searches", systemImage: "trash")
-                    }
-                }
-            }
-            Button(action: clearRecentSearches) {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color.white.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Clear Recent Searches"))
+            recentSearchButtons
         }
         .fixedSize()
+    }
+
+    /// On the iPhone Duo the recent searches and the bin wrap onto as many
+    /// centred lines as they need, so none is ever off screen.
+    private var duoRecentSearches: some View {
+        FlowLayout(spacing: 8, centresLines: true) {
+            recentSearchButtons
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var recentSearchButtons: some View {
+        ForEach(recentQueries, id: \.self) { query in
+            Button {
+                searchAgain(query)
+            } label: {
+                Label {
+                    Text(verbatim: query).lineLimit(1)
+                } icon: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.white.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button(role: .destructive) {
+                    forget(query)
+                } label: {
+                    Label("Remove from Recent Searches", systemImage: "trash")
+                }
+            }
+        }
+        Button(action: clearRecentSearches) {
+            Image(systemName: "trash")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .frame(width: 38, height: 38)
+                .background(Color.white.opacity(0.1), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Clear Recent Searches"))
     }
 
     /// Opens My Requests. Shown where the request results go whenever the
@@ -402,16 +555,11 @@ struct SearchView: View {
         let isActive: Bool
         let text: Binding<String>
         let isFocused: FocusState<Bool>.Binding
-        let trailingInset: CGFloat
 
         func body(content: Content) -> some View {
             if isActive {
                 content
-                    .vividSearchable(
-                        text: text,
-                        prompt: String(localized: "Search movies and series..."),
-                        trailingInset: trailingInset
-                    )
+                    .vividSearchable(text: text, prompt: String(localized: "Search movies and series..."))
                     .searchFocused(isFocused)
             } else {
                 content
@@ -420,6 +568,8 @@ struct SearchView: View {
     }
     #else
     private var resultsSpacing: CGFloat { 24 }
+
+    private var emptyStateTopSpace: CGFloat { 80 }
 
     private static let recentSearchesTopPadding: CGFloat = -40
 

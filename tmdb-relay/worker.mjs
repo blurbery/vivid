@@ -51,6 +51,11 @@ const routes = [
   // `external_ids` finds a series' TVDB or IMDb ID for its TVmaze air times.
   {path: new RegExp(`^tv/${id}(/videos|/season/[0-9]{1,4}/videos|/external_ids)$`), query: {}},
   {path: new RegExp(`^(company|network)/${id}$`), query: {}},
+  // A title's logo, for the page of a title that isn't in the library.
+  {
+    path: new RegExp(`^(movie|tv)/${id}/images$`),
+    query: {include_image_language: /^([a-z]{2}|null)(,([a-z]{2}|null)){0,2}$/},
+  },
   {path: /^find\/tt[0-9]{7,10}$/, query: {external_source: /^imdb_id$/}, required: ['external_source']},
   {
     path: /^discover\/(movie|tv)$/,

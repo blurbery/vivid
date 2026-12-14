@@ -477,6 +477,40 @@ final class TVTMDbStore {
         return try await request("trending/\(media)/week", query: ["block": String(block)])
     }
 
+    /// A movie's or series' title logo, for a title that isn't in the
+    /// library, whose page would otherwise spell its name out. Vivid's
+    /// language first, then English, then a logo with no words; the best
+    /// rated of each. `media` is "movie" or "tv". Nil when TMDb has none.
+    func titleLogoURL(media: String, id: Int) async throws -> URL? {
+        guard isConfigured else { return nil }
+        let own = VividAppLanguage.tmdbLanguage.map { String($0.prefix(2)) }
+        let wanted = ([own, "en", "null"] as [String?]).compactMap { $0 }
+        var languages: [String] = []
+        for language in wanted where !languages.contains(language) { languages.append(language) }
+        // In English nothing about the language is sent, as on every other
+        // lookup: TMDb answers with every logo and the choice is made here.
+        let images: TitleImages = try await request(
+            "\(media)/\(id)/images",
+            query: own == nil ? [:] : ["include_image_language": languages.joined(separator: ",")])
+        for language in languages {
+            let matching = images.logos.filter { ($0.iso_639_1 ?? "null") == language && !$0.file_path.hasSuffix(".svg") }
+            if let best = matching.max(by: { ($0.vote_average ?? 0) < ($1.vote_average ?? 0) }) {
+                return URL(string: "https://image.tmdb.org/t/p/w500" + best.file_path)
+            }
+        }
+        return nil
+    }
+
+    private struct TitleImages: Decodable {
+        struct Logo: Decodable {
+            let file_path: String
+            let iso_639_1: String?
+            let vote_average: Double?
+        }
+
+        let logos: [Logo]
+    }
+
     /// The logo for a TMDb company or network. `kind` is "company" or "network".
     func logoURL(kind: String, id: Int) async throws -> URL? {
         guard isConfigured else { throw Failure.unavailable }

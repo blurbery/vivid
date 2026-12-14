@@ -16,16 +16,30 @@ struct RequestDetailView: View {
                 ErrorView(state: error, onRetry: { model.retry() })
                     .vividPageBackground()
             } else {
+                #if os(tvOS)
                 LoadingView(usesPageBackground: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .vividPageBackground()
+                #else
+                // Just the loading dots, in the middle of the whole screen,
+                // over the black the page's surface starts from.
+                ProgressView()
+                    .progressViewStyle(VividLoadingProgressStyle())
+                    .tint(Color.vividOnSurface)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+                    .ignoresSafeArea()
+                #endif
             }
         }
         #if !os(tvOS)
-        .navigationTitle(model.detail?.title ?? "")
+        // The title is in the page's hero, and the artwork runs up under
+        // the bar.
+        .navigationTitle("")
         .vividNavigationTitleDisplayMode(.inline)
         .vividToolbarColorSchemeDark()
-        .vividNavigationBarSurfaceBackground()
+        .vividNavigationBarBackgroundHidden()
+        .modifier(MobileTopScrollEdgeModifier())
         #endif
         .task { await model.load() }
         .onChange(of: RequestsEventBus.shared.latest) { _, record in
@@ -39,158 +53,322 @@ private struct RequestDetailContent: View {
     let model: RequestDetailModel
     let detail: RequestMediaDetail
 
-    private var metaLine: String { RequestMetaLine.text(for: detail) }
-
     private var overview: String? {
         guard let overview = detail.overview, !overview.isEmpty else { return nil }
         return overview
     }
 
+    #if os(tvOS)
+    @FocusState private var heroFocus: TVDetailHeroFocus?
+    @Namespace private var scope
+    @State private var buttonHadFocus = false
+    @State private var claimedFocus = false
+    #endif
+
     var body: some View {
         #if os(tvOS)
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 40) {
-                Spacer(minLength: 240)
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(eyebrow)
-                        .font(.system(size: 24, weight: .bold, design: .monospaced))
-                        .tracking(3)
-                        .foregroundStyle(Color.vividSecondaryText)
-                    Text(detail.title)
-                        .font(.system(size: 68, weight: .heavy))
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(2)
-                    Text(metaLine)
-                        .font(.vividCaption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(1)
-                    if let overview {
-                        Text(overview)
-                            .font(.vividBody)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .lineLimit(3)
-                            .frame(maxWidth: 980, alignment: .leading)
-                    }
-                }
-                HStack(spacing: 24) {
-                    RequestPrimaryButton(model: model)
-                    if let message = model.actionMessage {
-                        Text(message)
-                            .font(.vividCaption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                    } else if model.primaryAction == .request {
-                        Text("Reviewed by your server admin")
-                            .font(.vividSmall)
-                            .foregroundStyle(Color.vividSecondaryText.opacity(0.7))
-                    }
-                }
-                .focusSection()
+        // The native page a library movie or series has: the pinned title,
+        // poster, heading, synopsis, credit line and technical row, with
+        // the request button where Play goes and Cast & Crew underneath.
+        TVDetailNativeShell(
+            backdropUrl: RequestArtworkURL.backdrop(detail.backdropPath),
+            backdropThumbhash: nil,
+            logoUrl: model.logoURL?.absoluteString,
+            title: detail.title,
+            pinsLogo: true
+        ) { showcase in
+            TVDetailHeroPanel(
+                layout: .showcase(height: showcase),
+                poster: TVDetailHeroPoster(url: RequestArtworkURL.poster(detail.posterPath), thumbhash: nil),
+                // The shell pins the title over the page.
+                logo: nil,
+                creditLine: credit
+            ) {
+                TVDetailCompactPrimary(
+                    headingTokens: headingTokens,
+                    genres: Array((detail.genres ?? []).prefix(2)),
+                    contentRating: TVHeroMetadata.contentRating(detail.contentRating),
+                    overview: overview,
+                    // The synopsis can't take focus before the button has.
+                    synopsisEnabled: buttonHadFocus,
+                    focus: $heroFocus
+                )
+            } summary: {
+                TVDetailTechnicalRow(
+                    releaseFacts: TVHeroMetadata.releaseFacts(
+                        year: detail.year, runtime: detail.mediaType == .series ? nil : detail.runtime),
+                    badges: [],
+                    tmdbScore: detail.voteAverage.flatMap { $0 > 0 ? $0 : nil }
+                )
+            } actions: {
+                actionRow
             }
-            .padding(.horizontal, 80)
+        } shelves: {
+            if showsCastAndCrew {
+                TVDetailSection(title: "Cast & Crew") {
+                    // Request sources don't say who a person is in the
+                    // library, so a card opens nothing.
+                    TVCastAndCrewRail(cast: cast, crew: railCrew, onSelectPerson: { _ in })
+                }
+            }
         }
-        .vividPageBackground()
-        .background(alignment: .top) {
-            backdrop
+        .focusScope(scope)
+        .defaultFocus($heroFocus, .play, priority: .userInitiated)
+        .onChange(of: heroFocus) { _, focus in
+            if focus == .play { buttonHadFocus = true }
+        }
+        .onAppear {
+            // The page opens on the button, once, even if the system would
+            // pick a cast card.
+            guard !claimedFocus else { return }
+            claimedFocus = true
+            if heroFocus != .play { heroFocus = .play }
         }
         #else
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: VividTheme.padding) {
-                hero
-                VStack(alignment: .leading, spacing: VividTheme.padding) {
-                    RequestPrimaryButton(model: model)
-                    if let message = model.actionMessage {
-                        Text(message)
-                            .font(.vividCaption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .frame(maxWidth: .infinity)
+        // The same page a library movie or series has: its artwork hero,
+        // pills, rating row, synopsis, credit line and Cast & Crew rail,
+        // with the request button where Play goes.
+        MobileDetailSurface(backdropUrl: backdropUrl, backdropThumbhash: nil, isArtworkGlassEnabled: true) {
+            GeometryReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: PhoneDuo.usesPhoneDetailLayout(horizontalSizeClass) ? 32 : 16) {
+                        MobileDetailHero(content: heroContent) {
+                            actions
+                        } underOverview: {
+                            EmptyView()
+                        }
+                        if showsCastAndCrew {
+                            // Request sources don't say who a person is in
+                            // the library, so the cards aren't buttons.
+                            MobileCastCrewSection(cast: cast, crew: railCrew, onSelectPerson: { _ in }, opensPeople: false)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
-                    if let overview {
-                        Text(overview)
-                            .font(.vividBody)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, VividTheme.padding)
-                .padding(.bottom, VividTheme.largePadding)
+                .ignoresSafeArea(edges: .top)
+                .coordinateSpace(.named("phone-detail-scroll"))
+                .environment(\.detailViewportSize, CGSize(
+                    width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                ))
             }
         }
-        .vividPageBackground()
         #endif
     }
 
     #if os(tvOS)
-    private var eyebrow: String {
-        var parts = [
-            String(localized: "REQUEST", comment: "Eyebrow above a requestable title on Apple TV"),
-            detail.mediaType.displayName.uppercased(),
-        ]
-        if detail.availability != .available {
-            parts.append(String(localized: "NOT IN YOUR LIBRARY", comment: "Eyebrow above a requestable title on Apple TV"))
+    /// The kind of title, then a series' seasons.
+    private var headingTokens: [String] {
+        var tokens = [detail.mediaType.displayName]
+        if detail.mediaType == .series, let seasons = detail.numberOfSeasons, seasons > 0 {
+            tokens.append(String(localized: "\(seasons) Seasons"))
         }
-        return parts.joined(separator: " · ")
+        return tokens
     }
 
-    private var backdrop: some View {
-        ZStack {
-            if let url = RequestArtworkURL.backdrop(detail.backdropPath) {
-                AsyncImageView(url: url, contentMode: .fill)
-            } else {
-                Color.vividSurface
+    private var actionRow: some View {
+        HStack(spacing: 24) {
+            RequestPrimaryButton(model: model, focus: $heroFocus, scope: scope)
+            if let message = model.actionMessage {
+                Text(message)
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+            } else if model.primaryAction == .request {
+                Text("Reviewed by your server admin")
+                    .font(.vividSmall)
+                    .foregroundStyle(Color.vividSecondaryText.opacity(0.7))
             }
-            LinearGradient(
-                colors: [Color.black.opacity(0.35), Color.black.opacity(0.72), Color.vividBackground],
-                startPoint: .top,
-                endPoint: .bottom
-            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+        // Up at the top of the page must never act as Back.
+        .onMoveCommand { _ in }
     }
     #else
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let url = RequestArtworkURL.backdrop(detail.backdropPath) {
-                AsyncImageView(url: url, contentMode: .fill)
-                    .frame(maxWidth: .infinity, minHeight: 210, maxHeight: 210)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(
-                            colors: [.clear, Color.vividBackground.opacity(0.65), Color.vividBackground],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-            } else {
-                Rectangle()
-                    .fill(Color.vividSurfaceElevated)
-                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-            }
-            HStack(alignment: .bottom, spacing: VividTheme.padding) {
-                if let url = RequestArtworkURL.poster(detail.posterPath) {
-                    AsyncImageView(url: url, contentMode: .fill)
-                        .frame(width: 96, height: 144)
-                        .clipShape(RoundedRectangle(cornerRadius: VividTheme.cornerRadius))
-                        .shadow(color: Color.black.opacity(0.5), radius: 12, y: 6)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(detail.title)
-                        .font(.vividTitle)
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(2)
-                    Text(metaLine)
-                        .font(.vividCaption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(2)
-                }
-                .padding(.bottom, 4)
-            }
-            .padding(.horizontal, VividTheme.padding)
-            .offset(y: 48)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var backdropUrl: String? {
+        RequestArtworkURL.backdrop(detail.backdropPath)
+    }
+
+    private var heroContent: MobileHeroContent {
+        var content = MobileHeroContent(title: detail.title)
+        content.logoUrl = model.logoURL?.absoluteString
+        content.posterUrl = RequestArtworkURL.poster(detail.posterPath)
+        content.backdropUrl = backdropUrl
+        content.sourceTokens = [(detail.genres ?? []).prefix(3).joined(separator: ", ")].filter { !$0.isEmpty }
+        if let rating = detail.contentRating, !rating.isEmpty {
+            content.ageRating = rating
         }
-        .padding(.bottom, 48)
+        content.overview = overview
+        content.credit = credit
+        content.factsTokens = facts
+        content.parallax = true
+        if let score = detail.voteAverage, score > 0 {
+            content.tmdbScore = score
+        }
+        // iPad's hero shows these in place of the pills.
+        content.headingTokens = [detail.mediaType.displayName]
+        if detail.mediaType == .series, let seasons = detail.numberOfSeasons, seasons > 0 {
+            content.headingTokens.append(String(localized: "\(seasons) Seasons"))
+        }
+        content.releaseFacts = MobileHeroRules.releaseFacts(
+            year: detail.year, runtime: detail.mediaType == .series ? nil : detail.runtime)
+        return content
+    }
+
+    /// The year, then a series' seasons or a movie's running time.
+    private var facts: [String] {
+        var tokens: [String] = []
+        if let year = detail.year, year > 0 {
+            tokens.append(String(year))
+        }
+        if detail.mediaType == .series {
+            if let seasons = detail.numberOfSeasons, seasons > 0 {
+                tokens.append(String(localized: "\(seasons) Seasons"))
+            }
+        } else if let runtime = detail.runtime, runtime > 0 {
+            tokens.append(runtime >= 60
+                ? String(localized: "\(runtime / 60)h \(runtime % 60)m")
+                : String(localized: "\(runtime) min"))
+        }
+        return tokens
+    }
+
+    /// A series' seasons under the request button, to choose which to ask
+    /// for. They all start chosen. A season the library already has, or one
+    /// already requested, shows as that and can't be chosen.
+    private var seasonChips: some View {
+        // Every season shows, however many: they wrap onto centred lines.
+        FlowLayout(spacing: 8, centresLines: !usesLeadingHero) {
+            ForEach(model.seasons) { season in
+                seasonChip(season)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: usesLeadingHero ? .leading : .center)
+        .padding(.top, 4)
+    }
+
+    /// Why a season can't be chosen, in the request badges' words.
+    private func seasonState(_ season: RequestMediaSeason) -> String {
+        if season.requested {
+            return (season.requestApproved == true ? RequestBadge.onTheWay : RequestBadge.pending).label
+        }
+        return season.availability == .available ? RequestBadge.inLibrary.label : ""
+    }
+
+    private func seasonMark(_ season: RequestMediaSeason, isChosen: Bool) -> String? {
+        if season.requested { return "clock" }
+        // A season the library has only part of, which Seerr won't take a
+        // request for, is unmarked and can't be chosen.
+        if !season.isRequestable { return season.availability == .available ? "checkmark" : nil }
+        return isChosen ? "plus" : nil
+    }
+
+    private func seasonChip(_ season: RequestMediaSeason) -> some View {
+        let isChosen = model.selectedSeasons.contains(season.seasonNumber)
+        let number = String(season.seasonNumber)
+        return Button {
+            model.toggleSeason(season.seasonNumber)
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: "S" + number)
+                    .font(.system(size: 14, weight: .semibold))
+                // A plus on a season the request will ask for, a tick on
+                // one the library has, a clock on one already asked for.
+                if let mark = seasonMark(season, isChosen: isChosen) {
+                    Image(systemName: mark)
+                        .font(.system(size: 11, weight: .bold))
+                }
+            }
+            .foregroundStyle(isChosen ? Color.black : Color.white.opacity(season.isRequestable ? 1 : 0.5))
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            // The app's glass, with the white fill a chosen tab has.
+            .background { if isChosen { Capsule().fill(Color.white) } }
+            .vividGlass(in: Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .plainOrDuoPressButtonStyle()
+        .disabled(!season.isRequestable)
+        .accessibilityLabel(Text("Season \(number)"))
+        // Says why a season can't be chosen.
+        .accessibilityValue(Text(verbatim: seasonState(season)))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    /// iPad's hero lines everything up on its leading edge, so the button
+    /// and the seasons under it do too. Elsewhere they're centred.
+    private var usesLeadingHero: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
+
+    private var actions: some View {
+        VStack(alignment: usesLeadingHero ? .leading : .center, spacing: 12) {
+            RequestPrimaryButton(model: model)
+            if model.primaryAction == .request, !model.seasons.isEmpty {
+                seasonChips
+            }
+            if let message = model.actionMessage {
+                Text(message)
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                    .multilineTextAlignment(.center)
+            }
+        }
     }
     #endif
+
+    /// A movie names its director and a series its leading cast, as their
+    /// library pages do.
+    private var credit: String? {
+        if detail.mediaType != .series, let director = detail.director, !director.isEmpty {
+            return String(localized: "Directed by \(director)")
+        }
+        let names = cast.prefix(3).map(\.name)
+        guard detail.mediaType == .series, !names.isEmpty else { return nil }
+        return String(localized: "Starring \(names.joined(separator: ", "))")
+    }
+
+    /// The crew worth a card: those with a photo. Request sources send the
+    /// director, writers and creators as names only so far, and a row of
+    /// grey placeholders says less than the credit line does.
+    private var railCrew: [CrewMember] {
+        crew.filter { $0.photoUrl?.isEmpty == false }
+    }
+
+    /// The rail shows when someone in it has a face: a long-running series
+    /// whose source sends no cast, only its creators' names, has none.
+    private var showsCastAndCrew: Bool {
+        !railCrew.isEmpty || cast.contains { $0.photoUrl?.isEmpty == false }
+    }
+
+    private var cast: [CastMember] {
+        (detail.cast ?? []).map { member in
+            CastMember(
+                name: member.name, character: member.character, order: member.order, personId: nil,
+                tmdbId: nil, tvdbId: nil, imdbId: nil,
+                photoUrl: RequestArtworkURL.profile(member.profilePath), photoThumbhash: nil)
+        }
+    }
+
+    /// The director, then the writers, then a series' creators, for the
+    /// Cast & Crew rail's first groups.
+    private var crew: [CrewMember] {
+        func member(_ name: String, job: String) -> CrewMember {
+            CrewMember(
+                name: name, job: job, personId: nil, tmdbId: nil, tvdbId: nil, imdbId: nil,
+                photoUrl: nil, photoThumbhash: nil)
+        }
+        var crew: [CrewMember] = []
+        if let director = detail.director, !director.isEmpty {
+            crew.append(member(director, job: "Director"))
+        }
+        crew += (detail.writers ?? []).map { member($0, job: "Writer") }
+        crew += (detail.creators ?? []).map { member($0, job: "Creator") }
+        return crew
+    }
 }
 
 /// The request page's main button. It stays one button while it moves from
@@ -199,21 +377,15 @@ private struct RequestPrimaryButton: View {
     let model: RequestDetailModel
 
     #if os(tvOS)
-    private let spacing: CGFloat = 16
-    private let dotSize: CGFloat = 14
-    private let font: Font = .system(size: 30, weight: .semibold)
-    private let horizontalPadding: CGFloat = 44
-    private let verticalPadding: CGFloat = 22
+    var focus: FocusState<TVDetailHeroFocus?>.Binding
+    let scope: Namespace.ID
+    @State private var isPressed = false
     #else
-    private let spacing: CGFloat = 8
-    private let dotSize: CGFloat = 8
-    private let font: Font = .vividHeadline
-    private let horizontalPadding: CGFloat = 20
-    private let verticalPadding: CGFloat = 13
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
     private var action: RequestPrimaryAction { model.primaryAction }
-    private var isInteractive: Bool { action == .request }
+    private var isInteractive: Bool { action == .request && model.hasSeasonsToRequest }
 
     private var title: String {
         switch action {
@@ -245,53 +417,74 @@ private struct RequestPrimaryButton: View {
         }
     }
 
-    var body: some View {
-        Button {
-            model.requestTapped()
-        } label: {
-            label
+    private var symbol: String {
+        switch action {
+        case .loading, .request: "plus"
+        case .submitting: "arrow.up.circle"
+        case .status(let badge):
+            switch badge {
+            case .pending: "clock"
+            case .onTheWay: "arrow.down.circle"
+            case .inLibrary: "checkmark.circle.fill"
+            case .needsAttention: "exclamationmark.triangle"
+            case .unavailable: "xmark.circle"
+            }
         }
-        #if os(tvOS)
-        .buttonStyle(.plain)
-        #else
-        .buttonStyle(.borderless)
+    }
+
+    #if os(tvOS)
+    /// The detail page's Play button, kept wide and made as wide as its
+    /// title needs. It stays focusable in every state (a disabled control
+    /// can't hold focus) and only requests in the first.
+    var body: some View {
+        TVDetailExpandingButton(
+            systemImage: symbol,
+            isExpanded: true,
+            isFocused: focus.wrappedValue == .play,
+            isPressed: isPressed,
+            // Dimmed too when the source rules every season out, since
+            // Select would then send nothing.
+            isEnabled: action != .loading && action != .submitting
+                && (action != .request || model.hasSeasonsToRequest),
+            expandedWidth: width
+        ) {
+            Text(verbatim: title)
+        } control: {
+            Button {
+                model.requestTapped()
+            } label: {
+                TVDetailCircleHitArea()
+            }
+            .buttonStyle(TVDetailInvisibleControlStyle { isPressed = isInteractive && $0 })
+            .focusEffectDisabled()
+            .focused(focus, equals: .play)
+            .prefersDefaultFocus(true, in: scope)
+            .accessibilityLabel(title)
+        }
+    }
+
+    /// Play's width, or more when the title is longer than Play's label.
+    private var width: CGFloat {
+        typealias Layout = TVDetailActionRowLayout
+        let font = UIFont.systemFont(ofSize: 29, weight: .semibold)
+        let text = (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        let chrome = Layout.expandedWidth - Layout.labelWidth
+        return min(max(Layout.expandedWidth, text + chrome + 8), 760)
+    }
+    #else
+    /// The detail page's glass Play button on every iPhone and iPad,
+    /// including in iPad's hero. It fills the width on a narrow page and is
+    /// as wide as its title on a wide one, where Play shares its row.
+    var body: some View {
+        PhonePrimaryPillButton(
+            icon: symbol,
+            title: title,
+            action: { model.requestTapped() },
+            fullWidth: horizontalSizeClass != .regular
+        )
+        .environment(\.phoneDetailUsesTVStyle, false)
         .disabled(!isInteractive)
-        #endif
-        .accessibilityLabel(title)
         .animation(.easeOut(duration: 0.15), value: isInteractive)
     }
-
-    private var label: some View {
-        HStack(spacing: spacing) {
-            icon
-            Text(title)
-                .fontWeight(.bold)
-                .lineLimit(1)
-        }
-        .font(font)
-        .foregroundStyle(isInteractive ? Color.vividBackground : Color.vividOnSurface)
-        .padding(.horizontal, horizontalPadding)
-        .padding(.vertical, verticalPadding)
-        #if !os(tvOS)
-        .frame(maxWidth: .infinity)
-        #endif
-        .background(Capsule().fill(isInteractive ? Color.vividOnSurface : Color.vividChromeRestingFill))
-        .overlay(Capsule().stroke(isInteractive ? Color.clear : Color.vividChromeRestingBorder, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        switch action {
-        case .loading, .request:
-            Image(systemName: "plus")
-        case .submitting:
-            ProgressView()
-                .controlSize(.small)
-                .tint(Color.vividSecondaryText)
-        case .status(let badge):
-            Circle()
-                .fill(badge.tint)
-                .frame(width: dotSize, height: dotSize)
-        }
-    }
+    #endif
 }
