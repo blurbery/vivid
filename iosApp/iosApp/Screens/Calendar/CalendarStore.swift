@@ -106,8 +106,12 @@ final class CalendarStore {
     private(set) var trendingSeriesFailed = false
     private(set) var trendingMoviesFailed = false
     /// Either Trending list failed, so an empty page can offer a retry.
-    var trendingFailed: Bool { trendingSeriesFailed || trendingMoviesFailed || popularFailed }
-    private(set) var popularFailed = false
+    var trendingFailed: Bool { seriesFailed || moviesFailed }
+    private(set) var popularSeriesFailed = false
+    private(set) var popularMoviesFailed = false
+    /// Either of a filter's own two lists failed, for that filter's grid.
+    var seriesFailed: Bool { trendingSeriesFailed || popularSeriesFailed }
+    var moviesFailed: Bool { trendingMoviesFailed || popularMoviesFailed }
 
     /// Each load in flight, with the server and profile it's for. The store
     /// owns it, so switching sub-tabs or leaving the page doesn't cancel it,
@@ -145,7 +149,8 @@ final class CalendarStore {
         trendingLoadedAt = saved.trendingSavedAt
         trendingSeriesFailed = false
         trendingMoviesFailed = false
-        popularFailed = false
+        popularSeriesFailed = false
+        popularMoviesFailed = false
     }
 
     // MARK: Upcoming
@@ -735,7 +740,8 @@ final class CalendarStore {
         // hours, the Popular ones included.
         trendingSeriesFailed = seriesResult == nil
         trendingMoviesFailed = moviesResult == nil
-        popularFailed = popularSeriesResult == nil || popularMoviesResult == nil
+        popularSeriesFailed = popularSeriesResult == nil
+        popularMoviesFailed = popularMoviesResult == nil
         // A refresh that failed in part forgets the last good load, so the
         // next visit tries again even inside the 6 hours.
         trendingLoadedAt = nil

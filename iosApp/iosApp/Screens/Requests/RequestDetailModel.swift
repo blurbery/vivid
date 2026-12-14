@@ -56,15 +56,22 @@ final class RequestDetailModel {
         return seasons
     }
 
+    /// Every season the source lists, a single one included. What can be
+    /// asked for is worked out from these; `seasons` only decides whether
+    /// there's a choice to show.
+    private var listedSeasons: [RequestMediaSeason] {
+        mediaType == .series ? detail?.seasons ?? [] : []
+    }
+
     private var requestableSeasons: Set<Int> {
-        Set(seasons.filter(\.isRequestable).map(\.seasonNumber))
+        Set(listedSeasons.filter(\.isRequestable).map(\.seasonNumber))
     }
 
     /// False when seasons are offered and none is chosen, and when the
     /// source rules every listed season out, as Seerr does for a series it
     /// has part of each season of: a request would then ask for nothing.
     var hasSeasonsToRequest: Bool {
-        if requestableSeasons.isEmpty { return !seasons.contains { $0.requestable == false } }
+        if requestableSeasons.isEmpty { return !listedSeasons.contains { $0.requestable == false } }
         return !selectedSeasons.isEmpty
     }
 
@@ -85,7 +92,7 @@ final class RequestDetailModel {
     private var seasonsToRequest: [Int]? {
         let requestable = requestableSeasons
         guard !requestable.isEmpty else { return nil }
-        if selectedSeasons == requestable, !seasons.contains(where: \.requested) { return nil }
+        if selectedSeasons == requestable, !listedSeasons.contains(where: \.requested) { return nil }
         return selectedSeasons.intersection(requestable).sorted()
     }
 

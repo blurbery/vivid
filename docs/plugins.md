@@ -73,7 +73,8 @@ Vivid deletes any personal TMDb key an earlier version saved, for every saved pr
     <tr><td><strong>TMDb rating</strong></td><td>TMDb's user score on movie and series pages, next to the other badges. It only appears when TMDb has votes for the title.</td></tr>
     <tr><td><strong>Studios &amp; Networks</strong></td><td>A row of up to 20 studio and network logos pinned under the Spotlight on Home. Each one opens a page for that studio or network with Popular TV Shows and Popular Movies (led by what's trending on TMDb this week and filled from its popular titles, without talk shows or anime except on Crunchyroll and Studio Ghibli; each row shows once at least six of your titles match), plus All in Your Library: every title in your library from that studio or network, with a filter.</td></tr>
     <tr><td><strong>Collections</strong></td><td>On a movie that's part of a collection, a row such as "Scream Collection" with the films from it that are in your library, in release order. It appears when you have at least two of them.</td></tr>
-    <tr><td><strong>Request page logos</strong></td><td>The title logo on the page of a movie or series you can request, which Silo and Seerr don't send. A title TMDb has no logo for shows its name as text.</td></tr>
+    <tr><td><strong>Request page logos</strong></td><td>The title logo on the page of a movie or series you can request, which Silo and Seerr don't send.
+    A title TMDb has no logo for shows its name as text.</td></tr>
   </tbody>
 </table>
 

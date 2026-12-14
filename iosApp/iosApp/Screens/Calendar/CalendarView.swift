@@ -449,9 +449,9 @@ struct CalendarView: View {
                 trendingRail("Movies coming soon", titles: store.trendingMovies)
             case .movies:
                 // One grid: the popular titles, then the ones coming.
-                filteredTrending(Self.mixed(store.popularMovies, store.trendingMovies), failed: store.trendingFailed)
+                filteredTrending(Self.mixed(store.popularMovies, store.trendingMovies), failed: store.moviesFailed)
             case .series:
-                filteredTrending(Self.mixed(store.popularSeries, store.trendingSeries), failed: store.trendingFailed)
+                filteredTrending(Self.mixed(store.popularSeries, store.trendingSeries), failed: store.seriesFailed)
             }
             Text("From TMDb, most popular first.")
                 .font(.vividSmall)

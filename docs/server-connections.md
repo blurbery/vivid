@@ -791,7 +791,8 @@ Redirects are rejected; configure the final URL, including any reverse-proxy bas
 A saved password can only be reused when both URL and username are unchanged.
 
 Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
-Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and on every device the rest of a series with a season already requested.
+Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and the rest of a series with a season already requested.
+Apple TV keeps that open request's state there and sends nothing more.
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
 On a Silo account, the connection is used only once the server's status check has said [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) are off, not set up or unsupported, or the check has failed.
