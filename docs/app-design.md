@@ -193,7 +193,7 @@ They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
 On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request; such a season has no mark.
 Apple TV's page doesn't offer the choice yet: it requests the whole series, or the rest of one with a season already requested, and its button is dimmed when the source rules every season out.
-The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
+The rail lists the cast, with the director, then writers and a series' creators ahead of it once a source sends their photos; Silo's own requests send the cast, and the director and creators as names, and Seerr sends writers' names as well.
 The cards there aren't buttons, because a request source doesn't say who a person is in the library.
 Crew show only when the source sends their photos, which neither does yet, so the rail is the cast for now, and a title whose people all come without photos, such as a long-running series Silo sends no cast for, has no rail; a cast member without a photo among others shows the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
