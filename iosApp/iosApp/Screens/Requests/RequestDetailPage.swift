@@ -429,7 +429,10 @@ private struct RequestPrimaryButton: View {
             isExpanded: true,
             isFocused: focus.wrappedValue == .play,
             isPressed: isPressed,
-            isEnabled: action != .loading && action != .submitting,
+            // Dimmed too when the source rules every season out, since
+            // Select would then send nothing.
+            isEnabled: action != .loading && action != .submitting
+                && (action != .request || model.hasSeasonsToRequest),
             expandedWidth: width
         ) {
             Text(verbatim: title)

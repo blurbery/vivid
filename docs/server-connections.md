@@ -739,7 +739,7 @@ Any other failure keeps an answer the server already gave, or else counts as a f
 The answer starts unknown after every reset, so a Silo account shows no request results until the first check answers or fails.
 
 Search, the request page and Request use `GET /api/v2/requests/search` (with the Search page's media type), `GET /api/v2/requests/detail/{media_type}/{tmdb_id}` and `POST /api/v2/requests`.
-A series request names the seasons chosen on iPhone and iPad when some are left out; with every season chosen and none already requested, and always on Apple TV, it names none, so Silo asks for every aired season the library doesn't have yet.
+A series request names the seasons chosen on iPhone and iPad when some are left out; with every season chosen and none already requested it names none, as Apple TV does too unless a season is already requested, when it names the rest, so Silo asks for every aired season the library doesn't have yet.
 Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
 A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
@@ -748,8 +748,8 @@ Search, detail, Request, My Requests and Cancel run only after the status check 
 Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` routes are no longer used.
 An answer from Silo or Seerr that arrives after the account, profile or request source changed is dropped.
 
-Season picking, following another profile's request and Silo's Discover rows aren't in Vivid yet.
-Nor are a series' missing seasons: Silo's search lists a series already in the library as available, and Search leaves available titles out.
+Following another profile's request and Silo's Discover rows aren't in Vivid yet, and season picking is on iPhone and iPad only, not Apple TV.
+A series already in the library can't be opened to ask for its missing seasons: Silo's search lists it as available, and Search leaves available titles out.
 `SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body.
 
 ### My Requests
