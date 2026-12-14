@@ -433,7 +433,7 @@ The request button stands where Play goes and is the Play button itself, kept wi
 It dims while the page checks or sends a request, and when the source rules out every season of a series.
 Select does something only on Request Movie or Request Series, and only while the button isn't dimmed.
 Moving down scrolls the hero away to a Cast & Crew rail with the director, then writers and a series' creators, then the cast; selecting a card does nothing, because a request source doesn't say who a person is in the library.
-A title with no credits has no rail.
+Crew show there only when the source sends their photos, which neither does yet, and a title whose people all come without photos has no rail.
 A series page was checked in the Apple TV simulator on tvOS 27.2 with a Silo account, for a series already requested: the page's layout, the request button taking focus as it opens, Down to the Cast & Crew rail, Up back to the button and Menu back to Search.
 A movie's page, a title that can still be requested and the button's other states have not been run on Apple TV, and nothing was checked on a physical Apple TV.
 The results sit closer to the Top Results, Movies and Series tabs.

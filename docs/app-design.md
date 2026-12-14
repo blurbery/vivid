@@ -194,7 +194,8 @@ With every season chosen and none already requested, the request names none, so 
 On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request; such a season has no mark.
 Apple TV's page doesn't offer the choice yet: it requests the whole series, or the rest of one with a season already requested, and its button is dimmed when the source rules every season out.
 The rail lists the director, then writers and a series' creators, then the cast; Silo's own requests send the cast, director and creators, and Seerr sends writers as well.
-The cards there aren't buttons, because a request source doesn't say who a person is in the library, and people the source sends without a photo show the placeholder.
+The cards there aren't buttons, because a request source doesn't say who a person is in the library.
+Crew show only when the source sends their photos, which neither does yet, so the rail is the cast for now, and a title whose people all come without photos, such as a long-running series Silo sends no cast for, has no rail; a cast member without a photo among others shows the placeholder.
 The page has no navigation bar title or background, so the artwork runs to the top.
 Request sources send no logo, so the page asks TMDb, through the relay, for the title's logo (Vivid's language, then English, then one with no words) and shows it in place of the spelled-out title once it arrives; a title with none, or a relay that doesn't have the route yet, keeps the text.
 While the title loads, iPhone and iPad show only the loading dots, in the middle of the whole screen.

@@ -104,11 +104,11 @@ private struct RequestDetailContent: View {
                 actionRow
             }
         } shelves: {
-            if CastCrewGrouping.hasPeople(cast: cast, crew: crew) {
+            if showsCastAndCrew {
                 TVDetailSection(title: "Cast & Crew") {
                     // Request sources don't say who a person is in the
                     // library, so a card opens nothing.
-                    TVCastAndCrewRail(cast: cast, crew: crew, onSelectPerson: { _ in })
+                    TVCastAndCrewRail(cast: cast, crew: railCrew, onSelectPerson: { _ in })
                 }
             }
         }
@@ -137,10 +137,10 @@ private struct RequestDetailContent: View {
                         } underOverview: {
                             EmptyView()
                         }
-                        if CastCrewGrouping.hasPeople(cast: cast, crew: crew) {
+                        if showsCastAndCrew {
                             // Request sources don't say who a person is in
                             // the library, so the cards aren't buttons.
-                            MobileCastCrewSection(cast: cast, crew: crew, onSelectPerson: { _ in }, opensPeople: false)
+                            MobileCastCrewSection(cast: cast, crew: railCrew, onSelectPerson: { _ in }, opensPeople: false)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -329,6 +329,19 @@ private struct RequestDetailContent: View {
         let names = cast.prefix(3).map(\.name)
         guard detail.mediaType == .series, !names.isEmpty else { return nil }
         return String(localized: "Starring \(names.joined(separator: ", "))")
+    }
+
+    /// The crew worth a card: those with a photo. Request sources send the
+    /// director, writers and creators as names only so far, and a row of
+    /// grey placeholders says less than the credit line does.
+    private var railCrew: [CrewMember] {
+        crew.filter { $0.photoUrl?.isEmpty == false }
+    }
+
+    /// The rail shows when someone in it has a face: a long-running series
+    /// whose source sends no cast, only its creators' names, has none.
+    private var showsCastAndCrew: Bool {
+        !railCrew.isEmpty || cast.contains { $0.photoUrl?.isEmpty == false }
     }
 
     private var cast: [CastMember] {
