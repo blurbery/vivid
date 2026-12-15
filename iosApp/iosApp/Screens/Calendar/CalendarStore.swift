@@ -97,7 +97,7 @@ final class CalendarStore {
             #endif
         }
     }
-    /// Whether `upcoming` comes from a saved Calendar or a completed read,
+    /// Whether `upcoming` comes from an Upcoming read, saved or just made,
     /// rather than standing empty because Upcoming has never loaded.
     @ObservationIgnored private(set) var upcomingIsKnown = false
     private(set) var trendingSeries: [TrendingTitle] = []

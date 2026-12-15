@@ -670,7 +670,7 @@ The same application sources were subsequently uploaded as iPhone/iPad TestFligh
 blurbery approved the widget design on 16 December 2026: Home-style backdrop cards.
 Two widgets, Continue Watching and Upcoming, live in the Downloads Live Activity's extension (`iosApp/DownloadsActivity/HomeWidgets.swift`).
 They use Vivid's black background and the text scale from `VividColours.swift`.
-Their resume bar is the `ResumeProgressBar` style: a white capsule over a 35% white track, 3 points tall and inset 6 points from the artwork's sides and bottom, rather than the square-ended status-row bar of Home's episode cards.
+Their resume bar is drawn in the extension to match the look of Home's rail `ResumeProgressBar`: a white capsule over a 35% white track with a soft shadow, 3 points tall and inset 6 points from the artwork's sides and bottom, rather than the square-ended status-row bar of Home's episode cards.
 
 | Size | Continue Watching | Upcoming |
 | --- | --- | --- |
