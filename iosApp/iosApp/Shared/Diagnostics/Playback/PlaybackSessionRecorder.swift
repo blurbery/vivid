@@ -32,6 +32,10 @@ final class PlaybackSessionRecorder {
     /// Changes with each session, so a late background read can't land on
     /// the next video's record.
     private var sessionID = 0
+    /// What the player last said it output, and the range of the picture
+    /// under any Dolby Vision. Kept so the reported output can be worked out
+    /// again when the display's formats arrive after the video format.
+    private var outputRange: (output: String, base: String)?
     private static let saveInterval: TimeInterval = 60
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -78,6 +82,7 @@ final class PlaybackSessionRecorder {
         guard Self.isEnabled else { return }
         let started = Date()
         sessionID &+= 1
+        outputRange = nil
         accumulator = PlaybackSessionAccumulator(startedAt: now)
         var setup = PlaybackSessionReport.Setup()
         setup.matchContentEnabled = matchContentEnabled
@@ -109,6 +114,34 @@ final class PlaybackSessionRecorder {
     func updateMedia(_ change: (inout PlaybackSessionReport.Media) -> Void) {
         guard report != nil else { return }
         change(&report!.media)
+    }
+
+    /// The dynamic range the player output. `output` is the player's own
+    /// label, which is Dolby Vision for every Dolby Vision source; `base` is
+    /// the range of the same picture without Dolby Vision. The record keeps
+    /// what the display can show of it.
+    func setOutputDynamicRange(_ output: String, base: String) {
+        guard report != nil else { return }
+        outputRange = (output, base)
+        applyOutputRange()
+    }
+
+    /// Call again whenever `setup.displayHDR` changes.
+    private func applyOutputRange() {
+        guard let outputRange, let setup = report?.setup else { return }
+        report?.media.outputDynamicRange = Self.shownDynamicRange(
+            output: outputRange.output, base: outputRange.base, displayHDR: setup.displayHDR)
+    }
+
+    /// What a display with these HDR formats shows of the player's output.
+    /// Lucid asks for Dolby Vision without checking the display, and a
+    /// display without it shows the base picture instead: in that picture's
+    /// own range if the display lists it, otherwise in SDR. Other outputs,
+    /// and any output while the display's formats are unknown, stay as the
+    /// player reported them.
+    nonisolated static func shownDynamicRange(output: String, base: String, displayHDR: [String]?) -> String {
+        guard output == "dolby_vision", let displayHDR, !displayHDR.contains("dolby_vision") else { return output }
+        return displayHDR.contains(base) ? base : "sdr"
     }
 
     /// The play method of the load about to start. It's set before the
@@ -322,6 +355,7 @@ final class PlaybackSessionRecorder {
                     #endif
                 }
                 recorder.report?.setup = setup
+                recorder.applyOutputRange()
             }
         }
     }

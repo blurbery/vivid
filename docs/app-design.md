@@ -916,6 +916,12 @@ The PCM path over AirPlay hasn't been verified on a device: the driver doesn't a
 Apple's rendering mode is a read-only result, and Vivid has seen it report not applicable while Atmos content was playing on HomePod, so it isn't proof either way.
 AirPlay receivers don't report which formats they decode.
 A value the player didn't report is listed under Not measured instead of showing zero; on AirPlay the receiver's formats are always unknown.
+The output dynamic range is what the display can show, not only what the player sent.
+Lucid asks for Dolby Vision for every Dolby Vision video without checking the display, so on a display that doesn't list Dolby Vision the record gives the base picture's range (HDR10 or HLG) when the display lists it and SDR otherwise, and the summary's Video row adds what it was shown as.
+Until the display's formats are known the player's own label stands, and the record works the output out again when they arrive or change.
+The lowest network speed is the lowest rate the player read the stream at while filling its buffer, taken once it has been filling for 5 seconds.
+With a full buffer, or at the end of the file, the player reads only as fast as the video plays, which says nothing about the network, so those readings are left out.
+A playback that never spent 5 seconds filling lists the network speed under Not measured.
 Values come from properties the player already publishes, plus a read of two frame counters and the app's memory footprint (one cheap system call) once a second and of bitrate and display rate every 10 seconds, off the render path.
 Apart from that memory read, the main thread only updates counts; Apple's audio-route and HDR queries, JSON encoding and file writes run on a background queue, the writes in order; codec and format names are kept only when they are short tokens, so no free text, addresses or titles reach the record.
 The record stays under 64 KB however long the video, and is saved when playback stops, when the app goes to the background and once a minute.
