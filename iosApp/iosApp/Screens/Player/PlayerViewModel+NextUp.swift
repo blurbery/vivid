@@ -152,6 +152,12 @@ extension PlayerViewModel {
 
     // MARK: - Offline
 
+    /// The download about to play next was finished on this device. Tests
+    /// replace `offlineWatchedLookup` so no download store is read.
+    func offlineNextEpisodeWasWatched(_ contentId: String) -> Bool {
+        offlineWatchedLookup(contentId)
+    }
+
     /// The downloaded episode after the current one, or nil when it's the
     /// last one on the device or the manifest lacks its numbers.
     func offlineNextUpCandidate(for detail: WatchDetail) -> PlayerNextUpEpisode? {
@@ -618,8 +624,12 @@ extension PlayerViewModel {
             preferredAudioTrackIndex: nil,
             preferredSubtitleTrackIndex: nil,
             preferredSidecarSubtitleTrackId: nil,
-            // A shuffled episode plays from its start, wherever it was left.
-            startFromBeginning: shuffleQueue != nil && offlineDownloadId == nil,
+            // A shuffled episode plays from its start, wherever it was left,
+            // and so does a download already watched here, which would
+            // otherwise resume in its credits and open Next Up again.
+            startFromBeginning: offlineDownloadId == nil
+                ? shuffleQueue != nil
+                : offlineNextEpisodeWasWatched(contentId),
             offlineDownloadId: offlineDownloadId
         )
         // A download plays its own file, so no quality carries over to it.

@@ -83,6 +83,10 @@ final class DownloadManager {
     /// The pass asked for while one ran should read watched state first.
     @ObservationIgnored var deviceMonitoringAgainRefreshes = false
     @ObservationIgnored var deviceMonitoringSoon: Task<Void, Never>?
+    /// The waiting pass would have read the watched state first.
+    @ObservationIgnored var deviceMonitoringSoonRefreshes = false
+    /// A pass is sending progress and reading watched state.
+    @ObservationIgnored var deviceMonitoringRefreshing = false
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?

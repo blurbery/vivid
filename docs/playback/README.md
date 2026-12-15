@@ -53,11 +53,11 @@ On iPhone and iPad, a downloaded episode played offline goes on to the next down
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
 A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S01E02 isn't downloaded), a season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
-On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available".
+On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available."
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
 A file that is there but can't be opened shows "Couldn't start the next episode", as a failed streamed autoplay does.
 The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
-The next episode resumes from its own saved offline position, starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
+The next episode resumes from its own saved offline position (or starts from the beginning when it was already watched on this device, rather than in its credits), starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
 Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.
 Playback that started offline stays offline when the network returns, so the chain keeps playing downloads.
 The tvOS On Deck shelf is removed.

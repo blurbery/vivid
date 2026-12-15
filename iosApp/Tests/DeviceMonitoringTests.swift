@@ -102,11 +102,16 @@ final class DeviceMonitoringTests: XCTestCase {
         XCTAssertEqual(result.toDownload.map(\.contentId), ["s1e2"])
     }
 
-    func testAFailedDownloadIsLeftAndTheWindowMovesPastIt() throws {
+    func testAFailedDownloadKeepsItsPlaceAndIsNotAskedForAgain() throws {
         let episodes = try (1...4).map { try episode(1, $0) }
         let result = window(keep: 2, episodes, existing: ["s1e1": .failed])
-        XCTAssertEqual(result.kept, ["s1e2", "s1e3"])
-        XCTAssertFalse(result.toDownload.contains { $0.contentId == "s1e1" })
+        XCTAssertEqual(result.kept, ["s1e1", "s1e2"])
+        XCTAssertEqual(result.toDownload.map(\.contentId), ["s1e2"])
+        // A failure that repeats can't walk the window through the series:
+        // with every place failed, nothing more is asked for.
+        let stuck = window(keep: 2, episodes, existing: ["s1e1": .failed, "s1e2": .failed])
+        XCTAssertTrue(stuck.toDownload.isEmpty)
+        XCTAssertTrue(stuck.isFull)
     }
 
     func testMissingEpisodesAndSpecialsAreLeftOut() throws {
@@ -227,9 +232,85 @@ final class DeviceMonitoringTests: XCTestCase {
         XCTAssertFalse(result.deferred)
     }
 
+    // MARK: Retention in a scope's saved state
+
+    private func store(records: [DownloadRecord], rules: [MonitoredSeries],
+                       progress: [String: SavedProgress] = [:], queued: [String] = []) -> DownloadStoreFile {
+        var state = DownloadStoreFile.empty
+        state.records = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        state.subscriptions = rules
+        state.localProgress = progress
+        state.progressQueue = queued.map {
+            DownloadEngine.QueuedProgress(id: UUID(), mediaItemId: $0, position: 100, duration: 100,
+                                          updatedAt: Date(timeIntervalSince1970: 50), attempts: 0, positionSent: nil)
+        }
+        return state
+    }
+
+    private func finished(at seconds: TimeInterval) -> SavedProgress {
+        SavedProgress(position: 100, duration: 100, completed: true, updatedAt: Date(timeIntervalSince1970: seconds))
+    }
+
+    func testRetentionDeletesOnlyWhatTheSavedStateSaysIsWatched() {
+        // Registered at 0 (the fixture's date); finished at 10.
+        let state = store(
+            records: [record("watched"), record("unwatched"), record("other", series: "other")],
+            rules: [rule(deleteWatched: true)],
+            progress: ["watched-leaf": finished(at: 10), "other-leaf": finished(at: 10)]
+        )
+        XCTAssertEqual(Monitoring.retention(in: state, held: []).ids, ["watched"])
+        // A rule that keeps watched episodes, or a Silo subscription, deletes nothing.
+        var keeping = state
+        keeping.subscriptions = [rule(deleteWatched: false), rule("other", deleteWatched: true, mode: "all")]
+        XCTAssertTrue(Monitoring.retention(in: keeping, held: []).ids.isEmpty)
+    }
+
+    func testRetentionKeepsADownloadWhoseProgressIsQueuedOrHeld() {
+        let state = store(
+            records: [record("queued"), record("playing"), record("done")],
+            rules: [rule(deleteWatched: true)],
+            progress: ["queued-leaf": finished(at: 10), "playing-leaf": finished(at: 10), "done-leaf": finished(at: 10)],
+            queued: ["queued-leaf"]
+        )
+        let result = Monitoring.retention(in: state, held: ["playing"])
+        XCTAssertEqual(result.ids, ["done"])
+        XCTAssertTrue(result.deferred, "The held one is judged again when the player lets go")
+    }
+
+    func testAnEpisodeDownloadedAgainIsntDeletedForAnEarlierWatch() {
+        // Watched at 10, deleted, marked unwatched on the server, then
+        // downloaded again at 20: the old note doesn't count for the new copy.
+        var again = record("again")
+        again.registeredAt = Date(timeIntervalSince1970: 20)
+        let state = store(records: [again], rules: [rule(deleteWatched: true)],
+                          progress: ["again-leaf": finished(at: 10)])
+        XCTAssertTrue(Monitoring.retention(in: state, held: []).ids.isEmpty)
+
+        // Watched again after this download, it goes.
+        var rewatched = state
+        rewatched.localProgress["again-leaf"] = finished(at: 30)
+        XCTAssertEqual(Monitoring.retention(in: rewatched, held: []).ids, ["again"])
+    }
+
+    func testAnEmbyEpisodeFiledUnderAnotherSeriesItemStillBelongsToItsRule() {
+        // Asked for from series "show"; Emby's manifest names "show-part-2".
+        var split = record("split")
+        split.seriesId = "show-part-2"
+        XCTAssertTrue(Monitoring.belongs(split, toSeries: "show"))
+        XCTAssertTrue(Monitoring.belongs(split, toSeries: "show-part-2"))
+        XCTAssertFalse(Monitoring.belongs(split, toSeries: "other"))
+        // A movie's content id is itself, never a series.
+        XCTAssertFalse(Monitoring.belongs(record("movie", series: nil), toSeries: "movie"))
+
+        let state = store(records: [split], rules: [rule(deleteWatched: true)],
+                          progress: ["split-leaf": finished(at: 10)])
+        XCTAssertEqual(Monitoring.retention(in: state, held: []).ids, ["split"])
+    }
+
     /// The pass after a failed sync: the download that was kept still tells
     /// the window where the viewer is, so later episodes are asked for, not
-    /// earlier ones.
+    /// earlier ones. This checks the window's side; the deletion rule that
+    /// keeps the download is checked above.
     func testAKeptDownloadWithUnsentProgressStillMovesTheWindow() async throws {
         let rules = [rule("show", keep: 2)]
         let world = try world(rules: rules)

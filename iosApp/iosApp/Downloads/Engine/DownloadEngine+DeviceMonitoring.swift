@@ -59,8 +59,9 @@ extension DownloadEngine {
             /// Downloaded, on its way or being asked for: it fills a place.
             case kept
             /// Its download failed. It's left for the person to retry rather
-            /// than asked for again at every foreground, and the window moves
-            /// past it.
+            /// than asked for again at every foreground, and it keeps its
+            /// place, so a failure that repeats (a full disk, a file the
+            /// server refuses) can't walk the window through the series.
             case failed
         }
 
@@ -96,9 +97,7 @@ extension DownloadEngine {
                 if let files = episode.files, files.isEmpty { continue }
                 guard !isWatched(episode) else { continue }
                 switch existing(episode) {
-                case .failed:
-                    continue
-                case .kept:
+                case .failed, .kept:
                     window.kept.append(episode.contentId)
                 case .none:
                     window.kept.append(episode.contentId)
@@ -155,6 +154,14 @@ extension DownloadEngine {
 
         // MARK: Deleting watched episodes
 
+        /// Whether a download belongs to a monitored series: by the series
+        /// its manifest names, or by the series it was asked for. Emby can
+        /// file an episode under another series item for the same show, and
+        /// the download keeps the series it was asked for as its content id.
+        static func belongs(_ record: DownloadRecord, toSeries seriesId: String) -> Bool {
+            record.seriesId == seriesId || (record.episodeId != nil && record.contentId == seriesId)
+        }
+
         /// The finished downloads of series whose rule deletes watched
         /// episodes, leaving out any a player has open (`deferred` is true
         /// when one was kept for that reason) and any whose offline progress
@@ -168,15 +175,31 @@ extension DownloadEngine {
             var ids: [String] = []
             var deferred = false
             for record in records where record.localStatus == .completed {
-                guard let series = OfflineNextUp.seriesKey(record), seriesIds.contains(series),
-                      isWatched(record), !unsent.contains(record.leafMediaItemId) else { continue }
+                guard seriesIds.contains(where: { belongs(record, toSeries: $0) }), isWatched(record) else { continue }
                 if held.contains(record.id) {
                     deferred = true
-                } else {
+                } else if !unsent.contains(record.leafMediaItemId) {
                     ids.append(record.id)
                 }
             }
             return (ids.sorted(), deferred)
+        }
+
+        /// What device retention deletes in a scope's saved state. A download
+        /// counts as watched only from progress saved since it was registered:
+        /// an older note belongs to an earlier download of the same episode,
+        /// which the server's state no longer refreshes once that download was
+        /// deleted, so an episode marked unwatched to watch again and
+        /// downloaded again isn't deleted the moment it finishes.
+        static func retention(in state: DownloadStoreFile, held: Set<String>) -> (ids: [String], deferred: Bool) {
+            let series = Set(state.subscriptions.filter { isDeviceRule($0) && $0.deleteWatched }.map(\.seriesId))
+            return watchedToDelete(
+                records: Array(state.records.values), seriesIds: series, held: held,
+                unsent: Set(state.progressQueue.map(\.mediaItemId))
+            ) { record in
+                guard let progress = state.localProgress[record.leafMediaItemId], progress.completed else { return false }
+                return progress.updatedAt >= record.registeredAt
+            }
         }
 
         // MARK: Running the rules
@@ -370,8 +393,10 @@ extension DownloadManager {
         guard monitorsOnDevice, file.subscriptions.contains(where: DownloadEngine.DeviceMonitoring.isDeviceRule) else {
             return
         }
-        // A pass already running (whose own progress sync may be what marked
-        // the item watched) runs once more instead.
+        // The pass's own progress sync marks items watched; that mustn't run
+        // the whole pass again.
+        guard !deviceMonitoringRefreshing else { return }
+        // A pass already running runs once more instead.
         if deviceMonitoringRunning {
             deviceMonitoringAgain = true
             deviceMonitoringAgainRefreshes = true
@@ -380,14 +405,16 @@ extension DownloadManager {
         scheduleDeviceMonitoring(after: .seconds(3), refreshesState: true)
     }
 
-    func scheduleDeviceMonitoring(after delay: Duration, refreshesState: Bool = false) {
+    func scheduleDeviceMonitoring(after delay: Duration, refreshesState: Bool = false, announces: Bool = false) {
         deviceMonitoringSoon?.cancel()
+        deviceMonitoringSoonRefreshes = refreshesState
         let generation = self.generation
         deviceMonitoringSoon = Task { @MainActor [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard let self, !Task.isCancelled, self.generation == generation else { return }
             self.deviceMonitoringSoon = nil
-            await self.runDeviceMonitoring(refreshesState: refreshesState)
+            self.deviceMonitoringSoonRefreshes = false
+            await self.runDeviceMonitoring(refreshesState: refreshesState, announces: announces)
         }
     }
 
@@ -396,8 +423,10 @@ extension DownloadManager {
     /// the network allows, asks for each rule's missing episodes. A call
     /// while a pass runs asks for one more afterwards. `refreshesState` first
     /// sends queued offline progress and reads the server's watched state,
-    /// which the foreground sync has already done.
-    func runDeviceMonitoring(refreshesState: Bool) async {
+    /// which the foreground sync has already done. `announces` posts the new
+    /// episodes notice, as Silo does from the sync only, so a pass after a
+    /// watched change doesn't sound over a playing video.
+    func runDeviceMonitoring(refreshesState: Bool, announces: Bool = false) async {
         // The scope's saved state must be the one in memory before anything
         // is deleted or asked for: just after a switch it may still be loading.
         guard await activateScopeIfNeeded() else { return }
@@ -408,14 +437,23 @@ extension DownloadManager {
             return
         }
         deviceMonitoringRunning = true
-        // A pass about to start covers one that was waiting to.
+        // A pass about to start covers one that was waiting to, including
+        // its wish to read the watched state first.
+        var refreshes = refreshesState || (deviceMonitoringSoon != nil && deviceMonitoringSoonRefreshes)
         deviceMonitoringSoon?.cancel()
         deviceMonitoringSoon = nil
-        var refreshes = refreshesState
+        deviceMonitoringSoonRefreshes = false
+        var isFirstPass = true
         repeat {
+            // Each further pass makes sure the scope's state is loaded, as the
+            // first did: a switch away and back may have reloaded it.
+            if !isFirstPass {
+                guard await activateScopeIfNeeded(), currentScope == scope else { break }
+            }
+            isFirstPass = false
             deviceMonitoringAgain = false
             deviceMonitoringAgainRefreshes = false
-            await deviceMonitoringPass(scope: scope, refreshesState: refreshes)
+            await deviceMonitoringPass(scope: scope, refreshesState: refreshes, announces: announces)
             refreshes = deviceMonitoringAgainRefreshes
         } while deviceMonitoringAgain && currentScope == scope
         let askedByAnotherScope = deviceMonitoringAgain && currentScope != nil && currentScope != scope
@@ -439,12 +477,17 @@ extension DownloadManager {
         )
     }
 
-    private func deviceMonitoringPass(scope: DownloadScope, refreshesState: Bool) async {
+    private func deviceMonitoringPass(scope: DownloadScope, refreshesState: Bool, announces: Bool) async {
         let generation = self.generation
         guard file.subscriptions.contains(where: DownloadEngine.DeviceMonitoring.isDeviceRule) else { return }
         if refreshesState, ConnectionMonitor.shared.isServerReachable {
-            await flushProgressQueue()
+            deviceMonitoringRefreshing = true
+            // While a player has a download open its progress waits for the
+            // player to close (which runs a pass of its own), so a completion
+            // isn't marked watched twice on a server that counts each mark.
+            if playbackHolds.isEmpty { await flushProgressQueue() }
             await pullProgress()
+            deviceMonitoringRefreshing = false
         }
         guard generation == self.generation, currentScope == scope else { return }
         enforceDeviceRetention()
@@ -486,14 +529,28 @@ extension DownloadManager {
             finishedHereInSeason: { [weak self] seriesId, season in
                 guard let self else { return false }
                 return self.file.records.values.contains { record in
-                    OfflineNextUp.seriesKey(record) == seriesId && record.seasonNumber == season
+                    DownloadEngine.DeviceMonitoring.belongs(record, toSeries: seriesId) && record.seasonNumber == season
                         && self.isFinishedWatching(record)
                 }
             },
             request: { [weak self] rule, episodes in
                 guard let self else { return 0 }
                 let artwork = self.file.records.values.first {
-                    OfflineNextUp.seriesKey($0) == rule.seriesId && $0.preferredPosterPath != nil
+                    DownloadEngine.DeviceMonitoring.belongs($0, toSeries: rule.seriesId) && $0.preferredPosterPath != nil
+                }
+                // A completion left from an earlier download of an episode
+                // asked for again is no longer kept current (the server marks
+                // it unwatched to watch again), so it's dropped here.
+                let stale = episodes.map(\.contentId).filter { id in
+                    self.file.localProgress[id]?.completed == true
+                        && !self.file.records.values.contains { $0.leafMediaItemId == id }
+                        && !self.file.progressQueue.contains { $0.mediaItemId == id }
+                }
+                if !stale.isEmpty {
+                    var state = self.file
+                    for id in stale { state.localProgress[id] = nil }
+                    self.file = state
+                    self.persist()
                 }
                 // Checked again before each episode: a rule stopped or edited,
                 // or the network going, ends the batch after the registration
@@ -513,9 +570,11 @@ extension DownloadManager {
         )
         let outcome = await pass.run()
         #if os(iOS)
-        if outcome.added > 0, self.generation == generation {
+        if announces, outcome.added > 0, self.generation == generation {
             DownloadEngine.Alerts.newEpisodes(count: outcome.added, seriesTitles: outcome.seriesTitles)
         }
+        #else
+        _ = outcome
         #endif
     }
 
@@ -530,14 +589,7 @@ extension DownloadManager {
     /// Deletes the watched downloads of series whose device rule asks for it,
     /// except one a player has open, which waits for that player to let go.
     func enforceDeviceRetention() {
-        let series = Set(file.subscriptions.filter {
-            DownloadEngine.DeviceMonitoring.isDeviceRule($0) && $0.deleteWatched
-        }.map(\.seriesId))
-        let result = DownloadEngine.DeviceMonitoring.watchedToDelete(
-            records: Array(file.records.values), seriesIds: series, held: Set(playbackHolds.values),
-            unsent: Set(file.progressQueue.map(\.mediaItemId)),
-            isWatched: { self.isFinishedWatching($0) }
-        )
+        let result = DownloadEngine.DeviceMonitoring.retention(in: file, held: Set(playbackHolds.values))
         if result.deferred { deviceRetentionDeferred = true }
         guard !result.ids.isEmpty else { return }
         remove(recordIds: result.ids)

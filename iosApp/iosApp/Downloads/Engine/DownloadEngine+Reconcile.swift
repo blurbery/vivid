@@ -273,7 +273,7 @@ extension DownloadManager {
         // Read again: the scope may have changed during the awaits above.
         if self.monitorsOnDevice {
             // After the progress pull, so the watched state is current.
-            await runDeviceMonitoring(refreshesState: false)
+            await runDeviceMonitoring(refreshesState: false, announces: true)
         } else {
             enforceRetention()
         }

@@ -67,6 +67,11 @@ class PlayerViewModel {
     var offlineNextUpLookup: @MainActor (OfflineNextUp.Current) -> DownloadRecord? = { current in
         DownloadManager.shared.offlineNextUp(after: current)
     }
+    /// Whether a downloaded item was finished on this device.
+    @ObservationIgnored
+    var offlineWatchedLookup: @MainActor (String) -> Bool = { contentId in
+        DownloadManager.shared.savedProgress(for: contentId)?.completed == true
+    }
     /// A track change the viewer made while a replan was already running.
     /// Sent once that replan settles, so the selection the UI already shows
     /// is applied by the server. The position is read when it's sent, since
@@ -1215,6 +1220,9 @@ class PlayerViewModel {
             // A player that missed cleanup() mustn't keep the direct
             // connection's engine alive; closing twice is harmless.
             SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
+            // Nor its hold on a download, which monitoring would then never
+            // delete. Releasing twice is harmless.
+            DownloadManager.shared.releasePlaybackHold(owner: ObjectIdentifier(self))
             playbackStatsRefreshTask?.cancel()
             transientRecoveryBudget.cancel()
             removeSystemObservers()

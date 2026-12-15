@@ -155,6 +155,7 @@ final class OfflineNextUpTests: XCTestCase {
         let model = fixture.model
         var answer = next
         model.offlineNextUpLookup = { _ in answer }
+        model.offlineWatchedLookup = { _ in false }
         lookupAnswer = { answer = $0 }
         model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
         return (model, fixture.epoch)
@@ -252,6 +253,19 @@ final class OfflineNextUpTests: XCTestCase {
         let write = try XCTUnwrap(offlineWrites(model).last)
         XCTAssertEqual(write.position, 1_500, accuracy: 0.001)
         XCTAssertFalse(write.completed)
+    }
+
+    func testANextDownloadAlreadyWatchedHereStartsFromTheBeginning() throws {
+        let next = record(1, 2, leaf: PlayerPolishFixture.nextContentId)
+        let (model, _) = try makeOfflineModel(position: 1_500, next: next)
+        model.offlineWatchedLookup = { $0 == PlayerPolishFixture.nextContentId }
+        model.showNextUpNow()
+
+        model.playNextEpisodeNow()
+
+        // Resuming would land in its credits and open Next Up again.
+        XCTAssertEqual(model.lastLoadRequest?.offlineDownloadId, "download-s1e2")
+        XCTAssertEqual(model.lastLoadRequest?.startFromBeginning, true)
     }
 
     func testANextDownloadDeletedMidPlaybackIsNotPlayed() throws {

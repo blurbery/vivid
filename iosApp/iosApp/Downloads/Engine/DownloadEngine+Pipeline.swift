@@ -379,6 +379,9 @@ extension DownloadManager {
     /// A monitored series' download would go over its storage limit. The
     /// record stays queued and the queue passes it over.
     func exceedsSeriesCap(_ record: DownloadRecord) -> Bool {
+        // Emby and Jellyfin rules also match the series a download was asked
+        // for, as Emby can file an episode under another series item.
+        if monitorsOnDevice { return exceedsDeviceSeriesCap(record) }
         guard let series = Self.seriesKey(record),
               let subscription = file.subscriptions.first(where: { $0.seriesId == series }),
               subscription.maxStorageBytes > 0 else { return false }
@@ -388,6 +391,19 @@ extension DownloadManager {
             return total + max(other.fileSize, other.bytesDownloaded)
         }
         return used + max(record.fileSize, 0) > subscription.maxStorageBytes
+    }
+
+    private func exceedsDeviceSeriesCap(_ record: DownloadRecord) -> Bool {
+        guard let rule = file.subscriptions.first(where: {
+            DownloadEngine.DeviceMonitoring.isDeviceRule($0) && DownloadEngine.DeviceMonitoring.belongs(record, toSeries: $0.seriesId)
+        }), rule.maxStorageBytes > 0 else { return false }
+        let counted: Set<LocalDownloadStatus> = [.completed, .downloading, .fetchingAssets, .paused]
+        let used = file.records.values.reduce(Int64(0)) { total, other in
+            guard other.id != record.id, DownloadEngine.DeviceMonitoring.belongs(other, toSeries: rule.seriesId),
+                  counted.contains(other.localStatus) else { return total }
+            return total + max(other.fileSize, other.bytesDownloaded)
+        }
+        return used + max(record.fileSize, 0) > rule.maxStorageBytes
     }
 
     /// Episode rows a reconcile added carry the series id as content id
