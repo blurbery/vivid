@@ -621,7 +621,7 @@ The media libraries are the versions of release `0.1.0`, and 21 of the 22 media 
 Before publishing, an iOS simulator build of the app against a local copy of the same package embedded `VDC.framework` unlinked, and the complete iOS simulator suite ran against it: 2,360 tests passed and 4 were skipped.
 One more, in `KeyframeStillReaderTests` (a URL stub test that uses no engine code), timed out in that run and passed 10 times out of 10 when run on its own.
 
-Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) was published this way on 16 December 2026 from attempt 2 of run 49038915059 (a push to `main`, `macos-26`, Xcode 26.6) at `54c023b`, the merge of pull request #408, with every job green ([Results](#results)): package commit `79a6bd5`, tag `v0.3.0`, 42 assets.
+Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) was published this way on 15 December 2026 (UTC) from attempt 2 of run 49038915059 (a push to `main`, `macos-26`, Xcode 26.6) at `54c023b`, the merge of pull request #408, with every job green ([Results](#results)): package commit `79a6bd5`, tag `v0.3.0`, 42 assets.
 The source tag `lucid-engine-0.3.0-source` in `blurbery/vivid` marks that commit.
 The tool staged the same 34 assets as for `0.2.0`, and the eight corresponding-source assets were made the same way: the six upstream source archives copied byte for byte from release `0.2.0` (each matches its SHA-256 in `pins.ini`), `source-lucid-engine-0.3.0-pipeline.tar.gz` (`git archive` of `engine/` and the five engine guides at the source tag, with the prefix `lucid-engine-0.3.0-pipeline/`) and `SOURCE-SHA256SUMS`.
 Its one change is FFmpeg's `alimiter` and `acompressor` filters ([Differences from today's binaries](#differences-from-todays-binaries)), so only the seven FFmpeg zips differ from `0.2.0`'s; the other 16, `Libmpv` and `VDC` among them, are byte-identical.
@@ -634,7 +634,7 @@ In `README.md` and `NOTICE` it changes the release, build commit and run, and it
 Before publishing, iOS and tvOS simulator builds of the app against a local copy of the same package embedded `VDC.framework` unlinked (`scripts/ci/check-silo-direct.sh --app` found 28 binaries in each, the 27 of a `0.2.0` build and the test bundle, none linking it), and `LucidAudioEnhancementTests` and `AudioEngineOptionsTests` passed, 18 of 18 on the iPhone 18 Pro simulator and 18 of 18 on the Apple TV 4K simulator (iOS and tvOS 27.2), with `avfilter_get_by_name` finding both filters.
 After publishing, both apps resolved release `0.3.0` from GitHub at `79a6bd5`, with all 23 binary targets and their checksums, and `scripts/ci/check-silo-direct.sh --app` passed on both again.
 The complete iOS simulator suite passed on the iPhone 18 Pro simulator: 2,550 tests, 5 skipped.
-With a test of turning Night Mode on and off during playback added afterwards, `LucidAudioEnhancementTests` and `AudioEngineOptionsTests` passed 19 of 19 on both simulators against the published release.
+With a test that turns Night Mode on and off as a live change (written to a paused load, which then plays) and exact live-change cases for an engine with both filters added afterwards, `LucidAudioEnhancementTests` and `AudioEngineOptionsTests` passed against the published release: 19 of 19 on both simulators with the Night Mode test, then 20 of 20 on both with the exact cases.
 The Apple TV suite ran 991 tests on the Apple TV 4K simulator, with 3 skipped and one failure, `SiloDirectEligibilityTests.testEmbeddedFrameworkIsCarriedButNotLoaded`, which found the Silo direct engine already loaded in the test host.
 It failed the same way with release `0.2.0` on the same simulator, which is signed in to a Silo server, and passed when its class ran on its own, so it does not come from the engine change.
 
@@ -728,7 +728,7 @@ Run 48240217850 (`macos-26`, Xcode 26.6) at `29b96e7`, the run release `0.2.0` w
 It packaged 23 zips, those 22 and `VDC.xcframework.zip`, identical when packaged twice; the Silo direct engine's results are below.
 
 Run 49038915059 (`macos-26`, Xcode 26.6) at `54c023b`, the merge of pull request #408 that added FFmpeg's `alimiter` and `acompressor` filters, failed its first attempt only because the libass host test job could not upload its report (`Failed to CreateArtifact: Unable to make request: ENOTFOUND`) after its scenarios had passed, so packaging was skipped.
-Its second attempt, a re-run of every job on 16 December 2026, passed every job, and release `0.3.0` was published from it.
+Its second attempt, a re-run of every job on 15 December 2026 (UTC), passed every job, and release `0.3.0` was published from it.
 Each slice passed 685 of 685 checks and the same decoder test counts as above, and it packaged 23 zips, identical when packaged twice.
 
 ### Silo direct engine results

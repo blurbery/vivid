@@ -436,12 +436,14 @@ enum VividMPVAudio {
     }
 
     /// mpv's `af` for these enhancements: one `lavfi` graph, or nothing.
-    /// The stages run in this order, each only when it's on and the engine
-    /// has its filter:
-    /// 1. Enhanced Dialogue (`firequalizer`), which never adds gain.
-    /// 2. Night Mode (`acompressor`).
-    /// 3. Volume Boost and the peak limiter (`alimiter`), last, so nothing
-    ///    after it can push a peak back over full scale.
+    /// The stages run in this order, each only when the engine has its
+    /// filter:
+    /// 1. Enhanced Dialogue (`firequalizer`), while it's on; it never adds
+    ///    gain.
+    /// 2. Night Mode (`acompressor`), while it's on.
+    /// 3. The peak limiter (`alimiter`), while Volume Boost is on, which it
+    ///    applies, or Night Mode is on, after its make-up gain. It runs last,
+    ///    so nothing after it can push a peak back over full scale.
     ///
     /// Every stage takes any channel layout and keeps the channel count, and
     /// the compressor and limiter turn every channel down together, so a

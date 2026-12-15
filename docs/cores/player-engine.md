@@ -156,14 +156,15 @@ See [Filters the engine has](#filters-the-engine-has).
   Without a limiter, which is the case with Lucid Engine 0.2.0 and earlier, the boost is mpv's `volume-gain`: software gain in decibels on decoded audio, applied after any filter.
   Nothing follows that gain, so a boosted peak above full scale clips; the loudest moments can distort at higher levels, which the Settings footer says.
   With a limiter, the boost moves into the graph as its last stage, `alimiter=level_in=<gain>:limit=0.95:attack=5:release=50:level=0:latency=1`, and `volume-gain` stays at its default of 0.
-  `level_in` is the boost as a linear gain, from `1.2500` to `2.0000`, and the limiter then holds peaks to 0.95 of full scale (−0.45 dBFS), turning a boosted loud moment down instead of clipping it.
+  `level_in` is the boost as a linear gain, from `1.2500` to `2.0000`, and the limiter then holds peaks to 0.95 of full scale (−0.45 dBFS) on every channel, turning a boosted loud moment down instead of clipping it.
+  That holds for the channels Lucid hands the system: the audio output passes the track's own layout to `AVSampleBufferAudioRenderer`, so on a route with fewer channels (iPhone speakers, headphones, a stereo TV) the system mixes a 5.1 or 7.1 track down after the limiter, and whether that mix-down of a boosted track can still exceed full scale has not been measured.
   `volume-gain` cannot be used there, because mpv applies it after the filters, where nothing could limit it.
   `level=0` stops the limiter raising its result back to full scale, and `latency=1` takes its 5 ms look-ahead back off the timestamps.
   The Settings footer leaves out the distortion sentence when the engine has a limiter.
 - **Enhanced Dialogue** is a single FFmpeg `firequalizer` stage, which handles any channel layout and never adds gain.
   With a front centre channel (3.0 and up), the centre keeps its level and every other channel, LFE included, drops 6 dB.
   Without one (mono, stereo, quad and the rest), the 1.5 to 4 kHz speech band keeps its level, bass below 120 Hz drops 8 dB and the rest drops 2 to 3 dB.
-  It runs before mpv mixes down to the route, so iPhone speakers and headphones also hear the louder centre of a 5.1 or 7.1 track.
+  It runs before the mix-down to the route, so iPhone speakers and headphones also hear the louder centre of a 5.1 or 7.1 track.
   Zero-phase mode moves timestamps back by the filter's 10 ms delay, keeping audio in sync, and mpv rebuilds the filter for the new layout when the audio track changes.
 - **Passthrough.** mpv's gain and filters cannot change a bitstream, so while any of the three is on `audio-spdif` stays empty at every speed.
   AC-3 and E-AC-3 are then decoded to PCM like every other format: E-AC-3 with Dolby Atmos plays its 5.1 or 7.1 bed without height objects, and a receiver shows multichannel PCM.
