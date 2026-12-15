@@ -10,6 +10,7 @@ extension DownloadManager {
         let now = Date()
         var entry = file.localProgress[mediaItemId]
             ?? SavedProgress(position: 0, duration: duration, completed: false, updatedAt: now)
+        let newlyCompleted = completed && !entry.completed
         entry.position = position
         if duration.isFinite, duration > 0 { entry.duration = duration }
         entry.completed = entry.completed || completed
@@ -23,6 +24,9 @@ extension DownloadManager {
         ))
         file = state
         persist()
+        // Emby and Jellyfin monitoring deletes it, when its rule asks, and
+        // tops the series up.
+        if newlyCompleted { noteWatchedStateChanged() }
     }
 
     // MARK: Flushing

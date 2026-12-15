@@ -86,4 +86,15 @@ extension PlayerViewModel {
             completed: watched
         )
     }
+
+    /// Tells the downloads store which download this player has open, so a
+    /// monitoring rule that deletes watched episodes leaves it alone until
+    /// the player moves on or closes.
+    func holdOfflinePlayback(downloadId: String) {
+        DownloadManager.shared.holdForPlayback(downloadId: downloadId, owner: ObjectIdentifier(self))
+    }
+
+    func releaseOfflinePlaybackHold() {
+        DownloadManager.shared.releasePlaybackHold(owner: ObjectIdentifier(self))
+    }
 }

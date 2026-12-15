@@ -77,10 +77,29 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
     let stillUrl: String?
     let stillThumbhash: String?
     let airDate: String?
+    /// The download that plays it, when the current episode plays offline.
+    let offlineDownloadId: String?
 
     var id: String { contentId }
     var episodeLabel: String {
         String(localized: "S\(String(seasonNumber)):E\(String(episodeNumber))", comment: "Season and episode number, for example S1:E3")
+    }
+
+    init(contentId: String, seriesId: String?, seriesTitle: String?, seasonNumber: Int, episodeNumber: Int,
+         title: String, overview: String?, runtime: Int?, stillUrl: String?, stillThumbhash: String?,
+         airDate: String?, offlineDownloadId: String?) {
+        self.contentId = contentId
+        self.seriesId = seriesId
+        self.seriesTitle = seriesTitle
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+        self.title = title
+        self.overview = overview
+        self.runtime = runtime
+        self.stillUrl = stillUrl
+        self.stillThumbhash = stillThumbhash
+        self.airDate = airDate
+        self.offlineDownloadId = offlineDownloadId
     }
 
     init(episode: EpisodeListItem, seriesId: String?, seriesTitle: String?) {
@@ -100,6 +119,7 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
         stillUrl = episode.stillUrl
         stillThumbhash = episode.stillThumbhash
         airDate = episode.airDate
+        offlineDownloadId = nil
     }
 }
 

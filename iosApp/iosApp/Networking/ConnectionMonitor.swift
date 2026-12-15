@@ -26,6 +26,10 @@ final class ConnectionMonitor {
 
     /// The device has a usable network path (Wi-Fi, cellular or wired).
     private(set) var isDeviceOnline = true
+    /// The path is one iOS counts as expensive: cellular, or a Personal
+    /// Hotspot. Emby and Jellyfin series monitoring waits for another while
+    /// Download over Wi-Fi only is on.
+    private(set) var isOnExpensiveNetwork = false
     private(set) var serverStatus: ServerStatus = .unknown
 
     /// Gate for starting server work. `.unknown` passes, so the first request
@@ -54,8 +58,10 @@ final class ConnectionMonitor {
     private init() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
+            let expensive = path.isExpensive
             let kinds = Set(path.availableInterfaces.map { String(describing: $0.type) })
             Task { @MainActor in
+                if self?.isOnExpensiveNetwork != expensive { self?.isOnExpensiveNetwork = expensive }
                 self?.devicePathChanged(online: online)
                 self?.interfacesChanged(kinds)
             }

@@ -27,13 +27,18 @@ enum DownloadListOrder: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Which episodes series monitoring downloads. The raw values are the
-/// server's mode names.
+/// Which episodes series monitoring downloads. The raw values are saved:
+/// Silo's mode names, plus `next_unwatched`, the rule Vivid runs on the
+/// device for Emby and Jellyfin, which is never sent to a server.
 enum MonitoringRule: String, CaseIterable, Sendable {
     case everySeason = "all"
     case upcomingOnly = "future"
     case latestSeasonOnward = "latest_season"
     case chosenSeasons = "specific_seasons"
+    case nextUnwatched = "next_unwatched"
+
+    /// Silo's own modes, offered when a Silo server doesn't list its modes.
+    static let serverRules: [MonitoringRule] = [.everySeason, .upcomingOnly, .latestSeasonOnward, .chosenSeasons]
 
     var title: String {
         switch self {
@@ -41,6 +46,7 @@ enum MonitoringRule: String, CaseIterable, Sendable {
         case .upcomingOnly: String(localized: "New Episodes Only")
         case .latestSeasonOnward: String(localized: "Latest Season & Newer")
         case .chosenSeasons: String(localized: "Specific Seasons")
+        case .nextUnwatched: String(localized: "Next Unwatched Episodes")
         }
     }
 }

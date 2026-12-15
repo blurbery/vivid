@@ -72,6 +72,17 @@ final class DownloadManager {
     @ObservationIgnored var flushingProgress = false
     @ObservationIgnored var flushProgressAgain = false
     @ObservationIgnored var pullingProgress = false
+    /// The download each open player is playing, which Emby and Jellyfin
+    /// monitoring never deletes from under it.
+    @ObservationIgnored var playbackHolds: [ObjectIdentifier: String] = [:]
+    /// A watched download was kept because a player had it open; monitoring
+    /// runs again once that player lets go.
+    @ObservationIgnored var deviceRetentionDeferred = false
+    @ObservationIgnored var deviceMonitoringRunning = false
+    @ObservationIgnored var deviceMonitoringAgain = false
+    /// The pass asked for while one ran should read watched state first.
+    @ObservationIgnored var deviceMonitoringAgainRefreshes = false
+    @ObservationIgnored var deviceMonitoringSoon: Task<Void, Never>?
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?
@@ -197,6 +208,9 @@ final class DownloadManager {
         }
         if target != currentScope {
             invalidatePendingRegistrations()
+            deviceMonitoringSoon?.cancel()
+            deviceMonitoringSoon = nil
+            deviceRetentionDeferred = false
             currentScope = target
             hasFailedCheck = false
             holdingEvents = true
@@ -236,6 +250,9 @@ final class DownloadManager {
     func deactivate() {
         preparationPoll?.task.cancel()
         preparationPoll = nil
+        deviceMonitoringSoon?.cancel()
+        deviceMonitoringSoon = nil
+        deviceRetentionDeferred = false
         waitingTask?.cancel()
         waitingTask = nil
         for timer in retryTimers.values { timer.task.cancel() }

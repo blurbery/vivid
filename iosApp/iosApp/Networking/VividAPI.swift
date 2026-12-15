@@ -177,18 +177,23 @@ actor VividAPI {
         return try await http.get("/api/v1/catalog/filters", query: query)
     }
 
-    func seasons(seriesId: String) async throws -> SeasonsResponse {
-        try await http.get("/api/v1/catalog/series/\(seriesId)/seasons", query: await imageSizeQuery)
+    /// `expectedAuth` pins the request to that sign-in and profile, as
+    /// series monitoring does.
+    func seasons(seriesId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> SeasonsResponse {
+        try await http.get("/api/v1/catalog/series/\(seriesId)/seasons", query: await imageSizeQuery,
+                           expectedAuth: expectedAuth)
     }
 
     /// `jellyfinResumeEpisodeId` only goes to Jellyfin, which uses it to
     /// find the season's resume point.
-    func episodes(seriesId: String, seasonNumber: Int, jellyfinResumeEpisodeId: String? = nil) async throws -> EpisodesResponse {
+    func episodes(seriesId: String, seasonNumber: Int, jellyfinResumeEpisodeId: String? = nil,
+                  expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> EpisodesResponse {
         var query = await imageSizeQuery
         if MediaServerProvider.active == .jellyfin, let jellyfinResumeEpisodeId {
             query["resume_episode_id"] = jellyfinResumeEpisodeId
         }
-        return try await http.get("/api/v1/catalog/series/\(seriesId)/seasons/\(seasonNumber)/episodes", query: query)
+        return try await http.get("/api/v1/catalog/series/\(seriesId)/seasons/\(seasonNumber)/episodes", query: query,
+                                  expectedAuth: expectedAuth)
     }
 
     /// Every original file of one episode. Emby lists one source per
@@ -406,6 +411,12 @@ actor VividAPI {
             await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
             await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
         }
+        #endif
+        #if os(iOS)
+        // Emby and Jellyfin series monitoring keeps the next unwatched
+        // episodes, so a watched change can move it on. It only acts in the
+        // loaded downloads scope, and only when that scope has a rule.
+        await DownloadManager.shared.noteWatchedStateChanged()
         #endif
     }
 

@@ -1,8 +1,8 @@
 #if os(iOS)
 import SwiftUI
 
-/// Settings > General > Downloads: Wi-Fi only, monitoring defaults,
-/// cleanup and storage.
+/// Settings > General > Downloads: Wi-Fi only, monitoring defaults (every
+/// server type), cleanup and storage.
 struct DownloadsSettingsView: View {
     @State private var showsRemoveAll = false
 
@@ -27,22 +27,30 @@ struct DownloadsSettingsView: View {
             } footer: {
                 Text("You choose the version and quality each time you download.")
             }
-            // These defaults only feed the monitoring sheet, which Emby and
-            // Jellyfin never offer.
-            if MediaServerProvider.active.supportsSeriesMonitoring {
-                Section {
-                    Toggle("Delete watched episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
-                        .tint(Color.vividAccent)
-                    Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
-                        if settings.monitoringLimitGBByDefault == 0 {
-                            Text("Storage limit: Unlimited")
-                        } else {
-                            Text("Storage limit: \(settings.monitoringLimitGBByDefault) GB")
+            // These defaults feed the monitoring sheet. Emby and Jellyfin keep
+            // a number of unwatched episodes, which Silo's rules don't use.
+            Section {
+                if MediaServerProvider.active.monitorsSeriesOnDevice {
+                    Picker("Episodes to Keep", selection: $settings.monitoringKeepUnwatchedByDefault) {
+                        ForEach(
+                            DownloadEngine.DeviceMonitoring.keepChoices(including: settings.monitoringKeepUnwatchedByDefault),
+                            id: \.self
+                        ) { count in
+                            Text("Next \(count) Unwatched").tag(count)
                         }
                     }
-                } header: {
-                    Text("Series Monitoring Defaults")
                 }
+                Toggle("Delete watched episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
+                    .tint(Color.vividAccent)
+                Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
+                    if settings.monitoringLimitGBByDefault == 0 {
+                        Text("Storage limit: Unlimited")
+                    } else {
+                        Text("Storage limit: \(settings.monitoringLimitGBByDefault) GB")
+                    }
+                }
+            } header: {
+                Text("Series Monitoring Defaults")
             }
             Section {
                 Toggle("Keep watched downloads", isOn: $settings.keepsWatchedDownloads)

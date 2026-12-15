@@ -596,6 +596,36 @@ PiP, AirPlay, HDR and audio-format behaviour depend on the exact engine route, d
 In particular, a receiver cannot be assumed to reproduce the sender's private authentication headers.
 Do not widen an advertised capability based only on a package upgrade or a successful build.
 
+### Offline Next Up
+
+A download played offline finds its Next Up episode in [OfflineNextUp](../../iosApp/iosApp/Downloads/Engine/DownloadEngine+OfflineNextUp.swift), from the loaded scope's records and the files on the device, with no request.
+It runs at the first picture, as streaming's lookup does, and again when Next Up opens and before Play Now, so a download deleted or lost meanwhile is never loaded.
+The candidate carries its download, so Play Now and autoplay load it through the same offline path (`LoadRequest.offlineDownloadId`), with no quality override or carried bandwidth cap.
+Before the outgoing download's context is cleared, `beginFreshLoad` saves its position, and its completion latch, to the offline queue, the same write closing the player makes.
+On Deck, the series logo and backdrop are server fetches and are skipped offline.
+While a player has a download open, from the start of its load, it holds it in `DownloadManager`, so Emby and Jellyfin series monitoring never deletes it; a watched download kept for that reason is judged again once the player moves on or closes.
+Silo's retention is unchanged and doesn't read these holds.
+The order, gaps, specials and edge cases are described in [Playback](README.md).
+
+### Series monitoring on Emby and Jellyfin
+
+Emby and Jellyfin keep no download records, so series monitoring for them runs on the device ([DeviceMonitoring](../../iosApp/iosApp/Downloads/Engine/DownloadEngine+DeviceMonitoring.swift)) instead of through Silo's subscription endpoints, which these accounts never call.
+A rule keeps the next 1, 2, 3, 5 or 10 unwatched episodes downloaded (mode `next_unwatched`, Next 3 by default in Settings > Downloads), and can delete watched episodes and cap the series' storage like a Silo subscription.
+The window is the first unwatched episodes with a file, in season and episode order, after the furthest episode watched on the server or offline; specials and missing episodes are left out, an episode in progress counts as unwatched, and a failed download is left for the person to retry while the window moves past it.
+An episode finished offline counts as watched only while its download is on the device or its progress waits to be sent, so one marked unwatched on the server after its download was deleted is downloaded again.
+Downloads it asks for are Original quality, use the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode.
+Rules are saved in the scope's `store.json` with Silo's mirrored subscriptions, so they belong to one server account and profile, stay on the device and never reach the iCloud vault or a server; Stop Monitoring removes the rule and keeps what it downloaded.
+A pass runs with the foreground download sync (and the background refresh) after offline progress is sent and the server's watched state is read, as soon as a rule is saved, and three seconds after a watched change: an offline completion, a title marked watched or unwatched, or a player letting go of a watched download.
+The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
+It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open; a download finishing deletes them in the same way.
+It then asks for downloads only while the server is reachable and, with Download over Wi-Fi only on, the network isn't one iOS counts as expensive (cellular or a Personal Hotspot); with it off, cellular is allowed, as for any download.
+A server or profile switch, the network going, or the rule being stopped stops the pass, and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
+Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.
+New episodes it queues are announced like Silo monitoring's.
+Silo's subscriptions, its `subscriptions/sync` call and its retention are unchanged, and a Silo account never runs this code.
+The rules, the window, the season reads, the Wi-Fi gate, the deletions and the stopping conditions are covered by unit tests; it hasn't been checked against a live Emby or Jellyfin server.
+
 ### AirPlay video
 
 On iPhone and iPad the player's existing AirPlay button shows for a server video once its load has settled on Lucid Engine's own route.

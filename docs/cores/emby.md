@@ -213,7 +213,7 @@ Choosing a version registers each episode on its own with its matching source, r
 A 1080p version of a whole season and a 2 Mbps transcode of a single episode were checked against a live Emby 4.9 server from the iOS simulator.
 Episode downloads, whether picked on their own or part of a season, are recorded against the series they were requested from, so that series' download menu can list and cancel them even when Emby files the episode under another series item for the same show.
 Single episodes registered by earlier versions of Vivid keep their original record and aren't migrated, so they can be missing from that menu.
-Monitoring remains unsupported.
+Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Emby keeps no download records for Vivid to subscribe to.
 Downloads take their watched state from Emby as well as from offline playback: when Vivid comes to the foreground and when the Downloads tab opens, it reads the played state and resume position of every downloaded item from `/Users/{UserId}/Items?Ids=…`, so an episode watched by streaming, in Vivid or another app, shows as watched and is offered by Free up space.
 Progress from offline playback goes to Emby at the next download sync as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), so Emby's per-library resume settings are expected to decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
 That rests on Emby's last open-source server: how current Emby handles a stop with no prior start is unverified.
@@ -223,7 +223,7 @@ Offline completion still follows with the separate watched write; if that fails,
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
-Because monitoring is unsupported, Settings > Downloads hides Series Monitoring Defaults on Emby and nothing is deleted automatically.
+Settings > Downloads shows Series Monitoring Defaults on Emby, with Episodes to Keep, and only a series monitoring rule with Delete watched episodes on deletes anything automatically.
 Reading a downloaded episode's state was checked against a live Emby server from the iOS simulator; an episode played on the server reaching the device is covered by provider and merge tests only, as no watched state was changed on the server.
 Sending offline progress as a stop report is covered by a provider test of its request shape and hasn't been checked against a live Emby server.
 

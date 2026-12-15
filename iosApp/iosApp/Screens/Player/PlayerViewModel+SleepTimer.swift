@@ -4,10 +4,11 @@ import Foundation
 /// timer ends. A timed choice pauses playback; End of Episode lets the
 /// episode finish and then holds Next Up's autoplay.
 extension PlayerViewModel {
-    /// End of Episode is offered while an episode streams. A movie stops at
-    /// its end anyway, and a downloaded episode plays without Next Up.
+    /// End of Episode is offered for an episode, streamed or downloaded (a
+    /// download plays on to the next downloaded episode). A movie stops at
+    /// its end anyway.
     var canSleepAtEndOfEpisode: Bool {
-        currentWatchDetail?.type == "episode" && offlinePlaybackContext == nil
+        currentWatchDetail?.type == "episode"
     }
 
     /// Off, the timed choices, then End of Episode when it applies. A running

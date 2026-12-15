@@ -117,7 +117,7 @@ extension DownloadManager {
         }
         runQueue()
         refreshStorageUsage()
-        Task { enforceRetention() }
+        Task { if monitorsOnDevice { enforceDeviceRetention() } else { enforceRetention() } }
     }
 
     // MARK: Failed

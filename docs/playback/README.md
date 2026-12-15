@@ -48,6 +48,18 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
+
+On iPhone and iPad, a downloaded episode played offline goes on to the next downloaded episode of the same series, with the same Next Up prompt, credits behaviour, countdown and Auto-play.
+The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
+A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S01E02 isn't downloaded), a season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
+A download whose video or manifest is missing is passed over for the one after it.
+On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available".
+Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
+A file that is there but can't be opened shows "Couldn't start the next episode", as a failed streamed autoplay does.
+The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
+The next episode resumes from its own saved offline position, starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
+Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.
+Playback that started offline stays offline when the network returns, so the chain keeps playing downloads.
 The tvOS On Deck shelf is removed.
 Loading and next-episode transitions use four staggered white bouncing dots at screen centre; Reduce Motion keeps them still.
 
@@ -60,7 +72,7 @@ It comes back as soon as playback starts again: the next episode, or Keep Watchi
 Shuffle, on a series page's Play long-press menu and in its More menu (a button before Download on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
 Specials are left out, and so are episodes that are missing or haven't aired yet, even with a file.
 If any season fails to load, Shuffle doesn't start, rather than quietly leaving that season out.
-It always streams from the server, since downloaded copies play without Next Up.
+It always streams from the server: a download plays on in season order through Offline Next Up, not in the shuffled order.
 The player follows the order through the usual Next Up prompt and countdown, so audio, subtitles and quality carry on as they do between episodes: the audio language picked in this viewing, then Settings > Audio Language, then English; and quality as autoplay handles it, where Original or a lower fallback quality carries over and otherwise each episode uses Settings' quality.
 When subtitles are on (picked in the player, or Settings set to Always) and an episode lacks their language, Shuffle falls back to Settings > Subtitles' languages and then English rather than turning them off.
 Auto is left as it is, so it never adds English subtitles over English audio.
@@ -158,14 +170,15 @@ On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it gr
 
 ## Sleep timer
 
-The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode streams.
+The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode plays, streamed or downloaded.
 A timed choice pauses playback when it runs out, stops a Next Up countdown that was about to start the next episode, and keeps a next episode that was still loading paused until Play is pressed; it keeps counting across episodes and while paused.
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
 While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes and is never saved.
-End of Episode isn't offered for a movie, which stops at its end anyway, or for a download, which plays without Next Up.
+End of Episode isn't offered for a movie, which stops at its end anyway.
+A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
 ## Quality controls
 

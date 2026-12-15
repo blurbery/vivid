@@ -349,7 +349,7 @@ extension DownloadScreens {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
-                    Text(verbatim: MonitoringRule(rawValue: subscription.mode)?.title ?? subscription.mode)
+                    Text(verbatim: subscription.ruleTitle)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.vividSecondaryText)
                 }

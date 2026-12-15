@@ -4341,7 +4341,7 @@
       }
     },
     "%lld min" : {
-      "comment" : "Runtime in minutes\nSleep timer length in minutes, for example 30 min",
+      "comment" : "Sleep timer length in minutes, for example 30 min",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -4585,7 +4585,7 @@
       }
     },
     "%lld ms" : {
-      "comment" : "Audio or subtitle delay in milliseconds",
+      "comment" : "Audio or subtitle delay in milliseconds\nSubtitle delay in milliseconds",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -6678,7 +6678,7 @@
       "extractionState" : "manual"
     },
     "+%lld ms" : {
-      "comment" : "Audio or subtitle delay in milliseconds, later",
+      "comment" : "Audio or subtitle delay in milliseconds, later\nSubtitle delay in milliseconds, later",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -14763,7 +14763,7 @@
     },
     "Cancelled" : {
       "comment" : "Series status poster badge",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -27604,6 +27604,41 @@
         }
       }
     },
+    "Episodes to Keep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu behaltende Folgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodios que conservar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes à conserver"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持するエピソード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留的剧集"
+          }
+        }
+      }
+    },
     "Error" : {
       "comment" : "Playback status",
       "extractionState" : "manual",
@@ -38969,7 +39004,7 @@
     },
     "NOT IN YOUR LIBRARY" : {
       "comment" : "Eyebrow above a requestable title on Apple TV",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -39949,6 +39984,190 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最新"
+          }
+        }
+      }
+    },
+    "Next %lld Unwatched" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächste %lld ungesehene"
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Siguiente %lld sin ver"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Siguientes %lld sin ver"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prochain non vu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prochains non vus"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の未視聴 %lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来未看的 %lld 集"
+          }
+        }
+      }
+    },
+    "Next %lld Unwatched Episodes" : {
+      "comment" : "A series monitoring rule, for example Next 3 Unwatched Episodes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nächste %lld ungesehene Folge"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nächste %lld ungesehene Folgen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Next %lld Unwatched Episode"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Next %lld Unwatched Episodes"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Siguiente %lld episodio sin ver"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Siguientes %lld episodios sin ver"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prochain épisode non vu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prochains épisodes non vus"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の未視聴エピソード %lld 件"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来未看的 %lld 集"
+          }
+        }
+      }
+    },
+    "Next Unwatched Episodes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächste ungesehene Folgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siguientes episodios sin ver"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prochains épisodes non vus"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の未視聴エピソード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来未看的剧集"
           }
         }
       }
@@ -47670,7 +47889,7 @@
       }
     },
     "Popular Series" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -49317,7 +49536,7 @@
     },
     "REQUEST" : {
       "comment" : "Eyebrow above a requestable title on Apple TV",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
