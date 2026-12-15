@@ -145,7 +145,7 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 
 `VividMPVAudio` in `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift` turns the three into Lucid options.
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
-Its stages run in a fixed order, and each is present only when its setting is on and the engine has its filter: Enhanced Dialogue's `firequalizer`, Night Mode's `acompressor`, then the `alimiter` that applies Volume Boost.
+Its stages run in a fixed order, and each is present only when the engine has its filter: Enhanced Dialogue's `firequalizer` while Enhanced Dialogue is on, Night Mode's `acompressor` while Night Mode is on, then the `alimiter`, while Volume Boost is on (applying the boost) or Night Mode is on (at `level_in=1.0000` when Volume Boost is off).
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
 Lucid Engine 0.3.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
 See [Filters the engine has](#filters-the-engine-has).
@@ -185,7 +185,7 @@ The results were identical on all four layouts, and each kept its channel count.
 `LucidAudioEnhancementTests` measures through Lucid itself: it decodes generated tones with the adapter's options to mpv's PCM file output and checks each channel's level, the largest sample and that no filter was disabled.
 It builds the options for the filters the linked engine has.
 When the engine has the limiter and compressor, it measures the limiter's ceiling, the exact boost below it and Night Mode's effect on a quiet and a full-scale tone.
-With an engine without them (0.2.0 and earlier) it checks that the graph names neither filter, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
+With an engine without them (0.2.0 and earlier) it checks that Volume Boost builds no graph, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
 Its probe test also requires the linked engine to have both filters, so a pin back to an engine without them fails it.
 One test loads paused, writes the properties a live change plans and an `audio-delay`, then plays and measures the result, and another does the same for turning Night Mode on and off when the engine has the compressor and limiter.
 With Lucid Engine 0.3.0 linked, the class passes in the iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2), limiter and Night Mode measurements included, and CI runs it on both.
@@ -219,7 +219,7 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.3.0 the limiter and Night Mode are on: Volume Boost moves into the graph's `alimiter`, and Night Mode is offered.
+With Lucid Engine 0.3.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
 With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay

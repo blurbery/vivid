@@ -176,7 +176,7 @@ Do not look at the current engine or its patches to settle it.
 | `ao` | `avfoundation` | always |
 | `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and none of Volume Boost, Enhanced Dialogue and Night Mode is on, otherwise the empty string | Night Mode counts only when the linked FFmpeg has `acompressor` |
 | `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on and the linked FFmpeg has no `alimiter`, as with Lucid Engine 0.2.0 and earlier |
-| `af` | one `lavfi` graph: Enhanced Dialogue's `firequalizer`, then Night Mode's `acompressor`, then Volume Boost's `alimiter` | only while one of those stages is on and the linked FFmpeg has its filter; with Lucid Engine 0.2.0 and earlier, only the `firequalizer` while Enhanced Dialogue is on |
+| `af` | one `lavfi` graph: Enhanced Dialogue's `firequalizer`, then Night Mode's `acompressor`, then the `alimiter`, which applies Volume Boost and also follows Night Mode alone at `level_in=1.0000` | only while one of those stages is needed and the linked FFmpeg has its filter; with Lucid Engine 0.2.0 and earlier, only the `firequalizer` while Enhanced Dialogue is on |
 | `audio-delay` | the saved Audio Delay in seconds, from `-2.000` to `2.000` in steps of `0.050` | always; `0.000` by default |
 | `ao-avfoundation-manage-audio-session` | `no` | always |
 | `audio-exclusive` | `yes` | always |
@@ -2295,7 +2295,7 @@ They are accepted; the clean patches neither add nor undo them:
 | The eleven libraries of 8.3 | Built from upstream source with Xcode 26.6 instead of today's older toolchain; the differences are accepted in 13.5. |
 
 One later difference is not of this kind, because the app does read it.
-The pipeline also enables FFmpeg's `alimiter` and `acompressor` filters, for Volume Boost's limiter and Night Mode; release `0.3.0` is the first with them, and an engine built before that has neither.
+The pipeline also enables FFmpeg's `alimiter` and `acompressor` filters, for Volume Boost's limiter and Night Mode; release `0.3.0` is the first with them, and earlier releases have neither.
 The app asks the linked libavfilter which it has through `LucidAudioCapabilities` and names neither filter with an engine that lacks them; see the [player engine core](../cores/player-engine.md#filters-the-engine-has).
 
 ## 8. Build and CI provenance
