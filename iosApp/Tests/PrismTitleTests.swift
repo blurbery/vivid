@@ -735,4 +735,32 @@ final class PrismTitleTests: XCTestCase {
             ["sessionID", "title", "mediaType", "tmdbId", "imdbId", "tvdbId", "year", "durationSeconds"]
         )
     }
+
+    // MARK: Addresses without a scheme
+
+    func testBareServerAddressesAreDroppedFromTitles() {
+        let cases: [(String, String?)] = [
+            ("Heat media.local:8096/library", "Heat"),
+            ("Heat localhost:8096", "Heat"),
+            ("Heat 192.168.1.5", "Heat"),
+            ("Heat 10.0.0.2:32400/web", "Heat"),
+            ("Heat media.example.net/items/42", "Heat"),
+            ("192.168.1.5:8096", nil),
+        ]
+        for (raw, expected) in cases {
+            XCTAssertEqual(movie(title: raw).sanitised().title.isEmpty ? nil : movie(title: raw).sanitised().title,
+                           expected, raw)
+        }
+        var shared = PrismTitle(mediaType: .episode, seasonNumber: 1, episodeNumber: 1, title: "Pilot",
+                                seriesTitle: "Lost nas.local:5000/share")
+        shared = shared.sanitised()
+        XCTAssertEqual(shared.seriesTitle, "Lost")
+    }
+
+    func testOrdinaryTitlesWithSlashesColonsAndDotsAreKept() {
+        for title in ["Face/Off", "Mr. Robot", "3:10 to Yuma", "2001: A Space Odyssey", "Ocean's 11",
+                      "Mission: Impossible", "Dr. Strangelove", "M*A*S*H", "Star Wars: Episode IV"] {
+            XCTAssertEqual(movie(title: title).sanitised().title, title, title)
+        }
+    }
 }

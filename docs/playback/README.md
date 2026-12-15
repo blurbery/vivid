@@ -213,6 +213,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
 - Every play, pause, seek, speed change and title change the viewer makes is a new group state with a revision; the highest revision wins on every device, with ties broken the same way everywhere, so there is no leader to lose.
 - States carry the sender's clock time, and each device estimates the others' clock offsets from timed pings, keeping the sample with the shortest round trip, so a state that took a while to arrive still lands at the live position.
   A state that arrived before the first ping was answered is read again as soon as one is.
+  A device that passed a state on before it knew the writer's clock passes on its corrected copy too, so someone who took the state from it stays in step even after the writer leaves.
 - Drift under 0.4 seconds is ignored as jitter.
   Up to 2.5 seconds the player plays 5% faster or slower until it is within 0.15 seconds, and beyond that, or while compressed audio passes through or AirPlay has the title, it seeks.
   A seek that is still landing counts as buffering, and each corrective seek that doesn't bring the player into step waits twice as long before the next, so a stream that is slow to seek isn't sought over and over.

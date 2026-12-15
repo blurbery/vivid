@@ -99,6 +99,9 @@ struct PrismSyncEngine: Sendable {
         var initialPingInterval: Double = 1
         /// Samples gathered at `initialPingInterval`.
         var initialPingCount = 3
+        /// How far a better clock estimate must move a relayed state's
+        /// anchor, in seconds, before the corrected state is passed on.
+        var relayCorrectionThreshold: Double = 0.25
         /// A seek within this of the group's position is no change. It
         /// matches `ignoredDrift`, so any seek a receiver would act on is sent.
         var seekNoChangeTolerance: Double = 0.4
@@ -332,8 +335,16 @@ struct PrismSyncEngine: Sendable {
             let sample = clock.record(
                 peer: peer, pingSentAt: pingSentAt, receivedAt: receivedAt, repliedAt: repliedAt, arrivedAt: now
             )
-            if sample != nil, let source = stateSource, source.peer == peer {
-                groupState?.anchorTime = clock.localTime(fromPeer: peer, time: source.anchorTime)
+            if sample != nil, let source = stateSource, source.peer == peer, let previous = groupState {
+                let corrected = clock.localTime(fromPeer: peer, time: source.anchorTime)
+                groupState?.anchorTime = corrected
+                // A noticeable correction is passed on: anyone who took this
+                // state from this device, before its clock estimate was good,
+                // would otherwise keep the old anchor if the writer leaves.
+                if abs(corrected - previous.anchorTime) > configuration.relayCorrectionThreshold,
+                   let updated = groupState {
+                    effects.append(.broadcast(PrismWireMessage(.state(updated))))
+                }
             }
         }
         return effects
@@ -352,6 +363,15 @@ struct PrismSyncEngine: Sendable {
             // passed on by someone else: the writer's anchor is read with
             // its own clock, so a relay's estimate can't leave this device
             // off by the relay's error for good.
+            self.groupState?.anchorTime = clock.localTime(fromPeer: peer, time: incoming.anchorTime)
+            stateSource = (peer, incoming.anchorTime)
+            return []
+        }
+        if let groupState, incoming.revision == groupState.revision,
+           let source = stateSource, source.peer == peer, peer != incoming.revision.origin,
+           abs(incoming.anchorTime - source.anchorTime) > configuration.relayCorrectionThreshold / 2 {
+            // The device this state came from has corrected its anchor (it
+            // now knows the writer's clock better): take the correction.
             self.groupState?.anchorTime = clock.localTime(fromPeer: peer, time: incoming.anchorTime)
             stateSource = (peer, incoming.anchorTime)
             return []

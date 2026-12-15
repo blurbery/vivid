@@ -143,6 +143,23 @@ struct PrismTitle: Codable, Hashable, Sendable {
         return trimmed
     }
 
+    /// A title or series name as `sanitised()` leaves it, or nil when
+    /// nothing usable is left.
+    static func cleanedText(_ value: String?) -> String? {
+        cleanText(value)
+    }
+
+    /// Server addresses that can appear in a title without a scheme: an IP
+    /// address (with or without a port), a host name with a port, or a
+    /// dotted host followed by a path. Titles such as Face/Off, Mr. Robot or
+    /// 3:10 to Yuma don't match: a port needs a host that starts with a
+    /// letter, and a path needs a dotted host before it.
+    private static let addressPatterns: [NSRegularExpression] = [
+        #"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?"#,
+        #"\b[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*:\d{2,5}\b"#,
+        #"\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/\S*"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
     private static func cleanText(_ value: String?) -> String? {
         guard let value else { return nil }
         var text = String(value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
@@ -160,6 +177,14 @@ struct PrismTitle: Codable, Hashable, Sendable {
         // way; a title like Face/Off has a single slash and is kept.
         if let slashes = text.range(of: "//") {
             text = String(text[..<slashes.lowerBound])
+        }
+        // A bare address ("media.local:8096/library", "192.168.1.5") goes
+        // too, with everything after it.
+        let whole = NSRange(text.startIndex..., in: text)
+        if let first = addressPatterns.compactMap({ $0.firstMatch(in: text, range: whole)?.range })
+            .min(by: { $0.location < $1.location }),
+           let range = Range(first, in: text) {
+            text = String(text[..<range.lowerBound])
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.count > maximumTitleLength {

@@ -950,8 +950,10 @@ final class PrismSyncEngineTests: XCTestCase {
         // The first pong: "A" runs 10 s ahead, so the anchor was 990 here.
         let pong = PrismWireMessage(.pong(pingSentAt: 992, receivedAt: 1_002.25, repliedAt: 1_002.5))
         let onPong = engine.handle(pong, from: "A", snapshot: snapshot(position: 50.75, canNudge: false), now: 992.75)
-        XCTAssertEqual(onPong, [])
         XCTAssertEqual(engine.groupState?.anchorTime, 990)
+        // The 10 s correction is passed on, for anyone who took the state
+        // from this device before it knew "A"'s clock.
+        XCTAssertEqual(onPong, [.broadcast(message(try XCTUnwrap(engine.groupState)))])
         XCTAssertEqual(engine.expectedPosition(at: 994), 54)
 
         // Once the player has settled, the tick moves it to where the
@@ -1770,5 +1772,49 @@ final class PrismSyncEngineTests: XCTestCase {
         var engine = seededEngine(position: 300, playing: true, now: 100)
         let effects = engine.tick(snapshot: snapshot(position: 300, playing: false), now: 110)
         XCTAssertTrue(commands(effects).isEmpty)
+    }
+
+    /// B passed A's state on to C before B knew A's clock; A then leaves
+    /// before C hears from it. B's corrected anchor reaches C, so C ends up
+    /// in step with A's real position without anyone pressing anything.
+    func testARelayedStateIsCorrectedWhenTheWriterHasLeft() throws {
+        // A's clock runs 10 s ahead of B's and C's.
+        let fromA = state(counter: 1, origin: "A", position: 50, anchor: 1_010)
+        var b = joinedEngine(id: "B", group: fromA, now: 1_000)
+        XCTAssertEqual(b.groupState?.anchorTime, 1_010, "No clock estimate yet")
+
+        // C joins and takes B's copy, anchored on B's (uncorrected) reading.
+        var c = PrismSyncEngine(localID: "C", mayStartGroup: false)
+        _ = c.start(now: 1_001)
+        let relayed = try XCTUnwrap(b.groupState)
+        _ = c.handle(message(relayed), from: "B", snapshot: snapshot(position: 0, playing: false), now: 1_001)
+        XCTAssertEqual(c.groupState?.anchorTime, 1_010)
+
+        // B learns A's offset and passes the correction on.
+        let pong = PrismWireMessage(.pong(pingSentAt: 1_001, receivedAt: 1_011.25, repliedAt: 1_011.5))
+        let correction = b.handle(pong, from: "A", snapshot: snapshot(position: 51), now: 1_001.75)
+        let corrected = try XCTUnwrap(broadcastStates(correction).first)
+        XCTAssertEqual(corrected.anchorTime, 1_000)
+        XCTAssertEqual(corrected.revision, fromA.revision)
+
+        // A has left; C takes B's correction for the same revision.
+        c.peerLeft("A")
+        _ = c.handle(message(corrected), from: "B", snapshot: snapshot(position: 51), now: 1_002)
+        XCTAssertEqual(c.groupState?.anchorTime, 1_000)
+        XCTAssertEqual(c.groupState?.revision, fromA.revision)
+        XCTAssertEqual(c.expectedPosition(at: 1_002), 52)
+    }
+
+    /// A same-revision copy from someone C didn't take its state from
+    /// changes nothing, so two relays can't keep overwriting each other.
+    func testASameRevisionCopyFromAnotherRelayIsIgnored() throws {
+        let fromA = state(counter: 1, origin: "A", position: 50, anchor: 1_000)
+        var c = joinedEngine(id: "C", group: fromA, now: 1_000)
+        _ = c.peersJoined(["D"], now: 1_000)
+        var other = fromA
+        other.anchorTime = 1_005
+        let effects = c.handle(message(other), from: "D", snapshot: snapshot(position: 50), now: 1_000.5)
+        XCTAssertTrue(effects.isEmpty)
+        XCTAssertEqual(c.groupState?.anchorTime, 1_000)
     }
 }

@@ -199,7 +199,7 @@ final class PrismCenter {
                     if self.router?.authState != .loading, !TVSavedAccountStore.shared.busy { break }
                 }
                 guard let self, !Task.isCancelled, self.session === incoming else { return }
-                if self.router?.authState == .loading {
+                if self.router?.authState == .loading || TVSavedAccountStore.shared.busy {
                     // Still starting after 15 seconds: say so, with Try Again.
                     self.phase = .idle
                     self.report(PrismAlert(kind: .serverError)) { [weak self] in

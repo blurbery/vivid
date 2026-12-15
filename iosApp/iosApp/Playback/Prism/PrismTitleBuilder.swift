@@ -18,9 +18,11 @@ enum PrismTitleBuilder {
             if let seriesId = watch.seriesId, !seriesId.isEmpty {
                 series = try? await MetadataRequestPool.shared.itemDetail(contentId: seriesId)
             }
-            let watchSeriesName = watch.seriesTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // The watch response's series name when anything usable is left
+            // of it after sanitising, otherwise the series details' name.
+            let seriesName = PrismTitle.cleanedText(watch.seriesTitle) ?? PrismTitle.cleanedText(series?.title)
             return episode(
-                title: watch.title, seriesTitle: watchSeriesName.isEmpty ? series?.title : watchSeriesName,
+                title: watch.title, seriesTitle: seriesName,
                 season: watch.seasonNumber, episode: watch.episodeNumber,
                 series: series, durationSeconds: durationSeconds
             )
