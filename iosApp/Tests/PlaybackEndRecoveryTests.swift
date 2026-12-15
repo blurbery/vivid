@@ -749,6 +749,25 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         }
     }
 
+    func testServerEndedSessionAfterTheEndOfTheItemOnlyStopsTheReports() throws {
+        let fixture = try makeFixture(.silo, position: 3_600)
+        let model = fixture.model
+        model.hasReachedEndOfFile = true
+        model.progressTask = longRunningTask()
+
+        XCTAssertTrue(model.leaveServerEndedSession(
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+            source: "progress",
+            expectedSessionId: sessionId
+        ))
+
+        XCTAssertEqual(fixture.recorder.entries, [])
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.progressTask)
+        XCTAssertEqual(model.activePlaybackSessionId, sessionId)
+        XCTAssertTrue(model.hasReachedEndOfFile)
+    }
+
     // MARK: - Fixture
 
     private func makeFixture(

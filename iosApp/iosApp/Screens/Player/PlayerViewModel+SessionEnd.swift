@@ -14,10 +14,21 @@ import OSLog
 extension PlayerViewModel {
     /// Leaves playback for a session Silo ended. `expectedSessionId` is the
     /// session the answer was about: an answer about one a replan or a new
-    /// load has already replaced changes nothing, and returns false.
+    /// load has already replaced changes nothing, and returns false. After a
+    /// confirmed end of the item it only stops the progress reports.
     @discardableResult
     func leaveServerEndedSession(_ end: SiloPlaybackSessionEnd, source: String, expectedSessionId: String?) -> Bool {
         guard !isDisposed, let expectedSessionId, activePlaybackSessionId == expectedSessionId else { return false }
+        if hasReachedEndOfFile {
+            // A finished item paused on its end or Next Up screen has nothing
+            // to resume: stop reporting quietly and leave that screen as it is.
+            Self.logger.info(
+                "Playback session ended by the server after the end of the item reason=\(end.reason.rawValue, privacy: .public)"
+            )
+            progressTask?.cancel()
+            progressTask = nil
+            return true
+        }
         Self.logger.warning(
             "Playback session ended by the server reason=\(end.reason.rawValue, privacy: .public) source=\(source, privacy: .public)"
         )

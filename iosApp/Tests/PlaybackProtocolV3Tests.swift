@@ -1798,9 +1798,10 @@ final class PlaybackProtocolV3Tests: XCTestCase {
         )))
     }
 
-    func testEveryStartAndReplanListsThePausedTimeoutFeature() {
+    func testEveryVideoStartAndReplanListsThePausedTimeoutFeature() {
         // Silo keeps the feature for the whole attempt, so a replan has to
-        // repeat what the start sent.
+        // repeat what the start sent. The AirPlay receiver attempt has its own
+        // list without it.
         XCTAssertTrue(ApplePlaybackV3Capabilities.features.contains(PlaybackProtocolV3.pausedTimeoutFeature))
         for origins in [false, true] {
             XCTAssertTrue(
