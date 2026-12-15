@@ -167,6 +167,10 @@ enum PlaybackFailureText {
             return String(localized: "The server didn't respond in time.")
         case "Select a profile before starting playback.":
             return String(localized: "Select a profile before starting playback.")
+        case "Playback stopped because it was paused for too long.":
+            return String(localized: "Playback stopped because it was paused for too long.")
+        case "The server ended this playback session.":
+            return String(localized: "The server ended this playback session.")
         case "The playback surface is unavailable.",
              "Lucid could not initialise.",
              "Lucid is not available for this request.",

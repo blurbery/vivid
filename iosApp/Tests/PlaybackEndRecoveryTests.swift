@@ -698,6 +698,57 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.recorder.entries, [.sameRouteReopenRequest])
     }
 
+    // MARK: 19. A session Silo ended for good
+
+    func testServerEndedSessionStopsAtRetryWithoutAFailure() throws {
+        let ends: [(SiloPlaybackSessionEnd, String)] = [
+            (SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: "Ignored"),
+             "Playback stopped because it was paused for too long."),
+            (SiloPlaybackSessionEnd(reason: .ended, serverMessage: "An administrator ended this playback session"),
+             "An administrator ended this playback session"),
+            (SiloPlaybackSessionEnd(reason: .ended, serverMessage: nil),
+             "The server ended this playback session."),
+        ]
+        for (end, message) in ends {
+            let label = "\(end.reason.rawValue), \(end.serverMessage ?? "no message")"
+            let fixture = try makeFixture(.silo)
+            let model = fixture.model
+            showPreEndNextUp(model)
+
+            XCTAssertTrue(model.leaveServerEndedSession(end, source: "progress", expectedSessionId: sessionId), label)
+
+            XCTAssertEqual(fixture.recorder.entries, [.serverEndedSession(end.reason.rawValue)], label)
+            XCTAssertEqual(terminalErrors(fixture.recorder.entries), [], label)
+            XCTAssertEqual(model.error, message, label)
+            XCTAssertNil(model.activePlaybackSessionId, label)
+            XCTAssertNil(model.activePreparedProtocolV3, label)
+            XCTAssertNil(model.progressTask, label)
+            XCTAssertFalse(model.isPlaying, label)
+            XCTAssertFalse(model.isLoading, label)
+            assertNextUpHidden(model, label)
+        }
+    }
+
+    func testServerEndedAnswerForAReplacedSessionChangesNothing() throws {
+        for expected in ["replaced-session", nil] as [String?] {
+            let label = expected ?? "no session"
+            let fixture = try makeFixture(.silo)
+            let model = fixture.model
+
+            XCTAssertFalse(model.leaveServerEndedSession(
+                SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+                source: "progress",
+                expectedSessionId: expected
+            ), label)
+
+            XCTAssertEqual(fixture.recorder.entries, [], label)
+            XCTAssertNil(model.error, label)
+            XCTAssertEqual(model.activePlaybackSessionId, sessionId, label)
+            XCTAssertNotNil(model.activePreparedProtocolV3, label)
+            XCTAssertTrue(model.isPlaying, label)
+        }
+    }
+
     // MARK: - Fixture
 
     private func makeFixture(

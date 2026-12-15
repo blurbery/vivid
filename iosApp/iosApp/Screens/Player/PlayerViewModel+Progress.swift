@@ -8,7 +8,8 @@ extension PlayerViewModel {
     /// Reports the position every ten seconds until cancelled. Started at the
     /// load's startup milestone (and, for Silo, once its plan has committed).
     /// A download records into its offline queue instead. A lost session is
-    /// renewed; a successful report gives a changed bearer to the engine.
+    /// renewed, one Silo ended for good leaves playback, and a successful
+    /// report gives a changed bearer to the engine.
     func startProgressReporting() {
         progressTask?.cancel()
         progressTask = Task { @MainActor [weak self] in
@@ -19,6 +20,7 @@ extension PlayerViewModel {
                     self.recordOfflineProgress(context: offline)
                     continue
                 }
+                let reportedSessionId = self.activePlaybackSessionId
                 let result = await self.sessionBridge.reportProgress(
                     position: self.currentTime,
                     isPaused: !self.isPlaying,
@@ -27,6 +29,14 @@ extension PlayerViewModel {
                 )
                 if result == .missingSession {
                     _ = self.attemptStaleSessionRenewal(reason: "progress", observedPosition: self.currentTime)
+                } else if case .sessionEnded(let end) = result {
+                    // Silo ended it for good: leave instead of reporting into
+                    // a session that takes nothing more. An answer about a
+                    // session already replaced leaves the reports running.
+                    guard !Task.isCancelled else { return }
+                    if self.leaveServerEndedSession(end, source: "progress", expectedSessionId: reportedSessionId) {
+                        return
+                    }
                 } else {
                     await self.updateProtocolV3AuthenticationAfterProgress(result)
                 }

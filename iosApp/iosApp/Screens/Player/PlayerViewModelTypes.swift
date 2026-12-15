@@ -214,6 +214,9 @@ final class PlayerTestRecorder {
         /// A replan about to be sent, with the audio ordinal it asks for.
         case serverReplan(classification: String, audioTrackIndex: Int?)
         case terminalError(String)
+        /// Silo ended the session for good, with this reason code, and the
+        /// player left it.
+        case serverEndedSession(String)
         case postroll(videoEnded: Bool)
         case watchedMutation(contentId: String)
         case progressReport(position: Double, completedContentId: String?)

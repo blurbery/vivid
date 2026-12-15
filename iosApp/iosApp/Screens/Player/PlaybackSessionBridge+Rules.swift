@@ -310,6 +310,18 @@ extension PlaybackSessionBridge {
         return body?.contains("Playback session not found") == true
     }
 
+    /// How Silo answers for a session it ended for good: a `410` carrying
+    /// `playback_session_paused_timeout` or `playback_session_ended`, on
+    /// progress, replan and the control ticket alike. Any other `410` (an
+    /// upgrade notice, an unsupported source) isn't a session end.
+    static func playbackSessionEnd(_ error: Error) -> SiloPlaybackSessionEnd? {
+        guard let httpError = error as? HTTPError, case .http(410, _) = httpError,
+              let code = httpError.serverErrorCode,
+              let reason = SiloPlaybackSessionEnd.Reason(rawValue: code) else { return nil }
+        let message = httpError.serverMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SiloPlaybackSessionEnd(reason: reason, serverMessage: message?.isEmpty == false ? message : nil)
+    }
+
     /// The version that best fits the preferred quality. The server filters
     /// for compatibility using the capability snapshot and may answer with a
     /// different `effective_media_file_id`; this only picks the version the

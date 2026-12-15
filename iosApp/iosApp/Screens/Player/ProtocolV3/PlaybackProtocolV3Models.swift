@@ -33,6 +33,11 @@ enum PlaybackProtocolV3 {
     /// The server may validate bounded `hardware: false` decode entries for
     /// original delivery. Older servers ignore it and stay hardware-only.
     static let softwareVideoDecodeFeature = "software_video_decode_v1"
+    /// A session Silo ends after it stayed paused past the administrator's
+    /// timeout answers `410 playback_session_paused_timeout` instead of the
+    /// generic `playback_session_ended`, so the player can say why. Silo
+    /// keeps it for the whole attempt, so a replan repeats it.
+    static let pausedTimeoutFeature = "paused_timeout_v1"
     static let planSourceDurationFeature = "plan_source_duration_v1"
     /// For `original_http` only: Lucid accepts the source's declared dynamic
     /// range and works out HDR and Dolby Vision presentation against the live

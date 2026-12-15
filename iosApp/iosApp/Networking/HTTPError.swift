@@ -95,6 +95,13 @@ enum HTTPError: LocalizedError, CustomStringConvertible {
         return URL(string: type)?.lastPathComponent
     }
 
+    /// The human-readable text of the server's JSON error (its `message`, or
+    /// a Silo v2 problem's `detail`), or nil when it sent none.
+    var serverMessage: String? {
+        guard case .http(_, let body) = self else { return nil }
+        return Self.parseServerMessage(body)
+    }
+
     /// The server's JSON error (v1's `error` and `message`, v2's problem
     /// fields). Every field is optional: some failures have no body, and
     /// some answer in plain text.
