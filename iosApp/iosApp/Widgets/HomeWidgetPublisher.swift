@@ -21,18 +21,25 @@ final class HomeWidgetPublisher {
 
     /// The rows last handed over, with the viewer they were read for.
     private var titles: (owner: HomeWidgetSnapshot.Owner, items: [SectionItem])?
-    private var airings: (owner: HomeWidgetSnapshot.Owner, items: [UpcomingEpisode])?
+    private var airings: (owner: HomeWidgetSnapshot.Owner, items: [UpcomingEpisode], isKnown: Bool)?
     /// The latest rows whoever was signed in had, kept in memory even while
     /// the rules refuse them, so a viewer who becomes allowed (a Silo profile
     /// list arriving, a PIN removed) gets them at once. Only used when the
     /// allowed viewer is the session they were read under.
     private var latestTitles: (session: Session, items: [SectionItem])?
-    private var latestAirings: (session: Session, items: [UpcomingEpisode])?
+    private var latestAirings: (session: Session, items: [UpcomingEpisode], isKnown: Bool)?
     private var publishTask: Task<Void, Never>?
     private var publishID = 0
     /// Moves on whenever the snapshot is cleared, so a save already on its
     /// way can't bring the old rows back.
     private var generation = 0
+    /// What the widgets read when they were last asked to reload. Reloads
+    /// have a budget, so they're asked only when one of these changed.
+    private var reloadedInputs: ReloadInputs?
+    /// Artwork that couldn't be fetched, and when, so a link that keeps
+    /// failing isn't fetched again on every save.
+    private var failedArtwork: [String: Date] = [:]
+    private static let artworkRetryInterval: TimeInterval = 30 * 60
 
     /// The server, saved profile and profile a session's rows belong to.
     struct Session: Equatable {
@@ -45,18 +52,27 @@ final class HomeWidgetPublisher {
         }
     }
 
+    private struct ReloadInputs: Equatable {
+        let viewer: TopShelfAccess.Snapshot
+        let savedAt: Date?
+        let generation: Int
+    }
+
     private let session: () -> Session
+    private let viewerInputs: () -> TopShelfAccess.Snapshot
 
     init(
         store: HomeWidgetStore = .shared,
         reloadWidgets: @escaping () -> Void = { WidgetCenter.shared.reloadAllTimelines() },
         viewer: @escaping () -> Result<HomeScreenViewer, TopShelfAccess.Refusal> = { HomeScreenViewer.current() },
-        session: @escaping () -> Session = { HomeWidgetPublisher.currentSession() }
+        session: @escaping () -> Session = { HomeWidgetPublisher.currentSession() },
+        viewerInputs: @escaping () -> TopShelfAccess.Snapshot = { .fromSharedDefaults(.shared) }
     ) {
         self.store = store
         self.reloadWidgets = reloadWidgets
         self.viewer = viewer
         self.session = session
+        self.viewerInputs = viewerInputs
     }
 
     /// The live session, as the App Group defaults name it.
@@ -68,35 +84,50 @@ final class HomeWidgetPublisher {
 
     // MARK: Inputs
 
-    /// Home loaded or changed its rows for the current viewer.
-    func homeSectionsDidChange(_ sections: [ResolvedSection]) {
+    /// Home loaded or changed its rows. `readFor` is the session the rows
+    /// were asked for; rows that land after a switch are dropped.
+    func homeSectionsDidChange(_ sections: [ResolvedSection], readFor requested: Session? = nil) {
+        let now = session()
+        if let requested, requested != now { return }
         let items = Self.continueWatching(from: sections)
-        latestTitles = (session(), items)
-        guard case .success(let current) = viewer() else {
-            revalidate()
+        latestTitles = (now, items)
+        switch viewer() {
+        case .success(let current):
+            titles = (current.widgetOwner, items)
+            schedulePublish()
+        case .failure(.keychainUnavailable):
             return
+        case .failure:
+            revalidate()
         }
-        titles = (current.widgetOwner, items)
-        schedulePublish()
     }
 
-    /// The Calendar's Upcoming list changed for the current viewer.
-    func upcomingDidChange(_ upcoming: [UpcomingEpisode]) {
-        latestAirings = (session(), upcoming)
-        guard case .success(let current) = viewer() else {
-            revalidate()
+    /// The Calendar's Upcoming list changed. `isKnown` is false while the
+    /// Calendar has never loaded for this profile, so the widget shows its
+    /// placeholder rather than claiming nothing is coming.
+    func upcomingDidChange(_ upcoming: [UpcomingEpisode], isKnown: Bool) {
+        latestAirings = (session(), upcoming, isKnown)
+        switch viewer() {
+        case .success(let current):
+            airings = (current.widgetOwner, upcoming, isKnown)
+            schedulePublish()
+        case .failure(.keychainUnavailable):
             return
+        case .failure:
+            revalidate()
         }
-        airings = (current.widgetOwner, upcoming)
-        schedulePublish()
     }
 
     /// Clears the snapshot at once when the viewer may no longer be shown or
-    /// is someone else, and has the widgets look again either way (the
-    /// time-away lock starts counting when Vivid leaves the screen).
+    /// is someone else, and has the widgets look again when anything they
+    /// read changed (the time-away lock starts counting when Vivid leaves the
+    /// screen). A Keychain that can't answer yet, as before the first unlock,
+    /// changes nothing.
     func revalidate() {
         let saved = store.load()
         switch viewer() {
+        case .failure(.keychainUnavailable):
+            return
         case .failure:
             clear()
         case .success(let current):
@@ -115,7 +146,7 @@ final class HomeWidgetPublisher {
                 gained = true
             }
             if airings == nil, let latest = latestAirings, latest.session.matches(owner) {
-                airings = (owner, latest.items)
+                airings = (owner, latest.items, latest.isKnown)
                 gained = true
             }
             // A save already on its way for this viewer is left to finish.
@@ -123,6 +154,13 @@ final class HomeWidgetPublisher {
                 schedulePublish()
             }
         }
+        reloadIfInputsChanged()
+    }
+
+    private func reloadIfInputsChanged() {
+        let inputs = ReloadInputs(viewer: viewerInputs(), savedAt: store.load()?.savedAt, generation: generation)
+        guard inputs != reloadedInputs else { return }
+        reloadedInputs = inputs
         reloadWidgets()
     }
 
@@ -155,22 +193,27 @@ final class HomeWidgetPublisher {
     }
 
     private func publish(expected: Int) async {
-        guard case .success(let current) = viewer() else {
+        let current: HomeScreenViewer
+        switch viewer() {
+        case .success(let allowed): current = allowed
+        case .failure(.keychainUnavailable): return
+        case .failure:
             clear()
-            reloadWidgets()
+            reloadIfInputsChanged()
             return
         }
         let owner = current.widgetOwner
         let previous = store.load().flatMap { $0.owner == owner ? $0 : nil }
         let sourceTitles = titles?.owner == owner ? titles?.items : nil
-        let sourceAirings = airings?.owner == owner ? airings?.items : nil
+        let sourceAirings = airings?.owner == owner ? airings : nil
         let now = Date()
 
         var planned = HomeWidgetSnapshot(
             owner: owner,
             savedAt: now,
             continueWatching: previous?.continueWatching ?? [],
-            upcoming: previous?.upcoming ?? []
+            upcoming: previous?.upcoming ?? [],
+            upcomingKnown: previous?.upcomingKnown ?? false
         )
         var artworkLinks: [String: String] = [:]
         if let sourceTitles {
@@ -186,12 +229,21 @@ final class HomeWidgetPublisher {
                 },
                 uniquingKeysWith: { first, _ in first }
             )
-            let built = Self.airings(from: sourceAirings, owner: owner, now: now, seriesBackdrops: backdrops)
+            let built = Self.airings(from: sourceAirings.items, owner: owner, now: now, seriesBackdrops: backdrops)
             planned.upcoming = built.map(\.airing)
+            planned.upcomingKnown = sourceAirings.isKnown
             for item in built { if let link = item.link, let name = item.airing.artwork { artworkLinks[name] = link } }
         }
+        // Artwork that failed lately goes without, before comparing, so it
+        // isn't fetched again on every save.
+        let recentlyFailed = Set(failedArtwork.filter { now.timeIntervalSince($0.value) < Self.artworkRetryInterval }.keys)
+        failedArtwork = failedArtwork.filter { recentlyFailed.contains($0.key) }
+        artworkLinks = artworkLinks.filter { !recentlyFailed.contains($0.key) }
+        planned.continueWatching = planned.continueWatching.map { $0.withoutArtwork(in: recentlyFailed) }
+        planned.upcoming = planned.upcoming.map { $0.withoutArtwork(in: recentlyFailed) }
         guard planned.continueWatching != previous?.continueWatching
             || planned.upcoming != previous?.upcoming
+            || planned.upcomingKnown != previous?.upcomingKnown
             || artworkLinks.keys.contains(where: { !store.hasArtwork(named: $0) })
         else { return }
 
@@ -207,6 +259,7 @@ final class HomeWidgetPublisher {
                 store.saveArtwork(data, named: name)
             } else {
                 missing.insert(name)
+                failedArtwork[name] = Date()
             }
         }
         guard !Task.isCancelled, generation == expected else { return }
@@ -219,7 +272,7 @@ final class HomeWidgetPublisher {
         planned.continueWatching = planned.continueWatching.map { $0.withoutArtwork(in: missing) }
         planned.upcoming = planned.upcoming.map { $0.withoutArtwork(in: missing) }
         store.save(planned)
-        reloadWidgets()
+        reloadIfInputsChanged()
     }
 
     // MARK: Building rows

@@ -683,13 +683,15 @@ Continue Watching lists Home's Continue Watching entries, then Next Up, each tit
 A card's second line is the episode ("S2 E4") or the year; on Upcoming it's the day ("Today", "Tomorrow" or the date, with the time when it's known) and the episode.
 Upcoming uses the series backdrop when Continue Watching has one, otherwise the series poster, and drops a day's episodes at midnight.
 A card in Continue Watching resumes a movie or episode and opens anything else; an Upcoming card opens the series.
-When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason, and an empty list says there's nothing to continue or no new episodes.
+When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason.
+Upcoming shows the same placeholder until the Calendar has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
+While the device is locked, the cards' titles, details, progress and artwork are redacted as iOS draws private widget content.
 
-Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid") and Search ("Search Vivid", "Search in Vivid").
+Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 The phrases are a published contract: add new ones rather than rewording these.
 
-On iPhone and iPad, Settings > Profiles always ends with a Spotlight section: the Show Library in Spotlight switch, off by default, and a footer saying which profiles it covers.
+On iPhone and iPad, Settings > General ends with a Spotlight section: the Show Library in Spotlight switch, off by default, and a footer saying which profiles it covers.
 See [server connections](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) for what it adds and when it removes it.
 
 ### iPhone Duo

@@ -65,6 +65,9 @@ struct HomeWidgetSnapshot: Codable, Equatable, Sendable {
     let savedAt: Date
     var continueWatching: [Title]
     var upcoming: [Airing]
+    /// Whether `upcoming` comes from the Calendar, rather than standing empty
+    /// because the Calendar has never loaded for this profile.
+    var upcomingKnown: Bool
 
     /// Every artwork file the snapshot names.
     var artworkFiles: Set<String> {

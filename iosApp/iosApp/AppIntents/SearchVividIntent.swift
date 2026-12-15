@@ -28,25 +28,35 @@ struct SearchVividIntent: ShowInAppSearchResultsIntent {
 /// they hide the rows (a PIN, a signed-out profile, a launch that asks who's
 /// watching, the time-away lock, or nothing saved yet), it opens Vivid
 /// without playing anything.
+///
+/// It runs in the app, in the foreground, and hands the link to the root
+/// view the way Search does, so the link waits behind sign-in and the
+/// profile locks like any other. (`OpenURLIntent` only opens universal
+/// links, which Vivid has none of.) `openAppWhenRun` is deprecated from iOS
+/// 26 in favour of `supportedModes`, which iOS 18 doesn't have.
 struct ResumeVividIntent: AppIntent {
     static let title: LocalizedStringResource = "Resume Watching"
     static let description = IntentDescription("Plays the first title in Continue Watching in Vivid.")
+    static let openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        let url = Self.link(snapshot: HomeWidgetStore.shared.load(), viewer: HomeScreenViewer.current())
-        return .result(opensIntent: OpenURLIntent(url))
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let url = Self.link(snapshot: HomeWidgetStore.shared.load(), viewer: HomeScreenViewer.current()) {
+            IntentDeepLink.deliver(url)
+        }
+        return .result()
     }
 
-    /// The first Continue Watching title's link, or a link that only opens
-    /// Vivid when the viewer can't be shown or there's nothing to resume.
+    /// The first Continue Watching title's link, or nil when the viewer can't
+    /// be shown or there's nothing to resume, so Vivid only opens.
     static func link(
         snapshot: HomeWidgetSnapshot?,
         viewer: Result<HomeScreenViewer, TopShelfAccess.Refusal>
-    ) -> URL {
+    ) -> URL? {
         guard case .success(let current) = viewer, let snapshot, snapshot.owner == current.widgetOwner,
-              let first = snapshot.continueWatching.first, let url = HomeWidgetLink.url(for: first)
-        else { return HomeWidgetLink.app }
-        return url
+              let first = snapshot.continueWatching.first
+        else { return nil }
+        return HomeWidgetLink.url(for: first)
     }
 }
 
@@ -67,7 +77,6 @@ struct VividAppShortcuts: AppShortcutsProvider {
             intent: SearchVividIntent(),
             phrases: [
                 "Search \(.applicationName)",
-                "Search in \(.applicationName)",
             ],
             shortTitle: "Search",
             systemImageName: "magnifyingglass"

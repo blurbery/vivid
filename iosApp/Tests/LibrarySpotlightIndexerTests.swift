@@ -157,7 +157,10 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         guard case .index(let target) = LibrarySpotlightPlan.decide(
             isEnabled: true, viewer: .success(Harness.viewer), library: harness.library
         ) else { return XCTFail("the viewer is allowed") }
-        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), target.marker)
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey),
+                       harness.indexer.storedMarker(for: target))
+        XCTAssertNotEqual(harness.indexer.storedMarker(for: target), target.marker,
+                          "the marker names this device's copy of the index")
     }
 
     func testLargeLibraryIsAddedInBatches() async throws {

@@ -42,6 +42,12 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .vividDeepLink)) { notification in
                 model.receiveDeepLink(notification)
             }
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: .vividSavedProfileChosen)) { _ in
+                guard model.router.authState == .authenticated else { return }
+                model.openPendingDeepLink()
+            }
+            #endif
             .onAppear {
                 model.rootViewAppeared()
             }

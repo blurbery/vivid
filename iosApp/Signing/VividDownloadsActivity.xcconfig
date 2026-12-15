@@ -5,7 +5,17 @@
 // It has no shared Keychain entitlement.
 
 VIVID_DOWNLOADS_ACTIVITY_BUNDLE_ID = com.blurbery.vivid.DownloadsActivity
-VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS = DownloadsActivity/DownloadsActivity.entitlements
+
+// The extension follows the iOS app's entitlements choice, so a local
+// setup that already picks Vivid.personal.entitlements for the app (a
+// Personal Team, which can't join App Groups) keeps signing the extension
+// without the group. Any other app entitlements file leaves the extension
+// with none. Set VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS in Local.xcconfig
+// to choose directly.
+VIVID_IOS_ENTITLEMENTS = Vivid.entitlements
+VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS_FOR_Vivid_entitlements = DownloadsActivity/DownloadsActivity.entitlements
+VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS_FOR_Vivid_personal_entitlements = DownloadsActivity/DownloadsActivity.personal.entitlements
+VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS = $(VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS_FOR_$(VIVID_IOS_ENTITLEMENTS:c99extidentifier))
 
 PRODUCT_BUNDLE_IDENTIFIER = $(VIVID_DOWNLOADS_ACTIVITY_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS = $(VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS)

@@ -3,6 +3,8 @@ import Foundation
 extension Notification.Name {
     /// A `vivid://` link to open, under the user-info key `"url"`.
     static let vividDeepLink = Notification.Name("vividDeepLink")
+    /// A saved profile was chosen and Home rebuilt for it.
+    static let vividSavedProfileChosen = Notification.Name("vividSavedProfileChosen")
 }
 
 /// A recovered session asks for a profile only when nobody holds one.
@@ -36,8 +38,21 @@ extension AppRootModel {
         // profile's data, even briefly.
         if ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
             pendingDeepLink = url
+            pendingDeepLinkAccountID = nil
             return
         }
+
+        #if os(iOS)
+        // While the saved-profile picker is up, a widget, Spotlight or Siri
+        // link would open under it for the last profile. It waits for the
+        // choice instead, and opens only if the same profile is chosen.
+        let savedAccounts = TVSavedAccountStore.shared
+        if savedAccounts.showsSelector {
+            pendingDeepLink = url
+            pendingDeepLinkAccountID = savedAccounts.activeAccount?.id
+            return
+        }
+        #endif
 
         let isAuthenticated = router.authState == .authenticated
 
@@ -97,5 +112,17 @@ extension AppRootModel {
               !id.isEmpty
         else { return nil }
         return id
+    }
+
+    /// Opens the queued link once someone is signed in with a profile. A link
+    /// queued behind the saved-profile picker is dropped when another
+    /// profile was chosen.
+    func openPendingDeepLink() {
+        guard let url = pendingDeepLink else { return }
+        let account = pendingDeepLinkAccountID
+        pendingDeepLink = nil
+        pendingDeepLinkAccountID = nil
+        if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
+        handleDeepLink(url)
     }
 }

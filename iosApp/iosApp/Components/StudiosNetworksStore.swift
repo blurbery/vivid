@@ -732,7 +732,7 @@ final class StudiosNetworksStore {
         if library?.scope == scope { library = nil }
         movieLookupRevision &+= 1
         #if os(iOS)
-        LibrarySpotlightIndexer.shared.libraryDidChange()
+        HomeScreenSurfaces.libraryDidChange()
         #endif
         guard let saved = openLibrary(scope) else { throw CocoaError(.fileReadUnknown) }
         return saved

@@ -102,6 +102,11 @@ enum HomeWidgetTimeline {
         case .continueWatching:
             entries = [Entry(date: now, content: .titles(Array(snapshot.continueWatching.prefix(maxCards))))]
         case .upcoming:
+            // Until the Calendar has loaded once, an empty list would claim
+            // nothing is coming, so the placeholder shows instead.
+            guard snapshot.upcomingKnown else {
+                return Plan(entries: [Entry(date: now, content: .hidden(.noSnapshot))], refreshAt: defaultRefresh)
+            }
             // Today's episodes stay until the day ends; each midnight drops
             // the day just gone.
             entries = []
@@ -115,6 +120,12 @@ enum HomeWidgetTimeline {
             if let last = entries.last?.date, last > now { refreshAt = min(refreshAt, last) }
         }
 
+        // With a time-away lock but Vivid still on screen, there's no stamp
+        // yet. Vivid asks for a reload as it leaves, and in case that reload
+        // is refused, the timeline asks again within one lock period.
+        if viewer.launchState.backgroundedAt == nil, let timeout = viewer.launchState.behavior.awayTimeout {
+            refreshAt = min(refreshAt, now.addingTimeInterval(timeout))
+        }
         // The rows end where the time-away lock would ask who's watching.
         if let deadline = awayLockDeadline(viewer.launchState) {
             if deadline <= now {

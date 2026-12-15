@@ -245,13 +245,10 @@ private struct HomeWidgetView: View {
     @ViewBuilder
     private func inline(_ card: CardModel?) -> some View {
         if let card {
-            if let detail = card.detail {
-                Text("\(card.name) · \(detail)")
-                    .widgetURL(card.link ?? HomeWidgetLink.app)
-            } else {
-                Text(verbatim: card.name)
-                    .widgetURL(card.link ?? HomeWidgetLink.app)
-            }
+            // Both parts are already a server name and a localised detail.
+            Text(verbatim: card.detail.map { "\(card.name) · \($0)" } ?? card.name)
+                .privacySensitive()
+                .widgetURL(card.link ?? HomeWidgetLink.app)
         } else {
             Text("Vivid")
                 .widgetURL(HomeWidgetLink.app)
@@ -266,6 +263,7 @@ private struct HomeWidgetView: View {
             }
             .gaugeStyle(.accessoryCircularCapacity)
             .widgetAccentable()
+            .privacySensitive()
             .widgetURL(card.link ?? HomeWidgetLink.app)
             .accessibilityLabel(Text(verbatim: card.name))
         } else {
@@ -298,6 +296,7 @@ private struct HomeWidgetView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .privacySensitive()
             .widgetURL(card.link ?? HomeWidgetLink.app)
         } else {
             VStack(alignment: .leading, spacing: 2) {
@@ -333,6 +332,7 @@ private struct CardArtwork: View {
                 if let progress { ResumeBar(value: progress) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .privacySensitive()
             .accessibilityHidden(true)
     }
 }
@@ -374,6 +374,7 @@ private struct CardCaption: View {
                     .lineLimit(1)
             }
         }
+        .privacySensitive()
     }
 }
 

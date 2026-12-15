@@ -91,11 +91,15 @@ final class CalendarStore {
     private(set) var upcoming: [UpcomingEpisode] = [] {
         didSet {
             #if os(iOS)
-            // The Upcoming widget shows the soonest of these.
-            if upcoming != oldValue { HomeWidgetPublisher.shared.upcomingDidChange(upcoming) }
+            // The Upcoming widget shows the soonest of these, once the list
+            // is known: saved from an earlier visit, or just read.
+            HomeScreenSurfaces.upcomingDidChange(upcoming, isKnown: upcomingIsKnown)
             #endif
         }
     }
+    /// Whether `upcoming` comes from a saved Calendar or a completed read,
+    /// rather than standing empty because the Calendar has never loaded.
+    @ObservationIgnored private(set) var upcomingIsKnown = false
     private(set) var trendingSeries: [TrendingTitle] = []
     private(set) var trendingMovies: [TrendingTitle] = []
     /// TMDb's most popular titles that came out in the past year, for the
@@ -146,6 +150,7 @@ final class CalendarStore {
         trendingLoad = nil
         savedURL = Self.savedFileURL()
         saved = Self.read(savedURL)
+        upcomingIsKnown = savedURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         upcoming = Self.upcoming(for: saved.candidates, saved: saved.series, window: Self.upcomingWindow())
         upcomingFailed = false
         let today = Calendar.current.startOfDay(for: Date())
@@ -161,6 +166,12 @@ final class CalendarStore {
     }
 
     // MARK: Upcoming
+
+    /// Shows what's saved for the current profile, without asking anything.
+    /// The Upcoming widget uses it when Calendar hasn't been opened yet.
+    func showSavedUpcoming() {
+        prepare(context)
+    }
 
     func loadUpcoming(force: Bool = false) async {
         let context = context
@@ -192,6 +203,7 @@ final class CalendarStore {
         let candidates = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
         let window = Self.upcomingWindow()
         saved.candidates = candidates
+        upcomingIsKnown = true
         upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
         upcomingFailed = false
 

@@ -189,7 +189,6 @@ struct PhoneSettingsProfilesPage: View {
     @State private var pinError: String?
     @State private var editMode: EditMode = .inactive
     @State private var otherProfileSearch = OtherProfileSearchSettings.shared
-    @State private var librarySpotlight = LibrarySpotlightPreferences.shared
     @Environment(AppRouter.self) private var router
 
     var body: some View {
@@ -222,20 +221,6 @@ struct PhoneSettingsProfilesPage: View {
                     Text("Search also shows matches from the other profiles saved on this device. Opening one switches to that profile. Profiles with a PIN aren’t searched.",
                          comment: "Settings footer under the Search All Profiles switch on iPhone and iPad")
                 }
-            }
-            Section {
-                Toggle(isOn: Binding(get: { librarySpotlight.isEnabled },
-                                     set: { LibrarySpotlightIndexer.shared.setEnabled($0) })) {
-                    Text("Show Library in Spotlight",
-                         comment: "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library")
-                }
-            } header: {
-                // Its own key: the "Spotlight" key is Home's spotlight, translated as such.
-                PhoneSettingsSectionHeader(String(localized: "settings.spotlightSearch.header", defaultValue: "Spotlight",
-                                                  comment: "Settings section header for Apple's Spotlight search on iPhone and iPad"))
-            } footer: {
-                Text("Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes.",
-                     comment: "Settings footer under the Show Library in Spotlight switch on iPhone and iPad")
             }
         }
         .settingsListChrome()

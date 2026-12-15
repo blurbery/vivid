@@ -120,6 +120,10 @@ final class LibrarySpotlightIndexer {
     private let viewer: @MainActor () -> Result<HomeScreenViewer, TopShelfAccess.Refusal>
     private let libraryFile: @MainActor () -> LibrarySpotlightPlan.LibraryFile?
     private let loadTitles: TitleLoader
+    /// Names this device's copy of the Spotlight index. Kept in Caches, which
+    /// backups leave out, so a restored device, whose Spotlight starts empty,
+    /// doesn't find a marker saying the library is already there.
+    private let indexToken: String
 
     /// Bumped by every purge or run, so an older run knows it's been replaced.
     private var generation = 0
@@ -137,8 +141,10 @@ final class LibrarySpotlightIndexer {
         preferences: LibrarySpotlightPreferences,
         viewer: @escaping @MainActor () -> Result<HomeScreenViewer, TopShelfAccess.Refusal>,
         libraryFile: @escaping @MainActor () -> LibrarySpotlightPlan.LibraryFile?,
-        loadTitles: @escaping TitleLoader
+        loadTitles: @escaping TitleLoader,
+        indexToken: String = LibrarySpotlightIndexer.localIndexToken()
     ) {
+        self.indexToken = indexToken
         self.index = index
         self.defaults = defaults
         self.preferences = preferences
@@ -158,6 +164,9 @@ final class LibrarySpotlightIndexer {
     /// Brings Spotlight in line with who's watching now: removes everything,
     /// indexes this viewer's library, or leaves the items as they are.
     func revalidate() {
+        // A Keychain that can't answer yet, as before the first unlock after
+        // a restart, changes nothing rather than throwing the index away.
+        if preferences.isEnabled, case .failure(.keychainUnavailable) = viewer() { return }
         switch currentDecision() {
         case .purge:
             if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil {
@@ -165,12 +174,32 @@ final class LibrarySpotlightIndexer {
             }
         case .index(let target):
             if runningMarker == target.marker { return }
-            if runningMarker == nil, defaults.string(forKey: Self.markerKey) == target.marker {
+            if runningMarker == nil, defaults.string(forKey: Self.markerKey) == storedMarker(for: target) {
                 stateKnown = true
                 return
             }
             startIndexing(target)
         }
+    }
+
+    /// The marker saved once `target` is fully indexed on this device.
+    func storedMarker(for target: LibrarySpotlightPlan.Target) -> String {
+        "\(target.marker)|\(indexToken)"
+    }
+
+    /// This device's index token, made the first time it's needed.
+    nonisolated static func localIndexToken() -> String {
+        let manager = FileManager.default
+        guard let caches = manager.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return UUID().uuidString
+        }
+        let file = caches.appendingPathComponent("SpotlightLibraryIndexToken")
+        if let data = try? Data(contentsOf: file), let token = String(data: data, encoding: .utf8), !token.isEmpty {
+            return token
+        }
+        let token = UUID().uuidString
+        try? Data(token.utf8).write(to: file, options: .atomic)
+        return token
     }
 
     /// A completed library read replaced the library file.
@@ -307,7 +336,7 @@ final class LibrarySpotlightIndexer {
         guard token == generation else { return }
         work = nil
         runningMarker = nil
-        if let marker { defaults.set(marker, forKey: Self.markerKey) }
+        if let marker { defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey) }
     }
 
     private func workEnded(_ token: Int) {

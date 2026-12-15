@@ -24,7 +24,8 @@ final class HomeWidgetTests: XCTestCase {
 
     private func snapshot(titles: [HomeWidgetSnapshot.Title] = [], airings: [HomeWidgetSnapshot.Airing] = [],
                           owner: HomeWidgetSnapshot.Owner? = nil) -> HomeWidgetSnapshot {
-        HomeWidgetSnapshot(owner: owner ?? self.owner, savedAt: now, continueWatching: titles, upcoming: airings)
+        HomeWidgetSnapshot(owner: owner ?? self.owner, savedAt: now, continueWatching: titles, upcoming: airings,
+                           upcomingKnown: true)
     }
 
     private func accountsData(requiresLogin: Bool = false, pinEnabled: Bool = false) -> Data {
@@ -314,14 +315,14 @@ final class HomeWidgetTests: XCTestCase {
         )
         let saved = snapshot(titles: [title("first"), title("second")])
         XCTAssertEqual(ResumeVividIntent.link(snapshot: saved, viewer: allowed), URL(string: "vivid://play/first"))
-        XCTAssertEqual(ResumeVividIntent.link(snapshot: saved, viewer: .failure(.launchAsks)), HomeWidgetLink.app)
-        XCTAssertEqual(ResumeVividIntent.link(snapshot: nil, viewer: allowed), HomeWidgetLink.app)
-        XCTAssertEqual(ResumeVividIntent.link(snapshot: snapshot(), viewer: allowed), HomeWidgetLink.app)
+        XCTAssertNil(ResumeVividIntent.link(snapshot: saved, viewer: .failure(.launchAsks)))
+        XCTAssertNil(ResumeVividIntent.link(snapshot: nil, viewer: allowed))
+        XCTAssertNil(ResumeVividIntent.link(snapshot: snapshot(), viewer: allowed))
         let otherViewer: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .success(
             HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
                              profileID: "user-b", accountEpoch: owner.accountEpoch)
         )
-        XCTAssertEqual(ResumeVividIntent.link(snapshot: saved, viewer: otherViewer), HomeWidgetLink.app)
+        XCTAssertNil(ResumeVividIntent.link(snapshot: saved, viewer: otherViewer))
     }
 
     func testSearchLinkRoundTripsTheSpokenWords() throws {
@@ -367,5 +368,79 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertNil(store.load())
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertNil(store.load())
+    }
+
+    func testForegroundPlanUnderATimeAwaySettingAsksAgainWithinOneLockPeriod() {
+        let plan = HomeWidgetTimeline.plan(kind: .continueWatching, snapshot: snapshot(titles: [title("a")]),
+                                           viewer: viewer(behavior: .afterOneHour), now: now)
+        XCTAssertEqual(plan.entries.map(\.content), [.titles([title("a")])])
+        XCTAssertEqual(plan.refreshAt, now.addingTimeInterval(3_600))
+    }
+
+    func testPassedDeadlineHidesAtOnce() {
+        let plan = HomeWidgetTimeline.plan(kind: .upcoming, snapshot: snapshot(airings: [airing("a", day: now)]),
+                                           viewer: viewer(behavior: .afterOneHour, backgroundedAt: now.addingTimeInterval(-7_200)),
+                                           now: now)
+        XCTAssertEqual(plan.entries.map(\.content), [.hidden(.refused(.awayLock))])
+    }
+
+    func testUpcomingShowsThePlaceholderUntilTheCalendarHasLoaded() {
+        var saved = snapshot(airings: [])
+        saved.upcomingKnown = false
+        let plan = HomeWidgetTimeline.plan(kind: .upcoming, snapshot: saved, viewer: viewer(), now: now)
+        XCTAssertEqual(plan.entries.map(\.content), [.hidden(.noSnapshot)])
+        saved.upcomingKnown = true
+        let known = HomeWidgetTimeline.plan(kind: .upcoming, snapshot: saved, viewer: viewer(), now: now)
+        XCTAssertEqual(known.entries.first?.content, .airings([]))
+    }
+
+    func testRowsFetchedForAnotherSessionAreDropped() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        let allowed = HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                       profileID: owner.profileID, accountEpoch: owner.accountEpoch)
+        let current = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                                  profileID: owner.profileID)
+        let earlier = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                                  profileID: "locked-profile")
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { .success(allowed) },
+                                            session: { current })
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("theirs")])], readFor: earlier)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNil(store.load(), "rows asked for before a switch never reach the new profile's widget")
+    }
+
+    func testUnavailableKeychainLeavesTheSnapshotAlone() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
+        var reloads = 0
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: { reloads += 1 },
+                                            viewer: { .failure(.keychainUnavailable) })
+        publisher.revalidate()
+        XCTAssertNotNil(store.load())
+        XCTAssertEqual(reloads, 0)
+    }
+
+    func testWidgetsReloadOnlyWhenWhatTheyReadChanged() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
+        var reloads = 0
+        var inputs = viewer()
+        let allowed = HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                       profileID: owner.profileID, accountEpoch: owner.accountEpoch)
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: { reloads += 1 }, viewer: { .success(allowed) },
+                                            viewerInputs: { inputs })
+        publisher.revalidate()
+        publisher.revalidate()
+        publisher.revalidate()
+        XCTAssertEqual(reloads, 1)
+        inputs.launchState.backgroundedAt = now
+        publisher.revalidate()
+        XCTAssertEqual(reloads, 2, "the time-away stamp is something the widgets read")
     }
 }

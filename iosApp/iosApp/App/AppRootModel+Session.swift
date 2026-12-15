@@ -27,10 +27,7 @@ extension AppRootModel {
         #endif
 
         let queuedLink = pendingDeepLink
-        if let queuedLink {
-            pendingDeepLink = nil
-            handleDeepLink(queuedLink)
-        }
+        openPendingDeepLink()
         #if os(tvOS)
         reopenTrailerTitle(hadPendingLink: queuedLink != nil)
         #endif

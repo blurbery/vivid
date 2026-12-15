@@ -15,6 +15,7 @@ extension SettingsView {
         @State private var tmdb = TVTMDbStore.shared
         @State private var cards = TVHomeCardPreferences.shared
         @State private var registry = ServerRegistry.shared
+        @State private var librarySpotlight = LibrarySpotlightPreferences.shared
 
         private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
@@ -62,6 +63,20 @@ extension SettingsView {
                 Section {
                     NavigationLink("Downloads") { DownloadsSettingsView() }
                 } header: { PhoneSettingsSectionHeader("Downloads") }
+                Section {
+                    Toggle(isOn: Binding(get: { librarySpotlight.isEnabled },
+                                         set: { LibrarySpotlightIndexer.shared.setEnabled($0) })) {
+                        Text("Show Library in Spotlight",
+                             comment: "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library")
+                    }
+                } header: {
+                    // Its own key: the "Spotlight" key is Home's spotlight, translated as such.
+                    PhoneSettingsSectionHeader(String(localized: "settings.spotlightSearch.header", defaultValue: "Spotlight",
+                                                      comment: "Settings section header for Apple's Spotlight search on iPhone and iPad"))
+                } footer: {
+                    Text("Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes.",
+                         comment: "Settings footer under the Show Library in Spotlight switch on iPhone and iPad")
+                }
                 VividCopyrightFooter()
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
