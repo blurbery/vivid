@@ -782,6 +782,32 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         XCTAssertFalse(model.isLoading)
     }
 
+    func testOnlyCommandsForThePlayingSessionDrivePlayback() async throws {
+        let fixture = try makeFixture(.silo)
+        let model = fixture.model
+        func command(_ name: String, session: String) throws -> PlaybackRealtimeCommandEnvelope {
+            let message = #"{"type":"command","command_id":"c-\#(name)-\#(session)","session_id":"\#(session)","name":"\#(name)","payload":{"position":30}}"#
+            guard case .command(let parsed)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
+                throw XCTSkip("The command should parse")
+            }
+            return parsed
+        }
+        // A seek, play or play/pause for a session that's been replaced is refused.
+        for name in ["seek", "unpause", "play_pause"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: "replaced-session"))
+                XCTFail("\(name) for another session should be refused")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
+        // The AirPlay receiver's session drives playback.
+        model.airPlayReceiverSessionId = "receiver-session"
+        try await model.handleRealtimeCommand(try command("pause", session: "receiver-session"))
+        try await model.handleRealtimeCommand(try command("unpause", session: "receiver-session"))
+        // A stop is still carried out, whichever session it names.
+        try await model.handleRealtimeCommand(try command("stop", session: "replaced-session"))
+    }
+
     func testServerEndedSessionAfterTheEndOfTheItemOnlyStopsTheReports() throws {
         let fixture = try makeFixture(.silo, position: 3_600)
         let model = fixture.model

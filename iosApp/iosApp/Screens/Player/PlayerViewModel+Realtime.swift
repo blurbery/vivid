@@ -59,9 +59,13 @@ extension PlayerViewModel {
     /// administrator issued also say so on screen.
     @MainActor
     func handleRealtimeCommand(_ command: PlaybackRealtimeCommandEnvelope) async throws {
-        // Stopped at Retry with no session (Silo ended it, or playback failed
-        // for good): a command still on its way mustn't start playback again.
-        guard !(error != nil && activePlaybackSessionId == nil) else {
+        // A command that starts or moves playback must name the session that's
+        // playing (or the AirPlay receiver's). One still on its way after that
+        // session ended (the Retry screen) or was replaced can't start or move
+        // the next one. Stop, terminate and notices are always carried out.
+        if Self.realtimeCommandsThatDrivePlayback.contains(command.name),
+           command.sessionId != activePlaybackSessionId,
+           command.sessionId != airPlayReceiverSessionId {
             throw PlaybackRealtimeCommandExecutionError.playerNotReady
         }
         let byAdmin = isAdminIssued(command)
@@ -144,6 +148,9 @@ extension PlayerViewModel {
             throw PlaybackRealtimeCommandExecutionError.unsupportedCommand
         }
     }
+
+    /// The commands that start, resume or move playback.
+    static let realtimeCommandsThatDrivePlayback: Set<PlaybackRealtimeCommandName> = [.unpause, .playPause, .seek]
 
     private func isAdminIssued(_ command: PlaybackRealtimeCommandEnvelope) -> Bool {
         command.issuedBy?.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"
