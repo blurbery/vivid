@@ -60,19 +60,19 @@ extension PlayerViewModel {
     @MainActor
     func handleRealtimeCommand(_ command: PlaybackRealtimeCommandEnvelope) async throws {
         // A command still on its way for a session that ended or was replaced
-        // mustn't act on what plays now. One that starts or moves playback has
-        // to name the session that's playing (or the AirPlay receiver's), so
-        // the Retry screen never starts playing again. A pause, stop or
-        // terminate for another session is refused only while a different
-        // session plays: on the Retry screen, with nothing playing, an
+        // mustn't act on what plays now. The session playing is the AirPlay
+        // receiver's during a hand-off (the phone's attempt is retired then),
+        // otherwise the player's own. A command that starts or moves playback
+        // has to name it, so the Retry screen never starts playing again. A
+        // pause, stop or terminate for another session is refused only while
+        // a session plays: on the Retry screen, with nothing playing, an
         // administrator's stop still closes the player. Notices always show.
-        let namesCurrentSession = command.sessionId == activePlaybackSessionId
-            || command.sessionId == airPlayReceiverSessionId
-        if !namesCurrentSession {
+        let playingSessionId = airPlayReceiverSessionId ?? activePlaybackSessionId
+        if command.sessionId != playingSessionId {
             if Self.realtimeCommandsThatDrivePlayback.contains(command.name) {
                 throw PlaybackRealtimeCommandExecutionError.playerNotReady
             }
-            if Self.realtimeCommandsThatStopPlayback.contains(command.name), activePlaybackSessionId != nil {
+            if Self.realtimeCommandsThatStopPlayback.contains(command.name), playingSessionId != nil {
                 throw PlaybackRealtimeCommandExecutionError.playerNotReady
             }
         }

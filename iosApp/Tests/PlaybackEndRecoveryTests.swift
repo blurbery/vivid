@@ -808,10 +808,18 @@ final class PlaybackEndRecoveryTests: XCTestCase {
             } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
             }
         }
-        // The AirPlay receiver's session drives playback.
+        // During an AirPlay hand-off the receiver's session drives playback,
+        // and a command for the phone's retired session no longer does.
         model.airPlayReceiverSessionId = "receiver-session"
         try await model.handleRealtimeCommand(try command("pause", session: "receiver-session"))
         try await model.handleRealtimeCommand(try command("unpause", session: "receiver-session"))
+        for name in ["seek", "pause", "stop"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: sessionId))
+                XCTFail("\(name) for the phone's retired session should be refused during a hand-off")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
         // With nothing playing (the Retry screen), a stop still closes the
         // player, but a seek can't start playback again.
         model.activePlaybackSessionId = nil
