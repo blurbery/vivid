@@ -5,7 +5,9 @@ import Foundation
 /// then the next season that isn't specials) over the episodes on the device
 /// only, so a gap (S01E01 and S01E03 with E02 not downloaded) goes straight
 /// on to the next downloaded episode. Specials only follow specials, as when
-/// streaming. Nothing here asks the server.
+/// streaming. Another download with the playing episode's own season and
+/// episode number (the same episode from another library, say) never comes
+/// next. Nothing here asks the server.
 enum OfflineNextUp {
     /// The episode playing, as its saved manifest describes it.
     struct Current: Equatable, Sendable {
@@ -21,7 +23,7 @@ enum OfflineNextUp {
     static func next(after current: Current, in records: [DownloadRecord],
                      isPlayable: (DownloadRecord) -> Bool) -> DownloadRecord? {
         let currentIsSpecial = current.seasonNumber <= 0
-        let currentKey = SortKey(season: current.seasonNumber, episode: current.episodeNumber, leafId: current.leafId)
+        let currentPosition = (current.seasonNumber, current.episodeNumber)
         let candidates: [(key: SortKey, record: DownloadRecord)] = records.compactMap { record in
             guard record.isPlayableOffline,
                   record.leafMediaItemId != current.leafId,
@@ -30,11 +32,13 @@ enum OfflineNextUp {
                   let episode = record.episodeNumber else { return nil }
             let key = SortKey(season: season, episode: episode, leafId: record.leafMediaItemId)
             let isSpecial = season <= 0
+            // Only a later episode number follows: the id just keeps the sort stable.
+            let isLater = currentPosition < (season, episode)
             if isSpecial {
                 // Specials never follow a regular episode.
-                guard currentIsSpecial, currentKey < key else { return nil }
+                guard currentIsSpecial, isLater else { return nil }
             } else if !currentIsSpecial {
-                guard currentKey < key else { return nil }
+                guard isLater else { return nil }
             }
             return (key, record)
         }

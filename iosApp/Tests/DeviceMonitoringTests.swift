@@ -2,7 +2,11 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Emby and Jellyfin series monitoring, run on the device: which episodes a
 /// rule keeps, when it may download, what it deletes, how a pass stops, and

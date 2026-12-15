@@ -169,6 +169,8 @@ targets:
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/SleepTimerTests.swift
       - path: Tests/OfflineSkipMarkerTests.swift
+      - path: Tests/OfflineNextUpTests.swift
+      - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift

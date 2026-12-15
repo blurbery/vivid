@@ -2,7 +2,11 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Offline Next Up: the order downloaded episodes chain in, and how the
 /// player hands over from one download to the next with no server.
@@ -101,6 +105,14 @@ final class OfflineNextUpTests: XCTestCase {
             record(1, 2),
         ]
         XCTAssertEqual(next(after: current(1, 1), in: records), "download-s1e2")
+    }
+
+    func testAnotherDownloadOfTheSameEpisodeNeverComesNext() {
+        // The same S01E01 from another library, with an id that sorts after
+        // the one playing.
+        let records = [record(1, 1, id: "zz-copy", leaf: "zz-leaf"), record(1, 2)]
+        XCTAssertEqual(next(after: current(1, 1, leaf: "aa-leaf"), in: records), "download-s1e2")
+        XCTAssertNil(next(after: current(1, 1, leaf: "aa-leaf"), in: [record(1, 1, id: "zz-copy", leaf: "zz-leaf")]))
     }
 
     func testARowAddedByReconcileFindsItsSeriesThroughItsContentId() {

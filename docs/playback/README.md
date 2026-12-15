@@ -52,7 +52,7 @@ Before EOF the countdown follows remaining media time, except when the credits o
 On iPhone and iPad, a downloaded episode played offline goes on to the next downloaded episode of the same series, with the same Next Up prompt, credits behaviour, countdown and Auto-play.
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
 A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S01E02 isn't downloaded), a season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
-A download whose video or manifest is missing is passed over for the one after it.
+A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
 On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available".
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
 A file that is there but can't be opened shows "Couldn't start the next episode", as a failed streamed autoplay does.
