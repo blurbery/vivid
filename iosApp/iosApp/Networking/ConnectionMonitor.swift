@@ -47,7 +47,9 @@ final class ConnectionMonitor {
     private static let probeSpacing: Duration = .seconds(15)
 
     private let pathMonitor = NWPathMonitor()
-    private var hasInitialPath = false
+    /// The first network path has arrived, so the path state is real rather
+    /// than the optimistic default.
+    private(set) var hasInitialPath = false
     private var probeLoop: Task<Void, Never>?
 
     /// The kinds of interface the current path can use, so a move between

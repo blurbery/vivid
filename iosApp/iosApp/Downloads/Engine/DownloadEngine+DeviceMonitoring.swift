@@ -190,11 +190,16 @@ extension DownloadEngine {
             var episodes: @MainActor (String, Int) async throws -> [EpisodeListItem]
             /// Still the scope and generation the pass started in.
             var isCurrent: @MainActor () async -> Bool
-            /// The rule is still saved and active.
+            /// The rule is still saved, active and unchanged. An edited rule
+            /// is skipped here; the edit runs its own pass.
             var ruleIsActive: @MainActor (MonitoredSeries) -> Bool
             var networkAllows: @MainActor () -> Bool
             var existing: @MainActor (EpisodeListItem) -> Existing
             var isWatched: @MainActor (EpisodeListItem) -> Bool
+            /// The series has an episode of this season finished on the device
+            /// that the server may not know about yet, which moves the window
+            /// as a watched episode the server counts does.
+            var finishedHereInSeason: @MainActor (String, Int) -> Bool = { _, _ in false }
             /// Asks for the episodes and returns how many were added.
             var request: @MainActor (MonitoredSeries, [EpisodeListItem]) async -> Int
 
@@ -235,7 +240,8 @@ extension DownloadEngine {
                 return outcome
             }
 
-            /// Nil when the scope changed while reading.
+            /// Nil when the scope changed or the network stopped allowing it
+            /// while reading.
             private func readWindow(rule: MonitoredSeries, keep: Int) async throws -> Window? {
                 let regular = DeviceMonitoring.regularSeasons(try await seasons(rule.seriesId))
                 guard await isCurrent() else { return nil }
@@ -244,7 +250,13 @@ extension DownloadEngine {
                 while index < regular.count {
                     let sofar = DeviceMonitoring.window(keep: keep, episodes: fetched, isWatched: isWatched,
                                                         existing: existing)
-                    if sofar.isFull, !regular[index...].contains(where: DeviceMonitoring.mayHoldWatched) { break }
+                    if sofar.isFull, !regular[index...].contains(where: { season in
+                        DeviceMonitoring.mayHoldWatched(season)
+                            || finishedHereInSeason(rule.seriesId, season.seasonNumber)
+                    }) { break }
+                    // Off Wi-Fi with Download over Wi-Fi only on, the rest of
+                    // the catalogue isn't read either.
+                    guard networkAllows() else { return nil }
                     fetched += try await episodes(rule.seriesId, regular[index].seasonNumber)
                     guard await isCurrent() else { return nil }
                     index += 1
@@ -270,7 +282,12 @@ extension DownloadManager {
     /// A player opened this download. Monitoring won't delete it until the
     /// player lets go.
     func holdForPlayback(downloadId: String, owner: ObjectIdentifier) {
-        playbackHolds[owner] = downloadId
+        let previous = playbackHolds.updateValue(downloadId, forKey: owner)
+        // Moving on to another download lets go of the one before, as a
+        // release does; a retry of the same download keeps it held.
+        guard let previous, previous != downloadId, deviceRetentionDeferred else { return }
+        deviceRetentionDeferred = false
+        noteWatchedStateChanged()
     }
 
     /// The player moved on or closed. A watched download kept for it is
@@ -408,6 +425,9 @@ extension DownloadManager {
 
     private var deviceMonitoringNetworkAllows: Bool {
         let connection = ConnectionMonitor.shared
+        // Until the first network path arrives, Wi-Fi can't be told from
+        // cellular, so nothing is asked for.
+        guard connection.hasInitialPath else { return false }
         return DownloadEngine.DeviceMonitoring.networkAllowsDownloads(
             isOnline: connection.isServerReachable,
             isExpensive: connection.isOnExpensiveNetwork,
@@ -445,7 +465,7 @@ extension DownloadManager {
                 return await DownloadScope.current() == scope
             },
             ruleIsActive: { [weak self] rule in
-                self?.file.subscriptions.contains { $0.id == rule.id && $0.active } ?? false
+                self?.file.subscriptions.contains { $0 == rule && $0.active } ?? false
             },
             networkAllows: { [weak self] in self?.deviceMonitoringNetworkAllows ?? false },
             existing: { [weak self] episode in self?.deviceMonitoringExisting(episode) ?? .kept },
@@ -459,15 +479,30 @@ extension DownloadManager {
                         || self.file.progressQueue.contains { $0.mediaItemId == id }
                 )
             },
+            finishedHereInSeason: { [weak self] seriesId, season in
+                guard let self else { return false }
+                return self.file.records.values.contains { record in
+                    OfflineNextUp.seriesKey(record) == seriesId && record.seasonNumber == season
+                        && self.isFinishedWatching(record)
+                }
+            },
             request: { [weak self] rule, episodes in
                 guard let self else { return 0 }
                 let artwork = self.file.records.values.first {
                     OfflineNextUp.seriesKey($0) == rule.seriesId && $0.preferredPosterPath != nil
                 }
+                // Checked again before each episode: a rule stopped or edited,
+                // or the network going, ends the batch after the registration
+                // already under way.
                 let result = await self.requestEpisodes(
                     episodes, seriesId: rule.seriesId, seriesTitle: rule.seriesTitle,
                     posterThumbhash: artwork?.posterThumbhash, posterPath: artwork?.preferredPosterPath,
-                    quality: DownloadFormat.original.rawValue, version: nil, scope: scope
+                    quality: DownloadFormat.original.rawValue, version: nil, scope: scope,
+                    stillWanted: { [weak self] in
+                        guard let self else { return false }
+                        return self.file.subscriptions.contains { $0 == rule && $0.active }
+                            && self.deviceMonitoringNetworkAllows
+                    }
                 )
                 return result.added
             }

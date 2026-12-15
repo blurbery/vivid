@@ -615,13 +615,14 @@ A rule keeps the next 1, 2, 3, 5 or 10 unwatched episodes downloaded (mode `next
 The window is the first unwatched episodes with a file, in season and episode order, after the furthest episode watched on the server or offline; specials and missing episodes are left out, an episode in progress counts as unwatched, and a failed download is left for the person to retry while the window moves past it.
 An episode finished offline counts as watched only while its download is on the device or its progress waits to be sent, so one marked unwatched on the server after its download was deleted is downloaded again.
 Downloads it asks for are Original quality, use the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
-A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode.
+A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode, on the server or finished on the device.
 Rules are saved in the scope's `store.json` with Silo's mirrored subscriptions, so they belong to one server account and profile, stay on the device and never reach the iCloud vault or a server; Stop Monitoring removes the rule and keeps what it downloaded.
 A pass runs with the foreground download sync (and the background refresh) after offline progress is sent and the server's watched state is read, as soon as a rule is saved, and three seconds after a watched change: an offline completion, a title marked watched or unwatched, or a player letting go of a watched download.
 The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
 It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open; a download finishing deletes them in the same way.
 It then asks for downloads only while the server is reachable and, with Download over Wi-Fi only on, the network isn't one iOS counts as expensive (cellular or a Personal Hotspot); with it off, cellular is allowed, as for any download.
-A server or profile switch or the network going stops the pass, a rule stopped meanwhile only skips that rule's request, and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
+Until the first network path arrives after launch, it asks for nothing, and the network is checked again before each season read and each episode registered.
+A server or profile switch or the network going stops the pass, a rule stopped or edited meanwhile only skips that rule's remaining requests (an edit runs its own pass), and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
 Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.
 New episodes it queues are announced like Silo monitoring's.
 Silo's subscriptions, its `subscriptions/sync` call and its retention are unchanged, and a Silo account never runs this code.

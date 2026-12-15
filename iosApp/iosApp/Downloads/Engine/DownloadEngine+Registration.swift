@@ -86,9 +86,12 @@ extension DownloadManager {
 
     /// Registers episodes one request at a time, in order. Episodes the
     /// account's limit turns away wait and are asked for again later.
+    /// `stillWanted`, when given, is asked before each episode; once it says
+    /// no, the rest are left (Emby and Jellyfin series monitoring uses it).
     func requestEpisodes(_ episodes: [EpisodeListItem], seriesId: String, seriesTitle: String?, posterThumbhash: String?,
                          posterPath: String?, quality: String, version: DownloadVersionPreference?,
-                         scope: DownloadScope?) async -> DownloadManager.EpisodeRegistrationResult {
+                         scope: DownloadScope?,
+                         stillWanted: (@MainActor () -> Bool)? = nil) async -> DownloadManager.EpisodeRegistrationResult {
         let callScope: DownloadScope
         if let scope { callScope = scope } else { callScope = await DownloadScope.current() }
         var result = EpisodeRegistrationResult()
@@ -123,6 +126,7 @@ extension DownloadManager {
                 result.stoppedBySwitch = true
                 break
             }
+            if let stillWanted, !stillWanted() { break }
             guard isRegistrable(episode) else {
                 result.skipped += 1
                 continue
@@ -173,6 +177,7 @@ extension DownloadManager {
                     result.stoppedBySwitch = true
                     break
                 }
+                if let stillWanted, !stillWanted() { break }
                 addWaiting(waiting)
                 result.waiting = waiting.count
                 break

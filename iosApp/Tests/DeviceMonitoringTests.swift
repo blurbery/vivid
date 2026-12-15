@@ -336,6 +336,10 @@ final class DeviceMonitoringTests: XCTestCase {
         var registers = true
         var requested: [(series: String, ids: [String])] = []
         var episodeReads: [(series: String, season: Int)] = []
+        /// Seasons with an episode finished on the device, as "series:season".
+        var finishedHere: Set<String> = []
+        /// Runs after each season's episodes are read.
+        var afterEpisodes: () -> Void = {}
         /// Runs after the seasons of a series are read.
         var afterSeasons: (String) -> Void = { _ in }
     }
@@ -350,6 +354,7 @@ final class DeviceMonitoringTests: XCTestCase {
             },
             episodes: { series, season in
                 world.episodeReads.append((series, season))
+                defer { world.afterEpisodes() }
                 return world.episodes[series]?[season] ?? []
             },
             isCurrent: { world.current },
@@ -357,6 +362,7 @@ final class DeviceMonitoringTests: XCTestCase {
             networkAllows: { world.online },
             existing: { world.existing[$0.contentId] ?? .none },
             isWatched: { $0.userData?.played == true },
+            finishedHereInSeason: { world.finishedHere.contains("\($0):\($1)") },
             request: { rule, episodes in
                 world.requested.append((rule.seriesId, episodes.map(\.contentId)))
                 guard world.registers else { return 0 }
@@ -434,6 +440,29 @@ final class DeviceMonitoringTests: XCTestCase {
 
         XCTAssertEqual(world.episodeReads.map(\.season), [2, 3])
         XCTAssertEqual(world.requested.first?.ids, ["s3e2"])
+    }
+
+    func testAnEpisodeFinishedOfflineInALaterSeasonIsReadToo() async throws {
+        let rules = [rule("show", keep: 1)]
+        let world = try world(rules: rules)
+        // S03E01 was finished offline and the server doesn't know yet.
+        world.finishedHere = ["show:3"]
+
+        _ = await pass(rules, in: world).run()
+
+        XCTAssertEqual(world.episodeReads.map(\.season), [2, 3])
+    }
+
+    func testLosingWiFiBetweenSeasonReadsStopsReadingTheCatalogue() async throws {
+        let rules = [rule("show", keep: 5)]
+        let world = try world(rules: rules)
+        world.afterEpisodes = { world.online = false }
+
+        let outcome = await pass(rules, in: world).run()
+
+        XCTAssertTrue(outcome.stopped)
+        XCTAssertEqual(world.episodeReads.map(\.season), [2], "No further season is read off Wi-Fi")
+        XCTAssertTrue(world.requested.isEmpty)
     }
 
     func testAScopeChangeStopsThePassBeforeAnythingIsAskedFor() async throws {
