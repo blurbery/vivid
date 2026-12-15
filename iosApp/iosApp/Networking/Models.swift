@@ -30,9 +30,9 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     let endDate: String?
     /// An episode's series and numbers. Only Emby and Jellyfin's History and
     /// playlists list episodes in a poster grid.
-    let seriesTitle: String?
-    let seasonNumber: Int?
-    let episodeNumber: Int?
+    var seriesTitle: String? = nil
+    var seasonNumber: Int? = nil
+    var episodeNumber: Int? = nil
     let userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
     var id: String { contentId }

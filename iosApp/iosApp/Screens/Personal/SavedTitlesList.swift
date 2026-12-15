@@ -51,6 +51,9 @@ struct SavedTitlesList: View {
     @State private var loadGeneration = 0
     /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
     @State private var cloudRevision = 0
+    /// Bumped when playback saves progress, so History shows what was just
+    /// watched.
+    @State private var historyRevision = 0
     @Environment(\.forYouPageTabs) private var pageTabs
 
     var body: some View {
@@ -70,6 +73,9 @@ struct SavedTitlesList: View {
         .vividBackground()
         .refreshable { await load() }
         .task(id: reloadKey) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { _ in
+            if kind == .history { historyRevision += 1 }
+        }
         .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
             cloudRevision += 1
         }
@@ -81,8 +87,10 @@ struct SavedTitlesList: View {
 
     private var reloadKey: ReloadKey {
         switch kind {
-        case .favourites, .history:
+        case .favourites:
             ReloadKey(filter: filter)
+        case .history:
+            ReloadKey(filter: filter, syncRevision: historyRevision)
         case .watchlist:
             ReloadKey(
                 filterKey: filter.cacheKey,

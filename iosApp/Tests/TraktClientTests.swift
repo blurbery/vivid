@@ -436,7 +436,10 @@ final class TraktClientTests: XCTestCase {
             try JSONDecoder().decode(SeasonUserData.self, from: Data(json.utf8))
         }
         XCTAssertFalse(TraktWatchlistPolicy.seriesStarted([]))
-        XCTAssertFalse(TraktWatchlistPolicy.seriesStarted([nil, try season(#"{"played":false,"watchedCount":0}"#)]))
+        XCTAssertFalse(TraktWatchlistPolicy.seriesStarted([try season(#"{"played":false,"watchedCount":0,"unplayedCount":8}"#)]))
+        XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([try season(#"{"played":false}"#)]),
+                      "No counts (Emby's seasons): unknown, so the series stays on the watchlist")
+        XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([nil]))
         XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([try season(#"{"played":false,"watchedCount":1}"#)]),
                       "One episode watched: Trakt drops the show, but it stays on the Vivid watchlist")
         XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([try season(#"{"played":false,"inProgressCount":1}"#)]))

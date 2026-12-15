@@ -798,8 +798,10 @@ Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST 
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
 Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
-For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read stays.
-A 420 on an addition records those titles as sent, so they aren't offered again until they leave and rejoin the watchlist, and the status says the Trakt watchlist is full.
+For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read, or carry no episode counts (as Emby's don't), stays.
+A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day, the status says the Trakt watchlist is full, and they're sent again once the day is up.
+A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
+A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
 The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, where Simkl's rules would leave it.

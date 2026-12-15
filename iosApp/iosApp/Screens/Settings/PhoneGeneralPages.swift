@@ -14,8 +14,8 @@ extension SettingsView {
         @State private var collections = HomeCollectionsStore.shared
         @State private var tmdb = TVTMDbStore.shared
         @State private var cards = TVHomeCardPreferences.shared
-        @State private var registry = ServerRegistry.shared
         @State private var episodeAlerts = EpisodeAirNotifications.shared
+        @State private var registry = ServerRegistry.shared
 
         private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
@@ -60,10 +60,10 @@ extension SettingsView {
                 Section {
                     NavigationLink("Customise Tab Bar") { TabBarEditor() }
                 } header: { PhoneSettingsSectionHeader("Tab Bar") }
+                calendarSection
                 Section {
                     NavigationLink("Downloads") { DownloadsSettingsView() }
                 } header: { PhoneSettingsSectionHeader("Downloads") }
-                calendarSection
                 VividCopyrightFooter()
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)

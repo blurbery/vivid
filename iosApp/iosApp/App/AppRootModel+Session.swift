@@ -10,10 +10,10 @@ extension AppRootModel {
     // MARK: Sign-in, server and profile changes
 
     func authStateChanged() async {
-        ThemeMusicCenter.shared.sessionDidChange(signedIn: router.authState == .authenticated)
         #if os(iOS)
         episodeAlertsSessionChanged()
         #endif
+        ThemeMusicCenter.shared.sessionDidChange(signedIn: router.authState == .authenticated)
         guard router.authState == .authenticated else { return }
         #if os(iOS)
         DownloadSettings.shared.reloadForCurrentProfile()
@@ -43,10 +43,10 @@ extension AppRootModel {
     }
 
     func activeProfileChanged() async {
-        ThemeMusicCenter.shared.sessionDidChange()
         #if os(iOS)
         episodeAlertsSessionChanged()
         #endif
+        ThemeMusicCenter.shared.sessionDidChange()
         guard router.authState == .authenticated else { return }
         await UICustomizationPreferences.shared.refresh()
     }

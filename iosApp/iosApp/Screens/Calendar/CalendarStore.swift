@@ -103,8 +103,15 @@ final class CalendarStore {
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
     var isLoadingTrending: Bool { trendingLoad?.context == context }
     /// False after a server or profile switch until the next load, while
-    /// `upcoming` still holds the previous profile's episodes.
-    var upcomingIsCurrent: Bool { loadedContext == context }
+    /// `upcoming` still holds the previous profile's episodes. An empty list
+    /// only counts once a load for this context has finished, since the
+    /// saved file is dropped after a time-zone or language change and an
+    /// empty list then means "not looked up yet", not "nothing coming".
+    var upcomingIsCurrent: Bool {
+        loadedContext == context && (fetchedContext == context || !upcoming.isEmpty)
+    }
+    /// The context the last finished Upcoming load was for.
+    @ObservationIgnored private var fetchedContext: String?
     private(set) var upcomingFailed = false
     private(set) var trendingSeriesFailed = false
     private(set) var trendingMoviesFailed = false
@@ -214,6 +221,7 @@ final class CalendarStore {
             }
             upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
         }
+        fetchedContext = context
         // Keeps the file small: a series that's gone and due would be looked
         // up again anyway.
         let current = Set(candidates.map(\.contentId))

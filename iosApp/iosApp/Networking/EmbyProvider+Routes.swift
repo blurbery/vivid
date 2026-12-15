@@ -34,6 +34,10 @@ extension EmbyAdapter {
         if let library = route.capture("library/*/sections") {
             return try await home(library: library)
         }
+        // Library's History, in `EmbyProvider+Playlists.swift`.
+        if method == "GET", path == "/api/v1/history" || (path == "/api/v1/catalog" && query["source"] == "history") {
+            return try await history(query)
+        }
         switch path {
         case "/api/v1/user/libraries", "/api/v1/libraries":
             return try await libraries()
@@ -313,14 +317,11 @@ extension EmbyAdapter {
             query["Filters"] = "IsPlayed"
             query["SortBy"] = "DatePlayed"
             query["SortOrder"] = "Descending"
-            // Emby keeps a watched date per episode, so History's Series
-            // choice lists the episodes watched.
             query["IncludeItemTypes"] = switch input["type"] {
             case "movie": "Movie"
-            case "episode", "series": "Episode"
+            case "episode": "Episode"
             default: "Movie,Episode"
             }
-            return try await seriesPosterItems(query: query)
         case "watchlist":
             let ids = watchlistIDs
             guard !ids.isEmpty else { return ["items": [], "total": 0, "hasMore": false] }

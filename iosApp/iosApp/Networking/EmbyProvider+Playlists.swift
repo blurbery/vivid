@@ -67,6 +67,32 @@ extension EmbyAdapter {
         return try? EmbyConnection.url(serverURL: connection.serverURL, path: "/Items/\(seriesID)/Images/Primary", query: query).absoluteString
     }
 
+    /// Library's History: played movies and episodes, most recently watched
+    /// first. Emby keeps a watched date per episode, so the Series choice
+    /// lists the episodes watched, each with its series' poster.
+    func history(_ input: [String: String]) async throws -> [String: Any] {
+        var query = Self.historyQuery(input)
+        if let library = input["library_id"] { query["ParentId"] = try await libraryID(library) }
+        return try await seriesPosterItems(query: query)
+    }
+
+    nonisolated static func historyQuery(_ input: [String: String]) -> [String: String] {
+        let types = switch input["type"] {
+        case "movie": "Movie"
+        case "episode", "series": "Episode"
+        default: "Movie,Episode"
+        }
+        return [
+            "Fields": browseFields,
+            "StartIndex": input["offset"] ?? "0",
+            "Limit": input["limit"] ?? "60",
+            "Filters": "IsPlayed",
+            "SortBy": "DatePlayed",
+            "SortOrder": "Descending",
+            "IncludeItemTypes": types,
+        ]
+    }
+
     /// `items(_:query:)` for the poster grids that list episodes (History
     /// and playlists): each episode's poster is its series' poster.
     func seriesPosterItems(_ path: String? = nil, query: [String: String]) async throws -> [String: Any] {

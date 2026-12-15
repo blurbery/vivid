@@ -51,6 +51,7 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    The ignored `Signing/Local.xcconfig` retains development overrides.
    It also holds Vivid's Trakt registration, `VIVID_TRAKT_CLIENT_ID` and `VIVID_TRAKT_CLIENT_SECRET` (see the [signing sample](../../iosApp/Signing/Local.xcconfig.sample)).
    Archive with both set for Trakt to appear in Settings → Plugins, and check that `VividTraktClientID` isn't empty in each archived app's Info.plist; with either unset, the build ships with Trakt hidden.
+   Keeping them out of Git doesn't hide them in the build: the archived Info.plist carries both in plain text, as with any app using Trakt's device sign-in, so don't reuse a Trakt app registration for anything else.
    Never commit them or pass them through CI.
    Install maintainer device updates in place, preserving accounts, Keychain and app data.
    Do not uninstall, reset, change identifiers or clean retained incremental caches as an update step.

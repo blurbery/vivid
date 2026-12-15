@@ -179,6 +179,7 @@ final class EpisodeAirNotificationTests: XCTestCase {
         var scope: EpisodeAirScope?
         var episodes: [EpisodeAirScope: [UpcomingEpisode]] = [:]
         var calendarRefreshes = 0
+        var now = Date()
     }
 
     /// Uses the real clock and calendar, as the app does, so these episodes
@@ -189,7 +190,7 @@ final class EpisodeAirNotificationTests: XCTestCase {
             scope: { session.scope },
             episodes: { session.scope.flatMap { session.episodes[$0] } },
             refreshCalendar: { session.calendarRefreshes += 1 },
-            now: { Date() }
+            now: { session.now }
         )
     }
 
@@ -342,6 +343,34 @@ final class EpisodeAirNotificationTests: XCTestCase {
         let keys = Set(first.flatMap(\.episodeKeys))
         XCTAssertEqual(keys, [EpisodeAirNotifications.episodeKey(listed)!])
         XCTAssertTrue(EpisodeAirNotifications.plan([listed], scope: scope, now: now, calendar: calendar, announced: keys).isEmpty)
+    }
+
+    func testAnAlertSwipedAwayIsntRepeatedWhenTheEpisodesTimeChanges() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: session.now))!
+        func listed(at hour: Int) -> UpcomingEpisode {
+            UpcomingEpisode(seriesContentId: "show", seriesTitle: "Show", posterUrl: nil, posterThumbhash: nil,
+                            season: 1, number: 4, name: nil, day: tomorrow,
+                            airsAt: tomorrow.addingTimeInterval(TimeInterval(hour) * 3600), source: .watchlist)
+        }
+        session.episodes = [scope: [listed(at: 9)]]
+        let defaults = freshDefaults()
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        let scheduled = await center.ourTitles()
+        XCTAssertEqual(scheduled, ["Show"])
+
+        // The 9:00 alert fired and was swiped away; then the episode moved to 20:00.
+        session.now = tomorrow.addingTimeInterval(10 * 3600)
+        session.episodes = [scope: [listed(at: 20)]]
+        await alerts.reschedule().value
+        let afterMove = await center.ourTitles()
+        XCTAssertEqual(afterMove, [], "Already announced, so not announced again")
+        XCTAssertNotNil(defaults.dictionary(forKey: scope.announcedKey))
     }
 
     func testIdentifiersOutsideAScopeLeaveItsOwnAndForeignOnesAlone() {

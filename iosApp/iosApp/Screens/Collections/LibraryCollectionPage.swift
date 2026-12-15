@@ -129,7 +129,7 @@ struct LibraryCollectionDetailView: View {
         Task { await load(reset: false) }
     }
 
-    private func load(reset: Bool) async {
+    private func load(reset: Bool, repeatPages: Int = 0) async {
         guard !isLoading else { return }
         let itemsKey = CacheKey.collectionItems(collectionId)
         var paintedPage: CatalogResponse?
@@ -172,16 +172,23 @@ struct LibraryCollectionDetailView: View {
             }
             // Cards are told apart by content ID, and a playlist can hold the
             // same title twice, so a repeat keeps only its first place.
+            let fresh = Self.withoutRepeats(page.items, after: reset ? [] : items)
             if reset {
-                items = Self.withoutRepeats(page.items, after: [])
+                items = fresh
                 ResponseCache.shared.set(page, for: itemsKey)
             } else {
-                items += Self.withoutRepeats(page.items, after: items)
+                items += fresh
             }
             total = page.totalExact == false ? nil : page.total
             hasMore = page.hasMore ?? false
             nextOffset += page.items.count
             if snapshot == nil { snapshot = page.snapshot }
+            // A page that was all repeats adds no card to scroll to, so the
+            // next one is fetched straight away (a few times at most).
+            if fresh.isEmpty, !page.items.isEmpty, hasMore, repeatPages < 3 {
+                isLoading = false
+                await load(reset: false, repeatPages: repeatPages + 1)
+            }
         } catch {
             if items.isEmpty {
                 self.error = ErrorState(error)

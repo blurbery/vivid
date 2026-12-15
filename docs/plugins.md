@@ -392,7 +392,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   Your Trakt watchlist is full, so some titles weren't added.
   Make room on Trakt or upgrade your Trakt account."**
   Free Trakt accounts can only keep a limited number of titles on their watchlist.
-  Vivid doesn't keep trying those titles: once there's room, remove one from your Vivid watchlist and add it again to send it once more.
+  Vivid tries those titles again a day later, so once there's room they're added.
 - **"Your Trakt account has reached a list limit.
   Make room on Trakt or upgrade your Trakt account."**
   Trakt turned down a change because of the same limit.

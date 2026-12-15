@@ -18,6 +18,10 @@ struct EpisodeAirScope: Hashable, Sendable {
         "vivid.calendar.newEpisodeAlerts.profile." + Data("\(serverID)|\(profileID)".utf8).base64EncodedString()
     }
 
+    /// The episodes this profile's alerts have announced, and when, kept on
+    /// this device.
+    var announcedKey: String { "vivid.calendar.newEpisodeAlerts.announced." + identifierComponent }
+
     /// A short hash, so request identifiers name the profile without its IDs.
     var identifierComponent: String { EpisodeAirNotifications.shortHash("\(serverID)|\(profileID)") }
 }
@@ -273,7 +277,31 @@ final class EpisodeAirNotifications {
 
     /// Forgets a deleted profile's switch.
     nonisolated static func removePreference(serverID: String, profileID: String) {
-        UserDefaults.standard.removeObject(forKey: EpisodeAirScope(serverID: serverID, profileID: profileID).preferenceKey)
+        let scope = EpisodeAirScope(serverID: serverID, profileID: profileID)
+        UserDefaults.standard.removeObject(forKey: scope.preferenceKey)
+        UserDefaults.standard.removeObject(forKey: scope.announcedKey)
+    }
+
+    private func announcedRecord(_ scope: EpisodeAirScope) -> [String: Date] {
+        (defaults.dictionary(forKey: scope.announcedKey) as? [String: Double] ?? [:]).mapValues(Date.init(timeIntervalSince1970:))
+    }
+
+    private func saveAnnouncedRecord(_ record: [String: Date], scope: EpisodeAirScope) {
+        if record.isEmpty {
+            defaults.removeObject(forKey: scope.announcedKey)
+        } else {
+            defaults.set(record.mapValues(\.timeIntervalSince1970), forKey: scope.announcedKey)
+        }
+    }
+
+    /// Announced episodes are kept for 30 days; ones not yet announced are
+    /// replaced by what's scheduled now, so a removed alert isn't counted.
+    nonisolated static func announced(_ record: [String: Date], planned: [EpisodeAirAlert], now: Date) -> [String: Date] {
+        var kept = record.filter { $0.value <= now && now.timeIntervalSince($0.value) < 30 * 24 * 60 * 60 }
+        for alert in planned {
+            for key in alert.episodeKeys { kept[key] = alert.fireDate }
+        }
+        return kept
     }
 
     private func reloadPreference() {
@@ -314,8 +342,13 @@ final class EpisodeAirNotifications {
         let diff: EpisodeAirDiff
         if let scope, defaults.bool(forKey: scope.preferenceKey), LocalNotificationAuthorization.allowsAlerts(status) {
             if let episodes = currentEpisodes() {
-                let announced = await center.deliveredEpisodeKeys()
-                let planned = Self.plan(episodes, scope: scope, now: now(), calendar: .current, announced: announced)
+                let now = now()
+                let record = announcedRecord(scope)
+                // Shown alerts, and scheduled ones whose time has passed, even
+                // if they were swiped away.
+                let announced = await center.deliveredEpisodeKeys().union(record.filter { $0.value <= now }.keys)
+                let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced)
+                saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
                 diff = Self.diff(planned: planned, pending: pending)
             } else {
                 // The Calendar hasn't loaded this profile's list yet, which
@@ -324,6 +357,7 @@ final class EpisodeAirNotifications {
                 diff = EpisodeAirDiff(remove: Self.identifiers(pending.map(\.identifier), outside: scope.identifierComponent), add: [])
             }
         } else {
+            if let scope { saveAnnouncedRecord(Self.announced(announcedRecord(scope), planned: [], now: now()), scope: scope) }
             diff = Self.diff(planned: [], pending: pending)
         }
         await center.removePendingRequests(withIdentifiers: diff.remove)
@@ -385,10 +419,12 @@ final class EpisodeAirNotifications {
         return calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: episode.day)
     }
 
-    /// A numbered episode, the same whatever time it's listed at.
+    /// A numbered episode on its air day, the same whatever time it's
+    /// listed at. A postponed episode gets a new key, so it's announced on
+    /// its new day.
     nonisolated static func episodeKey(_ episode: UpcomingEpisode) -> String? {
         guard let season = episode.season, let number = episode.number else { return nil }
-        return "\(shortHash(episode.seriesContentId)):\(season):\(number)"
+        return "\(shortHash(episode.seriesContentId)):\(season):\(number):\(Int(episode.day.timeIntervalSince1970))"
     }
 
     /// The same series, profile and moment always give the same ID.
@@ -472,10 +508,12 @@ final class EpisodeAirNotifications {
 extension AppRootModel {
     /// Reschedules New Episode Alerts for whoever is signed in now. Nothing
     /// changes while the launch check is still deciding, so a cold launch
-    /// doesn't remove alerts only to add them back.
+    /// doesn't remove alerts only to add them back, or while the profile
+    /// picker is up (the return lock, or a launch that asks): the account is
+    /// still signed in, and choosing another profile reschedules then.
     func episodeAlertsSessionChanged() {
         let state = router.authState
-        guard state != .loading else { return }
+        guard state != .loading, state != .needsProfile else { return }
         Task { await EpisodeAirNotifications.shared.sessionChanged(isAuthenticated: state == .authenticated) }
     }
 }

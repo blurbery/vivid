@@ -65,12 +65,28 @@ final class TraktSession {
     func refresh() async throws -> TraktTokens {
         if let refreshTask { return try await refreshTask.value }
         guard !isClosed else { throw CancellationError() }
+        // A session this one replaced, closed by a profile switch and back,
+        // may have renewed the pair already: use the one it saved.
+        if let saved = vault.read(scope: scope), saved.refreshToken != tokens.refreshToken {
+            tokens = saved
+            if saved.expiresAt.timeIntervalSinceNow >= Self.refreshMargin { return saved }
+        }
         let used = tokens
         let client = client
         let task = Task { try await client.refresh(refreshToken: used.refreshToken) }
         refreshTask = task
         defer { refreshTask = nil }
-        let renewed = try await task.value
+        let renewed: TraktTokens
+        do {
+            renewed = try await task.value
+        } catch TraktFailure.signInExpired {
+            // Turned down because that other session renewed it first.
+            if !isClosed, let saved = vault.read(scope: scope), saved.refreshToken != used.refreshToken {
+                tokens = saved
+                return saved
+            }
+            throw TraktFailure.signInExpired
+        }
         guard !isClosed else {
             // Closed while renewing. Trakt has already replaced the old pair,
             // so a profile or server switch keeps the new one for when this
@@ -165,6 +181,9 @@ final class TraktSyncStore {
         /// show off its watchlist once it's started, and a series' own
         /// watched flags don't show that on every server.
         var startedSeries: [String: Date]?
+        /// Trakt turned additions down for the account's list limit (a 420),
+        /// so none are sent before this. They stay queued meanwhile.
+        var watchlistAddsHeldUntil: Date?
     }
     struct PendingCompletion: Codable {
         var watchedAt: String
@@ -745,6 +764,12 @@ final class TraktSyncStore {
                     action = .none
                 }
             }
+            // While Trakt's list limit holds additions, they wait unrecorded,
+            // so they're sent once the hold ends.
+            if action == .addRemote, let held = state.watchlistAddsHeldUntil, held > Date() {
+                watchlistFull = true
+                continue
+            }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
                 guard mutations < 32, action != .removeLocal || localRemovals < 10 else { moreWatchlistWork = true; continue }
@@ -779,16 +804,20 @@ final class TraktSyncStore {
         // Trakt writes, one batch each. `remote` in each baseline is what
         // Trakt showed before the write; the next watchlist read confirms it.
         if !remoteAdds.isEmpty {
-            // A title Trakt can't find comes back in not_found, and one over
-            // the account's list limit is turned down with a 420. Neither is
-            // offered again until it leaves and rejoins the watchlist.
+            // A title Trakt can't find comes back in not_found and isn't
+            // offered again until it leaves and rejoins the watchlist. Over
+            // the account's list limit, Trakt turns the whole batch down with
+            // a 420: nothing is recorded, and additions wait a day.
             do {
                 _ = try await authorised { try await self.client.addToWatchlist(remoteAdds.map(\.1), token: $0) }
+                try await validateContext()
+                for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
+                state.watchlistAddsHeldUntil = nil
             } catch TraktFailure.accountLimit {
+                try await validateContext()
                 watchlistFull = true
+                state.watchlistAddsHeldUntil = Date().addingTimeInterval(24 * 60 * 60)
             }
-            try await validateContext()
-            for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
             try save()
         }
         if !remoteRemoves.isEmpty {

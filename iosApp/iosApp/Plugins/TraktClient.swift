@@ -375,6 +375,11 @@ final class TraktClient: @unchecked Sendable {
             let (status, json, http) = try await send(path, method: method, query: query, body: body, token: token,
                                                       flagsUncertainDelivery: flagsUncertainDelivery)
             if (200..<300).contains(status) { return (json, http) }
+            // A gateway error from Trakt's front end can come after the
+            // write behind it went through.
+            if flagsUncertainDelivery, [502, 504].contains(status) || (520...524).contains(status) {
+                throw TraktUncertainDelivery()
+            }
             let retryAfter = http.value(forHTTPHeaderField: "Retry-After")
                 .flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
             let error = Self.failure(status: status, retryAfter: retryAfter)
@@ -624,10 +629,14 @@ final class TraktClient: @unchecked Sendable {
 /// itself once it's watched, so a removal on Trakt only reaches Vivid while
 /// the server shows the title unstarted.
 enum TraktWatchlistPolicy {
-    /// Any season with an episode watched or in progress.
+    /// Any season with an episode watched or in progress. A season whose
+    /// server sends no episode counts (Emby's seasons, for one) can't show
+    /// that, so it counts as started and the title is never removed on a
+    /// guess.
     static func seriesStarted(_ seasons: [SeasonUserData?]) -> Bool {
         seasons.contains { data in
-            guard let data else { return false }
+            guard let data else { return true }
+            if data.watchedCount == nil, data.unplayedCount == nil, data.inProgressCount == nil { return true }
             return data.played || (data.watchedCount ?? 0) > 0 || (data.inProgressCount ?? 0) > 0
         }
     }

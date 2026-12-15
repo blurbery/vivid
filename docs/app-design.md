@@ -295,14 +295,15 @@ Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Up
 It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
 Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
 An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
-An episode that has already notified isn't announced again if its time changes later, such as when TVmaze adds a time to a day-only date.
+An episode that has already notified, even if the notification was swiped away, isn't announced again on the same day if its time changes, such as when TVmaze adds a time to a day-only date; a postponed episode is announced on its new day.
+Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
 Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
 Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
 Only the next 14 days are scheduled, at most 20 notifications, leaving room within iOS's 64 pending notifications for downloads.
 Rescheduling compares Vivid's pending episode notifications with the list, so nothing is duplicated, and download notifications are never touched.
 Signing out, deleting the saved profile, switching server or profile and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
-While the Calendar hasn't loaded the current profile's list yet, such as straight after launch, the pending notifications stay as they are and the list is refreshed straight away.
+While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground, at most every 30 minutes, it refreshes Upcoming the same way a Calendar visit does, so times that change while Vivid stays closed aren't picked up until then.
 Notification content is built on the device from the saved Calendar, and nothing new is sent anywhere.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
