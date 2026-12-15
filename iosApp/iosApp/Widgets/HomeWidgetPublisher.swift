@@ -116,7 +116,7 @@ final class HomeWidgetPublisher {
     }
 
     /// The Calendar's Upcoming list changed. `isKnown` is false while the
-    /// Calendar has never loaded for this profile, so the widget shows its
+    /// Upcoming has never loaded for this profile, so the widget shows its
     /// placeholder rather than claiming nothing is coming.
     func upcomingDidChange(_ upcoming: [UpcomingEpisode], isKnown: Bool) {
         latestAirings = (session(), upcoming, isKnown)

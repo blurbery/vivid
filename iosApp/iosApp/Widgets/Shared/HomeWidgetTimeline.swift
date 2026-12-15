@@ -104,7 +104,7 @@ enum HomeWidgetTimeline {
         case .continueWatching:
             entries = [Entry(date: now, content: .titles(Array(snapshot.continueWatching.prefix(maxCards))))]
         case .upcoming:
-            // Until the Calendar has loaded once, an empty list would claim
+            // Until Upcoming has loaded once, an empty list would claim
             // nothing is coming, so the placeholder shows instead.
             guard snapshot.upcomingKnown else {
                 return Plan(entries: [Entry(date: now, content: .hidden(.noSnapshot))], refreshAt: defaultRefresh)

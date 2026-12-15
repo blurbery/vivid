@@ -685,7 +685,7 @@ A card's second line is the episode ("S2 E4") or the year; on Upcoming it's the 
 Upcoming uses the series backdrop when Continue Watching has one, otherwise the series poster, and drops a day's episodes at midnight.
 A card in Continue Watching resumes a movie or episode and opens anything else; an Upcoming card opens the series.
 When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each Home Screen widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason.
-Upcoming shows the same placeholder until the Calendar has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
+Upcoming shows the same placeholder until the Calendar's Upcoming list has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
 On the Lock Screen, hidden or empty rows show "Vivid" inline, a play symbol in the circle, and the widget's name over "Open Vivid" in the rectangle.
 While the device is locked, the cards' titles, details, progress and artwork are redacted as iOS draws private widget content.
 

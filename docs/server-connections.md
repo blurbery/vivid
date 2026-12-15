@@ -233,7 +233,7 @@ Tapping a card opens `vivid://play/<id>` for a movie or episode in Continue Watc
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 
 The Upcoming widget shows the Calendar's Upcoming list.
-Until the Calendar has loaded once for the profile, it shows its placeholder rather than an empty list.
+Until Upcoming has loaded once for the profile, it shows its placeholder rather than an empty list; a visit to Trending alone doesn't count.
 While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it from the Calendar saved on the device whenever the viewer may have changed, and refreshes the Calendar as visiting it would, at most every half hour, with the same lookups (see the privacy policy's Calendar section).
 
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
