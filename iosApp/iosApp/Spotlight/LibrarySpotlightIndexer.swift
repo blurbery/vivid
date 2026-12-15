@@ -278,48 +278,55 @@ final class LibrarySpotlightIndexer {
         work = Task.detached(priority: .utility) {
             // The run before cleans up after itself first.
             await previous?.value
-            let completed = await self.run(target, token: token, index: index, loadTitles: loadTitles)
-            await self.runEnded(token, marker: completed ? target.marker : nil)
+            let outcome = await self.run(target, token: token, index: index, loadTitles: loadTitles)
+            await self.runEnded(token, marker: outcome == .completed ? target.marker : nil,
+                                leftItems: outcome == .stoppedWithItemsLeft)
         }
     }
 
-    /// Replaces Spotlight's items with the target's library. Returns true
-    /// when every title was added for a viewer who is still current; a run
-    /// that stops early removes what it added.
+    enum RunOutcome: Equatable, Sendable {
+        /// Every title was added for a viewer who is still current.
+        case completed
+        /// The run stopped and Spotlight holds none of its items.
+        case stopped
+        /// The run stopped and removing its items failed, so some may remain.
+        case stoppedWithItemsLeft
+    }
+
+    /// Replaces Spotlight's items with the target's library. A run that stops
+    /// early removes what it added, and says when that removal failed.
     private nonisolated func run(
         _ target: LibrarySpotlightPlan.Target,
         token: Int,
         index: any LibrarySpotlightIndexing,
         loadTitles: TitleLoader
-    ) async -> Bool {
+    ) async -> RunOutcome {
+        func stop() async -> RunOutcome {
+            await index.deleteAll() ? .stopped : .stoppedWithItemsLeft
+        }
         // Whatever cancelled this run has already removed every item.
-        guard !Task.isCancelled else { return false }
-        await index.deleteAll()
+        guard !Task.isCancelled else { return .stopped }
+        // The library replaces whatever is there, so a failed removal stops
+        // the run unmarked and the next check starts again.
+        guard await index.deleteAll() else { return .stoppedWithItemsLeft }
         // An unreadable library, or one an older version wrote, adds nothing
         // and isn't marked done, so the next check tries again.
-        guard let titles = loadTitles(target.libraryURL) else { return false }
+        guard let titles = loadTitles(target.libraryURL) else { return .stopped }
         var start = titles.startIndex
         while start < titles.endIndex {
-            guard !Task.isCancelled, await isCurrent(token, target) else {
-                await index.deleteAll()
-                return false
-            }
+            guard !Task.isCancelled, await isCurrent(token, target) else { return await stop() }
             let end = min(start + LibrarySpotlightPlan.batchSize, titles.endIndex)
             let batch = titles[start..<end].compactMap { LibrarySpotlightPlan.entry(for: $0, domain: target.domain) }
             do {
                 try await index.index(batch)
             } catch {
                 // Left without a marker, so the next check starts again.
-                await index.deleteAll()
-                return false
+                return await stop()
             }
             start = end
         }
-        guard !Task.isCancelled, await isCurrent(token, target) else {
-            await index.deleteAll()
-            return false
-        }
-        return true
+        guard !Task.isCancelled, await isCurrent(token, target) else { return await stop() }
+        return .completed
     }
 
     /// Whether a run may add its next batch: it's still the latest work, and
@@ -332,7 +339,10 @@ final class LibrarySpotlightIndexer {
         return false
     }
 
-    private func runEnded(_ token: Int, marker: String?) {
+    private func runEnded(_ token: Int, marker: String?, leftItems: Bool) {
+        // Whatever comes next must remove everything again before it
+        // counts Spotlight as clean.
+        if leftItems { stateKnown = false }
         guard token == generation else { return }
         work = nil
         runningMarker = nil

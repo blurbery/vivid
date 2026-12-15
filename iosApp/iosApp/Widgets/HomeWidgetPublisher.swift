@@ -39,16 +39,25 @@ final class HomeWidgetPublisher {
     /// Artwork that couldn't be fetched, and when, so a link that keeps
     /// failing isn't fetched again on every save.
     private var failedArtwork: [String: Date] = [:]
+    /// A clear that couldn't remove every file, tried again on the next check.
+    private var cleanupPending = false
+    /// Failed snapshot writes in a row, retried a few times.
+    private var saveFailures = 0
+    private static let maxSaveRetries = 3
     private static let artworkRetryInterval: TimeInterval = 30 * 60
 
-    /// The server, saved profile and profile a session's rows belong to.
+    /// The server, saved profile, profile and sign-in a session's rows
+    /// belong to. The sign-in is the remembered profile's, so signing in
+    /// again never reuses rows read before.
     struct Session: Equatable {
         let serverID: String?
         let savedAccountID: String?
         let profileID: String?
+        let accountEpoch: String?
 
         func matches(_ owner: HomeWidgetSnapshot.Owner) -> Bool {
-            serverID == owner.serverID && savedAccountID == owner.savedAccountID && profileID == owner.profileID
+            owner.matches(serverID: serverID, savedAccountID: savedAccountID, profileID: profileID)
+                && owner.matches(accountEpoch: accountEpoch)
         }
     }
 
@@ -77,9 +86,13 @@ final class HomeWidgetPublisher {
 
     /// The live session, as the App Group defaults name it.
     static func currentSession(defaults: SharedDefaults = .shared) -> Session {
-        Session(serverID: defaults.string(forKey: SharedStorage.activeServerIdKey),
-                savedAccountID: defaults.string(forKey: SharedStorage.activeSavedAccountKey),
-                profileID: defaults.string(forKey: SharedStorage.profileIdKey))
+        let serverID = defaults.string(forKey: SharedStorage.activeServerIdKey)
+        return Session(serverID: serverID,
+                       savedAccountID: defaults.string(forKey: SharedStorage.activeSavedAccountKey),
+                       profileID: defaults.string(forKey: SharedStorage.profileIdKey),
+                       accountEpoch: serverID.flatMap {
+                           ProfileLaunchState.load(from: defaults).rememberedByServerID[$0]?.accountEpoch
+                       })
     }
 
     // MARK: Inputs
@@ -124,6 +137,9 @@ final class HomeWidgetPublisher {
     /// screen). A Keychain that can't answer yet, as before the first unlock,
     /// changes nothing.
     func revalidate() {
+        // Artwork a clear left behind goes now, unless rows were saved since
+        // (a save removes every file it doesn't name).
+        if cleanupPending, store.load() == nil { cleanupPending = !store.clear() }
         let saved = store.load()
         switch viewer() {
         case .failure(.keychainUnavailable):
@@ -172,17 +188,18 @@ final class HomeWidgetPublisher {
         publishTask = nil
         titles = nil
         airings = nil
-        store.clear()
+        saveFailures = 0
+        cleanupPending = !store.clear()
     }
 
-    private func schedulePublish() {
+    private func schedulePublish(after delay: Duration = .milliseconds(400)) {
         publishTask?.cancel()
         let expected = generation
         publishID &+= 1
         let id = publishID
         publishTask = Task { [weak self] in
             // Gathers the bursts of changes a refresh makes into one save.
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: delay)
             if !Task.isCancelled { await self?.publish(expected: expected) }
             self?.publishFinished(id)
         }
@@ -271,7 +288,15 @@ final class HomeWidgetPublisher {
         }
         planned.continueWatching = planned.continueWatching.map { $0.withoutArtwork(in: missing) }
         planned.upcoming = planned.upcoming.map { $0.withoutArtwork(in: missing) }
-        store.save(planned)
+        if store.save(planned) {
+            saveFailures = 0
+            cleanupPending = false
+        } else if store.folder != nil, saveFailures < Self.maxSaveRetries {
+            // A write that failed is tried again a few times; without an App
+            // Group there's nothing to retry.
+            saveFailures += 1
+            schedulePublish(after: .seconds(30 * saveFailures))
+        }
         reloadIfInputsChanged()
     }
 
@@ -346,7 +371,7 @@ final class HomeWidgetPublisher {
     /// A file name that says nothing about the link or the viewer: a hash of
     /// both, so a profile never reuses another's file.
     static func artworkName(for link: String, owner: HomeWidgetSnapshot.Owner) -> String {
-        let digest = SHA256.hash(data: Data("\(owner.serverID)|\(owner.savedAccountID)|\(owner.profileID)|\(link)".utf8))
+        let digest = SHA256.hash(data: Data("\(owner.serverKey)|\(owner.savedAccountKey)|\(owner.profileKey)|\(link)".utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined() + ".jpg"
     }
 

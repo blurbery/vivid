@@ -94,9 +94,10 @@ struct HomeWidgetStore: Sendable {
             try manager.removeItem(at: folder)
             return true
         } catch {
-            // Leave no readable rows behind even if the folder stays.
+            // Leave no readable rows behind even if the folder stays, but
+            // report that artwork may remain so the caller tries again.
             if let snapshotURL { try? manager.removeItem(at: snapshotURL) }
-            return snapshotURL.map { !manager.fileExists(atPath: $0.path) } ?? true
+            return false
         }
     }
 

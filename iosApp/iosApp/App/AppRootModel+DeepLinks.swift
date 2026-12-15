@@ -74,6 +74,17 @@ extension AppRootModel {
                 pendingDeepLink = url
                 return
             }
+            #if os(iOS)
+            // Search opens on the tab shell, under any cover. A playing video
+            // isn't stopped for it: the search waits until the player closes.
+            // An item's details close so Search shows.
+            if router.presentedPlayer != nil {
+                pendingDeepLink = url
+                pendingDeepLinkAccountID = nil
+                return
+            }
+            router.dismissItemDetail()
+            #endif
             router.requestSearch(query: searchTerm)
             return
         }

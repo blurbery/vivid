@@ -1,4 +1,5 @@
 #if os(iOS)
+import CryptoKit
 import Foundation
 
 /// What the Home Screen and Lock Screen widgets may show, written by the app
@@ -13,15 +14,40 @@ struct HomeWidgetSnapshot: Codable, Equatable, Sendable {
     /// Bumped when the format changes; a file from another version is ignored.
     static let currentVersion = 1
 
-    /// The viewer the rows belong to. The widget compares it with who Vivid
-    /// would open as now, and hides the rows when they differ.
+    /// The viewer the rows belong to, as hashes. The widget compares it with
+    /// who Vivid would open as now, and hides the rows when they differ.
+    /// Hashes because an Emby or Jellyfin server ID carries the server's
+    /// address, which the snapshot must not hold.
     struct Owner: Codable, Equatable, Sendable {
-        let serverID: String
-        let savedAccountID: String
-        let profileID: String
-        /// The sign-in the rows were read under. Already in the App Group
-        /// defaults inside the remembered profile, so it adds nothing new.
-        let accountEpoch: String
+        let serverKey: String
+        let savedAccountKey: String
+        let profileKey: String
+        /// The sign-in the rows were read under.
+        let accountEpochKey: String
+
+        init(serverID: String, savedAccountID: String, profileID: String, accountEpoch: String) {
+            serverKey = Self.key("server", serverID)
+            savedAccountKey = Self.key("account", savedAccountID)
+            profileKey = Self.key("profile", profileID)
+            accountEpochKey = Self.key("epoch", accountEpoch)
+        }
+
+        /// Whether these IDs, read from the App Group defaults, are the owner.
+        func matches(serverID: String?, savedAccountID: String?, profileID: String?) -> Bool {
+            guard let serverID, let savedAccountID, let profileID else { return false }
+            return serverKey == Self.key("server", serverID)
+                && savedAccountKey == Self.key("account", savedAccountID)
+                && profileKey == Self.key("profile", profileID)
+        }
+
+        func matches(accountEpoch: String?) -> Bool {
+            accountEpoch.map { accountEpochKey == Self.key("epoch", $0) } ?? false
+        }
+
+        /// A SHA-256 of the kind and value, in lowercase hex.
+        static func key(_ kind: String, _ value: String) -> String {
+            SHA256.hash(data: Data("vivid.widget.\(kind)|\(value)".utf8)).map { String(format: "%02x", $0) }.joined()
+        }
     }
 
     /// A Continue Watching or Next Up card.

@@ -20,6 +20,24 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.failure(.launchAsks), launchBehavior: .automatic), .failure(.launchAsks))
     }
 
+    func testRunStopsUnmarkedWhenItsFirstRemovalFails() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll], "nothing is added over items that weren't removed")
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+
+        harness.index.deleteSucceeds = true
+        harness.index.clearCalls()
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls.first, .deleteAll)
+        XCTAssertEqual(harness.index.batchSizes, [1])
+        XCTAssertNotNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+    }
+
     func testFailedRemovalIsTriedAgainOnTheNextCheck() async throws {
         let harness = try Harness(enabled: false)
         defer { harness.tearDown() }

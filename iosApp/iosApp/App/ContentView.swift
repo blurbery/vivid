@@ -47,6 +47,11 @@ struct ContentView: View {
                 guard model.router.authState == .authenticated else { return }
                 model.openPendingDeepLink()
             }
+            // A search that waited for the player opens once it closes.
+            .onChange(of: router.presentedPlayer == nil) { _, closed in
+                guard closed, router.authState == .authenticated, !TVSavedAccountStore.shared.showsSelector else { return }
+                model.openPendingDeepLink()
+            }
             #endif
             .onAppear {
                 model.rootViewAppeared()

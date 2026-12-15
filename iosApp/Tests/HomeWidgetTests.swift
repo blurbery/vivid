@@ -6,8 +6,17 @@ import XCTest
 /// share their rules.
 @MainActor
 final class HomeWidgetTests: XCTestCase {
-    private let owner = HomeWidgetSnapshot.Owner(serverID: "emby:server-a", savedAccountID: "account-1",
-                                                 profileID: "user-a", accountEpoch: "epoch-a")
+    private struct IDs {
+        let serverID = "emby:server-a"
+        let savedAccountID = "account-1"
+        let profileID = "user-a"
+        let accountEpoch = "epoch-a"
+    }
+    private let ids = IDs()
+    private var owner: HomeWidgetSnapshot.Owner {
+        HomeWidgetSnapshot.Owner(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                 profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+    }
     private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
     // MARK: Fixtures
@@ -30,7 +39,7 @@ final class HomeWidgetTests: XCTestCase {
 
     private func accountsData(requiresLogin: Bool = false, pinEnabled: Bool = false) -> Data {
         let rows: [[String: Any]] = [[
-            "id": owner.savedAccountID, "serverID": owner.serverID,
+            "id": ids.savedAccountID, "serverID": ids.serverID,
             "requiresLogin": requiresLogin, "pinEnabled": pinEnabled,
         ]]
         return try! JSONSerialization.data(withJSONObject: rows)
@@ -50,14 +59,14 @@ final class HomeWidgetTests: XCTestCase {
         var state = ProfileLaunchState()
         state.behavior = behavior
         state.backgroundedAt = backgroundedAt
-        state.rememberedByServerID[owner.serverID] = RememberedProfile(
-            profileID: owner.profileID, requiredPINAtSelection: requiredPIN,
-            accountEpoch: rememberedEpoch ?? owner.accountEpoch
+        state.rememberedByServerID[ids.serverID] = RememberedProfile(
+            profileID: ids.profileID, requiredPINAtSelection: requiredPIN,
+            accountEpoch: rememberedEpoch ?? ids.accountEpoch
         )
         return TopShelfAccess.Snapshot(
-            serverID: owner.serverID,
-            activeProfileID: profileID ?? owner.profileID,
-            activeSavedAccountID: owner.savedAccountID,
+            serverID: ids.serverID,
+            activeProfileID: profileID ?? ids.profileID,
+            activeSavedAccountID: ids.savedAccountID,
             accountEpoch: nil,
             savedAccountsData: accountsData(requiresLogin: requiresLogin, pinEnabled: pinEnabled),
             viewingProfilesData: nil,
@@ -66,10 +75,10 @@ final class HomeWidgetTests: XCTestCase {
     }
 
     private func sectionItem(_ id: String, type: String = "movie", seriesTitle: String? = nil,
-                             position: Double? = nil) throws -> SectionItem {
+                             position: Double? = nil, artwork: Bool = true) throws -> SectionItem {
         var json: [String: Any] = ["contentId": id, "type": type, "title": "Name \(id)",
-                                   "seasonNumber": 2, "episodeNumber": 4, "year": 2020,
-                                   "backdropUrl": "https://server.example/art/\(id).jpg?api_key=secret"]
+                                   "seasonNumber": 2, "episodeNumber": 4, "year": 2020]
+        if artwork { json["backdropUrl"] = "https://server.example/art/\(id).jpg?api_key=secret" }
         if let seriesTitle { json["seriesTitle"] = seriesTitle; json["seriesId"] = "series-\(id)" }
         if let position { json["positionSeconds"] = position; json["durationSeconds"] = 100.0 }
         return try JSONDecoder().decode(SectionItem.self, from: JSONSerialization.data(withJSONObject: json))
@@ -92,8 +101,8 @@ final class HomeWidgetTests: XCTestCase {
     }
 
     func testAnotherProfilesSnapshotIsHidden() {
-        let other = HomeWidgetSnapshot.Owner(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                             profileID: "user-b", accountEpoch: owner.accountEpoch)
+        let other = HomeWidgetSnapshot.Owner(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                             profileID: "user-b", accountEpoch: ids.accountEpoch)
         XCTAssertEqual(HomeWidgetTimeline.hiddenReason(snapshot: snapshot(owner: other), viewer: viewer(), now: now),
                        .viewerChanged)
         XCTAssertEqual(HomeWidgetTimeline.hiddenReason(snapshot: snapshot(), viewer: viewer(profileID: "user-b"), now: now),
@@ -142,7 +151,7 @@ final class HomeWidgetTests: XCTestCase {
 
     func testKeychainPINRefusesInTheAppsFullCheck() {
         var checked = viewer()
-        checked.accountEpoch = owner.accountEpoch
+        checked.accountEpoch = ids.accountEpoch
         let refused = HomeScreenViewer.decide(checked, hasStoredPIN: { _ in true }, now: now)
         XCTAssertEqual(refused, .failure(.savedProfileLocked))
         let allowed = HomeScreenViewer.decide(checked, hasStoredPIN: { _ in false }, now: now)
@@ -219,14 +228,18 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertFalse(encoded.contains("secret"))
         XCTAssertFalse(encoded.contains("server.example"))
         XCTAssertFalse(encoded.contains("http"))
+        // The owner is hashed: an Emby or Jellyfin server ID carries the address.
+        XCTAssertFalse(encoded.contains(ids.serverID))
+        XCTAssertFalse(encoded.contains(ids.savedAccountID))
+        XCTAssertFalse(encoded.contains(ids.profileID))
         let artwork = try XCTUnwrap(episode.artwork)
         XCTAssertTrue(artwork.hasSuffix(".jpg"))
         XCTAssertTrue(HomeWidgetStore.isPlainFileName(artwork))
     }
 
     func testArtworkNamesDifferPerProfile() {
-        let other = HomeWidgetSnapshot.Owner(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                             profileID: "user-b", accountEpoch: owner.accountEpoch)
+        let other = HomeWidgetSnapshot.Owner(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                             profileID: "user-b", accountEpoch: ids.accountEpoch)
         let link = "https://server.example/art.jpg"
         XCTAssertEqual(HomeWidgetPublisher.artworkName(for: link, owner: owner),
                        HomeWidgetPublisher.artworkName(for: link, owner: owner))
@@ -278,8 +291,8 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
         var reloads = 0
         var decision: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .success(
-            HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                             profileID: owner.profileID, accountEpoch: owner.accountEpoch)
+            HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                             profileID: ids.profileID, accountEpoch: ids.accountEpoch)
         )
         let publisher = HomeWidgetPublisher(store: store, reloadWidgets: { reloads += 1 }, viewer: { decision })
 
@@ -287,8 +300,8 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertNotNil(store.load(), "The same allowed viewer keeps the rows")
         XCTAssertEqual(reloads, 1)
 
-        decision = .success(HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                             profileID: "user-b", accountEpoch: owner.accountEpoch))
+        decision = .success(HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                             profileID: "user-b", accountEpoch: ids.accountEpoch))
         publisher.revalidate()
         XCTAssertNil(store.load(), "Another profile never sees the rows")
 
@@ -310,8 +323,8 @@ final class HomeWidgetTests: XCTestCase {
 
     func testResumeIntentFollowsTheWidgetRules() {
         let allowed: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .success(
-            HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                             profileID: owner.profileID, accountEpoch: owner.accountEpoch)
+            HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                             profileID: ids.profileID, accountEpoch: ids.accountEpoch)
         )
         let saved = snapshot(titles: [title("first"), title("second")])
         XCTAssertEqual(ResumeVividIntent.link(snapshot: saved, viewer: allowed), URL(string: "vivid://play/first"))
@@ -319,8 +332,8 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertNil(ResumeVividIntent.link(snapshot: nil, viewer: allowed))
         XCTAssertNil(ResumeVividIntent.link(snapshot: snapshot(), viewer: allowed))
         let otherViewer: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .success(
-            HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                             profileID: "user-b", accountEpoch: owner.accountEpoch)
+            HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                             profileID: "user-b", accountEpoch: ids.accountEpoch)
         )
         XCTAssertNil(ResumeVividIntent.link(snapshot: saved, viewer: otherViewer))
     }
@@ -346,24 +359,24 @@ final class HomeWidgetTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = HomeWidgetStore(folder: folder)
         var decision: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .failure(.viewingProfilesUnknown)
-        let session = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                                  profileID: owner.profileID)
+        let session = HomeWidgetPublisher.Session(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                                  profileID: ids.profileID, accountEpoch: ids.accountEpoch)
         let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { decision }, session: { session })
 
         // Home loads before the Silo profile list says the profile has no PIN.
-        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("a", position: 10)])])
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("a", position: 10, artwork: false)])])
         XCTAssertNil(store.load())
 
-        decision = .success(HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                             profileID: owner.profileID, accountEpoch: owner.accountEpoch))
+        decision = .success(HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                             profileID: ids.profileID, accountEpoch: ids.accountEpoch))
         publisher.revalidate()
         for _ in 0..<50 where store.load() == nil { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(store.load()?.continueWatching.map(\.contentID), ["a"])
         XCTAssertEqual(store.load()?.owner, owner)
 
         // Another profile's session never reuses those rows.
-        decision = .success(HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                             profileID: "user-b", accountEpoch: owner.accountEpoch))
+        decision = .success(HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                             profileID: "user-b", accountEpoch: ids.accountEpoch))
         publisher.revalidate()
         XCTAssertNil(store.load())
         try await Task.sleep(for: .milliseconds(700))
@@ -398,15 +411,15 @@ final class HomeWidgetTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = HomeWidgetStore(folder: folder)
-        let allowed = HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                       profileID: owner.profileID, accountEpoch: owner.accountEpoch)
-        let current = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                                  profileID: owner.profileID)
-        let earlier = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                                  profileID: "locked-profile")
+        let allowed = HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                       profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        let current = HomeWidgetPublisher.Session(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                                  profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        let earlier = HomeWidgetPublisher.Session(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                                  profileID: "locked-profile", accountEpoch: ids.accountEpoch)
         let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { .success(allowed) },
                                             session: { current })
-        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("theirs")])], readFor: earlier)
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("theirs", artwork: false)])], readFor: earlier)
         try await Task.sleep(for: .milliseconds(700))
         XCTAssertNil(store.load(), "rows asked for before a switch never reach the new profile's widget")
     }
@@ -431,8 +444,8 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
         var reloads = 0
         var inputs = viewer()
-        let allowed = HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
-                                       profileID: owner.profileID, accountEpoch: owner.accountEpoch)
+        let allowed = HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                       profileID: ids.profileID, accountEpoch: ids.accountEpoch)
         let publisher = HomeWidgetPublisher(store: store, reloadWidgets: { reloads += 1 }, viewer: { .success(allowed) },
                                             viewerInputs: { inputs })
         publisher.revalidate()

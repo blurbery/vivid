@@ -56,14 +56,16 @@ enum HomeWidgetTimeline {
     ) -> Hidden? {
         guard let snapshot else { return .noSnapshot }
         let owner = snapshot.owner
-        guard viewer.serverID == owner.serverID,
-              viewer.activeSavedAccountID == owner.savedAccountID,
-              viewer.activeProfileID == owner.profileID
+        guard owner.matches(serverID: viewer.serverID, savedAccountID: viewer.activeSavedAccountID,
+                            profileID: viewer.activeProfileID),
+              let serverID = viewer.serverID
         else { return .viewerChanged }
         var checked = viewer
         // The Keychain's sign-in marker isn't readable here; the remembered
         // profile must still carry the one the rows were read under.
-        checked.accountEpoch = owner.accountEpoch
+        let remembered = viewer.launchState.rememberedByServerID[serverID]?.accountEpoch
+        guard owner.matches(accountEpoch: remembered) else { return .refused(.accountChanged) }
+        checked.accountEpoch = remembered
         // PINs in the Keychain were checked by the app before it saved the
         // rows; the saved profile's own flag is checked again here.
         if let refusal = TopShelfAccess.refusal(for: checked, hasStoredPIN: { _ in false }, now: now) {
