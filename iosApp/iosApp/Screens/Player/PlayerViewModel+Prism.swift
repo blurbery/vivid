@@ -44,8 +44,17 @@ extension PlayerViewModel: PrismPlaybackTarget {
     /// audio passes through, which a speed change would interrupt.
     private var prismCanNudgeRate: Bool {
         !vividPlaybackController.isAirPlayHandOffEngaged
-            && !vividPlaybackController.engine.activeAudioPassesThrough
+            && !prismAudioMayPassThrough
             && !isHoldFastForwarding
+    }
+
+    /// AC-3 and E-AC-3 are the tracks Lucid can pass through compressed at
+    /// 1x; leaving 1x swaps the audio output, which is heard. Read from the
+    /// engine's published tracks, as the adapter's own check isn't public.
+    private var prismAudioMayPassThrough: Bool {
+        let engine = vividPlaybackController.engine
+        let codec = engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex }?.codec ?? ""
+        return ["ac3", "eac3"].contains(codec)
     }
 
     func prismApply(_ command: PrismPlayerCommand) {
