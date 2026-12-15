@@ -503,8 +503,9 @@ Registration doesn't wait for the answer: each download notification (finished, 
 Background transfers are tagged with their server, profile and download, so one that finishes after a server or profile switch is saved into its own account's registry rather than discarded.
 Download permission is checked on sign-in, on every server or profile switch, on foreground and before each download; until it's known, the Downloads tab shows Checking rather than Unavailable, or Couldn't Check Downloads with Try Again if the check fails before any answer.
 Permission, download-list, offline progress, watched and series monitoring requests are pinned to the scope's own sign-in, so a request in flight during a switch can't apply another account's answer or reach another profile; progress waiting to be sent stays queued until its own profile is active again.
-A monitoring change the server accepts is saved to the profile that asked for it, even after a switch.
-Stop Monitoring deletes the subscription on the server first and keeps the series monitored if that fails, so it can be tried again.
+On Silo, a monitoring change the server accepts is saved to the profile that asked for it, even after a switch.
+Silo's Stop Monitoring deletes the subscription on the server first and keeps the series monitored if that fails, so it can be tried again.
+Emby and Jellyfin rules never reach a server; see [Series monitoring on Emby and Jellyfin](#series-monitoring-on-emby-and-jellyfin).
 A completed download the server still lists as pending is reported again on the next reconcile.
 
 Downloads retain the configured server's HTTP or HTTPS scheme; an HTTPS configuration cannot be downgraded by the initial destination.
@@ -620,7 +621,7 @@ A pass runs with the foreground download sync (and the background refresh) after
 The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
 It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open; a download finishing deletes them in the same way.
 It then asks for downloads only while the server is reachable and, with Download over Wi-Fi only on, the network isn't one iOS counts as expensive (cellular or a Personal Hotspot); with it off, cellular is allowed, as for any download.
-A server or profile switch, the network going, or the rule being stopped stops the pass, and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
+A server or profile switch or the network going stops the pass, a rule stopped meanwhile only skips that rule's request, and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
 Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.
 New episodes it queues are announced like Silo monitoring's.
 Silo's subscriptions, its `subscriptions/sync` call and its retention are unchanged, and a Silo account never runs this code.
