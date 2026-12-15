@@ -82,6 +82,9 @@ final class DownloadManager {
     @ObservationIgnored var deviceMonitoringAgain = false
     /// The pass asked for while one ran should read watched state first.
     @ObservationIgnored var deviceMonitoringAgainRefreshes = false
+    /// The pass asked for while one ran came from the download sync, which
+    /// announces the episodes it queues.
+    @ObservationIgnored var deviceMonitoringAgainAnnounces = false
     @ObservationIgnored var deviceMonitoringSoon: Task<Void, Never>?
     /// The waiting pass would have read the watched state first.
     @ObservationIgnored var deviceMonitoringSoonRefreshes = false

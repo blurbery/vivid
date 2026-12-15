@@ -627,7 +627,7 @@ It then asks for downloads only while the server is reachable and, with Download
 Until the first network path arrives after launch, it asks for nothing, and the network is checked again before each season read and each episode registered.
 A server or profile switch or the network going stops the pass, a rule stopped or edited meanwhile only skips that rule's remaining requests (an edit runs its own pass), and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
 Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.
-New episodes queued by the foreground sync's pass are announced like Silo monitoring's; other passes queue them quietly, so no notice sounds over a playing video.
+New episodes queued by a pass the download sync runs (on foreground, in the background refresh and when the Downloads tab refreshes) are announced like Silo monitoring's; the passes after a rule is saved or a watched change queue them quietly, so no notice sounds over a playing video.
 Silo's subscriptions, its `subscriptions/sync` call and its retention are unchanged, and a Silo account never runs this code.
 The rules, the window, the season reads, the Wi-Fi gate, the deletions and the stopping conditions are covered by unit tests; it hasn't been checked against a live Emby or Jellyfin server.
 

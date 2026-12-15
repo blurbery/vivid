@@ -434,6 +434,7 @@ extension DownloadManager {
         guard !deviceMonitoringRunning else {
             deviceMonitoringAgain = true
             if refreshesState { deviceMonitoringAgainRefreshes = true }
+            if announces { deviceMonitoringAgainAnnounces = true }
             return
         }
         deviceMonitoringRunning = true
@@ -443,6 +444,7 @@ extension DownloadManager {
         deviceMonitoringSoon?.cancel()
         deviceMonitoringSoon = nil
         deviceMonitoringSoonRefreshes = false
+        var announcing = announces
         var isFirstPass = true
         repeat {
             // Each further pass makes sure the scope's state is loaded, as the
@@ -453,16 +455,22 @@ extension DownloadManager {
             isFirstPass = false
             deviceMonitoringAgain = false
             deviceMonitoringAgainRefreshes = false
-            await deviceMonitoringPass(scope: scope, refreshesState: refreshes, announces: announces)
+            deviceMonitoringAgainAnnounces = false
+            await deviceMonitoringPass(scope: scope, refreshesState: refreshes, announces: announcing)
             refreshes = deviceMonitoringAgainRefreshes
+            announcing = deviceMonitoringAgainAnnounces
         } while deviceMonitoringAgain && currentScope == scope
         let askedByAnotherScope = deviceMonitoringAgain && currentScope != nil && currentScope != scope
+        let anotherScopeAnnounces = deviceMonitoringAgainAnnounces || announcing
         deviceMonitoringRunning = false
         deviceMonitoringAgain = false
         deviceMonitoringAgainRefreshes = false
+        deviceMonitoringAgainAnnounces = false
         // A switch happened while this ran, and the new scope's pass was
-        // turned away: run it now.
-        if askedByAnotherScope { scheduleDeviceMonitoring(after: .zero, refreshesState: refreshes) }
+        // turned away: run it now, as it was asked for.
+        if askedByAnotherScope {
+            scheduleDeviceMonitoring(after: .zero, refreshesState: refreshes, announces: anotherScopeAnnounces)
+        }
     }
 
     private var deviceMonitoringNetworkAllows: Bool {
