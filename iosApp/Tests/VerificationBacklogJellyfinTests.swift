@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Deterministic parts of Jellyfin paths the docs still list as unchecked on
 /// a live server or an Apple TV: media segments on an item with several

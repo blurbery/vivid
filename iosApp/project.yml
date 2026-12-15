@@ -172,6 +172,12 @@ targets:
       - path: Tests/EmbyTypedAdapterTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
+      - path: Tests/JellyfinAirPlayQueryTests.swift
+      - path: Tests/OfflineStopReportSyncTests.swift
+      - path: Tests/ServerScrubPreviewEdgeCaseTests.swift
+      - path: Tests/ServerSkipMarkerEdgeCaseTests.swift
+      - path: Tests/ServerThemeSongFormatTests.swift
+      - path: Tests/VerificationBacklogJellyfinTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift

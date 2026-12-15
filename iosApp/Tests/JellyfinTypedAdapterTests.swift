@@ -12,7 +12,10 @@ final class JellyfinTypedAdapterTests: XCTestCase {
     private var session: URLSession?
     private let user = "typedparityuser"
 
-    override func tearDown() {
+    override func tearDown() async throws {
+        // Any test that maps people leaves a save in the people store half a
+        // second later; let it land so the key below can be removed.
+        try await Task.sleep(for: .milliseconds(700))
         if let session {
             let prefix = JellyfinAdapter(connection: JellyfinConnection(
                 serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: user, identity: nil,
@@ -25,7 +28,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         session?.invalidateAndCancel()
         session = nil
         TypedJellyfinStub.handler = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     // MARK: - Fixtures
@@ -215,9 +218,6 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         XCTAssertNil(detail.versions?.last?.videoTracks?.first?.dvProfile)
         XCTAssertEqual(detail.versions?.last?.chapters?.count, 2)
         XCTAssertNil(detail.versions?.first?.intro)
-        // The people store saves half a second after a change; let that
-        // pass so tearDown can remove what it saved.
-        try await Task.sleep(for: .milliseconds(700))
     }
 
     func testASeasonThatCountsVersionsIsRecountedByTheJSONRoute() async throws {

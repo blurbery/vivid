@@ -487,17 +487,27 @@ actor HTTPClient {
     ) async throws -> T {
         // An Emby or Jellyfin adapter may answer with `T` itself; anything
         // else (Silo, or an adapter's JSON) is decoded as before.
-        let reply = try await performAuthorised(
-            method: method, path: path, timeout: timeout, expectedAuth: expectedAuth, sendsProfile: sendsProfile,
-            expecting: T.self
-        ) { serverUrl in
-            try self.buildRequest(serverUrl: serverUrl, method: method, path: path, query: query, body: body)
+        let reply: AuthorisedReply
+        do {
+            reply = try await performAuthorised(
+                method: method, path: path, timeout: timeout, expectedAuth: expectedAuth, sendsProfile: sendsProfile,
+                expecting: T.self
+            ) { serverUrl in
+                try self.buildRequest(serverUrl: serverUrl, method: method, path: path, query: query, body: body)
+            }
+        } catch HTTPError.decodingFailed(let type, let underlying) {
+            // A typed Emby or Jellyfin answer that failed where the decode
+            // below would have is logged the same way.
+            Self.logDecodingFailure(type: type, path: path, error: underlying, data: Data())
+            throw HTTPError.decodingFailed(type: type, underlying: underlying)
         }
         let data: Data
         switch reply {
         case .typed(let value):
             guard let typed = value as? T else {
-                throw HTTPError.decodingFailed(type: String(describing: T.self), underlying: HTTPError.invalidResponse)
+                let type = String(describing: T.self)
+                Self.logDecodingFailure(type: type, path: path, error: HTTPError.invalidResponse, data: Data())
+                throw HTTPError.decodingFailed(type: type, underlying: HTTPError.invalidResponse)
             }
             return typed
         case .data(let bytes, _):

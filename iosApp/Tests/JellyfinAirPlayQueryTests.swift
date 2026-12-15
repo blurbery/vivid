@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// The credential an AirPlay receiver URL carries: `ApiKey` on Jellyfin and
 /// `api_key` on Emby, present exactly once, whatever the server's own

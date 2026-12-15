@@ -123,8 +123,9 @@ struct EmbyUserDataDTO: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        played = c.lenient(Bool.self, .played)
-        isFavorite = c.lenient(Bool.self, .isFavorite)
+        // Read as the JSON route's `as? Bool` did, which also took 1 and 0.
+        played = c.lenientBool(.played)
+        isFavorite = c.lenientBool(.isFavorite)
         playbackPositionTicks = c.lenient(Double.self, .playbackPositionTicks)
     }
 }

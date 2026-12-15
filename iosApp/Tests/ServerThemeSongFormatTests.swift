@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// The rules Emby and Jellyfin theme songs share (`ServerThemeSongFormat`)
 /// and the two servers' song URLs, without a request. The lookups and the

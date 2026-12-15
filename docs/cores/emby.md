@@ -18,7 +18,8 @@ Its current feature and verification limits are listed below.
 
 Emby uses its own server identity, native user ID, authentication headers, endpoints and playback reporting.
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
-Emby sends a transcode's address (`TranscodingUrl`) as `/videos/...`, relative to its `/emby` base, so Vivid joins it to the server address and `/emby`, as Emby's own clients do, keeping any reverse-proxy base path (`ServerTranscodingURLTests`).
+Vivid joins a transcode's root-relative address (`TranscodingUrl`, such as `/videos/...`) to the server address and `/emby`, keeping any reverse-proxy base path, as Emby's own clients do; an address that already starts with that base is used as sent (`ServerTranscodingURLTests`).
+That Emby sends the address without `/emby` comes from how its clients join it, not from a live check.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.

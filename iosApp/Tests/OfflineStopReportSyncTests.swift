@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Offline progress sent to Emby and Jellyfin as playback stop reports: what
 /// the app's own request turns into, which answers count as a refusal, and

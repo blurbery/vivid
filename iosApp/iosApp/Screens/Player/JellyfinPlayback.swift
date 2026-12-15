@@ -44,6 +44,16 @@ final class JellyfinPlayback {
 
     /// Seconds as Jellyfin's 100-nanosecond ticks: 0 for anything not
     /// positive and finite, `Int64.max` past the range.
+    /// The server's `TranscodingUrl` as the address to play, for Lucid
+    /// Engine and AirPlay alike: resolved against the API base
+    /// (`JellyfinConnection.url` with the path `/`), kept on the server's origin and
+    /// stripped of credentials and the start time (see
+    /// `MediaServerAirPlayReceiver.cleanTranscodingURL`).
+    nonisolated static func transcodeStreamURL(serverURL: String, transcodingURL: String) -> URL? {
+        guard let base = try? JellyfinConnection.url(serverURL: serverURL, path: "/") else { return nil }
+        return MediaServerAirPlayReceiver.cleanTranscodingURL(transcodingURL, base: base)
+    }
+
     nonisolated static func ticks(_ seconds: Double) -> Int64 {
         guard seconds.isFinite, seconds > 0 else { return 0 }
         guard seconds < Double(Int64.max / 10_000_000) else { return Int64.max }
@@ -199,8 +209,7 @@ final class JellyfinPlayback {
                                              query: ["Static": "true", "MediaSourceId": sourceID, "PlaySessionId": playSessionID])
             method = "DirectPlay"
         } else if let rawURL = playable["TranscodingUrl"] as? String,
-                  let base = try? JellyfinConnection.url(serverURL: connection.serverURL, path: "/"),
-                  let resolved = MediaServerAirPlayReceiver.cleanTranscodingURL(rawURL, base: base) {
+                  let resolved = Self.transcodeStreamURL(serverURL: connection.serverURL, transcodingURL: rawURL) {
             url = resolved
             method = "Transcode"
         } else {

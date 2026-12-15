@@ -209,6 +209,17 @@ extension KeyedDecodingContainer {
         (try? decodeIfPresent(type, forKey: key)) ?? nil
     }
 
+    /// A flag read the way the JSON routes' `as? Bool` read it: `true` or
+    /// `false`, or the numbers 1 and 0, which bridge to a Bool too.
+    func lenientBool(_ key: Key) -> Bool? {
+        if let value = lenient(Bool.self, key) { return value }
+        switch lenient(Int.self, key) {
+        case 1: return true
+        case 0: return false
+        default: return nil
+        }
+    }
+
     /// The text values of an object at `key`, skipping any that aren't text
     /// (`ProviderIds` can hold nulls and numbers).
     func lenientStrings(_ key: Key) -> [String: String]? {

@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Edge cases of the skip markers Vivid takes from the server itself: Emby's
 /// chapter markers and Jellyfin's media segments. The usual cases are in

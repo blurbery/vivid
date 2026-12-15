@@ -52,6 +52,46 @@ final class ServerTranscodingURLTests: XCTestCase {
         XCTAssertEqual(try jellyfin("https://media.example.test/jellyfin", absolute).path, "/jellyfin/videos/abc/master.m3u8")
     }
 
+    func testAnAddressAlreadyUnderTheBasePathIsNotDoubled() throws {
+        XCTAssertEqual(try jellyfin("https://media.example.test/jellyfin", "/jellyfin/videos/abc/master.m3u8").path,
+                       "/jellyfin/videos/abc/master.m3u8")
+        XCTAssertEqual(try jellyfin("https://media.example.test/Jellyfin", "/jellyfin/videos/abc/master.m3u8").path,
+                       "/jellyfin/videos/abc/master.m3u8", "Jellyfin matches its base path in any case")
+        XCTAssertEqual(try emby("https://media.example.test", "/emby/videos/abc/master.m3u8").path, "/emby/videos/abc/master.m3u8")
+        XCTAssertEqual(try emby("https://media.example.test/media", "/media/emby/videos/abc/master.m3u8").path,
+                       "/media/emby/videos/abc/master.m3u8")
+        // Only a whole segment counts as the base path.
+        XCTAssertEqual(try jellyfin("https://media.example.test/jellyfin", "/jellyfinx/videos/abc/master.m3u8").path,
+                       "/jellyfin/jellyfinx/videos/abc/master.m3u8")
+    }
+
+    func testOtherReferencesResolveAgainstTheBasePath() throws {
+        XCTAssertEqual(try jellyfin("https://media.example.test/jellyfin", "videos/abc/master.m3u8").path,
+                       "/jellyfin/videos/abc/master.m3u8")
+        XCTAssertEqual(try emby("https://media.example.test", "videos/abc/master.m3u8").path, "/emby/videos/abc/master.m3u8")
+        XCTAssertEqual(try emby("https://media.example.test", "https://media.example.test/emby/videos/abc/master.m3u8").path,
+                       "/emby/videos/abc/master.m3u8")
+        // A first segment with a colon stays a path, not a scheme.
+        XCTAssertEqual(try jellyfin("https://media.example.test/jellyfin", "/videos:1/master.m3u8").path,
+                       "/jellyfin/videos:1/master.m3u8")
+        XCTAssertEqual(try jellyfin("https://media.example.test/my%20server", raw).absoluteString.components(separatedBy: "?")[0],
+                       "https://media.example.test/my%20server/videos/abc/master.m3u8")
+    }
+
+    func testQueryValuesKeepTheirEncoding() throws {
+        let url = try jellyfin("https://media.example.test/jellyfin", "/videos/abc/master.m3u8?Tag=a%2Bb&Name=a%20b&API_KEY=x")
+        XCTAssertEqual(url.query, "Tag=a%2Bb&Name=a%20b")
+    }
+
+    /// Lucid Engine playback resolves through the same builder as AirPlay.
+    func testPlaybackAndAirPlayShareOneBuilder() throws {
+        XCTAssertEqual(JellyfinPlayback.transcodeStreamURL(serverURL: "https://media.example.test/jellyfin", transcodingURL: raw),
+                       try jellyfin("https://media.example.test/jellyfin", raw))
+        XCTAssertEqual(EmbyPlayback.transcodeStreamURL(serverURL: "https://media.example.test", transcodingURL: raw),
+                       try emby("https://media.example.test", raw))
+        XCTAssertNil(JellyfinPlayback.transcodeStreamURL(serverURL: "not a server", transcodingURL: raw))
+    }
+
     func testAnAddressOffTheServersOriginIsRefused() {
         for foreign in ["https://elsewhere.example.test/videos/abc/master.m3u8",
                         "//elsewhere.example.test/videos/abc/master.m3u8",

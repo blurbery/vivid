@@ -66,8 +66,7 @@ extension JellyfinPlayback {
                                               query: ["Static": "true", "MediaSourceId": sourceID,
                                                       "PlaySessionId": playSessionID])
         }
-        guard let base = try? JellyfinConnection.url(serverURL: serverURL, path: "/"),
-              let url = MediaServerAirPlayReceiver.cleanTranscodingURL(transcodingURL, base: base)
+        guard let url = transcodeStreamURL(serverURL: serverURL, transcodingURL: transcodingURL)
         else { throw JellyfinError.invalidURL }
         return url
     }

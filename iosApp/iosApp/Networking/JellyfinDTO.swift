@@ -126,8 +126,9 @@ struct JellyfinUserDataDTO: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        played = c.lenient(Bool.self, .played)
-        isFavorite = c.lenient(Bool.self, .isFavorite)
+        // Read as the JSON route's `as? Bool` did, which also took 1 and 0.
+        played = c.lenientBool(.played)
+        isFavorite = c.lenientBool(.isFavorite)
         playbackPositionTicks = c.lenient(Double.self, .playbackPositionTicks)
         unplayedItemCount = c.lenient(Int.self, .unplayedItemCount)
     }
@@ -267,7 +268,7 @@ struct JellyfinMediaStreamDTO: Decodable {
         videoRangeType = c.lenient(String.self, .videoRangeType)
         dvProfile = c.lenient(Int.self, .dvProfile)
         dvBlSignalCompatibilityId = c.lenient(Int.self, .dvBlSignalCompatibilityId)
-        hdr10PlusPresentFlag = c.lenient(Bool.self, .hdr10PlusPresentFlag)
+        hdr10PlusPresentFlag = c.lenientBool(.hdr10PlusPresentFlag)
     }
 }
 
