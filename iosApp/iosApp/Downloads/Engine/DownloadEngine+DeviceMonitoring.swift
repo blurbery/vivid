@@ -156,16 +156,20 @@ extension DownloadEngine {
         // MARK: Deleting watched episodes
 
         /// The finished downloads of series whose rule deletes watched
-        /// episodes, leaving out any a player has open. `deferred` is true
-        /// when one was kept for that reason.
+        /// episodes, leaving out any a player has open (`deferred` is true
+        /// when one was kept for that reason) and any whose offline progress
+        /// still waits to be sent (`unsent`, by leaf id). Until the server has
+        /// that progress, the download's record is what tells the window which
+        /// episode was watched last, so it goes at the pass after the sync.
         static func watchedToDelete(records: [DownloadRecord], seriesIds: Set<String>, held: Set<String>,
+                                    unsent: Set<String> = [],
                                     isWatched: (DownloadRecord) -> Bool) -> (ids: [String], deferred: Bool) {
             guard !seriesIds.isEmpty else { return ([], false) }
             var ids: [String] = []
             var deferred = false
             for record in records where record.localStatus == .completed {
                 guard let series = OfflineNextUp.seriesKey(record), seriesIds.contains(series),
-                      isWatched(record) else { continue }
+                      isWatched(record), !unsent.contains(record.leafMediaItemId) else { continue }
                 if held.contains(record.id) {
                     deferred = true
                 } else {
@@ -531,6 +535,7 @@ extension DownloadManager {
         }.map(\.seriesId))
         let result = DownloadEngine.DeviceMonitoring.watchedToDelete(
             records: Array(file.records.values), seriesIds: series, held: Set(playbackHolds.values),
+            unsent: Set(file.progressQueue.map(\.mediaItemId)),
             isWatched: { self.isFinishedWatching($0) }
         )
         if result.deferred { deviceRetentionDeferred = true }

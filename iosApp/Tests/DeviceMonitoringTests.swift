@@ -217,6 +217,48 @@ final class DeviceMonitoringTests: XCTestCase {
         XCTAssertTrue(Monitoring.watchedToDelete(records: records, seriesIds: [], held: []) { _ in true }.ids.isEmpty)
     }
 
+    func testAWatchedDownloadWhoseProgressIsUnsentWaitsForTheSync() {
+        // The sync failed, so the server doesn't know "s2e1" was watched yet.
+        let records = [record("s1e3"), record("s2e1")]
+        let result = Monitoring.watchedToDelete(
+            records: records, seriesIds: ["show"], held: [], unsent: ["s2e1-leaf"]
+        ) { _ in true }
+        XCTAssertEqual(result.ids, ["s1e3"])
+        XCTAssertFalse(result.deferred)
+    }
+
+    /// The pass after a failed sync: the download that was kept still tells
+    /// the window where the viewer is, so later episodes are asked for, not
+    /// earlier ones.
+    func testAKeptDownloadWithUnsentProgressStillMovesTheWindow() async throws {
+        let rules = [rule("show", keep: 2)]
+        let world = try world(rules: rules)
+        // The server counts nothing in season 3, but S03E01 was finished
+        // offline and its record is still on the device.
+        world.finishedHere = ["show:3"]
+        world.existing["s3e1"] = .kept
+
+        let pass = Monitoring.Pass(
+            rules: rules,
+            seasons: { world.seasons[$0] ?? [] },
+            episodes: { series, season in world.episodes[series]?[season] ?? [] },
+            isCurrent: { true }, ruleIsActive: { _ in true }, networkAllows: { true },
+            existing: { world.existing[$0.contentId] ?? .none },
+            // The real check: the server's state, or a finish here that the
+            // device still tracks through the record or the queue.
+            isWatched: { $0.userData?.played == true || $0.contentId == "s3e1" },
+            finishedHereInSeason: { world.finishedHere.contains("\($0):\($1)") },
+            request: { rule, episodes in
+                world.requested.append((rule.seriesId, episodes.map(\.contentId)))
+                return episodes.count
+            }
+        )
+        _ = await pass.run()
+
+        XCTAssertEqual(world.requested.first?.ids, ["s3e2"])
+        XCTAssertFalse(world.requested.contains { $0.ids.contains("s2e2") })
+    }
+
     func testADownloadAPlayerHasOpenWaits() {
         let records = [record("playing"), record("done")]
         let result = Monitoring.watchedToDelete(records: records, seriesIds: ["show"], held: ["playing"]) { _ in true }
