@@ -749,6 +749,39 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         }
     }
 
+    func testServerEndedSessionRetiresAReplanAndRefusesLateCommands() async throws {
+        let fixture = try makeFixture(.silo)
+        let model = fixture.model
+        let inFlight = longRunningTask()
+        model.protocolV3ReplanTask = inFlight
+        let generation = model.streamLoadGeneration
+
+        XCTAssertTrue(model.leaveServerEndedSession(
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+            source: "progress",
+            expectedSessionId: sessionId
+        ))
+
+        // The replan out for the ended session can't land over this end.
+        XCTAssertNil(model.protocolV3ReplanTask)
+        XCTAssertTrue(inFlight.isCancelled)
+        XCTAssertNotEqual(model.streamLoadGeneration, generation)
+
+        // A seek still on its way is refused rather than starting a new load.
+        let message = #"{"type":"command","command_id":"late-seek","session_id":"session-v3","name":"seek","payload":{"position":30}}"#
+        guard case .command(let seek)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
+            return XCTFail("The command should parse")
+        }
+        do {
+            try await model.handleRealtimeCommand(seek)
+            XCTFail("A command after the session ended should be refused")
+        } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+        }
+        XCTAssertEqual(model.error, SiloPlaybackSessionEnd.pausedTimeoutMessage)
+        XCTAssertNil(model.activePlaybackSessionId)
+        XCTAssertFalse(model.isLoading)
+    }
+
     func testServerEndedSessionAfterTheEndOfTheItemOnlyStopsTheReports() throws {
         let fixture = try makeFixture(.silo, position: 3_600)
         let model = fixture.model

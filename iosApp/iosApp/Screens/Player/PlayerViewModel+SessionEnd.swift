@@ -57,6 +57,16 @@ extension PlayerViewModel {
         progressTask = nil
         staleSessionRecoveryTask?.cancel()
         staleSessionRecoveryTask = nil
+        // A replan still out belongs to the ended session. Moving the stream
+        // generation on retires it, so a late answer can neither restore the
+        // old state nor put a failure over this end.
+        streamLoadGeneration &+= 1
+        protocolV3ReplanTask?.cancel()
+        protocolV3ReplanTask = nil
+        seekReplanTask?.cancel()
+        seekReplanTask = nil
+        let realtime = realtimeClient
+        Task { await realtime?.unbind() }
         disposeVividPlayback()
         activePlaybackSessionId = nil
         activePreparedProtocolV3 = nil

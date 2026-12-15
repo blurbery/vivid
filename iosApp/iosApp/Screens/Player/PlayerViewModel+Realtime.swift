@@ -59,6 +59,11 @@ extension PlayerViewModel {
     /// administrator issued also say so on screen.
     @MainActor
     func handleRealtimeCommand(_ command: PlaybackRealtimeCommandEnvelope) async throws {
+        // Stopped at Retry with no session (Silo ended it, or playback failed
+        // for good): a command still on its way mustn't start playback again.
+        guard !(error != nil && activePlaybackSessionId == nil) else {
+            throw PlaybackRealtimeCommandExecutionError.playerNotReady
+        }
         let byAdmin = isAdminIssued(command)
         switch command.name {
         case .pause:

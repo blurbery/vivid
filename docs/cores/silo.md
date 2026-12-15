@@ -135,12 +135,13 @@ Silo ends a session that stays paused past the administrator's timeout (15 minut
 From then on the session's progress, replan and control-ticket requests answer `410`, and its media requests are refused.
 Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
 Retry starts a fresh session where playback stopped.
+Diagnostics record that exit as `playback session ended by server`, not as a playback failure.
+A replan still out for the ended session is retired, and a remote command that arrives afterwards is refused, so neither can start playback again.
 Vivid lists `paused_timeout_v1` in every start and replan of its own player, so a paused timeout answers `playback_session_paused_timeout` and the Retry screen says the pause ran too long; an administrator's end, or a paused timeout on a server that doesn't know the feature, answers `playback_session_ended` and shows the server's own message.
 The AirPlay receiver's attempt keeps its own short feature list without it, so a paused timeout there shows the server's message.
-A finished item left on its end or Next Up screen only stops reporting progress; it doesn't turn into a Retry screen.
+A finished item left on its end or Next Up screen only stops reporting progress: it doesn't turn into a Retry screen and records nothing in diagnostics.
 The control socket stops asking for tickets once Silo gives that answer.
 A session that is only missing (`404 playback_session_not_found`, such as after a server restart) is still renewed at the playback position.
-Diagnostics record it as `playback session ended by server`, not as a playback failure.
 This is covered by unit tests and was read against Silo's server source; it hasn't been checked against a live server or on Apple TV hardware.
 
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
