@@ -938,7 +938,7 @@ The record is kept in memory for the run of the app and appears in three places.
   A failure is a warning, not an error, so a path that didn't come up never files an app error.
   Repeated identical renewal failures are counted, not repeated, and a state that hasn't changed (the switch off, an address that can't use the direct path) writes nothing on a trip to the background and back.
   A server that says no each time it is asked again writes its line once: the state moves to `starting` only after the server has said yes.
-- A Silo replan of a plan on the direct path adds `direct_decision` (`keep`, `keep_after_failure`, `leave_counted`, `leave_uncounted`, `leave_instead_of_reanchor` or `drop_for_intent`) to its `playback/PlaybackSession` "protocol v3 replan requested" line.
+  A Silo replan of a plan on the direct path adds `direct_decision` (`keep`, `keep_after_failure`, `leave_counted`, `leave_uncounted`, `leave_instead_of_reanchor` or `drop_for_intent`) to its `playback/PlaybackSession` "protocol v3 replan requested" line.
   A failure replan on the direct path also adds `direct_failure_class` (`media`, `transport` or `unknown`) and `direct_evidence` (`gone`, `path_down`, `transport_failed`, `healthy`, or `none` when the engine wasn't asked), and any replan after an engine failure adds the engine's integer `failure_code`.
 - A playback failure report carries `direct` and the whole record as `direct_connection`.
 - The latest playback record carries the record as `setup.directConnection`, taken when the record is saved.
