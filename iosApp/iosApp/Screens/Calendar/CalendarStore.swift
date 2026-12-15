@@ -150,7 +150,7 @@ final class CalendarStore {
         trendingLoad = nil
         savedURL = Self.savedFileURL()
         saved = Self.read(savedURL)
-        upcomingIsKnown = savedURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        upcomingIsKnown = saved.upcomingLoadedAt != nil
         upcoming = Self.upcoming(for: saved.candidates, saved: saved.series, window: Self.upcomingWindow())
         upcomingFailed = false
         let today = Calendar.current.startOfDay(for: Date())
@@ -203,6 +203,7 @@ final class CalendarStore {
         let candidates = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
         let window = Self.upcomingWindow()
         saved.candidates = candidates
+        saved.upcomingLoadedAt = Date()
         upcomingIsKnown = true
         upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
         upcomingFailed = false
@@ -814,6 +815,10 @@ final class CalendarStore {
         /// Optional, so a file saved before the Popular rails still reads.
         var popularSeries: [TrendingTitle]?
         var popularMovies: [TrendingTitle]?
+        /// When Upcoming last read the profile's series. A file saved by a
+        /// Trending visit alone has none, so the Upcoming widget doesn't take
+        /// its empty list as "nothing coming". Optional for older files.
+        var upcomingLoadedAt: Date?
     }
 
     /// Reads and writes in order, off the main thread.
