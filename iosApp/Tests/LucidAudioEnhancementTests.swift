@@ -37,6 +37,9 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertEqual(Self.linked.compressor, LucidAudioCapabilities.hasFilter("acompressor"))
         // The engine pipeline enables the two together.
         XCTAssertEqual(Self.linked.limiter, Self.linked.compressor)
+        // Lucid Engine 0.3.0, which both apps pin, is the first with them.
+        XCTAssertTrue(Self.linked.limiter, "the pinned Lucid Engine should have alimiter")
+        XCTAssertTrue(Self.linked.compressor, "the pinned Lucid Engine should have acompressor")
     }
 
     // MARK: - Volume Boost and Enhanced Dialogue
@@ -144,6 +147,21 @@ final class LucidAudioEnhancementTests: XCTestCase {
                                       enhancement: VividAudioEnhancement(boostPercent: 200, enhancedDialogue: true),
                                       liveChange: .off)
         Self.assertLevels(cleared.levels, [Self.toneLevel, Self.toneLevel])
+    }
+
+    func testNightModeSetDuringPlaybackAppliesWithoutAFilterError() throws {
+        try XCTSkipUnless(Self.linked.compressor && Self.linked.limiter, "The linked engine has no compressor")
+        // Night Mode on during playback: the quiet tone comes up by the
+        // compressor's make-up gain, through the limiter stage after it.
+        let night = VividAudioEnhancement(nightMode: true)
+        let quiet = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
+                                    enhancement: .off, liveChange: night)
+        XCTAssertTrue(quiet.usedFilter)
+        Self.assertLevels(quiet.levels, [-43.01 + 6.02, -43.01 + 6.02])
+        // And off again before playing: the tone is untouched.
+        let cleared = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
+                                      enhancement: night, liveChange: .off)
+        Self.assertLevels(cleared.levels, [-43.01, -43.01])
     }
 
     // MARK: - Harness

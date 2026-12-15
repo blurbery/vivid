@@ -47,7 +47,7 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
-Those results are for release 0.1.0; the app now pins release 0.2.0, whose media libraries differ only in mpv's removed C plugin loader ([Builds](#builds)).
+Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
 Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
 
 ## Audio support
@@ -147,12 +147,13 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
 Its stages run in a fixed order, and each is present only when its setting is on and the engine has its filter: Enhanced Dialogue's `firequalizer`, Night Mode's `acompressor`, then the `alimiter` that applies Volume Boost.
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
-Lucid Engine 0.2.0, which the app pins, has `firequalizer` but neither `acompressor` nor `alimiter`; see [Filters the engine has](#filters-the-engine-has).
+Lucid Engine 0.3.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
+See [Filters the engine has](#filters-the-engine-has).
 
 - **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
   mpv's `volume` property is not used for this, because its scale is cubic (`volume=200` is eight times the level).
   The boost combines with the player's existing 0 to 1 volume and mute.
-  Without a limiter, which is the case with Lucid Engine 0.2.0, the boost is mpv's `volume-gain`: software gain in decibels on decoded audio, applied after any filter.
+  Without a limiter, which is the case with Lucid Engine 0.2.0 and earlier, the boost is mpv's `volume-gain`: software gain in decibels on decoded audio, applied after any filter.
   Nothing follows that gain, so a boosted peak above full scale clips; the loudest moments can distort at higher levels, which the Settings footer says.
   With a limiter, the boost moves into the graph as its last stage, `alimiter=level_in=<gain>:limit=0.95:attack=5:release=50:level=0:latency=1`, and `volume-gain` stays at its default of 0.
   `level_in` is the boost as a linear gain, from `1.2500` to `2.0000`, and the limiter then holds peaks to 0.95 of full scale (−0.45 dBFS), turning a boosted loud moment down instead of clipping it.
@@ -173,7 +174,7 @@ Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.
 `volume-gain` raised the level by exactly the four values above.
 Switching between stereo, 5.1 and mono tracks during playback and seeking kept the filter running, with no "Disabling filter" error, and the filter added roughly 0.2% of one Mac core on 96 kHz 7.1.
 
-The limiter and compressor stages were measured on a Mac with Homebrew's FFmpeg 9.1, not with Lucid's FFmpeg 8.0.1, which cannot run them until an engine is built with the two filters.
+The limiter and compressor stages were first measured on a Mac with Homebrew's FFmpeg 9.1, before any Lucid Engine had the two filters; `LucidAudioEnhancementTests` now measures them through Lucid's FFmpeg 8.0.1 as well (below).
 The measurement used the exact stage strings Vivid builds and 3 kHz sines on every channel, in mono, stereo, 5.1(side) and 7.1.
 The results were identical on all four layouts, and each kept its channel count.
 - A full-scale sine boosted to 200% peaked at −0.45 dBFS, the limiter's ceiling, instead of 6 dB over full scale.
@@ -184,10 +185,10 @@ The results were identical on all four layouts, and each kept its channel count.
 `LucidAudioEnhancementTests` measures through Lucid itself: it decodes generated tones with the adapter's options to mpv's PCM file output and checks each channel's level, the largest sample and that no filter was disabled.
 It builds the options for the filters the linked engine has.
 When the engine has the limiter and compressor, it measures the limiter's ceiling, the exact boost below it and Night Mode's effect on a quiet and a full-scale tone.
-With Lucid Engine 0.2.0 it checks that the graph names neither filter, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
-One test loads paused, writes the properties a live change plans and an `audio-delay`, then plays and measures the result.
-With Lucid Engine 0.2.0 linked, the class passes in the iPhone and Apple TV simulators, and CI runs it on both.
-The limiter and Night Mode measurements have not run through Lucid yet, because no engine with the two filters has been built.
+With an engine without them (0.2.0 and earlier) it checks that the graph names neither filter, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
+Its probe test also requires the linked engine to have both filters, so a pin back to an engine without them fails it.
+One test loads paused, writes the properties a live change plans and an `audio-delay`, then plays and measures the result, and another does the same for turning Night Mode on and off when the engine has the compressor and limiter.
+With Lucid Engine 0.3.0 linked, the class passes in the iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2), limiter and Night Mode measurements included, and CI runs it on both.
 `AudioEngineOptionsTests` covers the option strings and the live-change plans for engines with and without the two filters, without an mpv context.
 Listening tests on Apple devices, receivers, AirPlay and Bluetooth have not been run for Volume Boost with the limiter, Night Mode, Audio Delay or changes during playback.
 
@@ -204,15 +205,13 @@ The compressor looks at nothing ahead of time, so it adds no delay.
 `loudnorm`, which the engine also has, is deliberately not used, because its analysis window holds audio back for seconds.
 
 Night Mode counts as an enhancement like the other two: while it is on, AC-3 and E-AC-3 are decoded to PCM, and Dolby Atmos plays as its surround bed.
-Without a compressor, which is the case with Lucid Engine 0.2.0, a saved Night Mode is ignored entirely (`VividAudioEnhancement.supported(by:)`): no filter is set, passthrough stays, and the Night Mode switch is left out of Settings and the player.
+Without a compressor, which is the case with Lucid Engine 0.2.0 and earlier, a saved Night Mode is ignored entirely (`VividAudioEnhancement.supported(by:)`): no filter is set, passthrough stays, and the Night Mode switch is left out of Settings and the player.
 The saved value is kept, so it applies once the app links an engine that has the compressor.
 
 ### Filters the engine has
 
 Lucid Engine's FFmpeg enables an explicit list of filters.
-Release 0.2.0, which both app specs pin, has neither `alimiter` nor `acompressor`.
-The [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) now enables both, so the next package built from it will have them.
-No such package has been published, and the app's pin has not changed: publishing a package and moving the pin each need blurbery's authorisation.
+Release 0.3.0, which both app specs pin, is the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables; release 0.2.0 and earlier have neither.
 
 mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
 The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
@@ -220,8 +219,8 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.2.0 nothing changes: Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
-When a later engine with the filters is pinned, the limiter and Night Mode turn on without an app change.
+With Lucid Engine 0.3.0 the limiter and Night Mode are on: Volume Boost moves into the graph's `alimiter`, and Night Mode is offered.
+With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay
 
@@ -351,10 +350,11 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `ea151e923d70afd25b72785e4191c562d6b6430b`, the commit of its release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0), and link its `LucidEngine` product.
-Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `29b96e7` in run 48240217850: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built.
-The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996), which the app pinned before, and 21 of the 22 media zips are byte-identical to that release's.
-`Libmpv` differs because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `79a6bd597d0f7b25b1ce0c910070430bed59ff20`, the commit of its release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0), and link its `LucidEngine` product.
+Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `54c023b` in run 49038915059: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built.
+The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
+Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850), which the app pinned before, changed only `Libmpv` among the media zips, and release `0.3.0` changes only the seven FFmpeg zips: FFmpeg gains the `alimiter` and `acompressor` filters ([Filters the engine has](#filters-the-engine-has)), and the other 15 media zips and `VDC` are byte-identical to `0.2.0`'s.
+`Libmpv` differs from `0.1.0` because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
 Both mpv contexts still set `config=no` and `load-scripts=no`, and accept that this engine has no `load-scripts` option; release `0.1.0` still had the C plugin loader, which the app never used.
 Both app targets also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, so Xcode neither links nor embeds it, and set `SILO_DIRECT_ENGINE: "YES"`, which turns on the `Embed Silo direct engine (not linked)` build phase that copies and signs `VDC.framework`, the Silo direct engine ([Silo direct connections](silo.md#direct-connections)).
 Without that setting the phase embeds nothing and the build has no engine.

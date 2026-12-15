@@ -19,16 +19,17 @@ Where it and a specification differ, the specification wins.
 
 ## The engine the app links
 
-Both app targets pin release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `ea151e9`).
-It serves exactly what the pipeline built at `29b96e7` in run 48240217850, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
-Its media libraries are the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before it: 21 of the 22 media zips are byte-identical to that release's, and `Libmpv` differs only because mpv is now built without its C plugin loader ([libmpv's core](#libmpvs-core)).
+Both app targets pin release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `79a6bd5`).
+It serves exactly what the pipeline built at `54c023b` in run 49038915059, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
+Its media libraries are the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`, built at `29b96e7` in run 48240217850).
+`0.2.0` changed only `Libmpv` among the media zips, because mpv is now built without its C plugin loader ([libmpv's core](#libmpvs-core)), and `0.3.0` changes only the seven FFmpeg zips, because FFmpeg now has the `alimiter` and `acompressor` audio filters ([Filters the engine has](player-engine.md#filters-the-engine-has)); every other zip of `0.3.0` is byte-identical to `0.2.0`'s.
 Release `0.2.0` is also the first with the `SiloDirect` product, which holds `VDC`, the Silo direct engine; both app targets embed it without linking it ([The Silo direct engine](#the-silo-direct-engine)).
 Before `0.1.0`, the app pinned the prerelease `0.1.0-interim.1` (since deleted), which had only some of the libraries built here.
 Keep the two apart when you read earlier results, notices or device reports.
 
 <table width="100%">
   <thead>
-    <tr><th align="left"></th><th align="left">Release <code>0.1.0</code> (commit <code>53ebeac</code>), built at <code>fcb6782</code>; release <code>0.2.0</code>, which the app pins, has the same media libraries without mpv's C plugin loader</th><th align="left" width="10000">Earlier prerelease <code>0.1.0-interim.1</code> (commit <code>11d60dc</code>), since deleted</th></tr>
+    <tr><th align="left"></th><th align="left">Release <code>0.1.0</code> (commit <code>53ebeac</code>), built at <code>fcb6782</code>; releases <code>0.2.0</code> and <code>0.3.0</code> (the one the app pins) have the same media libraries without mpv's C plugin loader, and <code>0.3.0</code> adds FFmpeg's <code>alimiter</code> and <code>acompressor</code> filters</th><th align="left" width="10000">Earlier prerelease <code>0.1.0-interim.1</code> (commit <code>11d60dc</code>), since deleted</th></tr>
   </thead>
   <tbody>
     <tr><td>Built from upstream source by Vivid's pipeline</td><td>All 16 libraries: 21 static frameworks and MoltenVK's <code>libMoltenVK.a</code>, built in run 38458337996 (apart from the Rust standard library inside libdovi, from the pinned <code>rust-std</code> archives)</td><td>Eleven frameworks (<code>Libmpv</code>, the seven FFmpeg frameworks, <code>Libass</code>, <code>Libdav1d</code>, <code>Libdovi</code>), built at <code>10faa2a</code> in run 38400124717</td></tr>
@@ -167,7 +168,7 @@ It is split into a centre and outer parts (bridge 17.1), all in [`iosApp/iosApp/
 ### libmpv's core
 
 Upstream mpv 0.41.0, built as a library (`-Dlibmpv=true`, `-Dcplayer=false`, `-Dgpl=false`, Lua and JavaScript off; [`engine/config/mpv-meson.txt`](../../engine/config/mpv-meson.txt)).
-The pipeline also builds it with `-Dcplugins=disabled`, without the C plugin loader: release `0.2.0`, which the app pins, has no loader and no script options, and release `0.1.0` still had the loader, unused.
+The pipeline also builds it with `-Dcplugins=disabled`, without the C plugin loader: releases `0.2.0` and `0.3.0`, the one the app pins, have no loader and no script options, and release `0.1.0` still had the loader, unused.
 Vivid reaches it only through two of its public headers, `client.h` and `stream_cb.h` (the latter for the managed reader; bridge 2.1).
 The core demuxes and caches packets (up to 256 MiB ahead and 16 MiB behind, and on Apple TV at most 60 seconds ahead), decodes through FFmpeg, runs the audio filters and output chain, keeps video on the audio clock (mpv's default `video-sync=audio`), decodes subtitles and hands them to the video output as bitmaps, and drives the audio and video outputs.
 Anything the patch specification does not mention behaves as upstream (engine 1.2).
@@ -291,7 +292,7 @@ flowchart LR
 - **Which path.**
   At 1x the adapter sets `audio-spdif=ac3,eac3` unless Volume Boost, Enhanced Dialogue or Night Mode is on, so AC-3 and E-AC-3 go to mpv's `ad_spdif`, which wraps them in IEC 61937 bursts, and everything else (DTS, TrueHD, AAC and the rest) is decoded to PCM.
   At any other speed, or while any of those is on, `audio-spdif` is empty and everything is PCM.
-  Night Mode counts only when the linked engine has a compressor, which Lucid Engine 0.2.0 does not.
+  Night Mode counts only when the linked engine has a compressor, which Lucid Engine 0.3.0 does and 0.2.0 and earlier do not.
 - **PCM.**
   The sink asks `ao_read_data` for up to 100 ms at a time and enqueues timed sample buffers on the renderer; the end time of each read, measured on the synchroniser, becomes mpv's audio clock.
   On tvOS with an AirPlay route the adapter sets `ao-avfoundation-max-lookahead=4`, which selects the bounded mode: a 50 ms timer on the AO queue tops the renderer up to at most four seconds ahead, and every reset starts a fresh renderer (engine 3.3).
@@ -511,7 +512,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
     <tr><td><code>VividPlayerConversionTests</code></td><td>both</td><td>Bridge 6.16: node conversion, its budgets and the dimension rule, and C string decoding.</td></tr>
     <tr><td><code>VividPlayerDisplayCriteriaTests</code></td><td>both</td><td>Bridge 8: frame rate and snapping, profile 7, dynamic range, format hints, the holds, and both display writes.</td></tr>
     <tr><td><code>VividPlayerEngineTests</code></td><td>both</td><td>Bridge 4.6, 4.7, 6.6 to 6.15 and 6.17 through a real mpv context in the simulator: event payloads, property types, request replies, background filtering, the preload hook and teardown.</td></tr>
-    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost, Enhanced Dialogue and Night Mode through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values, built for the filters the linked engine has, to mpv's PCM file output, each channel's level, the largest sample, and no disabled filter. With an engine that has the limiter and compressor it measures both; with Lucid Engine 0.2.0 it checks that no graph names them and that mono, stereo, 5.1 and 7.1 play without a filter error. One test writes a live change's properties and an <code>audio-delay</code> to a paused load, then plays and measures.</td></tr>
+    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost, Enhanced Dialogue and Night Mode through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values, built for the filters the linked engine has, to mpv's PCM file output, each channel's level, the largest sample, and no disabled filter. With an engine that has the limiter and compressor, as Lucid Engine 0.3.0 does, it measures both, and its probe test fails an engine without them; with an engine without them (0.2.0 and earlier) it checks that no graph names them and that mono, stereo, 5.1 and 7.1 play without a filter error. One test writes a live change's properties and an <code>audio-delay</code> to a paused load, then plays and measures, and another does the same for Night Mode.</td></tr>
     <tr><td><code>AudioEngineOptionsTests</code></td><td>both</td><td>Without an mpv context: the option and filter graph composition for engines with and without the limiter and compressor, the live-change plans (order, which values are written and when the seek in place is queued), Audio Delay's bounds and labels, and the Settings footer.</td></tr>
     <tr><td><code>PlaybackEndRecoveryTests</code></td><td>both</td><td>How the player view model ends an item: an end the timeline cannot confirm is recovered, a confirmed end completes the item once, and Next Up advances only from settled playback.</td></tr>
     <tr><td><code>VividEndOfStreamConfirmationTests</code></td><td>both</td><td>The adapter's end-of-stream confirmation, in which a queued error, a stop, a new load or a seek still wins.</td></tr>
@@ -641,7 +642,7 @@ publish_package.py               -> the SiloDirect product, separate from LucidE
 
 It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
 An app must load it on demand with `dlopen` and never link it.
-Release `0.2.0` of the package is the first that contains it, and both apps embed it from that release without linking it ([Silo direct connections](silo.md#direct-connections)).
+Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.3.0`, without linking it ([Silo direct connections](silo.md#direct-connections)).
 
 ### Packaging and release assets
 
@@ -653,10 +654,11 @@ The earlier prerelease `v0.1.0-interim.1` (package commit [`11d60dc`](https://gi
 Release [`v0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`) was prepared by the tool from run 38458337996 at `fcb6782`: its 31 assets are the 22 zips (the 21 frameworks and MoltenVK), `SHA256SUMS` and the four slices' provenance reports.
 Release [`v0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`) was prepared by the tool from run 48240217850 at `29b96e7`: the 34 assets it staged are the 23 zips (those 22 and `VDC`), `SHA256SUMS`, and the four slices' provenance reports and the Silo direct engine's, each as `.json` and `.md`.
 The release also carries eight corresponding-source assets, 42 assets in all ([build guide](lucid-engine-build.md#publishing-the-package)).
+Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (package commit `79a6bd5`) was prepared the same way from run 49038915059 at `54c023b`, with the same 34 staged and eight corresponding-source assets.
 
 ### The package and the app's pin
 
-- **`Package.swift`** at release `0.2.0` (package commit `ea151e9`) declares 23 binary targets, the 21 frameworks, MoltenVK and `VDC`, each with its release asset's URL and checksum, and names no other URL; at release `0.1.0` (`53ebeac`) it declared the first 22, and at `0.1.0-interim.1` (`11d60dc`) eleven, plus the eleven interim binaries by URL and SHA-256.
+- **`Package.swift`** at release `0.3.0` (package commit `79a6bd5`), as at `0.2.0` (`ea151e9`), declares 23 binary targets, the 21 frameworks, MoltenVK and `VDC`, each with its release asset's URL and checksum, and names no other URL; at release `0.1.0` (`53ebeac`) it declared the first 22, and at `0.1.0-interim.1` (`11d60dc`) eleven, plus the eleven interim binaries by URL and SHA-256.
   Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of [`engine/config/app-link.txt`](../../engine/config/app-link.txt), plus the 22 binary targets of the media engine.
   Its `SiloDirect` product is a dynamic library of the target `SiloDirectShim`, whose one dependency is the binary target `VDC`.
   Platforms are iOS 14 and tvOS 14. The package's `NOTICE` and `LICENSES` folder list every library with its version, upstream commit and licence text, and its `LICENSE` puts the package's own files under LGPL-2.1-or-later.

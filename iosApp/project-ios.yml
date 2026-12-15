@@ -1,12 +1,12 @@
 include: project-common.yml
 
 packages:
-  # Lucid Engine 0.2.0: the commit of tag v0.2.0 of Vivid's own package,
+  # Lucid Engine 0.3.0: the commit of tag v0.3.0 of Vivid's own package,
   # every library built from upstream source by Vivid's pipeline in engine/.
   # Its README and NOTICE list what the release contains.
   LucidEngine:
     url: https://github.com/blurbery/lucid-engine
-    revision: ea151e923d70afd25b72785e4191c562d6b6430b
+    revision: 79a6bd597d0f7b25b1ce0c910070430bed59ff20
 
 targets:
   Vivid:
