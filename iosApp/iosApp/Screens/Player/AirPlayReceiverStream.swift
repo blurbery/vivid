@@ -204,9 +204,21 @@ enum MediaServerAirPlayReceiver {
 
     /// A server `TranscodingUrl` resolved against `base`, kept only on the
     /// server's origin and without user info, and stripped of credential and
-    /// start-time query items (the player seeks).
+    /// start-time query items (the player seeks). Lucid Engine playback uses
+    /// it as well as AirPlay.
+    ///
+    /// `base` is the server's API base, ending in `/`: the address with its
+    /// base path, plus `/emby` for Emby (`JellyfinConnection.url` or
+    /// `EmbyConnection.url` with the path `/`). Both servers send
+    /// `/videos/...` relative to that base, without the base path, and their
+    /// own clients join the two (Jellyfin's `StreamInfo.ToUrl` is given no
+    /// base URL; Emby's clients add `/emby`). So a root-relative address
+    /// keeps the base path rather than replacing it, and a server behind a
+    /// path such as `/jellyfin` gets its transcode at
+    /// `/jellyfin/videos/...`.
     static func cleanTranscodingURL(_ raw: String, base: URL) -> URL? {
-        guard let candidate = URL(string: raw, relativeTo: base)?.absoluteURL,
+        let reference = raw.hasPrefix("/") && !raw.hasPrefix("//") ? String(raw.dropFirst()) : raw
+        guard let candidate = URL(string: reference, relativeTo: base)?.absoluteURL,
               StreamRequest.hasSameOrigin(candidate, base),
               candidate.user == nil, candidate.password == nil,
               var components = URLComponents(url: candidate, resolvingAgainstBaseURL: false) else { return nil }

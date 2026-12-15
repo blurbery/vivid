@@ -196,16 +196,8 @@ final class EmbyPlayback {
                                          query: ["Static": "true", "MediaSourceId": sourceID, "PlaySessionId": playSessionID])
             method = "DirectPlay"
         } else if let rawURL = playable["TranscodingUrl"] as? String,
-                  let base = URL(string: connection.serverURL),
-                  let candidate = URL(string: rawURL, relativeTo: base)?.absoluteURL,
-                  StreamRequest.hasSameOrigin(candidate, base),
-                  candidate.user == nil, candidate.password == nil {
-            var components = URLComponents(url: candidate, resolvingAgainstBaseURL: false)!
-            components.queryItems = components.queryItems?.filter {
-                let name = $0.name.lowercased()
-                return !StreamRequest.credentialQueryNames.contains(name) && name != "starttimeticks"
-            }
-            guard let resolved = components.url else { throw EmbyError.invalidURL }
+                  let base = try? EmbyConnection.url(serverURL: connection.serverURL, path: "/"),
+                  let resolved = MediaServerAirPlayReceiver.cleanTranscodingURL(rawURL, base: base) {
             url = resolved
             method = "Transcode"
         } else {

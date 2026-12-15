@@ -1010,6 +1010,8 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(bodies.map { $0["SubtitleStreamIndex"] as? Int }, [-1, 2])
         XCTAssertEqual(prepared.session.sessionId, "probe")
         XCTAssertNil(playback.subtitleIndex)
+        // Emby's `TranscodingUrl` is relative to its `/emby` base.
+        XCTAssertEqual(playback.stream.url.path, "/emby/videos/item-1/master.m3u8")
         let query = try XCTUnwrap(playback.stream.url.query)
         XCTAssertFalse(query.lowercased().contains("api_key"))
         XCTAssertFalse(query.lowercased().contains("apikey"))

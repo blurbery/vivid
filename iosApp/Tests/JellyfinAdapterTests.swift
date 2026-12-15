@@ -1182,6 +1182,8 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertEqual(prepared.session.playMethod, "Transcode")
         XCTAssertEqual(prepared.session.sessionId, "burned")
         XCTAssertEqual(playback.subtitleIndex, 3, "Progress reports name the burned-in stream")
+        // Jellyfin's `TranscodingUrl` is relative to the server's base path.
+        XCTAssertEqual(playback.stream.url.path, "/jellyfin/videos/\(item)/master.m3u8")
         let query = try XCTUnwrap(playback.stream.url.query)
         XCTAssertTrue(query.contains("SubtitleMethod=Encode"))
         XCTAssertFalse(query.contains("api_key"))

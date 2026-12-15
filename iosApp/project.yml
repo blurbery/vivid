@@ -171,6 +171,7 @@ targets:
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/EmbyTypedAdapterTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
+      - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift

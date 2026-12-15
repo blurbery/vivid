@@ -55,7 +55,7 @@ extension EmbyPlayback {
                                           query: ["Static": "true", "MediaSourceId": sourceID,
                                                   "PlaySessionId": playSessionID])
         }
-        guard let base = URL(string: serverURL),
+        guard let base = try? EmbyConnection.url(serverURL: serverURL, path: "/"),
               let url = MediaServerAirPlayReceiver.cleanTranscodingURL(transcodingURL, base: base)
         else { throw EmbyError.invalidURL }
         return url

@@ -18,6 +18,7 @@ Its current feature and verification limits are listed below.
 
 Emby uses its own server identity, native user ID, authentication headers, endpoints and playback reporting.
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
+Emby sends a transcode's address (`TranscodingUrl`) as `/videos/...`, relative to its `/emby` base, so Vivid joins it to the server address and `/emby`, as Emby's own clients do, keeping any reverse-proxy base path (`ServerTranscodingURLTests`).
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
@@ -157,7 +158,7 @@ The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoTy
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
-Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video, so Emby will often transcode.
+Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
 Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
 Text subtitles are requested as WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
@@ -197,7 +198,7 @@ Emby's own skip markers come from the item's chapter markers: `MarkerType` `Intr
 Without a later `IntroEnd`, Vivid ends the intro at the next chapter, but only when that chapter starts within three minutes.
 That next chapter can itself be a marker, such as `CreditsStart`.
 Emby keeps chapters on the item, from its main file, so when an item has several versions, only a version whose runtime is within two seconds of the item's (the same cut, such as a 4K and a 1080p copy) gets these markers; a longer or shorter cut, or a version whose runtime isn't known, gets neither the markers nor the chapter list rather than the main file's.
-When the item itself has no runtime, none of its versions gets them.
+When an item has several versions and no runtime of its own, none of them gets them; a single version still does.
 Emby has no recap marker.
 While the Intro & Credit Skipper is on, these fill only the kinds TheIntroDB and IntroDB lack; while it is off, they are used alone.
 See [marker timing](../playback/architecture.md#introdb-marker-timing).
