@@ -88,7 +88,14 @@ final class CalendarStore {
     /// A stand-in saved while TVmaze or TMDb was busy is tried again sooner.
     nonisolated static let retryLifetime: TimeInterval = 30 * 60
 
-    private(set) var upcoming: [UpcomingEpisode] = []
+    private(set) var upcoming: [UpcomingEpisode] = [] {
+        didSet {
+            #if os(iOS)
+            // The Upcoming widget shows the soonest of these.
+            if upcoming != oldValue { HomeWidgetPublisher.shared.upcomingDidChange(upcoming) }
+            #endif
+        }
+    }
     private(set) var trendingSeries: [TrendingTitle] = []
     private(set) var trendingMovies: [TrendingTitle] = []
     /// TMDb's most popular titles that came out in the past year, for the

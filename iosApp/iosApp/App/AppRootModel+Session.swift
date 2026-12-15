@@ -11,6 +11,9 @@ extension AppRootModel {
 
     func authStateChanged() async {
         ThemeMusicCenter.shared.sessionDidChange(signedIn: router.authState == .authenticated)
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         #if os(iOS)
         DownloadSettings.shared.reloadForCurrentProfile()
@@ -41,6 +44,9 @@ extension AppRootModel {
 
     func activeProfileChanged() async {
         ThemeMusicCenter.shared.sessionDidChange()
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         await UICustomizationPreferences.shared.refresh()
     }
@@ -97,6 +103,8 @@ extension AppRootModel {
             ServerRouteCoordinator.shared.enteredForeground()
             SiloDirectConnection.shared.sceneBecameActive()
             #if os(iOS)
+            // Catches anything that changed while Vivid was closed.
+            HomeScreenSurfaces.viewerMayHaveChanged()
             DownloadManager.shared.resumeNormalPreparation()
             #endif
         case .background:
@@ -111,6 +119,8 @@ extension AppRootModel {
             TVTopShelfContentProvider.topShelfContentDidChange()
             #endif
             #if os(iOS)
+            // The time-away lock starts now, so the widgets plan when to hide.
+            HomeScreenSurfaces.viewerMayHaveChanged()
             VividImagePipeline.shared.prepareForMacSuspension()
             let downloads = DownloadManager.shared
             downloads.handOffQueuedTransfers()

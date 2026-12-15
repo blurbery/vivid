@@ -165,6 +165,8 @@ final class ProfileLaunchPreferences {
         if saved, stored != state {
             TVTopShelfContentProvider.topShelfContentDidChange()
         }
+        #else
+        if saved { HomeScreenSurfaces.requestRevalidation() }
         #endif
         return saved
     }

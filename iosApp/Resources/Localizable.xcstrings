@@ -10501,6 +10501,41 @@
         }
       }
     },
+    "App privacy information · Updated 16 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 16. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 16 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 16 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月16日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 16 日"
+          }
+        }
+      }
+    },
     "App privacy information · Updated 18 November 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10707,41 +10742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 12 月 8 日"
-          }
-        }
-      }
-    },
-    "App privacy information · Updated 9 December 2026" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 9. Dezember 2026"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 9 de diciembre de 2026"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 9 décembre 2026"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月9日更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 9 日"
           }
         }
       }
@@ -34222,6 +34222,42 @@
         }
       }
     },
+    "Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
+      "comment" : "Settings footer under the Show Library in Spotlight switch on iPhone and iPad",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight findet dann Titel aus der Mediathek dieses Profils. Vivid fügt sie nur für ein Profil ohne PIN hinzu, das es immer öffnet, ohne zu fragen, wer zuschaut, und entfernt sie, sobald sich das ändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que Spotlight encuentre títulos de la biblioteca de este perfil. Vivid solo los añade para un perfil sin PIN que siempre abre sin preguntar quién está viendo, y los quita cuando eso cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à Spotlight de trouver les titres de la bibliothèque de ce profil. Vivid ne les ajoute que pour un profil sans code PIN qu’il ouvre toujours sans demander qui regarde, et les retire dès que ce n’est plus le cas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのライブラリの作品をSpotlightで検索できるようにします。Vividが追加するのは、PINがなく、誰が見ているかを確認せずに常に開くプロフィールだけで、条件が変わると削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让“聚焦”能找到此个人资料资料库中的作品。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加它们，条件改变时会将其移除。"
+          }
+        }
+      }
+    },
     "Level" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38577,6 +38613,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "电影或剧集名称"
+          }
+        }
+      }
+    },
+    "Movie · %@" : {
+      "comment" : "Spotlight description for a movie from the library, with its release year, e.g. Movie · 2024",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film · %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Película · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film · %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "映画 · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电影 · %@"
           }
         }
       }
@@ -47290,6 +47362,41 @@
         }
       }
     },
+    "Plays the first title in Continue Watching in Vivid." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielt den ersten Titel unter „Weiter ansehen“ in Vivid ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce el primer título de Seguir viendo en Vivid."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit le premier titre de Continuer à regarder dans Vivid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vividの「視聴中」の最初の作品を再生します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Vivid 中播放“继续观看”里的第一个项目。"
+          }
+        }
+      }
+    },
     "Please enter a server host." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52603,6 +52710,41 @@
         }
       }
     },
+    "Resume Watching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter ansehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reanudar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre la lecture"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴を再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续观看"
+          }
+        }
+      }
+    },
     "Resume download" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -57248,6 +57390,42 @@
         }
       }
     },
+    "Series · %@" : {
+      "comment" : "Spotlight description for a series from the library, with the year it began, e.g. Series · 2019",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serie · %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serie · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Série · %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シリーズ · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剧集 · %@"
+          }
+        }
+      }
+    },
     "Series · %lld seasons" : {
       "comment" : "Eyebrow above a downloaded series' title, e.g. Series · 3 seasons",
       "extractionState" : "manual",
@@ -58845,6 +59023,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示强制字幕"
+          }
+        }
+      }
+    },
+    "Show Library in Spotlight" : {
+      "comment" : "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek in Spotlight zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la biblioteca en Spotlight"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la bibliothèque dans Spotlight"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをSpotlightに表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“聚焦”中显示资料库"
           }
         }
       }
@@ -80335,6 +80549,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即将推出"
+          }
+        }
+      }
+    },
+    "settings.spotlightSearch.header" : {
+      "comment" : "Settings section header for Apple's Spotlight search on iPhone and iPad",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Spotlight"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聚焦"
           }
         }
       }

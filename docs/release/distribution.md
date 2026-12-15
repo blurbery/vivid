@@ -42,6 +42,8 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
 2. Map all four targets: `Vivid`, `VividDownloadsActivity`, `VividTV` and `VividTVTopShelf`.
    Each extension needs its own identifier and provisioning profile.
    Configure the intended App Group, shared Keychain access and `iCloud.com.blurbery.vivid` CloudKit container; check the tvOS user-management entitlement as well.
+   `VividDownloadsActivity` (`com.blurbery.vivid.DownloadsActivity`) joins `group.com.blurbery.vivid` for the iPhone and iPad widgets, so App Groups must be turned on for that identifier, with the group assigned, and its profile renewed before the first archive that carries the widgets.
+   It has no Keychain or iCloud entitlement.
    [Deploy the `VividAccountVault` record schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) to CloudKit’s production environment before a TestFlight build relies on account restoration.
 3. Keep the registered release identifiers aligned across the signing configuration, entitlements, Info.plists and `SharedStorage`.
    The committed app defaults use `com.blurbery.vivid`, with `group.com.blurbery.vivid` for shared defaults and `com.blurbery.vivid.shared` for Keychain access.
@@ -83,7 +85,7 @@ Check the embedded extensions, signed frameworks, icons, minimum OS, entitlement
 Development build success does not prove distribution signing or Apple validation will pass.
 
 Generate and review the archive’s privacy report.
-The app and Top Shelf have privacy manifests; the downloads Live Activity uses no required-reason API.
+The app, Top Shelf and the downloads Live Activity and widgets extension have privacy manifests; the extension declares the App Group defaults it reads for the widgets.
 Check every embedded executable, including Top Shelf, which compiles `iosApp/iosApp/Shared` and so can pick up required-reason APIs such as `systemUptime`.
 Verify the final embedded dependencies and required-reason API declarations too.
 The next upload is the first archive that carries the Silo direct-connection engine (see [Silo direct connections](../cores/silo.md#direct-connections)).

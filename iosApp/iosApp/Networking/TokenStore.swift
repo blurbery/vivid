@@ -743,6 +743,9 @@ actor TokenStore {
     private func requestTopShelfReload() {
         #if os(tvOS)
         TVTopShelfContentProvider.topShelfContentDidChange()
+        #else
+        // The Home Screen widgets and Spotlight follow the same viewer.
+        HomeScreenSurfaces.requestRevalidation()
         #endif
     }
 

@@ -274,14 +274,10 @@ final class AuthService {
     // MARK: Profiles
 
     nonisolated func getProfiles() async throws -> [UserProfile] {
-        #if os(tvOS)
         let requestIdentity = await TokenStore.shared.refreshAccountIdentity()
         let profiles = try await VividAPI.shared.listProfiles()
         await TopShelfViewingProfiles.record(profiles, for: requestIdentity)
         return profiles
-        #else
-        return try await VividAPI.shared.listProfiles()
-        #endif
     }
 
     func selectProfile(profileId: String, pin: String? = nil, requiresPIN: Bool = false, rememberSelection: Bool = true) async throws {

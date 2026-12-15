@@ -10,29 +10,27 @@ func shouldPresentProfileSelectionAfterRecovery(isLoggedIn: Bool, activeProfileI
     isLoggedIn && activeProfileID == nil
 }
 
-/// `vivid://item/<id>`, `vivid://play/<id>`, `vivid://downloads` and, on
-/// Apple TV, `vivid://search?q=<term>`. A link that can't act yet waits
-/// until someone is signed in with a profile.
+/// `vivid://item/<id>`, `vivid://play/<id>`, `vivid://downloads` and
+/// `vivid://search?q=<term>`. A link that can't act yet waits until someone
+/// is signed in with a profile. Any other host, such as the widgets'
+/// `vivid://open`, only brings Vivid forward.
 extension AppRootModel {
     func receiveDeepLink(_ notification: Notification) {
         guard let url = notification.userInfo?["url"] as? URL else { return }
         #if os(iOS)
         NotificationDeepLinkCoordinator.shared.clearPendingURL(matching: url)
-        #else
-        TVSiriSearchLink.clearPending(matching: url)
         #endif
+        IntentDeepLink.clearPending(matching: url)
         handleDeepLink(url)
     }
 
     func handleDeepLink(_ url: URL) {
         guard url.scheme?.lowercased() == "vivid", let host = url.host?.lowercased() else { return }
 
-        #if os(tvOS)
-        // Acting on a search link stops playback and resets the screens, so
-        // one without words must do nothing at all.
-        let searchTerm = TVSiriSearchLink.term(from: url)
+        // Acting on a search link stops playback and resets the screens on
+        // Apple TV, so one without words must do nothing at all.
+        let searchTerm = IntentDeepLink.term(from: url)
         if searchTerm?.isEmpty == true { return }
-        #endif
 
         // During the profile return lock a link must not open the previous
         // profile's data, even briefly.
@@ -56,7 +54,6 @@ extension AppRootModel {
             return
         }
 
-        #if os(tvOS)
         if let searchTerm {
             guard isAuthenticated else {
                 pendingDeepLink = url
@@ -65,7 +62,6 @@ extension AppRootModel {
             router.requestSearch(query: searchTerm)
             return
         }
-        #endif
 
         let components = url.pathComponents
         guard components.count > 1 else { return }

@@ -89,19 +89,34 @@ targets:
       - target: VividDownloadsActivity
         embed: true
 
-  # iOS WidgetKit extension hosting the downloads Live Activity: the
-  # lock-screen / Dynamic Island progress card for active downloads. The
+  # iOS WidgetKit extension hosting the downloads Live Activity (the
+  # lock-screen / Dynamic Island progress card for active downloads) and the
+  # Continue Watching and Upcoming Home Screen and Lock Screen widgets. The
   # host app owns the activity lifecycle (DownloadLiveActivityController)
-  # and pushes content states through ActivityKit; this target only renders
-  # them, so it compiles just the shared attributes schema and needs no
-  # entitlements or shared storage.
+  # and pushes content states through ActivityKit. For the widgets it saves
+  # a privacy-checked snapshot in the App Group (HomeWidgetPublisher), which
+  # this target reads and checks again with the Top Shelf rules, so it joins
+  # the App Group (Signing/VividDownloadsActivity.xcconfig) but has no
+  # Keychain access, no network code and no credentials.
   VividDownloadsActivity:
     templates: [ShippableProduct]
     type: app-extension
     platform: iOS
     sources:
       - path: DownloadsActivity
+        excludes:
+          - "*.entitlements"
       - path: iosApp/Downloads/DownloadActivityAttributes.swift
+      - path: iosApp/Widgets/Shared
+      # The Top Shelf access rules and the shared storage keys they read.
+      - path: iosApp/Shared/SharedStorage.swift
+      - path: iosApp/Shared/KeychainAudience.swift
+      - path: iosApp/Shared/ProfileLaunchBehavior.swift
+      - path: iosApp/Shared/ProfileLaunchResolution.swift
+      - path: iosApp/Shared/ProfileLaunchState.swift
+      - path: iosApp/Shared/RememberedProfile.swift
+      - path: iosApp/Shared/TopShelfAccess.swift
+      - path: iosApp/Shared/TopShelfAccess+Launch.swift
     configFiles:
       Debug: Signing/VividDownloadsActivity.xcconfig
       Release: Signing/VividDownloadsActivity.xcconfig

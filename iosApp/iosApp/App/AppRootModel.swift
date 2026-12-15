@@ -207,9 +207,8 @@ final class AppRootModel {
         LaunchTimeline.recordRootViewAppeared()
         #if os(iOS)
         if let url = NotificationDeepLinkCoordinator.shared.takePendingURL() { handleDeepLink(url) }
-        #else
-        if let url = TVSiriSearchLink.consumePending() { handleDeepLink(url) }
         #endif
+        if let url = IntentDeepLink.consumePending() { handleDeepLink(url) }
     }
 
     // MARK: Signed-out flow

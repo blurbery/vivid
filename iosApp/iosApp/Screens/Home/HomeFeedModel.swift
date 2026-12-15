@@ -5,7 +5,14 @@ import Observation
 /// card actions that change them.
 @Observable @MainActor
 final class HomeViewModel {
-    var sections: [ResolvedSection] = []
+    var sections: [ResolvedSection] = [] {
+        didSet {
+            #if os(iOS)
+            // The Home Screen widgets show Continue Watching and Next Up.
+            if sections != oldValue { HomeWidgetPublisher.shared.homeSectionsDidChange(sections) }
+            #endif
+        }
+    }
     var isLoading = false
     var isRefreshing = false
     var error: ErrorState?

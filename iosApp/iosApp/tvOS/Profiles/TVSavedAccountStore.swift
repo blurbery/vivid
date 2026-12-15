@@ -151,6 +151,8 @@ final class TVSavedAccountStore {
         defaults.set(activeID, forKey: activeKey)
         #if os(tvOS)
         TVTopShelfContentProvider.topShelfContentDidChange()
+        #else
+        HomeScreenSurfaces.viewerMayHaveChanged()
         #endif
     }
 

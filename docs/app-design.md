@@ -665,6 +665,33 @@ Adaptive grid arithmetic filled all 22 checked width/spacing combinations.
 Physical iPad rotation has not been verified.
 The same application sources were subsequently uploaded as iPhone/iPad TestFlight `0.14.3 (16)`; see the [build record](release/versioning.md#recorded-apple-builds).
 
+### Widgets, Siri and Spotlight
+
+blurbery approved the widget design on 16 December 2026: Home-style backdrop cards.
+Two widgets, Continue Watching and Upcoming, live in the Downloads Live Activity's extension (`iosApp/DownloadsActivity/HomeWidgets.swift`).
+They use Vivid's black background, the text scale from `VividColours.swift` and Home's resume bar: white over a 35% white track along the bottom of the artwork.
+
+| Size | Continue Watching | Upcoming |
+| --- | --- | --- |
+| Small | One 16:9 card: artwork with the resume bar, the title and its second line | One card, with when it airs and its episode as the second line |
+| Medium | A "Continue Watching" heading over two cards side by side | An "Upcoming" heading over two cards |
+| Lock Screen rectangular | The title, its episode or year, and a progress bar | The series and when it airs |
+| Lock Screen inline | The title and its episode or year | The series and when it airs |
+| Lock Screen circular | A progress ring around a play symbol | Not offered |
+
+Continue Watching lists Home's Continue Watching entries, then Next Up, each title once, with each episode on its series backdrop as Home shows it.
+A card's second line is the episode ("S2 E4") or the year; on Upcoming it's the day ("Today", "Tomorrow" or the date, with the time when it's known) and the episode.
+Upcoming uses the series backdrop when Continue Watching has one, otherwise the series poster, and drops a day's episodes at midnight.
+A card in Continue Watching resumes a movie or episode and opens anything else; an Upcoming card opens the series.
+When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason, and an empty list says there's nothing to continue or no new episodes.
+
+Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid") and Search ("Search Vivid", "Search in Vivid").
+Search opens Search with the words in the field, as Apple TV's Siri search does.
+The phrases are a published contract: add new ones rather than rewording these.
+
+On iPhone and iPad, Settings > Profiles always ends with a Spotlight section: the Show Library in Spotlight switch, off by default, and a footer saying which profiles it covers.
+See [server connections](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) for what it adds and when it removes it.
+
 ### iPhone Duo
 
 Vivid lays itself out for both iPhone Duo screens: the 466 × 678-point cover screen and the 669 × 951-point inner screen.

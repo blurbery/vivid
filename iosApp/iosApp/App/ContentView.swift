@@ -24,6 +24,11 @@ struct ContentView: View {
             .onOpenURL { url in
                 NotificationCenter.default.post(name: .vividDeepLink, object: nil, userInfo: ["url": url])
             }
+            #if os(iOS)
+            .onContinueUserActivity(LibrarySpotlightIndexer.openActivityType) { activity in
+                LibrarySpotlightIndexer.shared.open(activity)
+            }
+            #endif
             .task(id: model.startupAttempt) {
                 await model.runStartupCheckIfNeeded()
             }

@@ -34,22 +34,22 @@
 //
 // VIVID_DOWNLOADS_ACTIVITY_BUNDLE_ID = com.example.vivid.DownloadsActivity
 //
-// (The Downloads Live Activity extension has no entitlements, so it needs
-// no `.personal.entitlements` variant and works on Personal Teams.)
-//
 // ----- Entitlements -------------------------------------------------------
 //
-// Personal Teams can't join App Groups. The iOS app, the tvOS app and Top
-// Shelf all need stripped `.personal.entitlements` variants:
+// Personal Teams can't join App Groups. The iOS app, the tvOS app, Top
+// Shelf and the Downloads Live Activity and widgets extension all need
+// stripped `.personal.entitlements` variants:
 //
-// VIVID_IOS_ENTITLEMENTS          = Vivid.personal.entitlements
-// VIVID_TV_ENTITLEMENTS           = VividTV.personal.entitlements
-// VIVID_TOPSHELF_ENTITLEMENTS     = TopShelf/TopShelf.personal.entitlements
-// VIVID_USER_INDEPENDENT_KEYCHAIN = NO
+// VIVID_IOS_ENTITLEMENTS                = Vivid.personal.entitlements
+// VIVID_TV_ENTITLEMENTS                 = VividTV.personal.entitlements
+// VIVID_TOPSHELF_ENTITLEMENTS           = TopShelf/TopShelf.personal.entitlements
+// VIVID_DOWNLOADS_ACTIVITY_ENTITLEMENTS = DownloadsActivity/DownloadsActivity.personal.entitlements
+// VIVID_USER_INDEPENDENT_KEYCHAIN       = NO
 //
-// Note: Top Shelf → host-app state handoff uses that App Group, so the
-// Apple TV Home Screen rows stay empty when you build under a Personal
-// Team.
+// Note: Top Shelf and the iPhone and iPad widgets get their rows from the
+// app through that App Group, so the Apple TV Home Screen rows and the
+// widgets stay on their placeholders when you build under a Personal Team.
+// The Downloads Live Activity doesn't need the group and still works.
 // Playback, authentication and browsing do not require these capabilities;
 // verify them on the actual device and server configuration.
 //

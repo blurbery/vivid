@@ -1,0 +1,338 @@
+#if os(iOS)
+import CoreSpotlight
+import Foundation
+import Observation
+
+/// Whether Spotlight may find titles from the active profile's library.
+/// Off until turned on.
+///
+/// Saved in the app's standard defaults on this device only: it isn't a
+/// server or profile setting, it isn't in the App Group, and iCloud
+/// preference sync leaves it alone.
+@Observable
+@MainActor
+final class LibrarySpotlightPreferences {
+    static let shared = LibrarySpotlightPreferences()
+
+    // Keep this key stable across app versions.
+    static let storageKey = "vivid.spotlight.library.v1"
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    private(set) var isEnabled: Bool
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isEnabled = defaults.bool(forKey: Self.storageKey)
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        defaults.set(enabled, forKey: Self.storageKey)
+    }
+}
+
+/// Where Spotlight's library items go. Tests stand in for Core Spotlight.
+protocol LibrarySpotlightIndexing: Sendable {
+    func index(_ entries: [LibrarySpotlightEntry]) async throws
+    /// Starts removing every item straight away; `completion` runs once
+    /// they're gone or the removal failed.
+    func deleteAll(completion: @escaping @Sendable () -> Void)
+}
+
+extension LibrarySpotlightIndexing {
+    func deleteAll() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            deleteAll { continuation.resume() }
+        }
+    }
+}
+
+/// Vivid's own named Spotlight index, so removing the library touches
+/// nothing else the app may add to Spotlight.
+///
+/// Unchecked because `CSSearchableIndex` isn't marked Sendable; it is safe
+/// to call from any thread.
+final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Sendable {
+    static let name = "VividLibrary"
+
+    private let searchableIndex = CSSearchableIndex(name: CoreSpotlightLibraryIndex.name)
+
+    func index(_ entries: [LibrarySpotlightEntry]) async throws {
+        let items = entries.map(LibrarySpotlightPlan.searchableItem(for:))
+        let searchableIndex = self.searchableIndex
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            searchableIndex.indexSearchableItems(items) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func deleteAll(completion: @escaping @Sendable () -> Void) {
+        searchableIndex.deleteAllSearchableItems { _ in completion() }
+    }
+}
+
+/// Adds the active profile's library to Spotlight on iPhone and iPad, when
+/// Show Library in Spotlight is on and the Home Screen rules allow the viewer
+/// (see `HomeScreenViewer`): the same rules as the Apple TV Top Shelf, so a
+/// profile with a PIN, or one Vivid asks for when it opens, is never there.
+///
+/// `revalidate()` runs whenever the viewer may have changed. Anything other
+/// than an allowed viewer with a library removes every item at once. An
+/// allowed viewer whose library isn't the one last indexed is indexed again
+/// from scratch, off the main actor, in batches that each check the viewer
+/// first. The last complete index is remembered by a marker (a hash of the
+/// viewer and the library file's date) in this device's standard defaults.
+@MainActor
+final class LibrarySpotlightIndexer {
+    static let shared = LibrarySpotlightIndexer(
+        index: CoreSpotlightLibraryIndex(),
+        defaults: .standard,
+        preferences: .shared,
+        viewer: {
+            LibrarySpotlightPlan.spotlightViewer(
+                HomeScreenViewer.current(),
+                launchBehavior: ProfileLaunchState.load(from: .shared).behavior
+            )
+        },
+        libraryFile: { LibrarySpotlightIndexer.currentLibraryFile() },
+        loadTitles: { url in LibrarySpotlightIndexer.loadLibraryTitles(url) }
+    )
+
+    // Keep this key stable across app versions.
+    static let markerKey = "vivid.spotlight.library.marker.v1"
+
+    /// The activity Spotlight opens Vivid with when an item is tapped.
+    nonisolated static let openActivityType: String = CSSearchableItemActionType
+
+    typealias TitleLoader = @Sendable (URL) -> [StudioLibraryDatabase.SearchTitle]?
+
+    private let index: any LibrarySpotlightIndexing
+    private let defaults: UserDefaults
+    private let preferences: LibrarySpotlightPreferences
+    private let viewer: @MainActor () -> Result<HomeScreenViewer, TopShelfAccess.Refusal>
+    private let libraryFile: @MainActor () -> LibrarySpotlightPlan.LibraryFile?
+    private let loadTitles: TitleLoader
+
+    /// Bumped by every purge or run, so an older run knows it's been replaced.
+    private var generation = 0
+    /// The latest purge or run. Each waits for the one before it.
+    private var work: Task<Void, Never>?
+    /// The marker of the run in progress, if one is.
+    private var runningMarker: String?
+    /// Whether this launch has purged or indexed yet. Until then Spotlight may
+    /// hold items an earlier launch left partway through.
+    private var stateKnown = false
+
+    init(
+        index: any LibrarySpotlightIndexing,
+        defaults: UserDefaults,
+        preferences: LibrarySpotlightPreferences,
+        viewer: @escaping @MainActor () -> Result<HomeScreenViewer, TopShelfAccess.Refusal>,
+        libraryFile: @escaping @MainActor () -> LibrarySpotlightPlan.LibraryFile?,
+        loadTitles: @escaping TitleLoader
+    ) {
+        self.index = index
+        self.defaults = defaults
+        self.preferences = preferences
+        self.viewer = viewer
+        self.libraryFile = libraryFile
+        self.loadTitles = loadTitles
+    }
+
+    // MARK: Changes
+
+    /// Turns Show Library in Spotlight on or off. Off removes every item.
+    func setEnabled(_ enabled: Bool) {
+        preferences.setEnabled(enabled)
+        revalidate()
+    }
+
+    /// Brings Spotlight in line with who's watching now: removes everything,
+    /// indexes this viewer's library, or leaves the items as they are.
+    func revalidate() {
+        switch currentDecision() {
+        case .purge:
+            if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil {
+                purge()
+            }
+        case .index(let target):
+            if runningMarker == target.marker { return }
+            if runningMarker == nil, defaults.string(forKey: Self.markerKey) == target.marker {
+                stateKnown = true
+                return
+            }
+            startIndexing(target)
+        }
+    }
+
+    /// A completed library read replaced the library file.
+    func libraryDidChange() {
+        revalidate()
+    }
+
+    // MARK: Opening
+
+    /// Opens the title a tapped Spotlight item names, when it belongs to the
+    /// viewer Vivid would open as now. Anything else does nothing.
+    func open(_ activity: NSUserActivity) {
+        guard activity.activityType == Self.openActivityType,
+              let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let url = Self.deepLink(forSpotlightIdentifier: identifier, currentDomain: currentDomain())
+        else { return }
+        NotificationCenter.default.post(name: .vividDeepLink, object: nil, userInfo: ["url": url])
+    }
+
+    /// `vivid://item/<id>` for an identifier of `currentDomain`, else nil.
+    nonisolated static func deepLink(forSpotlightIdentifier identifier: String, currentDomain: String?) -> URL? {
+        LibrarySpotlightPlan.deepLink(forSpotlightIdentifier: identifier, currentDomain: currentDomain)
+    }
+
+    /// The allowed viewer's domain, or nil when Spotlight may not show them.
+    func currentDomain() -> String? {
+        guard preferences.isEnabled, case .success(let allowed) = viewer() else { return nil }
+        return LibrarySpotlightPlan.domain(for: allowed)
+    }
+
+    // MARK: Work
+
+    private func currentDecision() -> LibrarySpotlightPlan.Decision {
+        // The Keychain and the file system are only read when it's on.
+        guard preferences.isEnabled else { return .purge }
+        return LibrarySpotlightPlan.decide(isEnabled: true, viewer: viewer(), library: libraryFile())
+    }
+
+    /// Removes every item. The removal starts here rather than in a task, so
+    /// a sign-out or lock never leaves items behind while work queues.
+    private func purge() {
+        generation &+= 1
+        let token = generation
+        let previous = work
+        previous?.cancel()
+        runningMarker = nil
+        stateKnown = true
+        defaults.removeObject(forKey: Self.markerKey)
+        let removal = AsyncStream<Void>.makeStream()
+        index.deleteAll { removal.continuation.finish() }
+        work = Task { [weak self] in
+            for await _ in removal.stream {}
+            // A cancelled run removes anything it added after this removal.
+            await previous?.value
+            self?.workEnded(token)
+        }
+    }
+
+    private func startIndexing(_ target: LibrarySpotlightPlan.Target) {
+        generation &+= 1
+        let token = generation
+        let previous = work
+        previous?.cancel()
+        runningMarker = target.marker
+        stateKnown = true
+        defaults.removeObject(forKey: Self.markerKey)
+        let index = self.index
+        let loadTitles = self.loadTitles
+        work = Task.detached(priority: .utility) {
+            // The run before cleans up after itself first.
+            await previous?.value
+            let completed = await self.run(target, token: token, index: index, loadTitles: loadTitles)
+            await self.runEnded(token, marker: completed ? target.marker : nil)
+        }
+    }
+
+    /// Replaces Spotlight's items with the target's library. Returns true
+    /// when every title was added for a viewer who is still current; a run
+    /// that stops early removes what it added.
+    private nonisolated func run(
+        _ target: LibrarySpotlightPlan.Target,
+        token: Int,
+        index: any LibrarySpotlightIndexing,
+        loadTitles: TitleLoader
+    ) async -> Bool {
+        // Whatever cancelled this run has already removed every item.
+        guard !Task.isCancelled else { return false }
+        await index.deleteAll()
+        // An unreadable library, or one an older version wrote, adds nothing.
+        let titles = loadTitles(target.libraryURL) ?? []
+        var start = titles.startIndex
+        while start < titles.endIndex {
+            guard !Task.isCancelled, await isCurrent(token, target) else {
+                await index.deleteAll()
+                return false
+            }
+            let end = min(start + LibrarySpotlightPlan.batchSize, titles.endIndex)
+            let batch = titles[start..<end].compactMap { LibrarySpotlightPlan.entry(for: $0, domain: target.domain) }
+            do {
+                try await index.index(batch)
+            } catch {
+                // Left without a marker, so the next check starts again.
+                await index.deleteAll()
+                return false
+            }
+            start = end
+        }
+        guard !Task.isCancelled, await isCurrent(token, target) else {
+            await index.deleteAll()
+            return false
+        }
+        return true
+    }
+
+    /// Whether a run may add its next batch: it's still the latest work, and
+    /// the viewer, setting and library are as it started. A change found
+    /// here, before anything else noticed it, is acted on straight away.
+    private func isCurrent(_ token: Int, _ target: LibrarySpotlightPlan.Target) -> Bool {
+        guard token == generation else { return false }
+        if currentDecision() == .index(target) { return true }
+        revalidate()
+        return false
+    }
+
+    private func runEnded(_ token: Int, marker: String?) {
+        guard token == generation else { return }
+        work = nil
+        runningMarker = nil
+        if let marker { defaults.set(marker, forKey: Self.markerKey) }
+    }
+
+    private func workEnded(_ token: Int) {
+        guard token == generation else { return }
+        work = nil
+    }
+
+    /// Waits for the purge or run in progress, and any that follow it. For
+    /// tests.
+    func waitUntilIdle() async {
+        while let current = work {
+            await current.value
+            if work == current { return }
+        }
+    }
+
+    // MARK: Library
+
+    /// The active profile's complete library file and when it was saved.
+    static func currentLibraryFile() -> LibrarySpotlightPlan.LibraryFile? {
+        guard let scope = StudiosNetworksStore.Scope.current, let url = scope.libraryURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attributes[.modificationDate] as? Date
+        else { return nil }
+        return LibrarySpotlightPlan.LibraryFile(server: scope.server, profile: scope.profile, url: url, modified: modified)
+    }
+
+    /// Every title in a library file, or nil when it can't be read or an
+    /// older version wrote it. Synchronous, so it runs off the main actor.
+    nonisolated static func loadLibraryTitles(_ url: URL) -> [StudioLibraryDatabase.SearchTitle]? {
+        guard let database = try? StudioLibraryDatabase(url: url, writable: false) else { return nil }
+        defer { database.close() }
+        guard database.meta("revision") == String(StudiosNetworksStore.indexRevision) else { return nil }
+        return database.searchTitles()
+    }
+}
+#endif
