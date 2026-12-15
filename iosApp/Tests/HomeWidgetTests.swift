@@ -456,4 +456,46 @@ final class HomeWidgetTests: XCTestCase {
         publisher.revalidate()
         XCTAssertEqual(reloads, 2, "the time-away stamp is something the widgets read")
     }
+
+    func testStrayFilesGoEvenAfterARestart() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.saveArtwork(Data([1]), named: "kept.jpg"))
+        XCTAssertTrue(store.save(snapshot(titles: [title("a", artwork: "kept.jpg")])))
+        // A file a failed removal left behind, as a new launch would find it.
+        XCTAssertTrue(store.saveArtwork(Data([2]), named: "left.jpg"))
+        XCTAssertTrue(HomeWidgetStore(folder: folder).removeStrayFiles())
+        XCTAssertTrue(store.hasArtwork(named: "kept.jpg"))
+        XCTAssertFalse(store.hasArtwork(named: "left.jpg"))
+
+        // With no snapshot, nothing at all stays.
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("snapshot.json"))
+        XCTAssertTrue(store.removeStrayFiles())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testSaveThatWaitedForTheKeychainIsMadeWhenItAnswers() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.save(snapshot(titles: [title("old")])))
+        let allowed = HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                       profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        var decision: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .success(allowed)
+        let session = HomeWidgetPublisher.Session(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                                  profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { decision }, session: { session })
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("new", artwork: false)])])
+        decision = .failure(.keychainUnavailable)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(store.load()?.continueWatching.map(\.contentID), ["old"])
+
+        decision = .success(allowed)
+        publisher.revalidate()
+        for _ in 0..<30 where store.load()?.continueWatching.first?.contentID != "new" {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(store.load()?.continueWatching.map(\.contentID), ["new"])
+    }
 }

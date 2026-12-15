@@ -101,18 +101,35 @@ struct HomeWidgetStore: Sendable {
         }
     }
 
+    /// Removes every file the saved snapshot doesn't name, and everything
+    /// when there's no readable snapshot. It keeps no state of its own, so a
+    /// clear that failed, even before a restart, is finished the next time
+    /// this runs. True when nothing stray is left.
+    @discardableResult
+    func removeStrayFiles() -> Bool {
+        guard let snapshot = load() else { return clear() }
+        return removeArtwork(except: snapshot.artworkFiles)
+    }
+
     /// Whether a snapshot file is present, whatever it holds.
     var hasSnapshot: Bool {
         guard let snapshotURL else { return false }
         return FileManager.default.fileExists(atPath: snapshotURL.path)
     }
 
-    private func removeArtwork(except kept: Set<String>) {
-        guard let artworkFolder,
-              let names = try? FileManager.default.contentsOfDirectory(atPath: artworkFolder.path) else { return }
+    @discardableResult
+    private func removeArtwork(except kept: Set<String>) -> Bool {
+        guard let artworkFolder, FileManager.default.fileExists(atPath: artworkFolder.path) else { return true }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: artworkFolder.path) else { return false }
+        var removedAll = true
         for name in names where !kept.contains(name) {
-            try? FileManager.default.removeItem(at: artworkFolder.appendingPathComponent(name))
+            do {
+                try FileManager.default.removeItem(at: artworkFolder.appendingPathComponent(name))
+            } catch {
+                removedAll = false
+            }
         }
+        return removedAll
     }
 
     private func prepareFolder() throws {

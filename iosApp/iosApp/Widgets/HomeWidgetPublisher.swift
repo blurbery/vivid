@@ -39,8 +39,8 @@ final class HomeWidgetPublisher {
     /// Artwork that couldn't be fetched, and when, so a link that keeps
     /// failing isn't fetched again on every save.
     private var failedArtwork: [String: Date] = [:]
-    /// A clear that couldn't remove every file, tried again on the next check.
-    private var cleanupPending = false
+    /// A save that had to wait for the Keychain, made once it answers again.
+    private var publishPending = false
     /// Failed snapshot writes in a row, retried a few times.
     private var saveFailures = 0
     private static let maxSaveRetries = 3
@@ -137,9 +137,9 @@ final class HomeWidgetPublisher {
     /// screen). A Keychain that can't answer yet, as before the first unlock,
     /// changes nothing.
     func revalidate() {
-        // Artwork a clear left behind goes now, unless rows were saved since
-        // (a save removes every file it doesn't name).
-        if cleanupPending, store.load() == nil { cleanupPending = !store.clear() }
+        // Files a clear or save couldn't remove, even before a restart, go
+        // now: everything the snapshot doesn't name, or everything without one.
+        store.removeStrayFiles()
         let saved = store.load()
         switch viewer() {
         case .failure(.keychainUnavailable):
@@ -166,7 +166,7 @@ final class HomeWidgetPublisher {
                 gained = true
             }
             // A save already on its way for this viewer is left to finish.
-            if gained || (publishTask == nil && store.load() == nil && (titles != nil || airings != nil)) {
+            if gained || (publishTask == nil && (publishPending || store.load() == nil) && (titles != nil || airings != nil)) {
                 schedulePublish()
             }
         }
@@ -189,7 +189,8 @@ final class HomeWidgetPublisher {
         titles = nil
         airings = nil
         saveFailures = 0
-        cleanupPending = !store.clear()
+        publishPending = false
+        store.clear()
     }
 
     private func schedulePublish(after delay: Duration = .milliseconds(400)) {
@@ -212,8 +213,12 @@ final class HomeWidgetPublisher {
     private func publish(expected: Int) async {
         let current: HomeScreenViewer
         switch viewer() {
-        case .success(let allowed): current = allowed
-        case .failure(.keychainUnavailable): return
+        case .success(let allowed):
+            current = allowed
+            publishPending = false
+        case .failure(.keychainUnavailable):
+            publishPending = true
+            return
         case .failure:
             clear()
             reloadIfInputsChanged()
@@ -290,7 +295,6 @@ final class HomeWidgetPublisher {
         planned.upcoming = planned.upcoming.map { $0.withoutArtwork(in: missing) }
         if store.save(planned) {
             saveFailures = 0
-            cleanupPending = false
         } else if store.folder != nil, saveFailures < Self.maxSaveRetries {
             // A write that failed is tried again a few times; without an App
             // Group there's nothing to retry.
