@@ -918,7 +918,7 @@ AirPlay receivers don't report which formats they decode.
 A value the player didn't report is listed under Not measured instead of showing zero; on AirPlay the receiver's formats are always unknown.
 The output dynamic range is what the display can show, not only what the player sent.
 Lucid asks for Dolby Vision for every Dolby Vision video without checking the display, so on a display that doesn't list Dolby Vision the record gives the base picture's range (HDR10 or HLG) when the display lists it and SDR otherwise, and the summary's Video row adds what it was shown as.
-Until the display's formats are known the player's own label stands, and the record works the output out again when they arrive or change.
+Until the display's formats are known the player's own label stands, and the record works the output out again whenever it reads them, so the order the two arrive in doesn't matter; a read that finishes after a newer one is ignored.
 The lowest network speed is the lowest rate the player read the stream at while filling its buffer, taken once it has been filling for 5 seconds.
 With a full buffer, or at the end of the file, the player reads only as fast as the video plays, which says nothing about the network, so those readings are left out.
 A playback that never spent 5 seconds filling lists the network speed under Not measured.

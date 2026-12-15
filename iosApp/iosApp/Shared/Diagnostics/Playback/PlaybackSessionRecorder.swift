@@ -36,6 +36,9 @@ final class PlaybackSessionRecorder {
     /// under any Dolby Vision. Kept so the reported output can be worked out
     /// again when the display's formats arrive after the video format.
     private var outputRange: (output: String, base: String)?
+    /// Counts display reads, so one that finishes after a newer read can't
+    /// put the older display facts back.
+    private var displayReads = 0
     private static let saveInterval: TimeInterval = 60
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -329,6 +332,8 @@ final class PlaybackSessionRecorder {
     private func refreshEnvironment(display: Bool) {
         guard accumulator != nil else { return }
         let id = sessionID
+        if display { displayReads &+= 1 }
+        let displayRead = displayReads
         Task.detached(priority: .utility) {
             let audio = Self.readAudio()
             let screen = display ? Self.readDisplay() : nil
@@ -347,7 +352,7 @@ final class PlaybackSessionRecorder {
                     VividExternalDisplay.isExternalDisplayRole($0.session.role)
                 }
                 #endif
-                if let screen {
+                if let screen, recorder.displayReads == displayRead {
                     setup.hdrPlaybackEligible = screen.eligible
                     setup.displayHDR = screen.formats
                     #if os(tvOS)
