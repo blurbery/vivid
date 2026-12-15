@@ -800,12 +800,29 @@ final class PlaybackEndRecoveryTests: XCTestCase {
             } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
             }
         }
+        // Nor can a pause, stop or terminate for it act on the session playing now.
+        for name in ["pause", "stop", "terminate"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: "replaced-session"))
+                XCTFail("\(name) for another session should be refused while one plays")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
         // The AirPlay receiver's session drives playback.
         model.airPlayReceiverSessionId = "receiver-session"
         try await model.handleRealtimeCommand(try command("pause", session: "receiver-session"))
         try await model.handleRealtimeCommand(try command("unpause", session: "receiver-session"))
-        // A stop is still carried out, whichever session it names.
-        try await model.handleRealtimeCommand(try command("stop", session: "replaced-session"))
+        // With nothing playing (the Retry screen), a stop still closes the
+        // player, but a seek can't start playback again.
+        model.activePlaybackSessionId = nil
+        model.airPlayReceiverSessionId = nil
+        model.error = "Playback failed."
+        try await model.handleRealtimeCommand(try command("stop", session: sessionId))
+        do {
+            try await model.handleRealtimeCommand(try command("seek", session: sessionId))
+            XCTFail("A seek on the Retry screen should be refused")
+        } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+        }
     }
 
     func testServerEndedSessionAfterTheEndOfTheItemOnlyStopsTheReports() throws {

@@ -59,14 +59,22 @@ extension PlayerViewModel {
     /// administrator issued also say so on screen.
     @MainActor
     func handleRealtimeCommand(_ command: PlaybackRealtimeCommandEnvelope) async throws {
-        // A command that starts or moves playback must name the session that's
-        // playing (or the AirPlay receiver's). One still on its way after that
-        // session ended (the Retry screen) or was replaced can't start or move
-        // the next one. Stop, terminate and notices are always carried out.
-        if Self.realtimeCommandsThatDrivePlayback.contains(command.name),
-           command.sessionId != activePlaybackSessionId,
-           command.sessionId != airPlayReceiverSessionId {
-            throw PlaybackRealtimeCommandExecutionError.playerNotReady
+        // A command still on its way for a session that ended or was replaced
+        // mustn't act on what plays now. One that starts or moves playback has
+        // to name the session that's playing (or the AirPlay receiver's), so
+        // the Retry screen never starts playing again. A pause, stop or
+        // terminate for another session is refused only while a different
+        // session plays: on the Retry screen, with nothing playing, an
+        // administrator's stop still closes the player. Notices always show.
+        let namesCurrentSession = command.sessionId == activePlaybackSessionId
+            || command.sessionId == airPlayReceiverSessionId
+        if !namesCurrentSession {
+            if Self.realtimeCommandsThatDrivePlayback.contains(command.name) {
+                throw PlaybackRealtimeCommandExecutionError.playerNotReady
+            }
+            if Self.realtimeCommandsThatStopPlayback.contains(command.name), activePlaybackSessionId != nil {
+                throw PlaybackRealtimeCommandExecutionError.playerNotReady
+            }
         }
         let byAdmin = isAdminIssued(command)
         switch command.name {
@@ -151,6 +159,8 @@ extension PlayerViewModel {
 
     /// The commands that start, resume or move playback.
     static let realtimeCommandsThatDrivePlayback: Set<PlaybackRealtimeCommandName> = [.unpause, .playPause, .seek]
+    /// The commands that pause or close playback.
+    static let realtimeCommandsThatStopPlayback: Set<PlaybackRealtimeCommandName> = [.pause, .stop, .terminate]
 
     private func isAdminIssued(_ command: PlaybackRealtimeCommandEnvelope) -> Bool {
         command.issuedBy?.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"
