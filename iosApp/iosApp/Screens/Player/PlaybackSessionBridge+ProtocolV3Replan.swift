@@ -164,17 +164,33 @@ extension PlaybackSessionBridge {
         // reload, so the diagnostics note that one happened, why and where,
         // leaving out the free-text message the classification already sums
         // up.
+        //
+        // A plan on the direct path also says what was decided about the
+        // path and on what grounds, and an engine failure gives its code, so
+        // a report can tell a path failure from a media one. These are read
+        // here, after a re-anchor may have been turned into a path failure.
+        var replanAttrs: [String: DiagLogAttributeValue] = [
+            "session_id": .string(liveSessionId),
+            "reason": .string(classification),
+            "play_method": .string(attempt.plan.delivery),
+            "position_ms": .int(Self.diagnosticsPositionMilliseconds(target)),
+        ]
+        let reportsFailure = Self.isFailureReplan(operation: operation, classification: classification)
+        let directAttrs = Self.directReplanDiagnostics(
+            decision: directDecision,
+            failureClass: reportsFailure ? Self.directFailureClass(classification: classification, message: message) : nil,
+            evidence: evidence
+        )
+        for (key, value) in directAttrs { replanAttrs[key] = .string(value) }
+        if reportsFailure, let code = Self.engineFailureCode(fromMessage: message) {
+            replanAttrs["failure_code"] = .int(code)
+        }
         DiagTrace.breadcrumb(
             .essential,
             category: .playback,
             tag: "PlaybackSession",
             message: "protocol v3 replan requested",
-            attrs: [
-                "session_id": .string(liveSessionId),
-                "reason": .string(classification),
-                "play_method": .string(attempt.plan.delivery),
-                "position_ms": .int(Self.diagnosticsPositionMilliseconds(target)),
-            ]
+            attrs: replanAttrs
         )
         #endif
         // Telemetry is best effort and mustn't hold up the route change with
