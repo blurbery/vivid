@@ -498,4 +498,41 @@ final class HomeWidgetTests: XCTestCase {
         }
         XCTAssertEqual(store.load()?.continueWatching.map(\.contentID), ["new"])
     }
+
+    func testStrayCleanupWaitsForTheKeychainAndForASaveInProgress() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
+        XCTAssertTrue(store.saveArtwork(Data([1]), named: "fetched.jpg"))
+        let allowed = HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                       profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        var decision: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .failure(.keychainUnavailable)
+        let session = HomeWidgetPublisher.Session(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                                  profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { decision }, session: { session })
+
+        publisher.revalidate()
+        XCTAssertTrue(store.hasArtwork(named: "fetched.jpg"), "nothing is decided before the Keychain answers")
+
+        // A save is on its way: the file may be artwork it hasn't named yet.
+        decision = .success(allowed)
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("b", artwork: false)])])
+        publisher.revalidate()
+        XCTAssertTrue(store.hasArtwork(named: "fetched.jpg"))
+    }
+
+    func testStrayCleanupRunsForAnAllowedViewerWithNoSaveInProgress() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertTrue(store.save(snapshot(titles: [title("a")])))
+        XCTAssertTrue(store.saveArtwork(Data([1]), named: "left.jpg"))
+        let allowed = HomeScreenViewer(serverID: ids.serverID, savedAccountID: ids.savedAccountID,
+                                       profileID: ids.profileID, accountEpoch: ids.accountEpoch)
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { .success(allowed) })
+        publisher.revalidate()
+        XCTAssertFalse(store.hasArtwork(named: "left.jpg"))
+        XCTAssertNotNil(store.load())
+    }
 }

@@ -137,9 +137,6 @@ final class HomeWidgetPublisher {
     /// screen). A Keychain that can't answer yet, as before the first unlock,
     /// changes nothing.
     func revalidate() {
-        // Files a clear or save couldn't remove, even before a restart, go
-        // now: everything the snapshot doesn't name, or everything without one.
-        store.removeStrayFiles()
         let saved = store.load()
         switch viewer() {
         case .failure(.keychainUnavailable):
@@ -155,6 +152,13 @@ final class HomeWidgetPublisher {
             } else if saved == nil, store.hasSnapshot {
                 // A file this build can't read could still be someone else's.
                 clear()
+            } else if publishTask == nil {
+                // Files a clear or save couldn't remove, even before a
+                // restart, go now: everything the snapshot doesn't name, or
+                // everything without one. Only once the Keychain has answered
+                // (before the first unlock the snapshot can't be read), and
+                // never while a save is fetching artwork it hasn't named yet.
+                store.removeStrayFiles()
             }
             var gained = false
             if titles == nil, let latest = latestTitles, latest.session.matches(owner) {
