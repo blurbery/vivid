@@ -72,6 +72,12 @@ struct ContentView: View {
             .task(id: ServerRegistry.shared.activeServerId) {
                 await model.activeServerChanged()
             }
+            .task {
+                // Prism: SharePlay sessions can arrive at any time, including
+                // the launch a FaceTime invitation opens Vivid for.
+                PrismCenter.shared.startListening(router: router)
+            }
+            .modifier(PrismAlertPresenter())
             .onChange(of: scenePhase) { _, phase in
                 model.scenePhaseChanged(to: phase)
             }

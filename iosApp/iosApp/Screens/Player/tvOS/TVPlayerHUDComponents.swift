@@ -235,6 +235,21 @@ extension TVPlayerInfoHUD {
         }
     }
 
+    /// A row that acts at once with one Select, with a symbol and no value.
+    struct HUDActionRow: View {
+        let label: LocalizedStringKey
+        let systemImage: String
+        let action: () -> Void
+
+        var body: some View {
+            Button(action: action) {
+                HUDSettingRowLabel(label: label, value: "", systemImage: systemImage, showsChevron: false)
+            }
+            .buttonStyle(HUDRowButtonStyle())
+            .accessibilityLabel(label)
+        }
+    }
+
     private struct HUDSettingRowLabel: View {
         let label: LocalizedStringKey
         let value: String

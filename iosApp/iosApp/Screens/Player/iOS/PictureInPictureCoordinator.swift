@@ -666,6 +666,7 @@ final class PictureInPictureCoordinator {
 
     fileprivate func sampleSetPlaying(_ playing: Bool) {
         boundSampleSource?.setPlaying(playing)
+        PrismCenter.shared.pictureInPictureSetPlaying(playing)
     }
 
     /// Asks a software picture's window to read its paused state and time
@@ -694,6 +695,7 @@ final class PictureInPictureCoordinator {
     }
 
     fileprivate func sampleSkip(seconds: Double) {
+        PrismCenter.shared.pictureInPictureSkipped(by: seconds)
         boundSampleSource?.skip(by: seconds)
     }
 }

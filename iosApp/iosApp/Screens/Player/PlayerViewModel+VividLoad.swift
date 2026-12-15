@@ -398,7 +398,7 @@ extension PlayerViewModel {
     private func reapplyVividGain() {
         vividPlaybackController.setVolume(userVolume)
         vividPlaybackController.setMuted(userMuted)
-        vividPlaybackController.setRate(Float(settings.playbackSpeed))
+        vividPlaybackController.setRate(Float(prismEffectivePlaybackSpeed))
         vividPlaybackController.engine.videoGravity = settings.videoGravity.avGravity
     }
 

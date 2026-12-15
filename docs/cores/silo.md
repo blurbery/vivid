@@ -359,6 +359,13 @@ Turning the switch off withdrew the enrolment, the next title played over the re
 An Emby account on the same simulator made no direct-connection request and recorded nothing.
 Not yet verified: any physical device, other NAT types and other Silo servers, a signed build with the framework embedded, App Store Connect's acceptance of the framework's privacy manifest and its `_execve` import, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
 
+## Prism
+
+Prism, Vivid's SharePlay Watch Together, finds the group's title on a Silo server with the catalogue search, item details and season episode routes the app already uses.
+Silo's search results carry no TMDb, IMDb or TVDb IDs, so Prism reads the details of up to eight results to compare them; a TMDb match from the saved library index needs no search.
+Each of a title's files is a version Prism can pick by running time.
+Nothing about the Silo server, account, profile or items crosses SharePlay; see [Prism](../playback/README.md#prism) and [server connections](../server-connections.md#prism).
+
 ## Current implementation
 
 Vivid's own sign-in, profile and error text follows Vivid's language; titles and other metadata come from Silo in the profile's metadata language (`catalog.metadata_language`).

@@ -63,16 +63,20 @@ extension PlayerViewModel {
         switch command.name {
         case .pause:
             vividPlaybackController.pause()
+            prismNote(.pause)
             if byAdmin { showAdminPlaybackNotice(paused: true) }
         case .unpause:
             vividPlaybackController.play()
+            prismNote(.play)
             if byAdmin { showAdminPlaybackNotice(paused: false) }
         case .playPause:
             let wasPaused = vividPlaybackController.isPaused
             if wasPaused {
                 vividPlaybackController.play()
+                prismNote(.play)
             } else {
                 vividPlaybackController.pause()
+                prismNote(.pause)
             }
             if byAdmin { showAdminPlaybackNotice(paused: !wasPaused) }
         case .seek:

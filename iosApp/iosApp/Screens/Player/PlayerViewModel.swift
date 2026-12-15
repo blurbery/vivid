@@ -253,6 +253,9 @@ class PlayerViewModel {
     /// The temporary rate goes straight to the engine and is never saved, so
     /// letting go always restores `settings.playbackSpeed`.
     var isHoldFastForwarding = false
+    /// The group's speed while a Prism session runs, which wins over the
+    /// saved speed without replacing it. Nil without a session.
+    var prismGroupRate: Double?
     /// The ready-to-play buffer playback recovery reads. Kept separate from
     /// the deeper read-ahead cache the Apple TV timeline shows.
     var bufferedAheadSeconds: Double = 0
@@ -1026,6 +1029,8 @@ class PlayerViewModel {
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         isDisposed = true
+        // Closing the player leaves a Prism session; everyone else watches on.
+        PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
         #if os(iOS)
         // A restore waiting on a cover that will now never mount has to be

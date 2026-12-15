@@ -60,6 +60,7 @@ extension PlayerViewModel {
 
     private func handleNowPlayingPlay() {
         vividPlaybackController.play()
+        prismNote(.play)
         #if os(tvOS)
         scheduleHideControls()
         #endif
@@ -67,6 +68,7 @@ extension PlayerViewModel {
 
     private func handleNowPlayingPause() {
         vividPlaybackController.pause()
+        prismNote(.pause)
         #if os(tvOS)
         scheduleHideControls()
         #endif
@@ -114,7 +116,7 @@ extension PlayerViewModel {
             duration: duration,
             position: currentTime,
             isPlaying: isPlaying,
-            playbackRate: settings.playbackSpeed
+            playbackRate: prismEffectivePlaybackSpeed
         )
     }
 

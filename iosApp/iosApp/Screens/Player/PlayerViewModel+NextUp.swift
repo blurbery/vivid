@@ -503,8 +503,10 @@ extension PlayerViewModel {
             if !reloadsPlaybackPipeline {
                 vividPlaybackController.play()
             }
+            prismNote(.play)
         } else if !isPlaying {
             vividPlaybackController.play()
+            prismNote(.play)
         }
         scheduleHideControls()
         return true

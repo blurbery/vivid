@@ -62,7 +62,7 @@ extension PlayerViewModel {
             headers: spec.options.httpHeaders,
             streamIndex: playing?.sourceStreamIndex ?? playing?.id,
             transportSeconds: transportSeconds,
-            playbackRate: isHoldFastForwarding ? max(settings.playbackSpeed, 2) : settings.playbackSpeed
+            playbackRate: isHoldFastForwarding ? max(prismEffectivePlaybackSpeed, 2) : prismEffectivePlaybackSpeed
         ))
     }
 }

@@ -93,7 +93,7 @@ extension PlayerViewModel {
             duration: duration,
             position: currentTime,
             isPlaying: false,
-            playbackRate: settings.playbackSpeed
+            playbackRate: prismEffectivePlaybackSpeed
         )
         #endif
 

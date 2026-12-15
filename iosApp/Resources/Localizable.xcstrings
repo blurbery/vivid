@@ -480,6 +480,48 @@
         }
       }
     },
+    "%@ S%@, E%@" : {
+      "comment" : "Prism: a series name with its season and episode numbers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ S%2$@, F%3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ S%2$@, E%3$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ T%2$@, E%3$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ S%2$@, É%3$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ S%2$@、E%3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 第%2$@季 第%3$@集"
+          }
+        }
+      }
+    },
     "%@ at %@ Mbps" : {
       "comment" : "A stored quality no preset covers, e.g. 1080p at 8 Mbps",
       "extractionState" : "manual",
@@ -745,6 +787,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 已可离线观看"
+          }
+        }
+      }
+    },
+    "%@ isn't on the server you're signed in to, so Prism can't play it here." : {
+      "comment" : "Prism alert message; the argument is a movie or episode name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht auf dem Server, bei dem du angemeldet bist, daher kann Prism es hier nicht abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en el servidor en el que has iniciado sesión, así que Prism no puede reproducirlo aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ne se trouve pas sur le serveur auquel vous êtes connecté, Prism ne peut donc pas le lire ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はサインイン中のサーバにないため、Prismではここで再生できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你登录的服务器上没有%@，因此 Prism 无法在此播放。"
+          }
+        }
+      }
+    },
+    "%@ isn't on your server, so it can't play here." : {
+      "comment" : "Prism notice; the argument is a movie or episode name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht auf deinem Server und kann hier nicht abgespielt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en tu servidor, así que no se puede reproducir aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ne se trouve pas sur votre serveur et ne peut donc pas être lu ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はあなたのサーバにないため、ここでは再生できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器上没有%@，因此无法在此播放。"
           }
         }
       }
@@ -1123,7 +1237,7 @@
       "extractionState" : "manual"
     },
     "%@ · %@" : {
-      "comment" : "A saved profile's role and server, for example Admin · Emby",
+      "comment" : "A saved profile's role and server, for example Admin · Emby\nPrism: a version's name and running time, for example Extended · 2 hr 58 min",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4341,7 +4455,7 @@
       }
     },
     "%lld min" : {
-      "comment" : "Runtime in minutes\nSleep timer length in minutes, for example 30 min",
+      "comment" : "Sleep timer length in minutes, for example 30 min",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -4585,7 +4699,7 @@
       }
     },
     "%lld ms" : {
-      "comment" : "Audio or subtitle delay in milliseconds",
+      "comment" : "Audio or subtitle delay in milliseconds\nSubtitle delay in milliseconds",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -6678,7 +6792,7 @@
       "extractionState" : "manual"
     },
     "+%lld ms" : {
-      "comment" : "Audio or subtitle delay in milliseconds, later",
+      "comment" : "Audio or subtitle delay in milliseconds, later\nSubtitle delay in milliseconds, later",
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
@@ -10501,6 +10615,41 @@
         }
       }
     },
+    "App privacy information · Updated 16 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 16. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizado el 16 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informations de confidentialité de l’app · Mis à jour le 16 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリのプライバシー情報 · 2026年12月16日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 16 日"
+          }
+        }
+      }
+    },
     "App privacy information · Updated 18 November 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10712,7 +10861,7 @@
       }
     },
     "App privacy information · Updated 9 December 2026" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -14128,6 +14277,42 @@
         }
       }
     },
+    "Can't Share This" : {
+      "comment" : "Prism notice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen nicht möglich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede compartir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partage impossible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法共享"
+          }
+        }
+      }
+    },
     "Can't reach server — showing cached content" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14763,7 +14948,7 @@
     },
     "Cancelled" : {
       "comment" : "Series status poster badge",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -16830,6 +17015,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择在主页上显示的行并调整其顺序。"
+          }
+        }
+      }
+    },
+    "Choose your profile or enter its PIN, then try again." : {
+      "comment" : "Prism alert message",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle dein Profil aus oder gib seine PIN ein und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige tu perfil o introduce su PIN y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez votre profil ou saisissez son code PIN, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロフィールを選ぶかPINを入力してから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择你的个人资料或输入其 PIN 码，然后重试。"
           }
         }
       }
@@ -19733,6 +19954,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法继续"
+          }
+        }
+      }
+    },
+    "Couldn't Reach Your Server" : {
+      "comment" : "Prism alert title\nPrism notice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server nicht erreichbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到你的服务器"
           }
         }
       }
@@ -23868,6 +24125,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逝世于 %@"
+          }
+        }
+      }
+    },
+    "Different Running Time" : {
+      "comment" : "Prism notice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Laufzeit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duración diferente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée différente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生時間が異なります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "片长不同"
           }
         }
       }
@@ -34152,6 +34445,41 @@
         }
       }
     },
+    "Leave Prism" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism verlassen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir de Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismを終了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Prism"
+          }
+        }
+      }
+    },
     "Leave blank to keep the saved password." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38969,7 +39297,7 @@
     },
     "NOT IN YOUR LIBRARY" : {
       "comment" : "Eyebrow above a requestable title on Apple TV",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -42157,6 +42485,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以后再说"
+          }
+        }
+      }
+    },
+    "Not on Your Server" : {
+      "comment" : "Prism alert title\nPrism notice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht auf deinem Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No está en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absent de votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバにありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不在你的服务器上"
           }
         }
       }
@@ -47670,7 +48034,7 @@
       }
     },
     "Popular Series" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -48684,6 +49048,221 @@
         }
       }
     },
+    "Prism" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism"
+          }
+        }
+      }
+    },
+    "Prism can only share movies and episodes from your library." : {
+      "comment" : "Prism notice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism kann nur Filme und Folgen aus deiner Mediathek teilen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism solo puede compartir películas y episodios de tu biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism ne peut partager que des films et des épisodes de votre bibliothèque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismで共有できるのは、ライブラリの映画とエピソードだけです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism 只能共享你资料库中的电影和剧集。"
+          }
+        }
+      }
+    },
+    "Prism couldn't find the group's next title on your server." : {
+      "comment" : "Prism notice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism konnte den nächsten Titel der Gruppe nicht auf deinem Server finden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism no ha encontrado en tu servidor el siguiente título del grupo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism n’a pas trouvé le titre suivant du groupe sur votre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループの次のタイトルがサーバに見つかりませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism 未能在你的服务器上找到群组的下一部作品。"
+          }
+        }
+      }
+    },
+    "Prism couldn't look the title up on your server. Check the connection and try again." : {
+      "comment" : "Prism alert message",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism konnte den Titel nicht auf deinem Server suchen. Überprüfe die Verbindung und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism no ha podido buscar el título en tu servidor. Comprueba la conexión y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism n’a pas pu rechercher le titre sur votre serveur. Vérifiez la connexion et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismがサーバでタイトルを検索できませんでした。接続を確認して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism 无法在你的服务器上查找该作品。请检查连接后重试。"
+          }
+        }
+      }
+    },
+    "Prism plays from your own Silo, Emby or Jellyfin server. Sign in to one, then join again." : {
+      "comment" : "Prism alert message",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism spielt von deinem eigenen Silo-, Emby- oder Jellyfin-Server ab. Melde dich bei einem an und tritt dann erneut bei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism reproduce desde tu propio servidor de Silo, Emby o Jellyfin. Inicia sesión en uno y vuelve a unirte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism lit depuis votre propre serveur Silo, Emby ou Jellyfin. Connectez-vous à l’un d’eux, puis rejoignez à nouveau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismは、あなた自身のSilo、Emby、Jellyfinサーバから再生します。いずれかにサインインしてから、もう一度参加してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism 从你自己的 Silo、Emby 或 Jellyfin 服务器播放。请登录其中一个，然后重新加入。"
+          }
+        }
+      }
+    },
+    "Prism · %lld watching" : {
+      "comment" : "Prism: the chip shown during a SharePlay session; the number is how many people are watching",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism · %lld schauen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism · %lld viendo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism · %lld regardent"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism · %lld人が視聴中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prism · %lld 人观看"
+          }
+        }
+      }
+    },
     "Privacy Policy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49317,7 +49896,7 @@
     },
     "REQUEST" : {
       "comment" : "Eyebrow above a requestable title on Apple TV",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -59752,6 +60331,42 @@
         }
       }
     },
+    "Sign In to Watch with Prism" : {
+      "comment" : "Prism alert title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Schauen mit Prism anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión para ver con Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous pour regarder avec Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismで視聴するにはサインイン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录以使用 Prism 观看"
+          }
+        }
+      }
+    },
     "Sign Out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62479,6 +63094,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开始画中画"
+          }
+        }
+      }
+    },
+    "Start a FaceTime Call" : {
+      "comment" : "Prism notice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FaceTime-Anruf starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia una llamada de FaceTime"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancez un appel FaceTime"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FaceTime通話を開始"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发起 FaceTime 通话"
+          }
+        }
+      }
+    },
+    "Start a FaceTime call to watch with Prism." : {
+      "comment" : "Prism notice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starte einen FaceTime-Anruf, um mit Prism zu schauen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia una llamada de FaceTime para ver con Prism."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancez un appel FaceTime pour regarder avec Prism."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismで一緒に視聴するには、FaceTime通話を開始してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发起 FaceTime 通话即可使用 Prism 一起观看。"
           }
         }
       }
@@ -72882,6 +73569,42 @@
         }
       }
     },
+    "Unlock Vivid to Join" : {
+      "comment" : "Prism alert title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperre Vivid zum Beitreten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquea Vivid para unirte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouillez Vivid pour rejoindre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参加するにはVividのロックを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁 Vivid 以加入"
+          }
+        }
+      }
+    },
     "Unlock screen rotation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -76759,6 +77482,42 @@
         }
       }
     },
+    "Watch with Prism" : {
+      "comment" : "Prism: the SharePlay activity's subtitle",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Prism schauen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver con Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarder avec Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismで一緒に視聴"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Prism 一起观看"
+          }
+        }
+      }
+    },
     "Watched" : {
       "comment" : "Spoken status of a watched title",
       "extractionState" : "manual",
@@ -78657,6 +79416,114 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的合集会显示在这里。"
+          }
+        }
+      }
+    },
+    "Your copy runs about %lld min different from the group's, so it may be another cut." : {
+      "comment" : "Prism runtime mismatch notice; the argument is a number of minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fassung weicht um etwa %lld Min. von der der Gruppe ab und ist vielleicht eine andere Schnittfassung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu copia dura unos %lld min distinta de la del grupo, así que puede ser otro montaje."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre copie dure environ %lld min de plus ou de moins que celle du groupe, il s’agit peut-être d’un autre montage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたのコピーはグループのものと再生時間が約%lld分異なるため、別の版かもしれません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的版本与群组的片长相差约 %lld 分钟，可能是另一个剪辑版本。"
+          }
+        }
+      }
+    },
+    "Your copy runs about %lld min different from the group's. Change it in More > Version." : {
+      "comment" : "Prism runtime mismatch notice on iPhone and iPad; the argument is a number of minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fassung weicht um etwa %lld Min. von der der Gruppe ab. Ändere sie unter „Mehr“ > „Version“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu copia dura unos %lld min distinta de la del grupo. Cámbiala en Más > Versión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre copie dure environ %lld min de plus ou de moins que celle du groupe. Changez-la dans Plus > Version."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたのコピーはグループのものと再生時間が約%lld分異なります。「その他」>「バージョン」で変更できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的版本与群组的片长相差约 %lld 分钟。可在“更多”>“版本”中更改。"
+          }
+        }
+      }
+    },
+    "Your copy runs about %lld min different from the group's. Change it in Video > Version." : {
+      "comment" : "Prism runtime mismatch notice on Apple TV; the argument is a number of minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fassung weicht um etwa %lld Min. von der der Gruppe ab. Ändere sie unter „Video“ > „Version“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu copia dura unos %lld min distinta de la del grupo. Cámbiala en Vídeo > Versión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre copie dure environ %lld min de plus ou de moins que celle du groupe. Changez-la dans Vidéo > Version."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたのコピーはグループのものと再生時間が約%lld分異なります。「ビデオ」>「バージョン」で変更できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的版本与群组的片长相差约 %lld 分钟。可在“视频”>“版本”中更改。"
           }
         }
       }

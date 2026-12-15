@@ -331,6 +331,13 @@ Physical iPad testing, all audio layouts, transcoding routes and live Emby Intro
 Historical full-suite CI results and optional live-fixture skips are recorded in [App Design](../app-design.md#responsive-layout-validation); automated mapping tests do not replace those live checks.
 Use these limits when planning further TestFlight checks.
 
+## Prism
+
+Prism, Vivid's SharePlay Watch Together, finds the group's title on an Emby server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a series' episodes from `/Shows/{id}/Episodes`.
+It adds no Emby request of its own and doesn't use `AnyProviderIdEquals`; IDs are compared on the item details instead, and each of an item's media sources is a version Prism can pick by running time.
+Emby's episode lists carry one source per episode, so the versions come from the episode's own details.
+Nothing about the Emby server, account or items crosses SharePlay; see [Prism](../playback/README.md#prism) and [server connections](../server-connections.md#prism).
+
 ## Source ownership
 
 - [EmbyProvider](../../iosApp/iosApp/Networking/EmbyProvider.swift): connection, sign-in, Emby Connect and the library directory.

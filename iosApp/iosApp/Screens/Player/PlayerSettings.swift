@@ -669,7 +669,7 @@ final class PlayerSettings {
     /// (0.25 to 3.0 in steps of 0.05), so the value shown is one the server
     /// accepts. Rounded to hundredths afterwards because 0.05 isn't exact in
     /// binary (0.25 + 30 * 0.05 is 1.7500000000000002).
-    private static func clampPlaybackSpeed(_ rate: Double) -> Double {
+    static func clampPlaybackSpeed(_ rate: Double) -> Double {
         let bounded = max(0.25, min(rate, 3.0))
         let steps = ((bounded - 0.25) / 0.05).rounded()
         let aligned = ((0.25 + steps * 0.05) * 100).rounded() / 100

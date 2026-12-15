@@ -386,6 +386,18 @@ struct TVPlayerControls: View {
                     .padding(.vertical, 6)
                     .vividPlayerGlass(in: Capsule())
             }
+            // Prism's chip stacks under it in the same style while a
+            // SharePlay session runs. Neither takes focus.
+            if PrismCenter.shared.isActive {
+                Label(PrismText.watchingLabel(PrismCenter.shared.participantCount), systemImage: "shareplay")
+                    .font(.vividSmall.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .monospacedDigit()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .vividPlayerGlass(in: Capsule())
+                    .accessibilityIdentifier("player.prism.chip")
+            }
         }
     }
 

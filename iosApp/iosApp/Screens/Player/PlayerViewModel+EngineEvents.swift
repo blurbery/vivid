@@ -127,7 +127,7 @@ extension PlayerViewModel {
             position: movieTime,
             uptime: ProcessInfo.processInfo.systemUptime,
             playing: isAdvancing,
-            rate: settings.playbackSpeed
+            rate: prismEffectivePlaybackSpeed
         )
         currentTime = movieTime
         updatePlaybackCompletion(at: movieTime)
@@ -338,6 +338,8 @@ extension PlayerViewModel {
             loadNextUpCandidate(for: detail)
             loadNextUpOnDeckItems(for: detail)
         }
+        // After a Next Up hand-off has finished, so Prism sees a ready player.
+        PrismCenter.shared.playerStarted(self)
         if activePreparedProtocolV3 != nil {
             pendingProtocolV3FirstFrameEpoch = epoch
             completeProtocolV3FirstFrameIfCommitted(epoch)
@@ -368,7 +370,7 @@ extension PlayerViewModel {
             duration: duration,
             position: currentTime,
             isPlaying: true,
-            playbackRate: settings.playbackSpeed
+            playbackRate: prismEffectivePlaybackSpeed
         )
     }
 
@@ -477,7 +479,7 @@ extension PlayerViewModel {
             sourceURL: spec.sourceURL,
             delivery: spec.delivery,
             container: currentSelectedVersion?.container,
-            playbackRate: isHoldFastForwarding ? 2 : settings.playbackSpeed,
+            playbackRate: isHoldFastForwarding ? 2 : prismEffectivePlaybackSpeed,
             secondarySubtitleLabel: secondaryLabel
         )
         playbackStats = VividPlaybackStatsProjection.make(

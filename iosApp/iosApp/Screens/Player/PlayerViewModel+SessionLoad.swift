@@ -410,6 +410,7 @@ extension PlayerViewModel {
         currentWatchDetail = prepared.watchDetail
         currentSelectedVersion = prepared.selectedVersion
         activePreparedProtocolV3 = prepared.protocolV3
+        PrismCenter.shared.playerPrepared(self)
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
         // Artwork and Next Up are catalogue fetches. A download has already

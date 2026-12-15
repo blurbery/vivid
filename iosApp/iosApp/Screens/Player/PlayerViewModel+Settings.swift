@@ -7,7 +7,7 @@ extension PlayerViewModel {
     // MARK: - Applying settings
 
     func applySettingsToPlayer() {
-        vividPlaybackController.setSpeed(settings.playbackSpeed)
+        vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
         vividPlaybackController.engine.videoGravity = settings.videoGravity.avGravity
     }
 
@@ -28,8 +28,16 @@ extension PlayerViewModel {
     // MARK: - Speed and gravity
 
     func setPlaybackSpeed(_ rate: Double) {
-        settings.setPlaybackSpeed(rate)
-        vividPlaybackController.setSpeed(settings.playbackSpeed)
+        if PrismCenter.shared.coordinator != nil {
+            // During Prism the speed is the group's: everyone follows it,
+            // and the viewer's saved speed comes back when the session ends.
+            let speed = PlayerSettings.clampPlaybackSpeed(rate)
+            prismGroupRate = speed
+            prismNote(.rate(speed))
+        } else {
+            settings.setPlaybackSpeed(rate)
+        }
+        vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
         scheduleHideControls()
     }
 
@@ -38,7 +46,8 @@ extension PlayerViewModel {
     /// restores the viewer's speed. Does nothing while paused, since a held
     /// 2x on a paused player means nothing.
     func beginHoldFastForward(rate: Double = 2.0) {
-        guard !isHoldFastForwarding, isPlaying else { return }
+        // During Prism a held 2x would only pull this device out of step.
+        guard !isHoldFastForwarding, isPlaying, prismGroupRate == nil else { return }
         isHoldFastForwarding = true
         vividPlaybackController.setSpeed(rate)
     }
@@ -49,7 +58,7 @@ extension PlayerViewModel {
     func endHoldFastForward() {
         guard isHoldFastForwarding else { return }
         isHoldFastForwarding = false
-        vividPlaybackController.setSpeed(settings.playbackSpeed)
+        vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
     }
 
     func setVideoGravity(_ gravity: VideoGravity) {
