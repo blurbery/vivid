@@ -1,0 +1,374 @@
+import XCTest
+@testable import Vivid
+
+/// Offline progress sent to Emby and Jellyfin as playback stop reports: what
+/// the app's own request turns into, which answers count as a refusal, and
+/// how long a refused stop stays queued. The usual request shape is in
+/// `EmbyAdapterTests` and `JellyfinAdapterTests`. Whether a live server takes
+/// a stop with no earlier start is still unchecked; every reply here is a
+/// stub.
+final class OfflineStopReportSyncTests: XCTestCase {
+    private var session: URLSession?
+    private let first = "22222222222222222222222222222222"
+    private let second = "44444444444444444444444444444444"
+
+    override func tearDown() {
+        session?.invalidateAndCancel()
+        session = nil
+        StopReportRequestStub.handler = nil
+        JellyfinLegacyRoutes.shared.reset()
+        super.tearDown()
+    }
+
+    // MARK: - The app's own request
+
+    /// `SyncProgressRequest`, encoded as `HTTPClient` encodes a body (snake
+    /// case keys, ISO 8601 dates) and parsed as the adapters receive it. The
+    /// duration, the overwrite flag and the event time stay on the device:
+    /// the stop names the item and its position and nothing else. No
+    /// `PlaySessionId` (it could end a transcode), no `MediaSourceId` and no
+    /// `Failed` flag.
+    func testTheAppsOwnRequestBecomesAStopWithOnlyTheItemAndItsPosition() async throws {
+        let request = SyncProgressRequest(items: [
+            SyncProgressItem(mediaItemId: first, position: 600, duration: 2_600, forceOverwrite: false,
+                             updatedAt: Date(timeIntervalSince1970: 1_800_000_000)),
+            SyncProgressItem(mediaItemId: second, position: 12.5, duration: 0, forceOverwrite: true),
+        ])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.dateEncodingStrategy = .iso8601
+        let encoded = try encoder.encode(request)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let items = try XCTUnwrap(sent["items"] as? [[String: Any]])
+        XCTAssertEqual(Set(items[0].keys), ["media_item_id", "position", "duration", "force_overwrite", "updated_at"])
+
+        for server in servers({ _ in (204, [:]) }) {
+            let stops = RecordedStops()
+            StopReportRequestStub.handler = { request in
+                stops.record(request)
+                return (204, [:])
+            }
+            let raw = try await server.sync(try JSONSerialization.jsonObject(with: encoded))
+            XCTAssertEqual(stops.bodies, [
+                #"{"ItemId":"\#(first)","PositionTicks":6000000000}"#,
+                #"{"ItemId":"\#(second)","PositionTicks":125000000}"#,
+            ], server.name)
+            XCTAssertEqual(stops.paths, Array(repeating: server.stopPath, count: 2), server.name)
+            XCTAssertEqual(stops.methods, ["POST", "POST"], server.name)
+            let results = try decoded(raw)
+            XCTAssertEqual(results.map(\.mediaItemId), [first, second], server.name)
+            XCTAssertTrue(results.allSatisfy(\.isOK), server.name)
+        }
+    }
+
+    /// `position_seconds` is read before `position` when a body has both.
+    func testPositionSecondsIsReadBeforePosition() async throws {
+        for server in servers({ _ in (204, [:]) }) {
+            let stops = RecordedStops()
+            StopReportRequestStub.handler = { request in
+                stops.record(request)
+                return (204, [:])
+            }
+            _ = try await server.sync(["items": [
+                ["media_item_id": first, "position_seconds": 30.0, "position": 600.0] as [String: Any],
+            ]])
+            XCTAssertEqual(stops.bodies, [#"{"ItemId":"\#(first)","PositionTicks":300000000}"#], server.name)
+        }
+    }
+
+    func testAnEmptyBatchAsksNothingOfTheServer() async throws {
+        for server in servers({ _ in (204, [:]) }) {
+            let stops = RecordedStops()
+            StopReportRequestStub.handler = { request in
+                stops.record(request)
+                return (204, [:])
+            }
+            let raw = try await server.sync(["items": [[String: Any]]()])
+            XCTAssertTrue(try decoded(raw).isEmpty, server.name)
+            XCTAssertTrue(stops.bodies.isEmpty, server.name)
+        }
+    }
+
+    /// The item ID goes into the stop as it is, so one that isn't a plain ID
+    /// fails the batch before any request names it.
+    func testAnItemIDThatIsNotAPlainIDNeverReachesTheServer() async {
+        for server in servers({ _ in (204, [:]) }) {
+            for id in ["../users", "a/b", "id with space", ""] {
+                let stops = RecordedStops()
+                StopReportRequestStub.handler = { request in
+                    stops.record(request)
+                    return (204, [:])
+                }
+                do {
+                    _ = try await server.sync(["items": [["media_item_id": id, "position": 600.0] as [String: Any]]])
+                    XCTFail("\(server.name) took \(id)")
+                } catch {
+                    XCTAssertTrue(stops.bodies.isEmpty, "\(server.name) \(id)")
+                }
+            }
+        }
+    }
+
+    // MARK: - Refusals and failures
+
+    /// A 4xx other than 401, 408 and 429 is the server refusing that stop
+    /// outright: it's reported as an error, so the queue can use up its
+    /// retries, and the stops behind it still go.
+    func testEachOutrightRefusalIsReportedAndTheRestStillSend() async throws {
+        for status in [400, 403, 404, 405, 409, 410, 422] {
+            for server in servers({ _ in (204, [:]) }) {
+                let stops = RecordedStops()
+                let refused = first
+                StopReportRequestStub.handler = { request in
+                    (stops.record(request) == refused ? status : 204, [:])
+                }
+                let raw = try await server.sync(body([first, second]))
+                let results = try decoded(raw)
+                XCTAssertEqual(results.map(\.mediaItemId), [first, second], "\(server.name) \(status)")
+                XCTAssertEqual(results.map(\.isOK), [false, true], "\(server.name) \(status)")
+                XCTAssertEqual(stops.bodies.count, 2, "\(server.name) \(status)")
+            }
+        }
+    }
+
+    /// A timeout, rate limiting or a server error says nothing about the
+    /// stop. With nothing accepted yet the whole batch fails and stays
+    /// queued; after an accepted stop the batch ends there, so the accepted
+    /// one is never sent twice and nothing behind the failure is tried.
+    func testATemporaryFailureIsNeverReportedAsARefusal() async throws {
+        let third = "55555555555555555555555555555555"
+        for status in [408, 429, 500, 502, 503] {
+            for server in servers({ _ in (204, [:]) }) {
+                let stops = RecordedStops()
+                var failing = first
+                StopReportRequestStub.handler = { [failing] request in
+                    (stops.record(request) == failing ? status : 204, [:])
+                }
+                do {
+                    _ = try await server.sync(body([first, second]))
+                    XCTFail("\(server.name) \(status): nothing was accepted, so nothing may be reported")
+                } catch HTTPError.http(let got, _) {
+                    XCTAssertEqual(got, status, server.name)
+                }
+                XCTAssertEqual(stops.bodies.count, 1, "\(server.name) \(status): the batch stops at the failure")
+
+                let later = RecordedStops()
+                failing = second
+                StopReportRequestStub.handler = { [failing] request in
+                    (later.record(request) == failing ? status : 204, [:])
+                }
+                let raw = try await server.sync(body([first, second, third]))
+                let results = try decoded(raw)
+                XCTAssertEqual(results.map(\.mediaItemId), [first], "\(server.name) \(status)")
+                XCTAssertTrue(results.allSatisfy(\.isOK), "\(server.name) \(status)")
+                XCTAssertEqual(later.bodies.count, 2, "\(server.name) \(status): the third is left for the next sync")
+            }
+        }
+    }
+
+    /// A 401 is an expired sign-in, not a verdict on the stop.
+    func testAnExpiredSignInFailsTheBatchInsteadOfBeingReported() async {
+        let emby = servers({ _ in (401, [:]) })[0]
+        do {
+            _ = try await emby.sync(body([first, second]))
+            XCTFail("Emby's 401 must not be reported as a refused stop")
+        } catch EmbyError.signInRequired {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        let jellyfin = servers({ _ in (401, [:]) })[1]
+        do {
+            _ = try await jellyfin.sync(body([first, second]))
+            XCTFail("Jellyfin's 401 must not be reported as a refused stop")
+        } catch JellyfinError.signInRequired {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testOnlyA4xxOtherThan401And408And429IsAnOutrightRefusal() {
+        for status in [400, 402, 403, 404, 405, 409, 410, 422, 451, 499] {
+            XCTAssertTrue(HTTPError.http(statusCode: status, body: nil).isPermanentRejection, "\(status)")
+        }
+        for status in [200, 204, 301, 304, 399, 401, 408, 429, 500, 502, 503, 504, 599] {
+            XCTAssertFalse(HTTPError.http(statusCode: status, body: nil).isPermanentRejection, "\(status)")
+        }
+        let others: [HTTPError] = [
+            .invalidResponse, .requestIdentityChanged, .serverUrlNotConfigured, .invalidURL("x"),
+            .network(underlying: URLError(.timedOut)), .network(underlying: URLError(.notConnectedToInternet)),
+        ]
+        for error in others {
+            XCTAssertFalse(error.isPermanentRejection, "\(error)")
+        }
+    }
+
+    // MARK: - The queue
+
+    /// A stop the server keeps refusing is retried on four more flushes and
+    /// then dropped, unless the item was watched to the end, which is never
+    /// dropped.
+    func testARefusedStopLeavesTheQueueAfterItsRetriesUnlessTheItemWasFinished() {
+        var queue = [entry("refused"), entry("finished")]
+        let refusals = Dictionary(uniqueKeysWithValues: ["refused", "finished"].map {
+            ($0, SyncProgressResult(mediaItemId: $0, status: "error", error: nil))
+        })
+        var flushes = 0
+        while queue.contains(where: { $0.mediaItemId == "refused" }), flushes < 20 {
+            queue = DownloadEngine.ProgressRules.queueAfterFlush(
+                queue, sent: queue, results: refusals, watchedFailed: [], completed: ["finished"], retryLimit: 4)
+            flushes += 1
+            if flushes < 5 {
+                XCTAssertEqual(queue.map(\.attempts), [flushes, flushes], "After flush \(flushes)")
+                XCTAssertTrue(queue.allSatisfy { $0.positionSent != true }, "A refused position was never accepted")
+            }
+        }
+        XCTAssertEqual(flushes, 5, "The first refusal and four retries")
+        XCTAssertEqual(queue.map(\.mediaItemId), ["finished"])
+        XCTAssertEqual(queue.first?.attempts, 5)
+    }
+
+    /// Once a stop is acknowledged and saved as sent, only the watched write
+    /// is waited on: the entry stays, marked as sent, through any number of
+    /// failed watched writes and leaves on the first that succeeds. A flush
+    /// that got no answer at all changes nothing.
+    func testAnAcknowledgedStopWaitsOnlyForItsWatchedWrite() {
+        let acknowledged = SyncProgressResult(mediaItemId: "finished", status: "ok", error: nil)
+        var queue = [entry("finished")]
+
+        queue = DownloadEngine.ProgressRules.queueAfterFlush(
+            queue, sent: queue, results: [:], watchedFailed: [], completed: ["finished"], retryLimit: 4)
+        XCTAssertEqual(queue.map(\.attempts), [0], "No answer isn't an attempt")
+        XCTAssertNil(queue.first?.positionSent)
+
+        queue = DownloadEngine.ProgressRules.queueAfterFlush(
+            queue, sent: queue, results: ["finished": acknowledged], watchedFailed: ["finished"],
+            completed: ["finished"], retryLimit: 4)
+        XCTAssertEqual(queue.first?.positionSent, true)
+
+        // Later flushes don't send the position again, so there's no result.
+        for flush in 2...8 {
+            queue = DownloadEngine.ProgressRules.queueAfterFlush(
+                queue, sent: queue, results: [:], watchedFailed: ["finished"], completed: ["finished"], retryLimit: 4)
+            XCTAssertEqual(queue.map(\.mediaItemId), ["finished"], "Flush \(flush): past the retry limit and still kept")
+            XCTAssertEqual(queue.first?.positionSent, true, "Flush \(flush)")
+            XCTAssertEqual(queue.first?.attempts, flush, "Flush \(flush)")
+        }
+        queue = DownloadEngine.ProgressRules.queueAfterFlush(
+            queue, sent: queue, results: [:], watchedFailed: [], completed: ["finished"], retryLimit: 4)
+        XCTAssertTrue(queue.isEmpty, "The watched write went through")
+    }
+
+    // MARK: - Helpers
+
+    private struct Server {
+        let name: String
+        let stopPath: String
+        let sync: (Any?) async throws -> Any
+    }
+
+    /// Emby and Jellyfin adapters on one stubbed session, each answering
+    /// `POST /api/v1/sync/progress`.
+    private func servers(_ handler: @escaping (URLRequest) throws -> (Int, Any)) -> [Server] {
+        StopReportRequestStub.handler = handler
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StopReportRequestStub.self]
+        let session = URLSession(configuration: configuration)
+        self.session?.invalidateAndCancel()
+        self.session = session
+        let emby = EmbyAdapter(connection: EmbyConnection(
+            serverURL: "https://media.example.test", token: "test-token", userID: "user-1", identity: nil,
+            sessionOverride: session))
+        let jellyfin = JellyfinAdapter(connection: JellyfinConnection(
+            serverURL: "https://media.example.test/jellyfin", token: "test-token",
+            userID: "11111111111111111111111111111111", identity: nil, sessionOverride: session))
+        return [
+            Server(name: "Emby", stopPath: "/emby/Sessions/Playing/Stopped") { body in
+                try await emby.route(method: "POST", path: "/api/v1/sync/progress", query: [:], body: body)
+            },
+            Server(name: "Jellyfin", stopPath: "/jellyfin/Sessions/Playing/Stopped") { body in
+                try await jellyfin.route(method: "POST", path: "/api/v1/sync/progress", query: [:], body: body)
+            },
+        ]
+    }
+
+    private func body(_ ids: [String]) -> [String: Any] {
+        ["items": ids.map { ["media_item_id": $0, "position": 600.0] as [String: Any] }]
+    }
+
+    private func decoded(_ raw: Any) throws -> [SyncProgressResult] {
+        let data = try JSONSerialization.data(withJSONObject: raw)
+        return try HTTPClient.makeJSONDecoder().decode(SyncProgressResultsResponse.self, from: data).results
+    }
+
+    private func entry(_ id: String) -> DownloadEngine.QueuedProgress {
+        DownloadEngine.QueuedProgress(id: UUID(), mediaItemId: id, position: 600, duration: 2_600,
+                                      updatedAt: Date(timeIntervalSince1970: 100), attempts: 0, positionSent: nil)
+    }
+}
+
+/// The stop reports a stubbed server received, gathered from the stub's
+/// thread.
+private final class RecordedStops: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [(method: String, path: String, body: String)] = []
+
+    /// Notes the request and returns the `ItemId` its body names.
+    @discardableResult
+    func record(_ request: URLRequest) -> String? {
+        let object = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
+        let sorted = object.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+        lock.lock(); defer { lock.unlock() }
+        requests.append((request.httpMethod ?? "", request.url?.path ?? "", sorted.map { String(decoding: $0, as: UTF8.self) } ?? ""))
+        return object?["ItemId"] as? String
+    }
+
+    var bodies: [String] { lock.lock(); defer { lock.unlock() }; return requests.map(\.body) }
+    var paths: [String] { lock.lock(); defer { lock.unlock() }; return requests.map(\.path) }
+    var methods: [String] { lock.lock(); defer { lock.unlock() }; return requests.map(\.method) }
+}
+
+private final class StopReportRequestStub: URLProtocol {
+    // Read and written only while `lock` is held. Not a `Mutex`, because the
+    // handler is a test's closure returning `Any`, which isn't Sendable.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storedHandler: ((URLRequest) throws -> (Int, Any))?
+    static var handler: ((URLRequest) throws -> (Int, Any))? {
+        get { lock.lock(); defer { lock.unlock() }; return storedHandler }
+        set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            // A request still in flight after its test's tearDown cleared the
+            // handler fails on its own instead of asserting into the next test.
+            guard let handler = Self.handler else { throw URLError(.cancelled) }
+            // URLSession hands a POST body to the protocol as a stream.
+            var request = request
+            if request.httpBody == nil, let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    guard count >= 0 else { throw URLError(.cannotDecodeContentData) }
+                    if count == 0 { break }
+                    data.append(contentsOf: buffer.prefix(count))
+                }
+                request.httpBody = data
+            }
+            let (status, body) = try handler(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            let data = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+    override func stopLoading() {}
+}

@@ -140,12 +140,15 @@ extension JellyfinAdapter {
 
     /// An item's detail. Like the seasons route, a season that counts every
     /// version in its totals is recounted from its grouped episode rows.
-    private func catalogItem(_ id: String, extras: Bool) async throws -> [String: Any] {
+    /// `preloaded` is the item's reply when the typed answer has already
+    /// read it.
+    func catalogItem(_ id: String, extras: Bool, preloaded: [String: Any]? = nil) async throws -> [String: Any] {
         // A movie's or series' own trailers and extras come with its detail
         // when the page asking shows them (`extras=1`, from Apple TV's
         // detail page). They're optional and never fail it. Other readers,
         // such as MDBList and Simkl sync, don't pay for them.
-        let raw = try await (extras ? rawItem(id, fields: Self.detailFields) : rawItem(id))
+        let raw: [String: Any]
+        if let preloaded { raw = preloaded } else { raw = try await (extras ? rawItem(id, fields: Self.detailFields) : rawItem(id)) }
         var value = try item(raw)
         if extras {
             value = await addingExtras(to: value, raw: raw)
@@ -255,11 +258,18 @@ extension JellyfinAdapter {
     }
 
     func catalog(_ input: [String: String]) async throws -> [String: Any] {
+        guard let query = try await catalogQuery(input) else { return ["items": [], "total": 0, "hasMore": false] }
+        return try await items(query: query)
+    }
+
+    /// The item query for a catalogue request, for ``items(_:query:)``, or
+    /// nil for an empty watchlist.
+    func catalogQuery(_ input: [String: String]) async throws -> [String: String]? {
         if let collection = input["collection_id"] {
             let query = Self.collectionQuery(
                 id: try JellyfinConnection.id(collection), offset: input["offset"] ?? "0", limit: input["limit"] ?? "60"
             )
-            return try await items(query: query.merging(["Fields": Self.browseFields]) { _, new in new })
+            return query.merging(["Fields": Self.browseFields]) { _, new in new }
         }
         var query = [
             "Fields": Self.browseFields,
@@ -308,13 +318,13 @@ extension JellyfinAdapter {
             }
         case "watchlist":
             let ids = watchlistIDs
-            guard !ids.isEmpty else { return ["items": [], "total": 0, "hasMore": false] }
+            guard !ids.isEmpty else { return nil }
             query["Ids"] = ids.joined(separator: ",")
             if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
         default:
             break
         }
-        return try await items(query: query)
+        return query
     }
 
     // MARK: - Watch details
@@ -479,7 +489,7 @@ extension JellyfinAdapter {
 
 /// A `/api/v1/...` path split at `/` (empty pieces dropped), for matching
 /// the rest of the path against patterns such as `catalog/items/*`.
-private struct JellyfinRoute {
+struct JellyfinRoute {
     let parts: [String]
 
     init(_ path: String) {
