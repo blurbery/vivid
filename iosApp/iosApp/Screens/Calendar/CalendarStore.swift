@@ -102,6 +102,9 @@ final class CalendarStore {
     }
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
     var isLoadingTrending: Bool { trendingLoad?.context == context }
+    /// False after a server or profile switch until the next load, while
+    /// `upcoming` still holds the previous profile's episodes.
+    var upcomingIsCurrent: Bool { loadedContext == context }
     private(set) var upcomingFailed = false
     private(set) var trendingSeriesFailed = false
     private(set) var trendingMoviesFailed = false

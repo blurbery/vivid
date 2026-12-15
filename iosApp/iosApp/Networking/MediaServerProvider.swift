@@ -22,6 +22,10 @@ enum MediaServerProvider: String, Codable, Sendable {
     /// Emby and Jellyfin always report it as off.
     var supportsSeriesMonitoring: Bool { self == .silo }
 
+    /// Library's Playlists tab lists the server's video playlists. Silo's
+    /// only playlists are Audiobookshelf's audiobook ones, so it has none.
+    var supportsPlaylists: Bool { usesNativeUser }
+
     var serverPlaceholder: String { rawValue + ".example.com" }
 
     /// The provider a saved server ID belongs to: `jellyfin:` and `emby:`

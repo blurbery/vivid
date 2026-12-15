@@ -447,6 +447,33 @@ The Silo and Jellyfin rows come from their source code.
 In the app on simulators (an iPad Pro 13-inch with a Silo account, and an iPhone 18 Pro with Emby and Jellyfin accounts), the index found `spiderman`, `xmen`, `interstelar` and `harry poter goblet` on all three servers, including where the server itself returned nothing (Emby for all four), and a query the index couldn't match fell back to the pieces and the hyphen step.
 Apple TV and physical devices haven't been tried yet.
 
+### People
+
+Typing a person's name also finds them, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
+Once something is typed, a People row of the cast and crew whose names match sits above the titles, on the same portrait cards as a title's Cast & Crew rail, and is left out when nobody matches.
+It shows for Top Results, Movies and Series alike and holds up to 20 people.
+Choosing someone opens their person page, the same page a Cast & Crew card opens, and keeps the search in [Recent searches](#recent-searches) as opening a title does.
+The people search runs beside the title search for the same query and never holds up the titles.
+An answer for a query or type that has since changed is dropped, and clearing the field clears the row.
+The row from the last search stays until the new query's people arrive, as the titles do.
+A people search that fails or is refused shows no error: the row is left out and the titles are unaffected.
+
+<table width="100%">
+  <thead><tr><th align="left">Server</th><th align="left" width="10000">How people are found</th></tr></thead>
+  <tbody>
+    <tr><td>Silo</td><td><code>GET /api/v2/catalog/people</code> (<code>listPeople</code>) with <code>q</code>, <code>limit=20</code> and <code>media_scope=video</code>, so only people credited on movies or series the profile can see are listed, exact matches first. Each word typed must start a word of the name, so <code>hanks</code> and <code>tom h</code> find Tom Hanks, with no typos allowed. Its IDs are the ones the person page reads from <code>GET /api/v2/catalog/people/{id}</code>. It goes out like Silo's other optional v2 requests: a server that only speaks v1 isn't asked, a 404 from a server without the route reads as nobody, and a 401 never starts a token refresh.</td></tr>
+    <tr><td>Emby</td><td><code>GET /Persons</code> with <code>SearchTerm</code>, <code>UserId</code>, <code>Limit=20</code> and only the primary image, so only people in the libraries the user can see are listed. The IDs are Emby's own numbers, which the person page reads as they are.</td></tr>
+    <tr><td>Jellyfin</td><td><code>GET /Persons</code> with <code>SearchTerm</code>, <code>UserId</code>, <code>Limit=20</code> and only the primary image. Jellyfin's person IDs are GUIDs, so each is kept under its numeric route ID in the same bounded dictionary the Cast &amp; Crew rail uses, and the person page and filmography find it there.</td></tr>
+  </tbody>
+</table>
+
+The library index, the query's pieces and the hyphen step only search titles, so people are matched by the server alone.
+The search text goes only to the signed-in server, as the title search's does.
+
+The request is in [VividAPI+PeopleSearch](../iosApp/iosApp/Networking/VividAPI+PeopleSearch.swift), the Emby and Jellyfin routes in [EmbyProvider+People](../iosApp/iosApp/Networking/EmbyProvider+People.swift) and [JellyfinProvider+People](../iosApp/iosApp/Networking/JellyfinProvider+People.swift), and the row in [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
+`PersonSearchTests` cover Silo's reply, the Emby and Jellyfin requests and their mapping, the Jellyfin ID round trip, and that a late or failed people answer never changes the titles or brings back an older query's people.
+The row hasn't been checked against live servers or in the app yet.
+
 ### Other saved profiles
 
 Below the current profile's results, Search shows a row for each other saved profile on the device that has matches, headed by its picture, name and server nickname (the label Who's watching shows under it), on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
@@ -477,7 +504,7 @@ Before anything is typed, Search shows the six most recent searches of the saved
 They're one row of searches with a bin at the end: on Apple TV just under the keyboard, above the Top Results, Movies and Series tabs, and on iPhone and iPad at the top of the page, where the tabs show once something is typed.
 A row too wide for the screen scrolls sideways.
 Choosing one fills the search field and runs it again with the All, Movies or Series choice currently selected.
-A search is kept when it's submitted from the keyboard, or when a title, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
+A search is kept when it's submitted from the keyboard, or when a title, a person, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.
 Searching again for a kept search moves it to the top, and one that differs only in case or accents replaces the older spelling.
 A seventh search pushes out the oldest.
@@ -489,6 +516,32 @@ Deleting a saved profile removes its searches, and a profile deleted on another 
 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
+
+## Watch History and Playlists
+
+On iPhone, iPad and Apple TV, Library has History and Playlists after Collections, with the same poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
+History lists what the profile watched, most recent first, from its own server.
+Playlists lists the server's video playlists, and only Emby and Jellyfin have them.
+
+<table width="100%">
+  <thead><tr><th align="left">Server</th><th align="left" width="10000">History and Playlists</th></tr></thead>
+  <tbody>
+    <tr><td>Silo</td><td>History is the catalogue's <code>history</code> source (Vivid's <code>/api/v1/history</code>, sent as <code>GET /api/v2/catalog?source=history</code>), ordered by when each title was last watched, newest first. Silo shows a watched episode as its series, so History lists movies and series, and Show's Movies and Series send <code>type=movie</code> and <code>type=series</code>. Silo's only playlists are Audiobookshelf's audiobook ones, so Playlists isn't offered.</td></tr>
+    <tr><td>Emby</td><td>History asks for played movies and episodes sorted by <code>DatePlayed</code>, newest first, because Emby keeps a watched date for each episode; Show's Series sends <code>Episode</code>. Playlists lists the user's playlists whose media type is Video or missing, and a playlist's titles come from <code>/Playlists/{id}/Items</code> in its own order. See <a href="cores/emby.md">Emby</a>.</td></tr>
+    <tr><td>Jellyfin</td><td>The same as Emby, through Jellyfin's own <code>/Items</code> and <code>/Playlists/{id}/Items</code>. See <a href="cores/jellyfin.md">Jellyfin</a>.</td></tr>
+  </tbody>
+</table>
+
+An Emby or Jellyfin episode in History or a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
+History has only the Show filter and no A–Z, because a letter would sort it by title instead of by when it was watched.
+Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
+A playlist opens on the collection page, 60 titles at a time.
+Each time History or Playlists opens it shows the last list it loaded, if any, while it loads the list again.
+Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
+
+The requests are in [VividAPI+Playlists](../iosApp/iosApp/Networking/VividAPI+Playlists.swift), [EmbyProvider+Playlists](../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift) and [JellyfinProvider+Playlists](../iosApp/iosApp/Networking/JellyfinProvider+Playlists.swift), the iPhone and iPad page tabs in [RecommendationsView](../iosApp/iosApp/Screens/Recommendations/ForYouPage.swift), and the Apple TV sub-tabs in [TVLibraryRootPage](../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift).
+`WatchHistoryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
+History and Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
 
@@ -529,7 +582,7 @@ Watched and resume state continues to sync through the selected media server’s
 ### Emby and Jellyfin watchlists
 
 Emby and Jellyfin have no watchlist of their own, so Vivid keeps one per server and user on the device.
-The same vault syncs it between the person's iPhone, iPad and Apple TV, with or without MDBList or Simkl.
+The same vault syncs it between the person's iPhone, iPad and Apple TV, with or without MDBList, Simkl or Trakt.
 Silo keeps its watchlist on the server, so nothing here applies to it.
 
 Each watchlist is one vault entry, named `watchlist|` plus the Base64 of the provider's storage prefix (provider, server ID and user ID).
@@ -539,14 +592,14 @@ An add on one device and a removal on another therefore both survive.
 A missing item is never read as a removal; only a dated removal takes a title off another device.
 A list from a version before this has no dates, so its items take the oldest possible time: they join the other devices' lists, and any dated removal beats them.
 
-Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Networking/ProviderWatchlistStore.swift), whoever makes it: the person, MDBList or Simkl sync, or the vault.
-A removal MDBList or Simkl makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back while the removal is kept.
-When MDBList or Simkl still lists a title that was removed in Vivid and this device has no record of it for that service, the title is left alone on both sides and isn't added back.
+Every add and removal goes through [ProviderWatchlistStore](../iosApp/iosApp/Networking/ProviderWatchlistStore.swift), whoever makes it: the person, MDBList, Simkl or Trakt sync, or the vault.
+A removal MDBList, Simkl or Trakt makes is dated like any other, so the vault carries it and an older copy on another device can't bring the title back while the removal is kept.
+When MDBList, Simkl or Trakt still lists a title that was removed in Vivid and this device has no record of it for that service, the title is left alone on both sides and isn't added back.
 That holds at every sync, not only the first, until the title is back on Vivid's watchlist or its removal is no longer kept.
 A title Simkl couldn't match when it was looked up keeps a record only until the first sync after it leaves Vivid's watchlist.
 If Simkl matches it in that one sync and still plans it, it follows Simkl's usual rules and is added back; from the next sync on it is left alone like any other removed title.
-Before MDBList or Simkl compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
-A device that is offline from iCloud can still miss a removal until its next sync; MDBList and Simkl then treat its copy as they would any device's.
+Before MDBList, Simkl or Trakt compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
+A device that is offline from iCloud can still miss a removal until its next sync; MDBList, Simkl and Trakt then treat its copy as they would any device's.
 When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
 
 The entry holds at most 400 titles (newest first) and 200 removals, and drops removals after a year.
@@ -602,12 +655,13 @@ Restoring a key cannot recover files or checkpoints removed with an installation
 
 For step-by-step setup and what each plugin adds, see the [plugins guide](plugins.md).
 
-Settings → Plugins appears immediately below Servers, with MDBList and Simkl in a Watchlists group below TMDb and OpenSubtitles.
+Settings → Plugins appears immediately below Servers, with MDBList, Simkl and Trakt in a Watchlists group below TMDb and OpenSubtitles.
 TMDb works without setup through Vivid's [TMDb relay](tmdb-relay.md), for trailers, ratings, Studios & Networks and collection rows, with no personal key.
 MDBList accepts a personal API key from [MDBList Preferences](https://mdblist.com/preferences/).
 A validated connection stays connected when history is empty or a later sync fails; sync messages appear separately.
-MDBList, Simkl and OpenSubtitles show a green dot beside Connected.
+MDBList, Simkl, Trakt and OpenSubtitles show a green dot beside Connected.
 Simkl appears in Plugins only in builds that carry Vivid's Simkl app registration.
+Trakt appears only in builds whose Trakt build settings are set, described below.
 TMDb shows Connected with a green dot whenever TMDb is available.
 
 OpenSubtitles accepts a personal consumer API key in Plugins.
@@ -712,10 +766,51 @@ Each pass changes at most 32 titles and removes at most 10 from the server watch
 Server writes are read back before the baseline moves.
 Media-server credentials are never sent to Simkl.
 
+Trakt signs in with Trakt's device flow (`POST /oauth/device/code`, then polling `POST /oauth/device/token` with the client ID and secret).
+iPhone and iPad show the code with an Open Trakt button for Trakt's activation page; Apple TV shows a QR code for that page and the short code.
+Polling waits Trakt's interval (at least five seconds, five more after a 429) and stops when the code expires; a 404, 409 or 410 answer ends it as an expired code, and a 418 as declined.
+Trakt's token exchange and refresh need a client secret, so Vivid's Trakt registration isn't committed.
+The `VIVID_TRAKT_CLIENT_ID` and `VIVID_TRAKT_CLIENT_SECRET` build settings, empty in `iosApp/Signing/Vivid.xcconfig` and `iosApp/Signing/VividTV.xcconfig` and set in the ignored `iosApp/Signing/Local.xcconfig`, reach the app as the `VividTraktClientID` and `VividTraktClientSecret` Info.plist keys.
+While either is empty, `TraktApp.isAvailable` is false: the plugin is hidden and every Trakt hook does nothing, so CI and contributor builds need no setting.
+The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
+The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
+Each device signs in separately.
+Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
+Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
+Disconnect, and removing the saved account, revoke the grant through `POST /oauth/revoke` (best effort) and delete the tokens.
+
+Trakt sync reads `GET /sync/last_activities` first, and reads the watchlist (`GET /sync/watchlist/movies` and `/sync/watchlist/shows`, following Trakt's pages) only on the first check or when `movies.watchlisted_at`, `shows.watchlisted_at` or `watchlist.updated_at` moved.
+A reply that's empty, or missing more than a quarter of the cached watchlist (and more than five titles), is read once more before it's used.
+The watchlist and its snapshot are kept together in Caches; if the system clears them, the next check reads the watchlist again.
+Checks run on Simkl's schedule, with the same backoff after a failure.
+Requests send `trakt-api-version: 2`, the client ID as `trakt-api-key` and a Vivid `User-Agent`, go one at a time, and each write starts at least 1.1 seconds after the previous one finished.
+A 429 with a `Retry-After` of 10 seconds or less is waited out and sent again, at most twice; a longer one ends the check for at least 5 minutes, or as long as Trakt asks.
+A 403 or 423 pauses sync for six hours, Sync now included; a 420 (an account limit) holds automatic checks for a day; other failures use the normal backoff.
+
+Completed watches use the same confirmed-write path as MDBList and Simkl and go to `POST /sync/history` in one batch of up to 50: movies with their TMDb, IMDb and TVDB IDs and `watched_at`, episodes with the series' IDs plus season and episode numbers.
+Titles are never sent.
+Trakt records every play it's sent, so a batch it accepts is never sent again.
+Entries listed in `not_found` are retried up to five times; entries that the `added` counts, or a `not_found` row Vivid can't tie to an entry, leave unaccounted for are reported as unconfirmed instead of being sent again.
+If the connection breaks after a batch may have reached Trakt (a time-out or a dropped connection, rather than no connection at all), the batch is reported as unconfirmed instead of being sent again.
+A batch already on its way finishes and is recorded even if the check is cancelled, such as when Vivid goes to the background, or the profile changes meanwhile, and it always uses that profile's own sign-in.
+A token refresh still running when the profile or server changes finishes and keeps the new pair for that profile, and only a sign-in removed meanwhile (Disconnect, or the saved account deleted) has the new grant revoked.
+Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
+Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
+Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
+Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
+For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read stays.
+A 420 on an addition records those titles as sent, so they aren't offered again until they leave and rejoin the watchlist, and the status says the Trakt watchlist is full.
+Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
+Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
+The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, where Simkl's rules would leave it.
+Media-server credentials are never sent to Trakt.
+
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
 Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
+Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
+It has no simulated end-to-end check like Simkl's, and live Trakt accounts haven't been tested.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
 It applies to that revision and does not establish every live account, quota, subtitle or cross-device scenario.
 

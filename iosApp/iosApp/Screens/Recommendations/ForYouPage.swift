@@ -6,29 +6,48 @@ extension EnvironmentValues {
     @Entry var forYouPageTabs: AnyView? = nil
 }
 
-/// The three lists For You switches between.
+/// The lists For You switches between.
 enum ForYouList: String, CaseIterable, Hashable {
     case watchlist
     case favourites
     case collections
+    case history
+    case playlists
 
     var title: LocalizedStringKey {
         switch self {
         case .watchlist: "Watchlist"
         case .favourites: "Favourites"
         case .collections: "Collections"
+        case .history: "History"
+        case .playlists: "Playlists"
         }
     }
 
     var filterChoices: PersonalListFilter.Choices {
-        self == .collections ? .collections : .lists
+        switch self {
+        case .watchlist, .favourites: .lists
+        case .collections: .collections
+        case .history: .history
+        case .playlists: []
+        }
+    }
+
+    /// History keeps the order titles were watched in, so it has no A–Z.
+    var offersAlphabet: Bool { self != .history }
+
+    /// The lists a server offers, in order. Playlists is only on Emby and
+    /// Jellyfin.
+    static func offered(for provider: MediaServerProvider) -> [ForYouList] {
+        allCases.filter { $0 != .playlists || provider.supportsPlaylists }
     }
 }
 
 #if os(iOS)
 /// The Library tab on iPhone and iPad: the row of libraries, then Watchlist,
-/// Favourites and Collections, which switch in place under one row of page
-/// tabs with a Filter menu beside them.
+/// Favourites, Collections, History and (on Emby and Jellyfin) Playlists,
+/// which switch in place under one row of page tabs with a Filter menu
+/// beside them.
 struct RecommendationsView: View {
     /// The libraries in the server's order. The row shows them in the order
     /// the profile arranged.
@@ -62,7 +81,13 @@ struct RecommendationsView: View {
             .modifier(MobileTopScrollEdgeModifier())
             .background(VividAppBackdrop())
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear {
+                // Playlists still selected from an Emby or Jellyfin account, now on Silo.
+                if !offeredLists.contains(selection) { selection = .watchlist }
+            }
     }
+
+    private var offeredLists: [ForYouList] { ForYouList.offered(for: MediaServerProvider.active) }
 
     @ViewBuilder
     private var selectedList: some View {
@@ -73,6 +98,10 @@ struct RecommendationsView: View {
             SavedTitlesList(kind: .favourites, filter: filter(for: .favourites))
         case .collections:
             ForYouCollectionsGrid(filter: filter(for: .collections))
+        case .history:
+            SavedTitlesList(kind: .history, filter: filter(for: .history))
+        case .playlists:
+            ForYouCollectionsGrid(filter: filter(for: .playlists), showsPlaylists: true)
         }
     }
 
@@ -119,7 +148,7 @@ struct RecommendationsView: View {
     private var pageTabs: some View {
         HStack(spacing: 8) {
             segments
-            // Always offered: every list has at least the A–Z choice.
+            // Always offered: every list has A–Z, or History's Show.
             filterMenu
         }
         .onDuo { $0.frame(maxWidth: PhoneDuo.pageTabsMaxWidth(horizontalSizeClass)) }
@@ -128,26 +157,28 @@ struct RecommendationsView: View {
         .padding(.top, 12)
     }
 
+    /// The segments split the row evenly while every label fits whole in an
+    /// even share, as on iPad and the Duo's inner screen. Otherwise, as on
+    /// iPhone, the row scrolls sideways with each label at its full width,
+    /// keeping the selected segment in view.
     private var segments: some View {
-        HStack(spacing: 4) {
-            ForEach(ForYouList.allCases, id: \.self) { list in
-                let isSelected = list == selection
-                Button {
-                    selection = list
-                    chromeScroll.reset()
-                } label: {
-                    Text(list.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, PhoneDuo.isDuo ? 0 : 12)
-                        .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
-                        .foregroundStyle(isSelected ? Color.black : Color.white)
-                        .background(Capsule().fill(isSelected ? Color.white : Color.clear))
-                        // The whole segment takes the tap, not only its title.
-                        .contentShape(Capsule())
+        ViewThatFits(in: .horizontal) {
+            EvenPageTabSegments(spacing: 4) {
+                segmentButtons(fillsShare: true)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        segmentButtons(fillsShare: false)
+                    }
                 }
-                .buttonStyle(.plain)
+                .fixedSize(horizontal: false, vertical: true)
+                // Segments slide under the glass's rounded ends.
+                .clipShape(Capsule())
+                .onAppear { proxy.scrollTo(selection, anchor: .center) }
+                .onChange(of: selection) {
+                    withAnimation { proxy.scrollTo(selection, anchor: .center) }
+                }
             }
         }
         .padding(5)
@@ -159,12 +190,38 @@ struct RecommendationsView: View {
         .frame(maxWidth: duoTabBarLength)
     }
 
+    private func segmentButtons(fillsShare: Bool) -> some View {
+        ForEach(offeredLists, id: \.self) { list in
+            let isSelected = list == selection
+            Button {
+                selection = list
+                chromeScroll.reset()
+            } label: {
+                Text(list.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: fillsShare ? .infinity : nil)
+                    // A scrolling segment is as wide as its label, with room
+                    // for the selected capsule around it.
+                    .padding(.horizontal, fillsShare ? 0 : 16)
+                    .padding(.vertical, PhoneDuo.isDuo ? 0 : 12)
+                    .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
+                    .foregroundStyle(isSelected ? Color.black : Color.white)
+                    .background(Capsule().fill(isSelected ? Color.white : Color.clear))
+                    // The whole segment takes the tap, not only its title.
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .id(list)
+        }
+    }
+
     private var filterMenu: some View {
         let filter = filter(for: selection)
         return Menu {
             PersonalListFilterMenuContent(
                 filter: selectedFilter,
-                showsAlphabet: true,
+                showsAlphabet: selection.offersAlphabet,
                 choices: selection.filterChoices
             )
         } label: {
@@ -185,6 +242,38 @@ struct RecommendationsView: View {
                 }
         }
         .accessibilityLabel(filter.isActive ? Text("Filter, \(filter.activeCount) on") : Text("Filter"))
+    }
+}
+
+/// The page tabs' even row: every segment gets the same share of the width.
+/// Its ideal width gives each segment the widest label's width, so
+/// `ViewThatFits` only picks it when no label would be cut short.
+private struct EvenPageTabSegments: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let ideals = subviews.map { $0.sizeThatFits(.unspecified) }
+        let height = ideals.map(\.height).max() ?? 0
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let idealWidth = CGFloat(subviews.count) * (ideals.map(\.width).max() ?? 0) + gaps
+        guard let width = proposal.width, width.isFinite else { return CGSize(width: idealWidth, height: height) }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let share = max(0, (bounds.width - gaps) / CGFloat(subviews.count))
+        var x = bounds.minX
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: share, height: bounds.height)
+            )
+            x += share + spacing
+        }
     }
 }
 

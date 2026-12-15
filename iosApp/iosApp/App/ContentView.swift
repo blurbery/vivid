@@ -63,6 +63,9 @@ struct ContentView: View {
             .task(id: pluginSyncKey(SimklSyncStore.shared.contextKey)) {
                 await model.syncSimkl(scenePhase: scenePhase)
             }
+            .task(id: pluginSyncKey(TraktApp.isAvailable ? TraktSyncStore.shared.contextKey : "unavailable")) {
+                await model.syncTrakt(scenePhase: scenePhase)
+            }
             .task(id: router.authState) {
                 await model.authStateChanged()
             }

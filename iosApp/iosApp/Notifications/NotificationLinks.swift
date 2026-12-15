@@ -56,6 +56,18 @@ enum LocalNotificationAuthorization {
         guard settings.authorizationStatus == .notDetermined else { return }
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
     }
+
+    /// Asks when nobody has been asked yet, then returns the answer, for a
+    /// setting that only works with notifications allowed.
+    static func requestStatus() async -> UNAuthorizationStatus {
+        await requestIfNeeded()
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    /// Whether notifications Vivid schedules are shown.
+    nonisolated static func allowsAlerts(_ status: UNAuthorizationStatus) -> Bool {
+        [.authorized, .provisional, .ephemeral].contains(status)
+    }
 }
 
 extension VividAppDelegate: @preconcurrency UNUserNotificationCenterDelegate {

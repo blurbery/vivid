@@ -11,6 +11,9 @@ extension AppRootModel {
 
     func authStateChanged() async {
         ThemeMusicCenter.shared.sessionDidChange(signedIn: router.authState == .authenticated)
+        #if os(iOS)
+        episodeAlertsSessionChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         #if os(iOS)
         DownloadSettings.shared.reloadForCurrentProfile()
@@ -41,6 +44,9 @@ extension AppRootModel {
 
     func activeProfileChanged() async {
         ThemeMusicCenter.shared.sessionDidChange()
+        #if os(iOS)
+        episodeAlertsSessionChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         await UICustomizationPreferences.shared.refresh()
     }
@@ -54,6 +60,9 @@ extension AppRootModel {
         OverlayPrefsStore.shared.clear()
         guard !Task.isCancelled else { return }
         Task { await AuthService.shared.refreshActiveServerName() }
+        #if os(iOS)
+        episodeAlertsSessionChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         #if os(iOS)
         // Moving between signed-in servers leaves the sign-in state alone.
@@ -150,6 +159,7 @@ extension AppRootModel {
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
         #else
         Task { await DownloadManager.shared.onAppActive() }
+        Task { await EpisodeAirNotifications.shared.appBecameActive() }
         #endif
     }
 
@@ -234,6 +244,11 @@ extension AppRootModel {
     func syncSimkl(scenePhase: ScenePhase) async {
         guard scenePhase == .active, router.authState == .authenticated, SimklApp.isAvailable else { return }
         await SimklSyncStore.shared.run()
+    }
+
+    func syncTrakt(scenePhase: ScenePhase) async {
+        guard scenePhase == .active, router.authState == .authenticated, TraktApp.isAvailable else { return }
+        await TraktSyncStore.shared.run()
     }
 }
 

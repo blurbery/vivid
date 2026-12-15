@@ -63,6 +63,10 @@ extension EmbyAdapter {
             )
             return ["files": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0) }]
         }
+        // Search's People row, in `EmbyProvider+People.swift`.
+        if path == "/api/v1/people", method == "GET" {
+            return try await searchPeople(query)
+        }
         if let id = route.capture("people/*"), method == "GET" {
             return try await person(id)
         }
@@ -111,6 +115,13 @@ extension EmbyAdapter {
         }
         if let id = route.capture("collections/*/items"), method == "GET" {
             return try await collectionItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "200")
+        }
+        // Library's Playlists, in `EmbyProvider+Playlists.swift`.
+        if path == "/api/v1/playlists", method == "GET" {
+            return try await playlists()
+        }
+        if let id = route.capture("playlists/*/items"), method == "GET" {
+            return try await playlistItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "60")
         }
         if route.parts.count >= 3, route.parts[2] == "downloads" {
             return try await EmbyDownloads.shared.route(connection: connection, method: method, path: route.parts, body: payload)
@@ -302,11 +313,14 @@ extension EmbyAdapter {
             query["Filters"] = "IsPlayed"
             query["SortBy"] = "DatePlayed"
             query["SortOrder"] = "Descending"
+            // Emby keeps a watched date per episode, so History's Series
+            // choice lists the episodes watched.
             query["IncludeItemTypes"] = switch input["type"] {
             case "movie": "Movie"
-            case "episode": "Episode"
+            case "episode", "series": "Episode"
             default: "Movie,Episode"
             }
+            return try await seriesPosterItems(query: query)
         case "watchlist":
             let ids = watchlistIDs
             guard !ids.isEmpty else { return ["items": [], "total": 0, "hasMore": false] }

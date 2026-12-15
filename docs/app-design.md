@@ -86,7 +86,7 @@ Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
 Root pages share the selected static theme canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
-Library is one page: a row of library cards above Watchlist, Favourites and Collections sub-tabs, with each library opening on its own pushed page.
+Library is one page: a row of library cards above Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 Settings opens categories as separate pages on the selected theme canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
@@ -102,6 +102,7 @@ Episodes substitute episode details for the year and keep them with Title Only, 
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
 While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
+Once something is typed, people whose names match show in a [People row](server-connections.md#people) between the tabs and the results, on the same portrait cards and heading style as a title's Cast & Crew rail.
 Every Apple TV poster grid (Search and its Available to request results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
@@ -179,6 +180,7 @@ On the iPhone Duo the X moves to the side strip or the top corner, and the inner
 Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
+People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
@@ -206,7 +208,8 @@ Playback opens immediately; closing playback leaves the detail page and previous
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
 
-Library opens on a row of library cards above the Watchlist, Favourites and Collections page tabs and their Filter menu.
+Library opens on a row of library cards above the Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
+When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
@@ -217,14 +220,14 @@ There is no wiggle mode and no save button; each move saves as it happens.
 On Apple TV the same row sits above the sub-tabs, a library without an image shows a collage of its own posters, and the libraries are rearranged with the remote in a grid, as described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 The row's order is saved per server and profile and syncs through iCloud with the profile's other synced preferences, the same way as Home sections, so rearranging on one device rearranges the others.
 Other devices pick it up on their next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
-Below the row, the page switches in place between Watchlist, Favourites and Collections.
+Below the row, the page switches in place between Watchlist, Favourites, Collections, History and Playlists.
 Watchlist and Favourites combine movies and series in one view without Movie or Series pills.
 On iPhone and iPad their cards show the title and year in the same style as Home's posters.
 A Filter menu narrows either list: Show (All, Movies or Series), Original Language (one at a time, Silo only because Emby and Jellyfin do not report it) and Anime (Show everything, Only anime or Hide anime).
 Show, Original Language and A–Z are sent to the server.
 Anime is matched on the device from titles in libraries whose name includes "Anime", the Anime genre, or Japanese animation where the server reports the original language, so an Anime filter loads the whole list.
 On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and iPad it is a round button beside the sub-tabs, with A–Z inside the menu.
-On iPhone and iPad the button is always offered, because every list has at least the A–Z choice.
+On iPhone and iPad the button is always offered, because every list has at least the A–Z choice, or for History, Show.
 Each list keeps its own filter.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
@@ -241,6 +244,13 @@ Collections combines personal collections with movie, series and mixed-library c
 Cached collection sections appear first; library requests run together and publish each completed result instead of leaving the page empty for the slowest response.
 A library the profile can't see counts as empty, and one that fails to load leaves the rest on screen, so the page only shows an error when nothing loads: no library collections and none of the profile's own either.
 This is the same on Apple TV, iPhone and iPad.
+On Apple TV, iPhone and iPad, Library also has History and, on Emby and Jellyfin, Playlists after Collections.
+History shows what the profile watched, most recent first, in the same poster grid, with a Filter menu holding only Show and no A–Z, because a letter would sort it by title.
+Silo lists a watched episode as its series; Emby and Jellyfin list the episode, with its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
+Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
+Silo has no video playlists, so it has no Playlists tab, and a device left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
+On iPhone and iPad, History shows the 100 most recently watched titles, as Watchlist and Favourites show their first 100, an empty History says "No watch history" and an empty Playlists "No playlists".
+See [Watch History and Playlists](server-connections.md#watch-history-and-playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
 The library is chosen from Library's row, so the page has no library selector.
@@ -281,6 +291,20 @@ The round calendar button opens a month view for the page it's on, with arrows t
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
+Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Upcoming into local notifications on the device.
+It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
+Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
+An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
+An episode that has already notified isn't announced again if its time changes later, such as when TVmaze adds a time to a day-only date.
+Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
+Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
+Only the next 14 days are scheduled, at most 20 notifications, leaving room within iOS's 64 pending notifications for downloads.
+Rescheduling compares Vivid's pending episode notifications with the list, so nothing is duplicated, and download notifications are never touched.
+Signing out, deleting the saved profile, switching server or profile and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
+Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
+While the Calendar hasn't loaded the current profile's list yet, such as straight after launch, the pending notifications stay as they are and the list is refreshed straight away.
+There is no background refresh: when Vivid opens or comes back to the foreground, at most every 30 minutes, it refreshes Upcoming the same way a Calendar visit does, so times that change while Vivid stays closed aren't picked up until then.
+Notification content is built on the device from the saved Calendar, and nothing new is sent anywhere.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
@@ -450,13 +474,14 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar and mobile Downloads settings.
-Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, and Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration).
+General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts.
+Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
 The Simkl page follows the same layout without integration tiles.
 While signing in it shows Waiting for approval, the code in a large monospaced face with a line about approving on Simkl, and Cancel.
 On iPhone and iPad the code and its two lines are centred, with Open Simkl (which opens the approval page, with the code filled in when Simkl sends that link) and Cancel centred below, and nothing opens until Open Simkl is chosen.
+The Trakt page copies the Simkl page's layout and wording, with Open Trakt opening Trakt's activation page, where the code is always entered by hand.
 Apple TV adds a QR code for the approval link beside the code.
 Home posters are always Large, so Poster Configuration in Settings > General only chooses captions, which apply across the shared browsing cards.
 These preferences remain scoped per server/profile.

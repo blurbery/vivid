@@ -874,6 +874,9 @@ final class TVSavedAccountStore {
             persist()
         }
         for account in selected { CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID) }
+        #if os(iOS)
+        for account in selected { EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "") }
+        #endif
         for account in selected { RecentSearches.shared.clear(for: account.id) }
         do {
             for account in selected { try await TVHomeMetadataCache.shared.deleteAccountCache(account) }
@@ -1040,6 +1043,9 @@ final class TVSavedAccountStore {
         var cacheCleanupFailed = false
         for account in matching {
             CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID)
+            #if os(iOS)
+            EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "")
+            #endif
             await TVPosterWallStore.delete(for: account)
             do {
                 try await TVHomeMetadataCache.shared.deleteAccountCache(account)

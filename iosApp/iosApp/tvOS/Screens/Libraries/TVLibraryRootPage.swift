@@ -7,6 +7,8 @@ extension TVMainTabView {
         case watchlist
         case favourites
         case collections
+        case history
+        case playlists
 
         var id: Self { self }
 
@@ -15,15 +17,46 @@ extension TVMainTabView {
             case .watchlist: String(localized: "Watchlist")
             case .favourites: String(localized: "Favourites")
             case .collections: String(localized: "Collections")
+            case .history: String(localized: "History")
+            case .playlists: String(localized: "Playlists")
             }
         }
 
+        /// The sub-tabs a server offers, in order. Playlists is only on
+        /// Emby and Jellyfin.
+        static func offered(for provider: MediaServerProvider) -> [ForYouTab] {
+            allCases.filter { $0 != .playlists || provider.supportsPlaylists }
+        }
+
         /// The catalogue source a list pages through.
-        var source: String { self == .watchlist ? "watchlist" : "favorites" }
+        var source: String {
+            switch self {
+            case .watchlist: "watchlist"
+            case .history: "history"
+            default: "favorites"
+            }
+        }
+
+        /// Watchlist, Favourites and History page through the catalogue;
+        /// Collections and Playlists are card grids.
+        var isCatalogueList: Bool { self == .watchlist || self == .favourites || self == .history }
+
+        /// History keeps the order titles were watched in, so it has no A–Z.
+        var offersAlphabet: Bool { self != .history }
+
+        var filterChoices: PersonalListFilter.Choices {
+            switch self {
+            case .watchlist, .favourites: .lists
+            case .collections: .collections
+            case .history: .history
+            case .playlists: []
+            }
+        }
     }
 
-    /// The Library tab: the row of libraries, then Watchlist, Favourites and
-    /// Collections, each with its own filter and A–Z letter.
+    /// The Library tab: the row of libraries, then Watchlist, Favourites,
+    /// Collections, History and (on Emby and Jellyfin) Playlists, each with
+    /// its own filter and A–Z letter where it has them.
     struct LibraryRootPage: View {
         @Binding var tab: ForYouTab
         /// The libraries in the server's order. The row shows them in the
@@ -56,15 +89,13 @@ extension TVMainTabView {
 
         private static let pageSize = 70
 
-        private var choices: PersonalListFilter.Choices {
-            tab == .collections ? .collections : .lists
-        }
+        private var choices: PersonalListFilter.Choices { tab.filterChoices }
 
         private var selectedFilter: PersonalListFilter {
             (filters[tab] ?? PersonalListFilter()).limited(to: choices)
         }
 
-        private var letter: String? { letters[tab] }
+        private var letter: String? { tab.offersAlphabet ? letters[tab] : nil }
 
         /// In memory under `personal:`, so a profile change clears it.
         private var pageCacheKey: String {
@@ -90,12 +121,12 @@ extension TVMainTabView {
                         .padding(.bottom, 16)
                     }
                     subTabRow
-                        .padding(.bottom, tab == .collections ? 0 : 32)
+                        .padding(.bottom, tab.isCatalogueList ? 32 : 0)
                     content
                 }
                 .contentMargins(.top, 28, for: .scrollContent)
                 .scrollClipDisabled()
-                .scrollIndicators(tab == .collections ? .hidden : .automatic)
+                .scrollIndicators(tab.isCatalogueList ? .automatic : .hidden)
                 .modifier(TVPersonalScrollAppearance())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -108,7 +139,11 @@ extension TVMainTabView {
                 Task { await reload() }
             }
             .onDisappear { isArrangingLibraries = false }
-            .onAppear(perform: applyFocusRequest)
+            .onAppear {
+                // Playlists still selected from an Emby or Jellyfin account, now on Silo.
+                if !ForYouTab.offered(for: MediaServerProvider.active).contains(tab) { tab = .watchlist }
+                applyFocusRequest()
+            }
             .onChange(of: focusRequest) { applyFocusRequest() }
             .onChange(of: isTopMenuFocused) {
                 if !isTopMenuFocused { applyFocusRequest() }
@@ -122,15 +157,17 @@ extension TVMainTabView {
 
         private var subTabRow: some View {
             HStack(spacing: 14) {
-                ForEach(ForYouTab.allCases) { option in
+                ForEach(ForYouTab.offered(for: MediaServerProvider.active)) { option in
                     subTabButton(option)
                 }
                 Spacer()
                 if !choices.isEmpty {
                     filterMenu
                 }
-                TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
-                    .focused($alphabetFocused)
+                if tab.offersAlphabet {
+                    TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
+                        .focused($alphabetFocused)
+                }
             }
             .padding(.horizontal, 80)
             .focusSection()
@@ -188,14 +225,17 @@ extension TVMainTabView {
 
         @ViewBuilder
         private var content: some View {
-            if tab == .collections {
+            if !tab.isCatalogueList {
                 TVLibraryCollectionsView(
                     libraries: libraries,
                     filter: selectedFilter,
                     letter: letter,
                     isFocusUp: isTopMenuFocused || focusedLibraryId != nil || focusedTab != nil
-                        || alphabetFocused || filterFocused
+                        || alphabetFocused || filterFocused,
+                    showsPlaylists: tab == .playlists
                 )
+                // Collections and Playlists don't share loaded cards.
+                .id(tab)
             } else if items.isEmpty, let error {
                 ErrorView(state: error, onRetry: { Task { await reload() } })
             } else if items.isEmpty && !isLoading {
@@ -228,6 +268,8 @@ extension TVMainTabView {
                 )
             } else if tab == .watchlist {
                 EmptyStateView(icon: "bookmark", title: String(localized: "Your watchlist is empty"))
+            } else if tab == .history {
+                EmptyStateView(icon: "clock.arrow.circlepath", title: String(localized: "Your watch history is empty"))
             } else {
                 EmptyStateView(icon: "heart", title: String(localized: "Your favourites are empty"))
             }
@@ -277,7 +319,7 @@ extension TVMainTabView {
             hasMore = true
             isLoading = false
             error = nil
-            guard tab != .collections else { return }
+            guard tab.isCatalogueList else { return }
             if let cached = ResponseCache.shared.get(pageCacheKey, as: CachedPage.self) {
                 items = cached.items
                 nextOffset = cached.items.count
@@ -287,7 +329,7 @@ extension TVMainTabView {
         }
 
         private func loadPage(reset: Bool) async {
-            guard tab != .collections else { return }
+            guard tab.isCatalogueList else { return }
             if !reset && !hasMore { return }
             guard !isLoading else { return }
 

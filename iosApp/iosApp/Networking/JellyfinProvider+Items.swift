@@ -91,7 +91,7 @@ struct JellyfinAdapter {
         return try? JellyfinConnection.url(serverURL: connection.serverURL, path: "/Items/\(seriesID)/Images/Primary", query: query).absoluteString
     }
 
-    private func personPhoto(id: String, tag: String) -> String? {
+    func personPhoto(id: String, tag: String) -> String? {
         try? JellyfinConnection.url(
             serverURL: connection.serverURL,
             path: "/Items/\(JellyfinConnection.id(id))/Images/Primary",
@@ -641,7 +641,7 @@ struct JellyfinAdapter {
 
     /// Vivid's person routes use numeric IDs, so Jellyfin's own ID is kept
     /// for each, letting navigation and filmographies round-trip.
-    private func rememberPerson(_ nativeID: String) -> String {
+    func rememberPerson(_ nativeID: String) -> String {
         let routeID = String(Self.numberID(nativeID))
         JellyfinPeopleStore.shared.remember(routeID: routeID, nativeID: nativeID, partition: storagePrefix)
         return routeID

@@ -33,7 +33,9 @@ final class PersonalCollectionsLoader {
 }
 
 /// For You's Collections tab: the libraries' collections and, on Silo, the
-/// profile's own, grouped into User Collections and Collections.
+/// profile's own, grouped into User Collections and Collections. With
+/// `showsPlaylists` it's the Playlists tab instead: Emby and Jellyfin's
+/// video playlists, with the same cards.
 struct ForYouCollectionsGrid: View {
     /// A collection and the library it belongs to (0 for Emby, Jellyfin and
     /// personal collections).
@@ -51,6 +53,7 @@ struct ForYouCollectionsGrid: View {
     }
 
     let filter: PersonalListFilter
+    var showsPlaylists = false
 
     @State private var personal = PersonalCollectionsLoader()
     @State private var entries: [Entry] = []
@@ -67,7 +70,7 @@ struct ForYouCollectionsGrid: View {
 
     var body: some View {
         let sections = visibleSections
-        let activeFilter = filter.limited(to: .collections)
+        let activeFilter = filter.limited(to: choices)
         ScrollView {
             pageTabs
             LazyVStack(spacing: 24) {
@@ -80,7 +83,13 @@ struct ForYouCollectionsGrid: View {
                 if let error {
                     ErrorView(state: error, onRetry: { Task { await load() } })
                 } else if !isLoading && sections.isEmpty {
-                    if activeFilter.isActive {
+                    if showsPlaylists {
+                        if activeFilter.isActive {
+                            EmptyStateView(icon: "line.3.horizontal.decrease", title: "No playlists match these filters")
+                        } else {
+                            EmptyStateView(icon: "square.stack", title: "No playlists", subtitle: "Your playlists will appear here.")
+                        }
+                    } else if activeFilter.isActive {
                         EmptyStateView(icon: "line.3.horizontal.decrease", title: "No collections match these filters")
                     } else {
                         EmptyStateView(icon: "square.stack", title: "No collections", subtitle: "Your collections will appear here.")
@@ -128,8 +137,14 @@ struct ForYouCollectionsGrid: View {
 
     // MARK: What shows
 
+    /// Playlists only have A–Z.
+    private var choices: PersonalListFilter.Choices {
+        showsPlaylists ? [] : .collections
+    }
+
     private var visibleSections: [Section] {
-        let activeFilter = filter.limited(to: .collections)
+        let activeFilter = filter.limited(to: choices)
+        if showsPlaylists { return playlistSections(activeFilter) }
         let profileID = ServerRegistry.shared.activeProfileId
         let personalIDs = Set(personal.collections.map(\.id))
 
@@ -172,6 +187,22 @@ struct ForYouCollectionsGrid: View {
         }
     }
 
+    /// The playlists, A to Z like collections, in one section.
+    private func playlistSections(_ activeFilter: PersonalListFilter) -> [Section] {
+        var shown = entries
+        if let letter = activeFilter.namePrefix {
+            shown = shown.filter { TitleSortOrder.name($0.collection.name, startsWith: letter) }
+        }
+        shown.sort { lhs, rhs in
+            switch TitleSortOrder.compare(lhs.collection.name, rhs.collection.name) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: lhs.collection.id < rhs.collection.id
+            }
+        }
+        return shown.isEmpty ? [] : [Section(kind: .playlist, title: "Playlists", entries: shown)]
+    }
+
     private var usesDuoWideLayout: Bool { PhoneDuo.usesWideLayout(horizontalSizeClass) }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -193,7 +224,9 @@ struct ForYouCollectionsGrid: View {
     // MARK: Loading
 
     private func load() async {
-        if MediaServerProvider.active.usesNativeUser {
+        if showsPlaylists {
+            await loadPlaylists()
+        } else if MediaServerProvider.active.usesNativeUser {
             await loadNativeCollections()
         } else {
             await loadSiloCollections()
@@ -220,6 +253,37 @@ struct ForYouCollectionsGrid: View {
             shownNativeLoad = load
             ResponseCache.shared.set(response.collections, for: CacheKey.nativeCollections)
             entries = response.collections.map { Entry(libraryID: 0, collection: $0) }
+            error = nil
+        } catch {
+            if load == latestNativeLoad, shownNativeLoad < load, entries.isEmpty {
+                self.error = ErrorState(error)
+            }
+        }
+    }
+
+    /// Emby and Jellyfin's video playlists, in one list. Silo has none.
+    private func loadPlaylists() async {
+        guard MediaServerProvider.active.supportsPlaylists else {
+            entries = []
+            isLoading = false
+            return
+        }
+        isLoading = true
+        error = nil
+        latestNativeLoad += 1
+        let load = latestNativeLoad
+        defer { if load == latestNativeLoad { isLoading = false } }
+
+        if let cached = ResponseCache.shared.get(CacheKey.playlists, as: [LibraryCollection].self) {
+            entries = cached.map { Entry(libraryID: 0, collection: $0) }
+            isLoading = false
+        }
+        do {
+            let playlists = try await VividAPI.shared.playlists()
+            guard load > shownNativeLoad else { return }
+            shownNativeLoad = load
+            ResponseCache.shared.set(playlists, for: CacheKey.playlists)
+            entries = playlists.map { Entry(libraryID: 0, collection: $0) }
             error = nil
         } catch {
             if load == latestNativeLoad, shownNativeLoad < load, entries.isEmpty {

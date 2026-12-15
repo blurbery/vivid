@@ -75,6 +75,8 @@ enum CacheKey {
     static let collections = "collections:list"
     /// Emby and Jellyfin collections shown in For You.
     static let nativeCollections = "collections:native"
+    /// Emby and Jellyfin video playlists shown in Library's Playlists.
+    static let playlists = "collections:playlists"
     static let profiles = "profiles:list"
     static let favorites = "personal:favorites"
     static let history = "personal:history"

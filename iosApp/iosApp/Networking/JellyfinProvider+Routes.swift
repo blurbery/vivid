@@ -48,6 +48,10 @@ extension JellyfinAdapter {
         if let id = route.capture("catalog/items/*") {
             return try await catalogItem(id, extras: query["extras"] == "1")
         }
+        // Search's People row, in `JellyfinProvider+People.swift`.
+        if path == "/api/v1/people", method == "GET" {
+            return try await searchPeople(query)
+        }
         if let id = route.capture("people/*"), method == "GET" {
             return try await person(id)
         }
@@ -87,6 +91,13 @@ extension JellyfinAdapter {
             return try await items(query: Self.collectionQuery(
                 id: JellyfinConnection.id(id), offset: query["offset"] ?? "0", limit: query["limit"] ?? "200"
             ))
+        }
+        // Library's Playlists, in `JellyfinProvider+Playlists.swift`.
+        if path == "/api/v1/playlists", method == "GET" {
+            return try await playlists()
+        }
+        if let id = route.capture("playlists/*/items"), method == "GET" {
+            return try await playlistItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "60")
         }
         if route.parts.count >= 3, route.parts[2] == "downloads" {
             return try await JellyfinDownloads.shared.route(connection: connection, method: method, path: route.parts, body: payload)
@@ -301,9 +312,11 @@ extension JellyfinAdapter {
             query["Filters"] = "IsPlayed"
             query["SortBy"] = "DatePlayed"
             query["SortOrder"] = "Descending"
+            // Jellyfin keeps a watched date per episode, so History's Series
+            // choice lists the episodes watched.
             query["IncludeItemTypes"] = switch input["type"] {
             case "movie": "Movie"
-            case "episode": "Episode"
+            case "episode", "series": "Episode"
             default: "Movie,Episode"
             }
         case "watchlist":

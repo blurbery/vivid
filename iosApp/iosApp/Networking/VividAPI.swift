@@ -360,7 +360,7 @@ actor VividAPI {
         }
     }
 
-    /// Also tells MDBList and Simkl sync, for the account that made the change.
+    /// Also tells MDBList, Simkl and Trakt sync, for the account that made the change.
     func toggleWatchlist(contentId: String, isInWatchlist: Bool) async throws {
         #if os(iOS) || os(tvOS)
         let auth = await tokenStore.captureOrdinaryRequestAuth()
@@ -373,6 +373,7 @@ actor VividAPI {
         #if os(iOS) || os(tvOS)
         await MDBListSyncStore.shared.watchlistChanged(expected: auth)
         await SimklSyncStore.shared.watchlistChanged(expected: auth)
+        await TraktSyncStore.shared.watchlistChanged(expected: auth)
         #endif
     }
 
@@ -380,7 +381,7 @@ actor VividAPI {
     /// server works out the episodes. The request is pinned to the account
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
-    /// goes on to MDBList and Simkl.
+    /// goes on to MDBList, Simkl and Trakt.
     func setWatched(contentId: String, played: Bool, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
@@ -405,6 +406,7 @@ actor VividAPI {
         if played {
             await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
             await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+            await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
         }
         #endif
     }

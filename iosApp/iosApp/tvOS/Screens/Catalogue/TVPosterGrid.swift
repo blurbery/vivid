@@ -302,11 +302,13 @@ private struct PosterRow: View, Equatable {
         HStack(alignment: .top, spacing: 40) {
             ForEach(Array(items.enumerated()), id: \.element.contentId) { offset, item in
                 TVMediaCard(
-                    title: item.title,
+                    // An episode (History, playlists) shows its series and
+                    // episode line.
+                    title: item.posterTitle,
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
-                    yearCaption: item.posterYearCaption,
+                    yearCaption: item.posterCaption,
                     userState: item.userState,
                     action: { onSelect(item) },
                     playAction: VividMediaType.isDirectlyPlayable(item.type) ? { onPlay(item) } : nil,

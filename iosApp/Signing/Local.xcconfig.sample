@@ -53,6 +53,17 @@
 // Playback, authentication and browsing do not require these capabilities;
 // verify them on the actual device and server configuration.
 //
+// ----- Trakt -------------------------------------------------------------
+//
+// The Trakt plugin is hidden unless both values are set. Register an API
+// app at trakt.tv/oauth/applications with the redirect URI
+// urn:ietf:wg:oauth:2.0:oob, then copy its Client ID and Client Secret here.
+// Both apps (Vivid and VividTV) read them. Never commit them: the secret is
+// what lets Vivid exchange and renew Trakt sign-ins.
+//
+// VIVID_TRAKT_CLIENT_ID     = your-trakt-client-id
+// VIVID_TRAKT_CLIENT_SECRET = your-trakt-client-secret
+//
 // ----- Development team --------------------------------------------------
 //
 // Optional — normally picked in Xcode's UI. Set here if you want every

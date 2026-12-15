@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Search tab: library titles from the server and the on-device index,
-/// then the other saved profiles' titles a row each, with titles to request
+/// The Search tab: people whose names match in a People row, library titles
+/// from the server and the on-device index, then the other saved profiles'
+/// titles a row each, with titles to request
 /// and the way to My Requests below them when the account has a request
 /// service (Silo's own requests or Seerr).
 struct SearchView: View {
@@ -97,6 +98,14 @@ struct SearchView: View {
         Task { await model.loadMore() }
     }
 
+    /// Opens a person from the People row on their person page, keeping the
+    /// search that found them.
+    private func openPerson(_ personId: String) {
+        guard let id = Int(personId) else { return }
+        rememberSearch(model.peopleQuery)
+        router.navigate(to: .personDetail(personId: id))
+    }
+
     // MARK: Recent searches
 
     /// Recent searches belong to the saved profile in use.
@@ -133,7 +142,11 @@ struct SearchView: View {
             // A failed next page keeps the results already on screen.
             centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.search(reset: true) } }))
         } else if model.hasSearched && model.results.isEmpty {
-            emptyState(title: "No results", subtitle: "Try a different search term")
+            // People found by name are results too, so the message only
+            // shows when nobody matched either.
+            if model.people.isEmpty {
+                emptyState(title: "No results", subtitle: "Try a different search term")
+            }
         } else if model.results.isEmpty {
             emptyState(title: "Search Vivid", subtitle: "Find movies and series")
         } else {
@@ -156,6 +169,28 @@ struct SearchView: View {
                 query: model.otherProfilesQuery,
                 onLeave: { rememberSearch(model.otherProfilesQuery) }
             )
+        }
+    }
+
+    /// People whose names match the search, on the same portrait cards as a
+    /// title's Cast & Crew, above the titles. Left out when nobody matches.
+    /// A card opens the person page.
+    @ViewBuilder
+    private var peopleRow: some View {
+        if !model.isQueryBlank, !model.people.isEmpty {
+            let people = model.people.map(\.castMember)
+            #if os(iOS)
+            // The section insets itself as a detail page's does, so it
+            // steps out of the page's margin and its rail scrolls edge to
+            // edge.
+            MobileCastCrewSection(cast: people, crew: [], onSelectPerson: openPerson, title: Text("People"))
+                .padding(.horizontal, -16)
+            #else
+            TVDetailSection(title: "People") {
+                TVCastAndCrewRail(cast: people, crew: [], onSelectPerson: openPerson)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
         }
     }
 
@@ -256,6 +291,7 @@ struct SearchView: View {
                     if !usesDuoSideTabBar {
                         typeTabs
                     }
+                    peopleRow
                     content
                     otherProfileRows
                     if MediaRequestsSource.isAvailable {
@@ -377,6 +413,7 @@ struct SearchView: View {
                 if showsTypeTabs {
                     typeTabs
                 }
+                peopleRow
                 content
                 otherProfileRows
                 if MediaRequestsSource.isAvailable {
@@ -583,6 +620,7 @@ struct SearchView: View {
                     .padding(.horizontal, 48)
                     .frame(maxWidth: .infinity)
                     .focusSection()
+                peopleRow
                 content
                 otherProfileRows
                 if MediaRequestsSource.isAvailable {

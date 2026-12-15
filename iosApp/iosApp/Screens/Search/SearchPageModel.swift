@@ -33,6 +33,9 @@ enum SearchMediaType: String, CaseIterable, Identifiable {
 @Observable
 @MainActor
 final class SearchViewModel {
+    typealias CatalogFetch = ([String: String]) async throws -> CatalogResponse
+    typealias PeopleFetch = (String) async throws -> [PersonSearchResult]
+
     var query = ""
     var mediaType: SearchMediaType = .all
     private(set) var results: [BrowseItem] = []
@@ -47,6 +50,11 @@ final class SearchViewModel {
     private(set) var otherProfiles: [OtherProfileResults] = []
     /// The query that found `otherProfiles`.
     private(set) var otherProfilesQuery = ""
+    /// The people whose names match the search, for the People row above
+    /// the titles. Empty when nobody matches or the search failed.
+    private(set) var people: [PersonSearchResult] = []
+    /// The query that found `people`.
+    @ObservationIgnored private(set) var peopleQuery = ""
     /// The text that found the results on screen, which Recent Searches
     /// keeps when one is opened. It changes only when a new search's results
     /// are shown, so a newer query still loading never takes the place of
@@ -66,6 +74,22 @@ final class SearchViewModel {
     /// The other saved profiles' search, run beside this profile's so it
     /// never holds up the grid.
     @ObservationIgnored private var otherProfileSearch: Task<Void, Never>?
+    /// The people search, run beside the title search so it never holds up
+    /// the grid.
+    @ObservationIgnored private var peopleSearch: Task<Void, Never>?
+    private let fetchCatalog: CatalogFetch
+    private let fetchPeople: PeopleFetch
+
+    // The defaults are `@Sendable`, as `PersonPageModel`'s are, because
+    // complete concurrency checking rejects a non-Sendable default that
+    // calls another actor from a main-actor initialiser.
+    init(
+        fetchCatalog: @escaping CatalogFetch = { @Sendable in try await VividAPI.shared.catalog(query: $0) },
+        fetchPeople: @escaping PeopleFetch = { @Sendable in try await VividAPI.shared.searchPeople($0) }
+    ) {
+        self.fetchCatalog = fetchCatalog
+        self.fetchPeople = fetchPeople
+    }
 
     private static let pageSize = 60
     private nonisolated static let pieceLimit = 100
@@ -91,6 +115,7 @@ final class SearchViewModel {
     func queryDidChange() {
         debounce?.cancel()
         otherProfileSearch?.cancel()
+        peopleSearch?.cancel()
         generation += 1
         guard !isQueryBlank else {
             reset()
@@ -151,6 +176,7 @@ final class SearchViewModel {
         if isReset {
             runningQuery = text
             searchOtherProfiles(text, type: type, token: token)
+            searchPeople(text, token: token)
         }
         isSearching = true
         error = nil
@@ -192,7 +218,7 @@ final class SearchViewModel {
 
         var serverItems: [BrowseItem]?
         do {
-            let response = try await VividAPI.shared.catalog(query: [
+            let response = try await fetchCatalog([
                 "source": "query",
                 "q": text,
                 "limit": String(Self.pageSize),
@@ -275,6 +301,28 @@ final class SearchViewModel {
         }
     }
 
+    /// Searches people by name beside the titles, for the People row. The
+    /// row from the last search stays until this one answers, as the titles
+    /// do. An answer for a replaced query or type is dropped, and a failure
+    /// only empties the row, with no error and the titles untouched.
+    private func searchPeople(_ text: String, token: Int) {
+        peopleSearch?.cancel()
+        peopleSearch = Task { [weak self] in
+            guard let fetch = self?.fetchPeople else { return }
+            var found: [PersonSearchResult]
+            do {
+                found = try await fetch(text)
+            } catch {
+                found = []
+            }
+            guard let self, self.isCurrent(token) else { return }
+            var seen = Set<Int>()
+            found = found.filter { seen.insert($0.id).inserted }
+            self.people = found
+            self.peopleQuery = text
+        }
+    }
+
     /// The row with each title only once, since a row's cards are told apart
     /// by content ID, or nil when nothing is left.
     private static func withoutRepeats(_ row: OtherProfileResults) -> OtherProfileResults? {
@@ -305,6 +353,10 @@ final class SearchViewModel {
         otherProfileSearch?.cancel()
         otherProfileSearch = nil
         otherProfiles = []
+        peopleSearch?.cancel()
+        peopleSearch = nil
+        people = []
+        peopleQuery = ""
     }
 
     /// Titles found through the query's pieces: every piece is asked for at

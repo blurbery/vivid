@@ -1,0 +1,982 @@
+#if os(iOS) || os(tvOS)
+import Foundation
+import Observation
+
+/// Where Trakt sign-ins are kept: this device's Keychain, one item for each
+/// server account and profile. Nothing here joins the iCloud vault.
+struct TraktTokenVault {
+    let keychain: SharedKeychain
+
+    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser)) {
+        self.keychain = keychain
+    }
+
+    static func key(_ scope: String) -> String { "vivid.trakt.tokens.v1." + scope }
+
+    func read(scope: String) -> TraktTokens? {
+        keychain.get(Self.key(scope)).flatMap { try? JSONDecoder().decode(TraktTokens.self, from: Data($0.utf8)) }
+    }
+
+    func write(_ tokens: TraktTokens, scope: String) -> Bool {
+        guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
+        return keychain.set(text, for: Self.key(scope))
+    }
+
+    func delete(scope: String) -> Bool { keychain.delete(Self.key(scope)) }
+}
+
+/// One signed-in Trakt grant for one scope. Runs requests with a fresh
+/// access token, refreshing before it expires or once after a 401, and saves
+/// each new pair straight away because Trakt replaces the refresh token
+/// every time.
+@MainActor
+final class TraktSession {
+    let scope: String
+    private(set) var tokens: TraktTokens
+    private(set) var isClosed = false
+    private let vault: TraktTokenVault
+    private let client: TraktClient
+    private var refreshTask: Task<TraktTokens, Error>?
+
+    /// Trakt's access tokens last a day, so this leaves room for a long sync.
+    static let refreshMargin: TimeInterval = 60 * 60
+
+    init(scope: String, tokens: TraktTokens, vault: TraktTokenVault, client: TraktClient) {
+        self.scope = scope
+        self.tokens = tokens
+        self.vault = vault
+        self.client = client
+    }
+
+    func authorised<T>(_ call: (String) async throws -> T) async throws -> T {
+        guard !isClosed else { throw CancellationError() }
+        var current = tokens
+        if current.expiresAt.timeIntervalSinceNow < Self.refreshMargin { current = try await refresh() }
+        do { return try await call(current.accessToken) }
+        catch TraktFailure.unauthorised {
+            // Another request may have renewed the token in the meantime.
+            let renewed = tokens.accessToken != current.accessToken ? tokens : try await refresh()
+            return try await call(renewed.accessToken)
+        }
+    }
+
+    /// One refresh at a time: a second one would send a refresh token Trakt
+    /// has already replaced and end the sign-in.
+    func refresh() async throws -> TraktTokens {
+        if let refreshTask { return try await refreshTask.value }
+        guard !isClosed else { throw CancellationError() }
+        let used = tokens
+        let client = client
+        let task = Task { try await client.refresh(refreshToken: used.refreshToken) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        let renewed = try await task.value
+        guard !isClosed else {
+            // Closed while renewing. Trakt has already replaced the old pair,
+            // so a profile or server switch keeps the new one for when this
+            // profile comes back. Only a sign-in that was removed meanwhile
+            // (Disconnect, or the account deleted) is ended with Trakt.
+            if vault.read(scope: scope)?.refreshToken == used.refreshToken {
+                _ = vault.write(renewed, scope: scope)
+            } else if vault.read(scope: scope) == nil {
+                await client.revoke(token: renewed.accessToken)
+            }
+            throw CancellationError()
+        }
+        // The old pair has stopped working, so keep the new one even if
+        // Keychain refuses it.
+        tokens = renewed
+        guard vault.write(renewed, scope: scope) else { throw TraktFailure.storage }
+        return renewed
+    }
+
+    /// Stops new requests. A refresh already on its way finishes, so the
+    /// pair Trakt issues isn't lost: see `refresh()`.
+    func close() {
+        isClosed = true
+    }
+}
+
+/// Trakt sign-in and sync for the active server account and profile.
+///
+/// Each device signs in on its own. Trakt replaces the refresh token every
+/// time it's used, so one sign-in shared through the iCloud vault would
+/// keep cutting the other devices off. The tokens stay in this device's
+/// Keychain and never join the vault.
+@Observable @MainActor
+final class TraktSyncStore {
+    static let shared = TraktSyncStore()
+
+    struct SignInPrompt: Equatable {
+        let userCode: String
+        let verificationURL: URL
+        let expiresAt: Date
+    }
+
+    private(set) var isConnected = false
+    private(set) var isSyncing = false
+    private(set) var signIn: SignInPrompt?
+    private(set) var signInMessage: String?
+    private(set) var syncProgress: TraktSyncProgress?
+    private(set) var status = String(localized: "Not connected")
+    private(set) var watchlistRevision = 0
+
+    private let vault: TraktTokenVault
+    private let client: TraktClient
+    private var loadedScope: String?
+    private var session: TraktSession?
+    private var revision = UUID()
+    private var nextSync = Date.distantPast
+    private var state = Checkpoint()
+    private var cache: WatchlistCache?
+    private var signInTask: Task<Void, Never>?
+    private var signInID: UUID?
+    private var moreWatchlistWork = false
+    private var watchlistFull = false
+
+    // Trakt asks apps to check `/sync/last_activities` rather than read
+    // everything, so these match Simkl's cadence.
+    private static let foregroundInterval: TimeInterval = 15 * 60
+    private static let routineInterval: TimeInterval = 60 * 60
+    private static let changeDelay: TimeInterval = 90
+
+    struct Checkpoint: Codable {
+        var accountID = ""
+        var watchlist: [String: WatchlistEntry] = [:]
+        var pendingCompletions: [String: PendingCompletion] = [:]
+        var exported: [String: Date] = [:]
+        /// Trakt watchlist titles not found on the server, by item key, and when.
+        var unmatched: [String: Date] = [:]
+        /// Watchlist entries that aren't a movie or series, or can't be read.
+        var skipped: Set<String> = []
+        /// Watchlist titles with no TMDb, IMDb or TVDB ID to send.
+        var unmapped: Set<String> = []
+        /// The last watchlist pass left work for the next check.
+        var watchlistWorkPending = false
+        var retryAfter: Date?
+        var lastAttempt: Date?
+        var lastSync: Date?
+        var lastFullWatchlistCheck: Date?
+        var failures = 0
+        /// Only Sync now runs before a failed sync's backoff ends, even
+        /// after Vivid is opened again.
+        var backoffUntil: Date?
+        /// Series with an episode Vivid sent to Trakt, and when. Trakt takes a
+        /// show off its watchlist once it's started, and a series' own
+        /// watched flags don't show that on every server.
+        var startedSeries: [String: Date]?
+    }
+    struct PendingCompletion: Codable {
+        var watchedAt: String
+        var attempts = 0
+    }
+    /// What the last sync confirmed. `remote` only ever comes from reading
+    /// the Trakt watchlist, never from Vivid's own writes.
+    struct WatchlistEntry: Codable {
+        var kind: TraktKind
+        var ids: TraktIDs
+        var local: Bool
+        var remote: Bool
+        /// What Vivid last asked Trakt for: true after an addition, false
+        /// after a removal. The next read that shows it is Vivid's own
+        /// change, not one made on Trakt, so a change in Vivid since then
+        /// still goes through.
+        var sent: Bool?
+    }
+    /// The watchlist and the activities snapshot it reflects, kept together
+    /// in Caches. If the system clears it, the next sync reads it again.
+    struct WatchlistCache: Codable {
+        var accountID: String
+        var activities: TraktActivities
+        var items: [String: TraktWatchlistItem]
+    }
+    private struct Target {
+        let kind: TraktKind
+        let ids: TraktIDs
+        /// The server shows some of it watched or in progress.
+        let started: Bool
+    }
+
+    init(client: TraktClient = TraktClient(), vault: TraktTokenVault = TraktTokenVault()) {
+        self.client = client
+        self.vault = vault
+    }
+
+    var contextKey: String { scope ?? "signed-out" }
+    private var scope: String? {
+        guard let account = VividCloudPreferences.matchingActiveAccount,
+              let profile = account.profile?.id else { return nil }
+        return VividCloudPreferences.pluginScope(server: account.serverID, user: account.userID, profile: profile)
+    }
+    private static func checkpointKey(_ scope: String) -> String { "vivid.trakt.state.v1." + scope }
+    private static func cacheURL(_ scope: String) -> URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let folder = caches.appendingPathComponent("Trakt", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("watchlist-v1-\(scope).json")
+    }
+
+    /// Only this store writes the tokens, so a scope change or a sign-in
+    /// appearing or going is all that needs a reload. A renewed pair already
+    /// in memory is kept even if Keychain couldn't save it.
+    func reload() {
+        let current = scope
+        let stored = current.flatMap { vault.read(scope: $0) }
+        guard loadedScope != current || (session != nil) != (stored != nil) else { return }
+        if loadedScope != current {
+            cancelSignIn()
+            signInMessage = nil
+        }
+        revision = UUID()
+        syncProgress = nil
+        loadedScope = current
+        session?.close()
+        session = nil
+        if let current, let stored {
+            session = TraktSession(scope: current, tokens: stored, vault: vault, client: client)
+        }
+        cache = nil
+        state = current.flatMap { UserDefaults.standard.data(forKey: Self.checkpointKey($0)) }
+            .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
+        isConnected = session != nil
+        status = isConnected ? String(localized: "Connected") : String(localized: "Not connected")
+        nextSync = state.pendingCompletions.isEmpty
+            ? (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval) : .distantPast
+    }
+
+    // MARK: Sign-in
+
+    func beginSignIn() {
+        reload()
+        guard signInTask == nil, !isConnected else { return }
+        signInMessage = nil
+        guard TraktApp.isAvailable else { signInMessage = TraktFailure.notConfigured.localizedDescription; return }
+        guard let captured = scope else { signInMessage = TraktFailure.noProfile.localizedDescription; return }
+        let id = UUID()
+        signInID = id
+        signInTask = Task { [weak self] in await self?.runSignIn(id: id, scope: captured) }
+    }
+
+    func cancelSignIn() {
+        signInTask?.cancel()
+        signInTask = nil
+        signInID = nil
+        signIn = nil
+    }
+
+    private func runSignIn(id: UUID, scope captured: String) async {
+        defer {
+            if signInID == id {
+                signInID = nil
+                signInTask = nil
+                signIn = nil
+            }
+        }
+        func current() -> Bool { signInID == id && scope == captured && !Task.isCancelled }
+        do {
+            let authorization = try await client.requestDeviceCode()
+            guard current() else { return }
+            signIn = SignInPrompt(userCode: authorization.userCode, verificationURL: authorization.verificationURL,
+                                  expiresAt: authorization.expiresAt)
+            var interval = authorization.interval
+            while Date().addingTimeInterval(interval) < authorization.expiresAt {
+                try await Task.sleep(for: .seconds(interval))
+                guard current() else { return }
+                let poll: TraktTokenPoll
+                // Leaving Vivid to approve can drop a request. Keep waiting.
+                do { poll = try await client.pollToken(deviceCode: authorization.deviceCode) }
+                catch TraktFailure.unavailable { continue }
+                guard current() else {
+                    if case .approved(let tokens) = poll { await client.revoke(token: tokens.accessToken) }
+                    return
+                }
+                switch poll {
+                case .pending: continue
+                case .slowDown: interval += 5
+                case .expired, .invalidCode, .alreadyUsed: throw TraktFailure.signInTimedOut
+                case .denied: throw TraktFailure.signInDenied
+                case .approved(let tokens):
+                    try await finishSignIn(tokens, id: id, scope: captured)
+                    return
+                }
+            }
+            throw TraktFailure.signInTimedOut
+        } catch is CancellationError {
+        } catch {
+            if signInID == id {
+                signInMessage = (error as? TraktFailure ?? .unavailable).localizedDescription
+            }
+        }
+    }
+
+    private func finishSignIn(_ tokens: TraktTokens, id: UUID, scope captured: String) async throws {
+        let accountID: String
+        do { accountID = try await client.accountID(token: tokens.accessToken) }
+        catch {
+            await client.revoke(token: tokens.accessToken)
+            throw error
+        }
+        guard signInID == id, scope == captured, loadedScope == captured else {
+            await client.revoke(token: tokens.accessToken)
+            throw CancellationError()
+        }
+        guard vault.write(tokens, scope: captured) else {
+            await client.revoke(token: tokens.accessToken)
+            throw TraktFailure.storage
+        }
+        if state.accountID != accountID {
+            let queued = state.accountID.isEmpty ? state.pendingCompletions : [:]
+            state = Checkpoint(accountID: accountID)
+            state.pendingCompletions = queued
+            cache = nil
+            Self.removeCache(captured)
+        }
+        session?.close()
+        session = TraktSession(scope: captured, tokens: tokens, vault: vault, client: client)
+        revision = UUID()
+        isConnected = true
+        status = String(localized: "Connected")
+        nextSync = .distantPast
+        try save()
+        syncNow()
+    }
+
+    func disconnect() throws {
+        reload()
+        guard let scope else { throw TraktFailure.noProfile }
+        cancelSignIn()
+        let previous = session?.tokens
+        guard vault.delete(scope: scope) else { throw TraktFailure.storage }
+        session?.close()
+        session = nil
+        revision = UUID()
+        isConnected = false
+        signInMessage = nil
+        status = String(localized: "Not connected")
+        syncProgress = nil
+        if let previous {
+            let client = client
+            Task { await client.revoke(token: previous.accessToken) }
+        }
+    }
+
+    /// Removing a saved account removes its Trakt sign-in and sync state
+    /// from this device. Trakt keeps the person's history and watchlist.
+    static func forget(scope: String) {
+        let vault = TraktTokenVault()
+        if let tokens = vault.read(scope: scope) {
+            let client = TraktClient()
+            Task { await client.revoke(token: tokens.accessToken) }
+        }
+        _ = vault.delete(scope: scope)
+        UserDefaults.standard.removeObject(forKey: checkpointKey(scope))
+        removeCache(scope)
+        guard TraktApp.isAvailable, shared.loadedScope == scope else { return }
+        shared.session?.close()
+        shared.session = nil
+        shared.loadedScope = nil
+        shared.reload()
+    }
+
+    // MARK: Changes from Vivid
+
+    func syncNow() {
+        Task { await sync(force: true) }
+    }
+
+    // Only called after the originating server confirms a completed watch.
+    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+        guard TraktApp.isAvailable, let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
+              current.account == expected.account, current.profileId == expected.profileId else { return }
+        reload()
+        guard isConnected, state.exported[contentID] == nil else { return }
+        if state.pendingCompletions[contentID] == nil {
+            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
+        }
+        do {
+            try save()
+            nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
+        } catch { status = String(localized: "Your server progress is saved. Trakt will try again later.") }
+    }
+
+    func watchlistChanged(expected: CapturedOrdinaryRequestAuth?) async {
+        guard TraktApp.isAvailable, let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
+              current.account == expected.account, current.profileId == expected.profileId else { return }
+        reload()
+        guard isConnected else { return }
+        nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
+    }
+
+    func run() async {
+        guard TraktApp.isAvailable else { return }
+        reload()
+        // Coming back to Vivid checks again once 15 minutes have passed. A
+        // failed sync's backoff still holds in `sync()`.
+        nextSync = min(nextSync, (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval))
+        while !Task.isCancelled {
+            await sync()
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+    }
+
+    // MARK: Sync
+
+    func sync(force: Bool = false) async {
+        reload()
+        let now = Date()
+        guard TraktApp.isAvailable, isConnected, !isSyncing, let scope, now >= (state.retryAfter ?? .distantPast) else { return }
+        // Sync now still waits a minute between runs. Every other check also
+        // waits out a failure's backoff.
+        if force {
+            guard now >= (state.lastAttempt ?? .distantPast).addingTimeInterval(60) else { return }
+        } else {
+            guard now >= nextSync, now >= (state.backoffUntil ?? .distantPast) else { return }
+        }
+        let generation = revision
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+              let profile = auth.profileId, auth.accessToken != nil,
+              self.scope == scope, revision == generation, !isSyncing else { return }
+        let identity = HTTPRequestIdentity(serverId: auth.account.serverId, serverURL: auth.account.serverURL,
+                                           profileId: profile, clientFamily: "apple",
+                                           credentialGenerationID: auth.account.credentialGenerationID)
+        isSyncing = true
+        defer { isSyncing = false; syncProgress = nil }
+        status = String(localized: "Syncing…")
+        moreWatchlistWork = false
+        watchlistFull = false
+        state.lastAttempt = now
+        nextSync = now.addingTimeInterval(Self.routineInterval)
+        do {
+            try save()
+            syncProgress = TraktSyncProgress(step: 1, label: String(localized: "Reading your Trakt watchlist"))
+            let (watchlist, watchlistChanged) = try await refreshWatchlist(scope: scope, generation: generation, auth: auth)
+            // Watchlist first, so the server's watched state decides a
+            // removal before Trakt hears about the latest watches.
+            try await syncWatchlist(library: watchlist, changed: watchlistChanged, scope: scope,
+                                    generation: generation, auth: auth, identity: identity)
+            syncProgress = TraktSyncProgress(step: 3, label: String(localized: "Sending completed watches"))
+            let (unresolved, unconfirmed) = try await exportCompletions(scope: scope, generation: generation,
+                                                                        auth: auth, identity: identity)
+            try await validate(scope: scope, revision: generation, auth: auth)
+            state.lastSync = Date()
+            state.failures = 0
+            state.backoffUntil = nil
+            try save()
+            if watchlistFull {
+                status = String(localized: "Sync finished. Your Trakt watchlist is full, so some titles weren’t added. Make room on Trakt or upgrade your Trakt account.")
+            } else if unconfirmed > 0 {
+                status = String(localized: "Sync finished. Trakt didn’t confirm \(unconfirmed) watched items. Check them on Trakt.")
+            } else if unresolved > 0 {
+                status = String(localized: "Sync finished. \(unresolved) watched items could not be matched or confirmed and will be retried.")
+            } else {
+                status = moreWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlist are synced.")
+            }
+        } catch is CancellationError {
+            if revision == generation {
+                try? save()
+                status = String(localized: "Connected. Sync paused.")
+                // Leaving Vivid stopped it part-way. The next check finishes it.
+                if Task.isCancelled { nextSync = .distantPast }
+            }
+        } catch {
+            guard revision == generation else { return }
+            handle(error, scope: scope)
+        }
+    }
+
+    private func handle(_ error: Error, scope: String) {
+        let failure = error as? TraktFailure
+        let now = Date()
+        switch failure {
+        case .rateLimited(let retryAfter)?:
+            nextSync = now.addingTimeInterval(max(retryAfter ?? 0, 5 * 60))
+            state.backoffUntil = nextSync
+        case .locked?, .forbidden?:
+            state.retryAfter = now.addingTimeInterval(6 * 3600)
+        case .accountLimit?:
+            // Trying again won't help until the person makes room.
+            nextSync = now.addingTimeInterval(24 * 3600)
+            state.backoffUntil = nextSync
+        case .unauthorised?, .signInExpired?:
+            endSession(scope: scope, reason: .signInExpired)
+            return
+        default:
+            state.failures += 1
+            let backoff = min(2 * 3600, 5 * 60 * pow(2, Double(min(state.failures - 1, 5))))
+            nextSync = now.addingTimeInterval(backoff)
+            state.backoffUntil = nextSync
+        }
+        try? save()
+        status = failure?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
+    }
+
+    /// The grant can't be used any more. The checkpoint stays, so signing
+    /// in to the same Trakt account carries on from it.
+    private func endSession(scope: String, reason: TraktFailure) {
+        guard self.scope == scope else { return }
+        try? save()
+        _ = vault.delete(scope: scope)
+        session?.close()
+        session = nil
+        revision = UUID()
+        isConnected = false
+        syncProgress = nil
+        status = String(localized: "Not connected")
+        signInMessage = reason.localizedDescription
+    }
+
+    private func refreshWatchlist(scope: String, generation: UUID,
+                                  auth: CapturedOrdinaryRequestAuth) async throws -> ([String: TraktWatchlistItem], Bool) {
+        func validateContext() async throws {
+            try await validate(scope: scope, revision: generation, auth: auth)
+        }
+        func read() async throws -> [String: TraktWatchlistItem] {
+            var items: [String: TraktWatchlistItem] = [:]
+            for kind in [TraktKind.movie, .show] {
+                let page = try await authorised { try await self.client.watchlist(kind, token: $0) }
+                try await validateContext()
+                for item in page { items[item.key] = item }
+            }
+            return items
+        }
+        if cache == nil { cache = Self.readCache(scope) }
+        if let cached = cache, cached.accountID != state.accountID { cache = nil }
+        let current = try await authorised { try await self.client.activities(token: $0) }
+        try await validateContext()
+        if let saved = cache, !current.watchlistMoved(since: saved.activities) { return (saved.items, false) }
+        var items = try await read()
+        // A reply missing most of the watchlist is more likely a bad answer
+        // than a mass removal, and trusting it would take those titles off
+        // Vivid's watchlist too. It's read once more before it's believed.
+        if let saved = cache {
+            let gone = Set(saved.items.keys).subtracting(items.keys)
+            if (items.isEmpty && !gone.isEmpty) || gone.count > max(5, saved.items.count / 4) {
+                items = try await read()
+            }
+        }
+        storeCache(WatchlistCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+        return (items, true)
+    }
+
+    private func syncWatchlist(library: [String: TraktWatchlistItem], changed: Bool, scope: String, generation: UUID,
+                               auth: CapturedOrdinaryRequestAuth, identity: HTTPRequestIdentity) async throws {
+        func validateContext() async throws {
+            try await validate(scope: scope, revision: generation, auth: auth)
+        }
+        func catalog(path: String, query: [String: String] = [:]) async throws -> [BrowseItem] {
+            var items: [BrowseItem] = []
+            var seen = Set<String>()
+            var offset = 0
+            var snapshot: String?
+            for page in 0..<100 {
+                try await validateContext()
+                var q = query.merging(["offset": String(offset), "limit": "100"]) { _, new in new }
+                if let snapshot { q["snapshot"] = snapshot }
+                let raw = try await HTTPClient.shared.requestData(method: "GET", path: path, query: q, requestIdentity: identity)
+                let response = try Self.decoder().decode(CatalogResponse.self, from: raw.data)
+                try await validateContext()
+                if snapshot == nil { snapshot = response.snapshot }
+                for item in response.items {
+                    guard seen.insert(item.contentId).inserted else { throw TraktFailure.incomplete }
+                    items.append(item)
+                }
+                offset += response.items.count
+                let more = response.hasMore ?? (response.total.map { offset < $0 } ?? (response.items.count == 100))
+                if !more { return items }
+                guard !response.items.isEmpty, page < 99 else { throw TraktFailure.incomplete }
+            }
+            throw TraktFailure.incomplete
+        }
+        var details: [String: Target] = [:]
+        var missingDetails = Set<String>()
+        func target(_ contentID: String) async throws -> Target? {
+            try await validateContext()
+            if let cached = details[contentID] { return cached }
+            if missingDetails.contains(contentID) { return nil }
+            do {
+                let raw = try await HTTPClient.shared.requestData(method: "GET", path: "/api/v1/catalog/items/\(contentID)",
+                    requestIdentity: identity)
+                let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
+                try await validateContext()
+                let kind: TraktKind
+                switch item.type {
+                case "movie": kind = .movie
+                case "series": kind = .show
+                default: missingDetails.insert(contentID); return nil
+                }
+                let data = item.userData
+                let started = data?.played == true || data?.isInProgress == true || (data?.positionSeconds ?? 0) > 0
+                let resolved = Target(kind: kind, ids: TraktIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId),
+                                      started: started)
+                details[contentID] = resolved
+                return resolved
+            } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
+        }
+        /// A series' own watched flag means every episode is watched and its
+        /// position is always 0, so whether any of it has been watched comes
+        /// from its seasons. One that can't be read counts as started, so a
+        /// title is never taken off the watchlist on a guess.
+        func seriesStarted(_ contentID: String) async throws -> Bool {
+            try await validateContext()
+            do {
+                let raw = try await HTTPClient.shared.requestData(method: "GET",
+                    path: "/api/v1/catalog/series/\(contentID)/seasons", requestIdentity: identity)
+                let seasons = try Self.decoder().decode(SeasonsResponse.self, from: raw.data).seasons
+                try await validateContext()
+                return TraktWatchlistPolicy.seriesStarted(seasons.map(\.userData))
+            } catch let error as TraktFailure { throw error }
+            catch is CancellationError { throw CancellationError() }
+            catch { return true }
+        }
+
+        // On Emby and Jellyfin the watchlist is Vivid's own, shared through
+        // iCloud. Take in other devices' changes first, so a title removed
+        // elsewhere isn't read as still wanted here and sent back.
+        await VividCloudPreferences.shared.refreshProviderWatchlists()
+        try await validateContext()
+        let removedElsewhere = VividCloudPreferences.shared.removedProviderWatchlistIDs()
+        let local = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
+        let now = Date()
+        let confirmedLocal = Set(state.watchlist.filter { $0.value.local }.keys)
+        let fullCheckDue = now >= (state.lastFullWatchlistCheck ?? .distantPast).addingTimeInterval(24 * 3600)
+        // Nothing moved on either side: no server lookups and no writes.
+        guard changed || local.subtracting(state.skipped).subtracting(state.unmapped) != confirmedLocal || fullCheckDue
+                || state.watchlistWorkPending else { return }
+        syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Checking watchlist matches"))
+
+        // Match each watchlist title with a Trakt watchlist entry by exact
+        // ID. A title that matches more than one is left alone.
+        var remoteKeys: [String: String] = [:]
+        var targets: [String: Target] = [:]
+        var skipped = Set<String>()
+        var ambiguous = Set<String>()
+        let tracked = local.union(state.watchlist.filter { $0.value.local || $0.value.remote }.keys).sorted()
+        for (index, id) in tracked.enumerated() {
+            syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Checking watchlist matches"),
+                                             completed: index, total: tracked.count)
+            guard let found = try await target(id) else { skipped.insert(id); continue }
+            targets[id] = found
+            if let known = state.watchlist[id], known.kind == found.kind, let trakt = known.ids.trakt {
+                let key = TraktWatchlistItem.key(kind: found.kind, trakt: trakt)
+                if library[key] != nil { remoteKeys[id] = key }
+                continue
+            }
+            let matches = library.values.filter { $0.kind == found.kind && $0.ids.matches(found.ids) }
+            if matches.count == 1 { remoteKeys[id] = matches[0].key } else if matches.count > 1 { ambiguous.insert(id) }
+        }
+        state.skipped = skipped.intersection(local)
+
+        // Trakt watchlist titles Vivid hasn't matched yet are searched for
+        // on the server by title, and kept only on an exact ID match.
+        let known = Set(remoteKeys.values).union(state.watchlist.values.compactMap { entry in
+            entry.ids.trakt.map { TraktWatchlistItem.key(kind: entry.kind, trakt: $0) }
+        })
+        let unmatched = library.values.filter { !known.contains($0.key) && $0.ids.hasExternal }.sorted { $0.key < $1.key }
+        var searches = 0
+        for row in unmatched {
+            if let searched = state.unmatched[row.key], now.timeIntervalSince(searched) < 24 * 3600 { continue }
+            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+            guard searches < 20 else { moreWatchlistWork = true; break }
+            searches += 1
+            syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Matching \(title)"))
+            let candidates = try await catalog(path: "/api/v1/catalog",
+                query: ["q": title, "type": row.kind == .movie ? "movie" : "series"])
+            // Never choose from a truncated candidate set or a huge ambiguous title.
+            var matches: [String: Target] = [:]
+            if candidates.count <= 100 {
+                for candidate in candidates {
+                    if let found = try await target(candidate.contentId), found.kind == row.kind, found.ids.matches(row.ids) {
+                        matches[candidate.contentId] = found
+                    }
+                }
+            }
+            if matches.count == 1, let match = matches.first, remoteKeys[match.key] == nil, !ambiguous.contains(match.key) {
+                targets[match.key] = match.value
+                remoteKeys[match.key] = row.key
+                state.unmatched.removeValue(forKey: row.key)
+            } else {
+                state.unmatched[row.key] = now
+            }
+        }
+        state.unmatched = state.unmatched.filter { library[$0.key] != nil }
+
+        // Each title's new baseline. A title with a pending write keeps its
+        // old one until the write is confirmed, so a failed write is tried
+        // again on the next sync.
+        var remoteAdds: [(String, TraktListItem, WatchlistEntry)] = []
+        var remoteRemoves: [(String, TraktListItem, WatchlistEntry)] = []
+        var localWrites: [(String, Bool, WatchlistEntry)] = []
+        var mutations = 0
+        var localRemovals = 0
+        let keyCounts = Dictionary(remoteKeys.values.map { ($0, 1) }, uniquingKeysWith: +)
+        var unmapped = Set<String>()
+        for (index, entry) in targets.sorted(by: { $0.key < $1.key }).enumerated() {
+            let (id, found) = entry
+            syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Syncing watchlist changes"),
+                                             completed: index, total: targets.count)
+            guard !ambiguous.contains(id) else { continue }
+            let key = remoteKeys[id]
+            // Two server titles matched to one Trakt title are left alone.
+            if let key, keyCounts[key, default: 0] > 1 { continue }
+            let remote = key.flatMap { library[$0] }
+            let previous = state.watchlist[id]
+            let isLocal = local.contains(id)
+            let sendable = remote != nil || found.ids.hasExternal
+            // No ID Trakt could match. The old baseline stays, so the title
+            // is offered once the server identifies it.
+            guard sendable else {
+                if isLocal { unmapped.insert(id) }
+                continue
+            }
+            // With no record of this title yet, Trakt still listing it would
+            // read as a title to add. It was removed in Vivid, perhaps on
+            // another device, so it is left alone on both sides.
+            if previous == nil, !isLocal, remote != nil, removedElsewhere.contains(id) { continue }
+            let previousRemote = previous.map { $0.sent == (remote != nil) ? (remote != nil) : $0.remote }
+            var action = TraktWatchlistPolicy.action(local: isLocal, remote: remote != nil, sendable: sendable,
+                started: found.started, previousLocal: previous?.local, previousRemote: previousRemote)
+            // Trakt takes a show off its watchlist once it's started, which
+            // a series' own flags don't show, so its seasons decide.
+            if action == .removeLocal, found.kind == .show {
+                if state.startedSeries?[id] != nil {
+                    action = .none
+                } else if try await seriesStarted(id) {
+                    action = .none
+                }
+            }
+            if action != .none {
+                // A limited batch bounds the effect of any one sync.
+                guard mutations < 32, action != .removeLocal || localRemovals < 10 else { moreWatchlistWork = true; continue }
+                mutations += 1
+            }
+            var ids = found.ids
+            ids.trakt = remote?.trakt ?? (previous?.kind == found.kind ? previous?.ids.trakt : nil)
+            var updated = WatchlistEntry(kind: found.kind, ids: ids, local: isLocal, remote: remote != nil)
+            switch action {
+            case .none:
+                state.watchlist[id] = updated
+            case .addRemote:
+                updated.sent = true
+                remoteAdds.append((id, TraktListItem(kind: found.kind, ids: ids), updated))
+            case .removeRemote:
+                if let remote {
+                    updated.local = false
+                    updated.sent = false
+                    remoteRemoves.append((id, TraktListItem(kind: remote.kind, ids: remote.ids), updated))
+                }
+            case .addLocal:
+                updated.local = true
+                localWrites.append((id, true, updated))
+            case .removeLocal:
+                localRemovals += 1
+                updated.local = false
+                localWrites.append((id, false, updated))
+            }
+        }
+        try save()
+
+        // Trakt writes, one batch each. `remote` in each baseline is what
+        // Trakt showed before the write; the next watchlist read confirms it.
+        if !remoteAdds.isEmpty {
+            // A title Trakt can't find comes back in not_found, and one over
+            // the account's list limit is turned down with a 420. Neither is
+            // offered again until it leaves and rejoins the watchlist.
+            do {
+                _ = try await authorised { try await self.client.addToWatchlist(remoteAdds.map(\.1), token: $0) }
+            } catch TraktFailure.accountLimit {
+                watchlistFull = true
+            }
+            try await validateContext()
+            for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
+            try save()
+        }
+        if !remoteRemoves.isEmpty {
+            _ = try await authorised { try await self.client.removeFromWatchlist(remoteRemoves.map(\.1), token: $0) }
+            try await validateContext()
+            for (id, _, updated) in remoteRemoves { state.watchlist[id] = updated }
+            try save()
+        }
+        if !localWrites.isEmpty {
+            for (id, present, _) in localWrites {
+                _ = try await HTTPClient.shared.requestData(method: present ? "PUT" : "DELETE",
+                    path: "/api/v1/watchlist/\(id)", requestIdentity: identity)
+                try await validateContext()
+            }
+            ResponseCache.shared.remove(CacheKey.watchlist)
+            ResponseCache.shared.invalidateAllItemMetadata()
+            watchlistRevision += 1
+            // Read the server back. A failed write never moves the baseline.
+            syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Verifying watchlist changes"))
+            let confirmed = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
+            for (id, present, updated) in localWrites where confirmed.contains(id) == present {
+                state.watchlist[id] = updated
+            }
+        }
+        state.watchlist = state.watchlist.filter { $0.value.local || $0.value.remote }
+        state.unmapped = unmapped
+        if !moreWatchlistWork { state.lastFullWatchlistCheck = now }
+        state.watchlistWorkPending = moreWatchlistWork
+        try save()
+    }
+
+    private func exportCompletions(scope: String, generation: UUID, auth: CapturedOrdinaryRequestAuth,
+                                   identity: HTTPRequestIdentity) async throws -> (Int, Int) {
+        func validateContext() async throws {
+            try await validate(scope: scope, revision: generation, auth: auth)
+        }
+        func detail(_ contentID: String) async throws -> ItemDetail? {
+            do {
+                let raw = try await HTTPClient.shared.requestData(method: "GET",
+                    path: "/api/v1/catalog/items/\(contentID)", requestIdentity: identity)
+                let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
+                try await validateContext()
+                return item
+            } catch HTTPError.http(statusCode: 404, body: _) { return nil }
+        }
+        func retryLater(_ contentID: String) {
+            state.pendingCompletions[contentID]?.attempts += 1
+            // A title Trakt or the server never matches isn't retried forever.
+            if (state.pendingCompletions[contentID]?.attempts ?? 0) >= 5 {
+                state.pendingCompletions.removeValue(forKey: contentID)
+            }
+        }
+        let pending = state.pendingCompletions.sorted { $0.value.watchedAt < $1.value.watchedAt }.prefix(50)
+        guard !pending.isEmpty else { return (0, 0) }
+        var entries: [TraktHistoryEntry] = []
+        var owners: [String] = []
+        var ownerSeries: [String?] = []
+        var series: [String: TraktIDs] = [:]
+        var unresolved = 0
+        for (index, (contentID, completion)) in pending.enumerated() {
+            syncProgress = TraktSyncProgress(step: 3, label: String(localized: "Sending completed watches"),
+                                             completed: index, total: pending.count)
+            try await validateContext()
+            guard let item = try await detail(contentID) else { unresolved += 1; retryLater(contentID); continue }
+            guard item.type == "movie" || item.type == "episode" else {
+                state.pendingCompletions.removeValue(forKey: contentID)
+                continue
+            }
+            guard item.userData?.played == true else {
+                if item.userData?.played == false { state.pendingCompletions.removeValue(forKey: contentID) }
+                else { unresolved += 1; retryLater(contentID) }
+                continue
+            }
+            let entry: TraktHistoryEntry?
+            if item.type == "movie" {
+                let ids = TraktIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId)
+                entry = ids.hasExternal ? TraktHistoryEntry(ids: ids, season: nil, episode: nil, watchedAt: completion.watchedAt) : nil
+            } else if let seriesID = item.seriesId, let season = item.seasonNumber, let episode = item.episodeNumber,
+                      season >= 0, episode > 0 {
+                if series[seriesID] == nil, let show = try await detail(seriesID) {
+                    series[seriesID] = TraktIDs(tmdb: show.tmdbId, imdb: show.imdbId, tvdb: show.tvdbId)
+                }
+                let ids = series[seriesID] ?? TraktIDs()
+                entry = ids.hasExternal ? TraktHistoryEntry(ids: ids, season: season, episode: episode, watchedAt: completion.watchedAt) : nil
+            } else { entry = nil }
+            guard let entry else { unresolved += 1; retryLater(contentID); continue }
+            entries.append(entry)
+            owners.append(contentID)
+            ownerSeries.append(item.type == "episode" ? item.seriesId : nil)
+        }
+        try save()
+        guard !entries.isEmpty else { return (unresolved, 0) }
+        // Trakt records every play it's sent, so an accepted batch is never
+        // sent again; only entries Trakt couldn't find are retried. A batch
+        // whose reply was lost after it may have arrived comes back as
+        // accepted but unconfirmed, so it isn't sent twice either.
+        // The send and its record run to the end even if this sync is
+        // cancelled (Vivid going to the background) or the profile changes
+        // meanwhile: once Trakt has the plays, forgetting that would send
+        // them again.
+        // This profile's own session, so a switch can't send these plays
+        // with another profile's sign-in.
+        guard let session, session.scope == scope else { throw CancellationError() }
+        let client = client
+        let result = try await Task { try await session.authorised { try await client.addHistory(entries, token: $0) } }.value
+        var checkpoint = loadedScope == scope ? state : Self.readCheckpoint(scope)
+        for (index, contentID) in owners.enumerated() {
+            if result.accepted.contains(index) {
+                checkpoint.pendingCompletions.removeValue(forKey: contentID)
+                checkpoint.exported[contentID] = Date()
+                if let seriesID = ownerSeries[index] { checkpoint.startedSeries = (checkpoint.startedSeries ?? [:]).merging([seriesID: Date()]) { _, new in new } }
+            } else {
+                unresolved += 1
+                checkpoint.pendingCompletions[contentID]?.attempts += 1
+                // A title Trakt or the server never matches isn't retried forever.
+                if (checkpoint.pendingCompletions[contentID]?.attempts ?? 0) >= 5 {
+                    checkpoint.pendingCompletions.removeValue(forKey: contentID)
+                }
+            }
+        }
+        if checkpoint.exported.count > 2000 {
+            let keep = checkpoint.exported.sorted { $0.value > $1.value }.prefix(2000)
+            checkpoint.exported = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        if let started = checkpoint.startedSeries, started.count > 2000 {
+            checkpoint.startedSeries = Dictionary(uniqueKeysWithValues: started.sorted { $0.value > $1.value }.prefix(2000).map { ($0.key, $0.value) })
+        }
+        if loadedScope == scope { state = checkpoint }
+        Self.writeCheckpoint(checkpoint, scope: scope)
+        try await validateContext()
+        return (unresolved, result.unconfirmed)
+    }
+
+    // MARK: Tokens and requests
+
+    private func authorised<T>(_ call: (String) async throws -> T) async throws -> T {
+        guard let session else { throw TraktFailure.signInRequired }
+        return try await session.authorised(call)
+    }
+
+    private func validate(scope: String, revision: UUID, auth: CapturedOrdinaryRequestAuth) async throws {
+        try Task.checkCancellation()
+        guard self.scope == scope, self.revision == revision, isConnected,
+              let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
+              current.account == auth.account, current.profileId == auth.profileId,
+              current.accessToken != nil else { throw CancellationError() }
+        try Task.checkCancellation()
+        guard self.scope == scope, self.revision == revision else { throw CancellationError() }
+    }
+
+    private static func readCheckpoint(_ scope: String) -> Checkpoint {
+        UserDefaults.standard.data(forKey: checkpointKey(scope))
+            .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
+    }
+
+    /// A deleted account's checkpoint isn't brought back.
+    private static func writeCheckpoint(_ checkpoint: Checkpoint, scope: String) {
+        guard let data = try? JSONEncoder().encode(checkpoint),
+              UserDefaults.standard.object(forKey: checkpointKey(scope)) != nil || TraktTokenVault().read(scope: scope) != nil
+        else { return }
+        UserDefaults.standard.set(data, forKey: checkpointKey(scope))
+    }
+
+    private func save() throws {
+        guard let scope = loadedScope, scope == self.scope else { throw CancellationError() }
+        UserDefaults.standard.set(try JSONEncoder().encode(state), forKey: Self.checkpointKey(scope))
+    }
+
+    private func storeCache(_ value: WatchlistCache, scope: String) {
+        cache = value
+        guard let url = Self.cacheURL(scope), let data = try? JSONEncoder().encode(value) else { return }
+        try? data.write(to: url, options: [.atomic])
+    }
+
+    private static func readCache(_ scope: String) -> WatchlistCache? {
+        guard let url = cacheURL(scope), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WatchlistCache.self, from: data)
+    }
+
+    private static func removeCache(_ scope: String) {
+        guard let url = cacheURL(scope) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }
+}
+#endif

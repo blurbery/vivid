@@ -3,7 +3,8 @@ import SwiftUI
 /// The For You Watchlist, Favourites and Collections filter. For the lists,
 /// Show, Original Language and A–Z are sent to the server; Anime is resolved
 /// on the device because no server can exclude a library from a personal
-/// list. Collections only use Source, matched on the device.
+/// list. Collections only use Source, matched on the device. History only
+/// uses Show, and Playlists only A–Z, matched on the device.
 struct PersonalListFilter: Hashable {
     /// The choices a Filter menu offers, apart from A–Z.
     struct Choices: OptionSet, Hashable {
@@ -14,6 +15,9 @@ struct PersonalListFilter: Hashable {
         static let source = Choices(rawValue: 1 << 3)
         /// Watchlist and Favourites.
         static let lists: Choices = [.show, .originalLanguage, .anime]
+        /// History keeps the order titles were watched in, so it has no
+        /// A–Z, and Anime would have to read the whole history.
+        static let history: Choices = [.show]
         /// Only Silo has collections other than the server's own.
         static var collections: Choices { MediaServerProvider.active.usesNativeUser ? [] : [.source] }
     }
@@ -175,10 +179,20 @@ struct PersonalListFilter: Hashable {
     }
 }
 
-/// Loads a filtered Watchlist or Favourites list for For You.
+/// Loads a filtered Watchlist, Favourites or History list for For You.
 @MainActor
 enum PersonalListLoader {
     private static let pageSize = 200
+
+    /// History's most recent titles that match the filter, newest first.
+    /// A–Z would sort them by title, so it's never sent.
+    static func recentHistory(filter: PersonalListFilter, limit: Int = 100) async throws -> [BrowseItem] {
+        var historyFilter = filter.limited(to: .history)
+        historyFilter.namePrefix = nil
+        var query = ["source": "history", "offset": "0", "limit": String(limit), "include_total": "false"]
+        historyFilter.apply(to: &query)
+        return try await VividAPI.shared.catalog(query: query).items
+    }
 
     /// Every title on `source` ("watchlist" or "favorites") that matches the
     /// filter. Anime is decided on the device, so the whole list is fetched.

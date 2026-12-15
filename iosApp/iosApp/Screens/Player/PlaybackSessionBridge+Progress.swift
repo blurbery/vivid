@@ -110,6 +110,7 @@ extension PlaybackSessionBridge {
                 }
                 await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
+                await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
                 try await VividAPI.shared.setWatched(contentId: contentId, played: true)
             }
@@ -136,6 +137,7 @@ extension PlaybackSessionBridge {
                 }
                 await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
+                await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
                 try await VividAPI.shared.setWatched(contentId: contentId, played: true)
             }

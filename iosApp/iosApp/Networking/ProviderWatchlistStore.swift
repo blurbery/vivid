@@ -104,7 +104,7 @@ enum ProviderWatchlistPolicy {
 /// Reads and writes that watchlist in the device's defaults. The list of IDs
 /// stays where it has always been (`<prefix>.watchlist`), and the dated
 /// changes sit beside it. Every change goes through here, whoever makes it:
-/// the person, MDBList or Simkl sync, or the iCloud vault.
+/// the person, MDBList, Simkl or Trakt sync, or the iCloud vault.
 enum ProviderWatchlistStore {
     private static let lock = NSLock()
 

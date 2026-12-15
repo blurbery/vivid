@@ -1,0 +1,399 @@
+import UserNotifications
+import XCTest
+@testable import Vivid
+
+/// New Episode Alerts: planning from the Calendar's Upcoming list, the diff
+/// against pending requests, and removal when the switch, server or profile
+/// changes.
+@MainActor
+final class EpisodeAirNotificationTests: XCTestCase {
+    private var calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Australia/Sydney")!
+        return calendar
+    }()
+    private let scope = EpisodeAirScope(serverID: "server-a", profileID: "profile-1")
+    /// 10:00 on 1 March 2027 in Sydney.
+    private var now: Date { calendar.date(from: DateComponents(year: 2027, month: 3, day: 1, hour: 10))! }
+
+    private func day(_ offset: Int) -> Date {
+        calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now))!
+    }
+
+    private func episode(
+        _ series: String = "show-1", title: String? = nil, season: Int? = 1, number: Int? = 1, name: String? = nil,
+        day offset: Int, at time: Date? = nil
+    ) -> UpcomingEpisode {
+        UpcomingEpisode(
+            seriesContentId: series, seriesTitle: title ?? series, posterUrl: nil, posterThumbhash: nil,
+            season: season, number: number, name: name, day: day(offset), airsAt: time, source: .watchlist
+        )
+    }
+
+    private func plan(_ episodes: [UpcomingEpisode], limit: Int = EpisodeAirNotifications.limit) -> [EpisodeAirAlert] {
+        EpisodeAirNotifications.plan(episodes, scope: scope, now: now, calendar: calendar, limit: limit)
+    }
+
+    // MARK: Planning
+
+    func testExactTimeFiresThenAndDateOnlyFiresAtNineInTheMorning() {
+        let exact = day(2).addingTimeInterval(20 * 60 * 60 + 30 * 60)
+        let alerts = plan([
+            episode("timed", day: 2, at: exact),
+            episode("dated", day: 3),
+        ])
+        XCTAssertEqual(alerts.map(\.fireDate), [exact, calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day(3))!])
+    }
+
+    func testSkipsWhatHasAlreadyFiredIncludingThisMorning() {
+        let alerts = plan([
+            episode("earlier", day: 0, at: now.addingTimeInterval(-60)),
+            episode("this-morning", day: 0),
+            episode("tonight", day: 0, at: now.addingTimeInterval(60 * 60)),
+            episode("yesterday", day: -1),
+        ])
+        XCTAssertEqual(alerts.map(\.title), ["tonight"])
+    }
+
+    func testKeepsToTheNextTwoWeeks() {
+        let alerts = plan([episode("soon", day: 13), episode("later", day: 15)])
+        XCTAssertEqual(alerts.map(\.title), ["soon"])
+    }
+
+    func testKeepsTheSoonestUpToTheLimit() {
+        let episodes = (1...30).reversed().map { episode("show-\($0)", day: 1, at: now.addingTimeInterval(Double($0) * 60)) }
+        let alerts = plan(episodes)
+        XCTAssertEqual(alerts.count, EpisodeAirNotifications.limit)
+        XCTAssertLessThan(EpisodeAirNotifications.limit, 64)
+        XCTAssertEqual(alerts.first?.title, "show-1")
+        XCTAssertEqual(alerts.last?.title, "show-\(EpisodeAirNotifications.limit)")
+        XCTAssertEqual(plan(episodes, limit: 3).map(\.title), ["show-1", "show-2", "show-3"])
+    }
+
+    func testOneEpisodeNamesItsSeasonAndEpisode() {
+        let alerts = plan([episode(title: "Severance", season: 2, number: 5, name: "Trojan's Horse", day: 1)])
+        XCTAssertEqual(alerts.first?.title, "Severance")
+        XCTAssertEqual(alerts.first?.body, "New episode: S2 · E5 · Trojan's Horse")
+        XCTAssertEqual(plan([episode(season: nil, number: nil, day: 1)]).first?.body, "New episode")
+    }
+
+    func testLinksToTheSeriesPage() {
+        let alert = plan([episode("a1b2c3", day: 1)]).first
+        XCTAssertEqual(alert?.link, "vivid://item/a1b2c3")
+        XCTAssertEqual(NotificationDeepLinkCoordinator.deepLinkURL(
+            from: [NotificationDeepLinkCoordinator.urlUserInfoKey: alert?.link ?? ""]
+        )?.host, "item")
+        // An ID with a slash or space stays one path segment.
+        XCTAssertEqual(EpisodeAirNotifications.link(seriesContentId: "abc 123/x"), "vivid://item/abc%20123%2Fx")
+    }
+
+    // MARK: Grouping
+
+    func testASeasonDropBecomesOneAlert() {
+        let alerts = plan([
+            episode("drop", season: 3, number: 2, day: 4),
+            episode("drop", season: 3, number: 1, day: 4),
+            episode("drop", season: 3, number: 3, day: 4),
+            episode("other", day: 4),
+        ])
+        XCTAssertEqual(alerts.count, 2)
+        let drop = alerts.first { $0.title == "drop" }
+        XCTAssertEqual(drop?.body, "3 new episodes of Season 3")
+    }
+
+    func testEpisodesAcrossSeasonsAtOneMomentStillGroup() {
+        let time = now.addingTimeInterval(3 * 60 * 60)
+        let alerts = plan([
+            episode("mixed", season: 1, number: 10, day: 0, at: time),
+            episode("mixed", season: 2, number: 1, day: 0, at: time),
+        ])
+        XCTAssertEqual(alerts.map(\.body), ["2 new episodes"])
+    }
+
+    func testTheSameEpisodeListedTwiceIsOneAlertAndDifferentTimesStaySeparate() {
+        let first = now.addingTimeInterval(60 * 60)
+        let alerts = plan([
+            episode("weekly", number: 1, day: 0, at: first),
+            episode("weekly", number: 1, day: 0, at: first),
+            episode("weekly", number: 2, day: 7, at: first.addingTimeInterval(7 * 86_400)),
+        ])
+        XCTAssertEqual(alerts.count, 2)
+        XCTAssertTrue(alerts.allSatisfy { $0.body.hasPrefix("New episode: ") })
+        XCTAssertEqual(Set(alerts.map(\.threadIdentifier)).count, 1)
+    }
+
+    // MARK: Identifiers
+
+    func testIdentifiersAreStableAndScoped() {
+        let episodes = [episode("show", day: 2), episode("other", day: 3)]
+        let first = plan(episodes).map(\.identifier)
+        XCTAssertEqual(first, plan(episodes).map(\.identifier))
+        XCTAssertEqual(first, plan(Array(episodes.reversed())).map(\.identifier))
+        XCTAssertTrue(first.allSatisfy { $0.hasPrefix(EpisodeAirNotifications.identifierPrefix) })
+        XCTAssertEqual(Set(first).count, 2)
+
+        let otherProfile = EpisodeAirScope(serverID: "server-a", profileID: "profile-2")
+        let other = EpisodeAirNotifications.plan(episodes, scope: otherProfile, now: now, calendar: calendar).map(\.identifier)
+        XCTAssertTrue(Set(first).isDisjoint(with: other))
+        XCTAssertFalse(first.contains { $0.contains("server-a") || $0.contains("profile-1") })
+    }
+
+    // MARK: Diff
+
+    func testDiffRemovesStaleKeepsUnchangedReplacesChangedAndLeavesForeignRequests() {
+        let unchanged = alert("unchanged", body: "New episode: S1 · E1")
+        let changed = alert("changed", body: "New episode: S1 · E2 · Renamed")
+        let missing = alert("missing", body: "New episode: S1 · E3")
+        let pending = [
+            EpisodeAirPending(identifier: unchanged.identifier, fingerprint: unchanged.fingerprint),
+            EpisodeAirPending(identifier: changed.identifier, fingerprint: "old text"),
+            EpisodeAirPending(identifier: EpisodeAirNotifications.identifierPrefix + "stale", fingerprint: "x"),
+            EpisodeAirPending(identifier: "downloads-monitoring-1", fingerprint: nil),
+        ]
+        let diff = EpisodeAirNotifications.diff(planned: [unchanged, changed, missing], pending: pending)
+        XCTAssertEqual(diff.remove, [EpisodeAirNotifications.identifierPrefix + "stale"])
+        XCTAssertEqual(diff.add.map(\.identifier), [changed.identifier, missing.identifier])
+    }
+
+    func testDiffWithNothingPlannedRemovesOnlyOurs() {
+        let diff = EpisodeAirNotifications.diff(planned: [], pending: [
+            EpisodeAirPending(identifier: EpisodeAirNotifications.identifierPrefix + "a", fingerprint: nil),
+            EpisodeAirPending(identifier: "download-finished-42", fingerprint: nil),
+        ])
+        XCTAssertEqual(diff.remove, [EpisodeAirNotifications.identifierPrefix + "a"])
+        XCTAssertTrue(diff.add.isEmpty)
+    }
+
+    private func alert(_ series: String, body: String) -> EpisodeAirAlert {
+        let fireDate = day(1)
+        return EpisodeAirAlert(
+            identifier: EpisodeAirNotifications.identifier(scope: scope, seriesContentId: series, fireDate: fireDate),
+            title: series, body: body, threadIdentifier: series, fireDate: fireDate,
+            link: EpisodeAirNotifications.link(seriesContentId: series)
+        )
+    }
+
+    // MARK: Switching and turning off
+
+    private final class Session {
+        var scope: EpisodeAirScope?
+        var episodes: [EpisodeAirScope: [UpcomingEpisode]] = [:]
+        var calendarRefreshes = 0
+    }
+
+    /// Uses the real clock and calendar, as the app does, so these episodes
+    /// air a day from now.
+    private func makeAlerts(center: FakeEpisodeAirCenter, session: Session, defaults: UserDefaults) -> EpisodeAirNotifications {
+        EpisodeAirNotifications(
+            center: center, defaults: defaults,
+            scope: { session.scope },
+            episodes: { session.scope.flatMap { session.episodes[$0] } },
+            refreshCalendar: { session.calendarRefreshes += 1 },
+            now: { Date() }
+        )
+    }
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "EpisodeAirNotificationTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    func testEachProfileHasItsOwnSwitchAndAlerts() async {
+        let center = FakeEpisodeAirCenter(foreign: ["downloads-monitoring-1"])
+        let other = EpisodeAirScope(serverID: "server-b", profileID: "profile-9")
+        let session = Session()
+        session.scope = scope
+        session.episodes = [
+            scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))],
+            other: [episode("theirs", day: 1, at: Date().addingTimeInterval(86_400))],
+        ]
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertFalse(alerts.isOn)
+        let none = await center.ourTitles()
+        XCTAssertEqual(none, [])
+
+        await alerts.setEnabled(true)
+        XCTAssertTrue(alerts.isOn)
+        let mine = await center.ourTitles()
+        XCTAssertEqual(mine, ["mine"])
+        XCTAssertEqual(session.calendarRefreshes, 1)
+
+        // Another server and profile, whose switch is off.
+        session.scope = other
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertFalse(alerts.isOn)
+        let afterSwitch = await center.ourTitles()
+        XCTAssertEqual(afterSwitch, [])
+
+        // Back again: its own switch is still on.
+        session.scope = scope
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertTrue(alerts.isOn)
+        let restored = await center.ourTitles()
+        XCTAssertEqual(restored, ["mine"])
+
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["downloads-monitoring-1"])
+    }
+
+    func testTurningOffAndSigningOutRemoveOurAlerts() async {
+        let center = FakeEpisodeAirCenter(foreign: ["download-finished-42"])
+        let session = Session()
+        session.scope = scope
+        session.episodes = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        let scheduled = await center.ourTitles()
+        XCTAssertEqual(scheduled, ["mine"])
+
+        await alerts.setEnabled(false)
+        let afterOff = await center.ourTitles()
+        XCTAssertEqual(afterOff, [])
+
+        await alerts.setEnabled(true)
+        await alerts.sessionChanged(isAuthenticated: false)
+        XCTAssertFalse(alerts.isOn)
+        let afterSignOut = await center.ourTitles()
+        XCTAssertEqual(afterSignOut, [])
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["download-finished-42"])
+    }
+
+    func testDeniedPermissionLeavesTheSwitchOff() async {
+        let center = FakeEpisodeAirCenter(status: .denied)
+        let session = Session()
+        session.scope = scope
+        session.episodes = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        let defaults = freshDefaults()
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+
+        await alerts.setEnabled(true)
+        XCTAssertFalse(alerts.isOn)
+        XCTAssertTrue(alerts.notificationsDenied)
+        XCTAssertFalse(defaults.bool(forKey: scope.preferenceKey))
+        let titles = await center.ourTitles()
+        XCTAssertEqual(titles, [])
+    }
+
+    func testAListStillFromTheLastProfileSchedulesNothing() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        let defaults = freshDefaults()
+        defaults.set(true, forKey: scope.preferenceKey)
+        // `nil` stands for the Calendar not having loaded this profile yet.
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertTrue(alerts.isOn)
+        let titles = await center.ourTitles()
+        XCTAssertEqual(titles, [])
+    }
+
+    func testACalendarNotYetCaughtUpKeepsThisProfilesAlertsAndRefreshesAtOnce() async {
+        let center = FakeEpisodeAirCenter(foreign: ["download-finished-7"])
+        let session = Session()
+        session.scope = scope
+        session.episodes = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        let scheduled = await center.ourTitles()
+        XCTAssertEqual(scheduled, ["mine"])
+        let refreshes = session.calendarRefreshes
+
+        // The same profile, but the Calendar's context moved (a TMDb revision
+        // or synced preference change), so its list isn't current yet.
+        session.episodes = [:]
+        await alerts.appBecameActive()
+        let kept = await center.ourTitles()
+        XCTAssertEqual(kept, ["mine"])
+        // Not held back by the 30-minute limit.
+        XCTAssertEqual(session.calendarRefreshes, refreshes + 1)
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["download-finished-7"])
+    }
+
+    func testASessionChangeClearsOtherProfilesDeliveredAlerts() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.sessionChanged(isAuthenticated: false)
+        let removals = await center.deliveredRemovals
+        XCTAssertEqual(removals, [scope.identifierComponent, nil])
+    }
+
+    func testAnEpisodeAlreadyAnnouncedIsntAnnouncedAgainAtItsNewTime() {
+        let now = Date()
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        let listed = UpcomingEpisode(seriesContentId: "show", seriesTitle: "Show", posterUrl: nil, posterThumbhash: nil,
+                                     season: 2, number: 3, name: nil, day: tomorrow,
+                                     airsAt: tomorrow.addingTimeInterval(20 * 3600), source: .watchlist)
+        let first = EpisodeAirNotifications.plan([listed], scope: scope, now: now, calendar: calendar)
+        XCTAssertEqual(first.count, 1)
+        let keys = Set(first.flatMap(\.episodeKeys))
+        XCTAssertEqual(keys, [EpisodeAirNotifications.episodeKey(listed)!])
+        XCTAssertTrue(EpisodeAirNotifications.plan([listed], scope: scope, now: now, calendar: calendar, announced: keys).isEmpty)
+    }
+
+    func testIdentifiersOutsideAScopeLeaveItsOwnAndForeignOnesAlone() {
+        let other = EpisodeAirScope(serverID: "server-b", profileID: "profile-9")
+        let date = Date(timeIntervalSince1970: 2_000_000_000)
+        let mine = EpisodeAirNotifications.identifier(scope: scope, seriesContentId: "a", fireDate: date)
+        let theirs = EpisodeAirNotifications.identifier(scope: other, seriesContentId: "a", fireDate: date)
+        let all = [mine, theirs, "download-finished-1"]
+        XCTAssertEqual(EpisodeAirNotifications.identifiers(all, outside: scope.identifierComponent), [theirs])
+        XCTAssertEqual(EpisodeAirNotifications.identifiers(all, outside: nil), [mine, theirs].sorted())
+    }
+}
+
+/// Keeps requests in memory. Adding with an ID already pending replaces it,
+/// as `UNUserNotificationCenter` does.
+private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
+    private var ours: [String: EpisodeAirAlert] = [:]
+    private var foreign: Set<String>
+    private var status: UNAuthorizationStatus
+
+    init(foreign: Set<String> = [], status: UNAuthorizationStatus = .authorized) {
+        self.foreign = foreign
+        self.status = status
+    }
+
+    func pendingRequests() -> [EpisodeAirPending] {
+        ours.values.map { EpisodeAirPending(identifier: $0.identifier, fingerprint: $0.fingerprint) }
+            + foreign.map { EpisodeAirPending(identifier: $0, fingerprint: nil) }
+    }
+
+    func add(_ alert: EpisodeAirAlert) {
+        ours[alert.identifier] = alert
+    }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) {
+        for identifier in identifiers {
+            ours[identifier] = nil
+            foreign.remove(identifier)
+        }
+    }
+
+    func deliveredEpisodeKeys() -> Set<String> { [] }
+
+    func removeDeliveredRequests(outside scopeComponent: String?) {
+        deliveredRemovals.append(scopeComponent)
+    }
+
+    func authorizationStatus() -> UNAuthorizationStatus { status }
+    func requestAuthorization() -> UNAuthorizationStatus { status }
+
+    private(set) var deliveredRemovals: [String?] = []
+
+    func ourTitles() -> [String] { ours.values.map(\.title).sorted() }
+    func foreignIdentifiers() -> [String] { foreign.sorted() }
+}

@@ -25,7 +25,7 @@ TestFlight distribution is separate from public [App Store submission](#app-stor
 | Build tools | Recent signed archives use local Xcode 27.0; the regression workflow selects Xcode 26.3. Check Apple’s current SDK requirements before each upload. |
 | Branding | Vivid display names, gradient app icons, the TV App Store layer stack and Top Shelf artwork are included. |
 | About | Version/build, source commit, contact, privacy information, service acknowledgements and separate bundled open-source licences are present. TMDb attribution appears in Acknowledgements, with a line saying Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin, whose names and logos belong to their owners. |
-| iCloud | The encrypted private account vault includes profile order, shared preferences and Seerr, MDBList and OpenSubtitles credentials on iPhone, iPad and Apple TV. Simkl sign-ins stay on each device. Playback and subtitle settings remain device-specific. The Production schema was deployed on 12 September 2026 and Apple TV restoration was confirmed. Check schema changes and live restoration separately from archive entitlements; see the dated build record. On a new iPhone or iPad, the first launch stops waiting for the vault after about five seconds and shows server setup, unless a session restore has already started, which is allowed to finish first; a restore that lands later never moves the person off setup. |
+| iCloud | The encrypted private account vault includes profile order, shared preferences and Seerr, MDBList and OpenSubtitles credentials on iPhone, iPad and Apple TV. Simkl and Trakt sign-ins stay on each device. Playback and subtitle settings remain device-specific. The Production schema was deployed on 12 September 2026 and Apple TV restoration was confirmed. Check schema changes and live restoration separately from archive entitlements; see the dated build record. On a new iPhone or iPad, the first launch stops waiting for the vault after about five seconds and shows server setup, unless a session restore has already started, which is allowed to finish first; a restore that lands later never moves the person off setup. |
 | Push notifications | Neither app sends or receives push notifications; download notices are local notifications. The iOS app has no `aps-environment` entitlement. The tvOS app keeps it (development in Debug, production in Release) because App Store Connect rejects a tvOS upload that uses CloudKit without it. Keep the Push Notifications capability on the App IDs. |
 | Local device coverage | Historical development checks include iPhone 16 Pro Max on iOS 26.6.1 and Apple TV 4K (3rd generation) on tvOS 26.6. These records do not state the devices’ current OS or validate every later TestFlight build. |
 | iPad coverage | Focused simulator layout checks exist. Physical iPad playback, rotation and multitasking still need checking. |
@@ -49,6 +49,9 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    The release identifiers, iCloud container and current Production schema are registered with Apple.
    For future schema changes, inspect the Development-to-Production diff and obtain deployment authorisation; deployment does not copy saved records between environments.
    The ignored `Signing/Local.xcconfig` retains development overrides.
+   It also holds Vivid's Trakt registration, `VIVID_TRAKT_CLIENT_ID` and `VIVID_TRAKT_CLIENT_SECRET` (see the [signing sample](../../iosApp/Signing/Local.xcconfig.sample)).
+   Archive with both set for Trakt to appear in Settings → Plugins, and check that `VividTraktClientID` isn't empty in each archived app's Info.plist; with either unset, the build ships with Trakt hidden.
+   Never commit them or pass them through CI.
    Install maintainer device updates in place, preserving accounts, Keychain and app data.
    Do not uninstall, reset, change identifiers or clean retained incremental caches as an update step.
    A clean install removes local preferences, metadata caches and download storage.
@@ -144,7 +147,7 @@ Before conveying any new GPL-covered binary, including through TestFlight:
 ## TestFlight information
 
 The website serves the app and website privacy policy at [vividapp.co/privacy](https://vividapp.co/privacy).
-Keep it aligned with the in-app iOS and tvOS privacy text, including encrypted preference/credential sync, MDBList and Simkl completed-watch exports and watchlists, Simkl's per-device sign-in, OpenSubtitles, both timestamp services, DiceBear for Silo's preset profile pictures, on-device diagnostics reports, the service providers that handle data for Vivid and the steps for deleting the iCloud vault.
+Keep it aligned with the in-app iOS and tvOS privacy text, including encrypted preference/credential sync, MDBList, Simkl and Trakt completed-watch exports and watchlists, Simkl's and Trakt's per-device sign-ins, OpenSubtitles, both timestamp services, DiceBear for Silo's preset profile pictures, on-device diagnostics reports, the service providers that handle data for Vivid and the steps for deleting the iCloud vault.
 Website source is under `website/public`; publishing it is separate from a GitHub source push and an Apple upload.
 Run the existing website build and Wrangler commands from `website/`, because the custom build resolves `build.mjs` from that working directory.
 The homepage screenshots and clips in `website/public/media` are too large to build into the Worker, so Wrangler uploads them as Workers static assets and the Worker serves them through its `ASSETS` binding with the same security headers as every other page.
@@ -295,7 +298,7 @@ Start from this text, fill in the brackets, keep only the lines that apply to th
 >   Vivid asks for notification permission the first time you download something or turn on Auto-download future episodes, for download notices only.
 > - Requests: a Silo server's own media requests, used automatically when the server has them turned on, or an optional connection to Seerr, a request manager the person runs alongside their server.
 >   Neither is set up for the review account.
-> - Plugins: optional connections to MDBList and OpenSubtitles using the person's own free API key, and to Simkl, which the person signs in to with a short code they approve on Simkl's website.
+> - Plugins: optional connections to MDBList and OpenSubtitles using the person's own free API key, and to Simkl and Trakt, which the person signs in to with a short code they approve on that service's website (Trakt appears only in builds archived with its client settings).
 >   They need the person's own accounts, so they aren't set up for the review account.
 >   They don't download or run code.
 >
