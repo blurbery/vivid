@@ -473,7 +473,7 @@ enum VividMPVAudio {
     ///   band keeps its level, bass below 120 Hz drops 8 dB and the rest
     ///   drops 2 to 3 dB.
     ///
-    /// It runs before mpv mixes down to the route, so a stereo route still
+    /// It runs before the mix-down to the route, so a stereo route still
     /// hears the louder centre. Zero-phase mode moves the timestamps back by
     /// the filter's 10 ms delay, which keeps the audio in sync.
     static let dialogueStage = "firequalizer=multi=on:zero_phase=on"

@@ -157,7 +157,10 @@ See [Filters the engine has](#filters-the-engine-has).
   Nothing follows that gain, so a boosted peak above full scale clips; the loudest moments can distort at higher levels, which the Settings footer says.
   With a limiter, the boost moves into the graph as its last stage, `alimiter=level_in=<gain>:limit=0.95:attack=5:release=50:level=0:latency=1`, and `volume-gain` stays at its default of 0.
   `level_in` is the boost as a linear gain, from `1.2500` to `2.0000`, and the limiter then holds peaks to 0.95 of full scale (−0.45 dBFS) on every channel, turning a boosted loud moment down instead of clipping it.
-  That holds for the channels Lucid hands the system: the audio output passes the track's own layout to `AVSampleBufferAudioRenderer`, so on a route with fewer channels (iPhone speakers, headphones, a stereo TV) the system mixes a 5.1 or 7.1 track down after the limiter, and whether that mix-down of a boosted track can still exceed full scale has not been measured.
+  That holds for the channels Lucid hands the system, and any mix-down to the route comes after the limiter.
+  With `audio-channels=auto-safe` the audio output passes the track's own layout to `AVSampleBufferAudioRenderer` (it never narrows mpv's channel map), so on a route with fewer channels (iPhone speakers, headphones, a stereo TV) the system mixes a 5.1 or 7.1 track down.
+  On tvOS with an AirPlay route at load time, `audio-channels` is `7.1,5.1,stereo`, so mpv converts a track whose layout isn't one of those before the output, also after the limiter.
+  Whether either mix-down of a boosted track can still exceed full scale has not been measured.
   `volume-gain` cannot be used there, because mpv applies it after the filters, where nothing could limit it.
   `level=0` stops the limiter raising its result back to full scale, and `latency=1` takes its 5 ms look-ahead back off the timestamps.
   The Settings footer leaves out the distortion sentence when the engine has a limiter.
