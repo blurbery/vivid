@@ -828,7 +828,8 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
 Vivid's screens ask for Silo-shaped `/api/v1` routes whatever the server.
 For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the request to that server's adapter after the same identity checks a Silo request gets: the connection must still be the captured sign-in, and an explicit `X-Profile-Id` must be its user.
 Requests that name the model they decode (`get`, `post` and `patch`) can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
-Item detail, catalogue pages (browse, search, favourites, history and the watchlist), episode lists, Emby's season lists and Emby's episode files answer this way.
+Item detail, catalogue pages (browse, search, favourites, history and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
+An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
 `EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.

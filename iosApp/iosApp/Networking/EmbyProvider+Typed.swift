@@ -13,7 +13,7 @@ extension EmbyAdapter: MediaServerClient {
         try await typedValue(method: method, path: path, query: query, expecting: expecting).map(MediaServerAnswer.typed)
     }
 
-    private func typedValue(method: String, path: String, query: [String: String], expecting: Any.Type) async throws -> Any? {
+    private func typedValue(method: String, path: String, query: [String: String], expecting: Any.Type) async throws -> (any Sendable)? {
         guard method == "GET" else { return nil }
         let route = EmbyRoute(path)
         if expecting == ItemDetail.self {
@@ -30,10 +30,10 @@ extension EmbyAdapter: MediaServerClient {
                 input = query.merging(["source": route.parts[2]]) { _, new in new }
             default: return nil
             }
-            // A collection's items come from the JSON route's own query.
-            guard input["collection_id"] == nil else { return nil }
             switch try await catalogPlan(input) {
-            case .collection: return nil
+            case .collection:
+                // A collection's items come from the JSON route's own query.
+                return nil
             case .emptyWatchlist:
                 return CatalogResponse(total: 0, totalExact: nil, hasMore: false, items: [], source: nil, title: nil, snapshot: nil)
             case .items(let itemQuery):

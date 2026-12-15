@@ -292,6 +292,40 @@ final class EmbyTypedAdapterTests: XCTestCase {
         }
     }
 
+    /// What the HTTP client calls: the typed answer when there is one, the
+    /// JSON route's otherwise.
+    func testAnswerFallsBackToTheJSONRouteWithoutATypedMapping() async throws {
+        let adapter = standardAdapter()
+        guard case .json(let object) = try await adapter.answer(
+            method: "GET", path: "/api/v1/catalog/items/1001", query: ["extras": "1"], body: nil, expecting: ItemDetail.self
+        ) else { return XCTFail("expected the JSON route's answer") }
+        XCTAssertEqual((object as? [String: Any])?["contentId"] as? String, "1001")
+        guard case .json = try await adapter.answer(
+            method: "GET", path: "/api/v1/catalog/items/1001", query: [:], body: nil, expecting: nil
+        ) else { return XCTFail("a request that names no model gets JSON") }
+        guard case .typed(let value) = try await adapter.answer(
+            method: "GET", path: "/api/v1/catalog/items/1001", query: [:], body: nil, expecting: ItemDetail.self
+        ) else { return XCTFail("expected a typed answer") }
+        XCTAssertEqual((value as? ItemDetail)?.contentId, "1001")
+    }
+
+    func testEpisodeFilesFailOrSucceedAsTheJSONRouteDoes() async throws {
+        let path = "/api/v1/catalog/items/2001/files"
+        // The item's own ID and name aren't needed, only its sources.
+        let nameless = adapter { _ in (200, "{\"MediaSources\": [{\"Id\": \"s1\", \"Container\": \"mkv\"}]}") }
+        try await assertSameModel(nameless, path, as: EpisodeFilesResponse.self)
+        // A source without an ID fails both paths the same way.
+        let broken = adapter { _ in (200, "{\"MediaSources\": [{\"Container\": \"mkv\"}]}") }
+        do {
+            _ = try await broken.route(method: "GET", path: path, query: [:], body: nil)
+            XCTFail("expected the JSON route to fail")
+        } catch EmbyError.invalidResponse {}
+        do {
+            _ = try await broken.typedAnswer(method: "GET", path: path, query: [:], expecting: EpisodeFilesResponse.self)
+            XCTFail("expected the typed answer to fail")
+        } catch EmbyError.invalidResponse {}
+    }
+
     // MARK: - Failures
 
     func testAMissingIDOrNameFailsAsTheJSONRouteDoes() async throws {

@@ -20,6 +20,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             )).storagePrefix
             UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.listKey(prefix))
             UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.changesKey(prefix))
+            UserDefaults.standard.removeObject(forKey: JellyfinPeopleStore.key(prefix))
         }
         session?.invalidateAndCancel()
         session = nil
@@ -214,6 +215,9 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         XCTAssertNil(detail.versions?.last?.videoTracks?.first?.dvProfile)
         XCTAssertEqual(detail.versions?.last?.chapters?.count, 2)
         XCTAssertNil(detail.versions?.first?.intro)
+        // The people store saves half a second after a change; let that
+        // pass so tearDown can remove what it saved.
+        try await Task.sleep(for: .milliseconds(700))
     }
 
     func testASeasonThatCountsVersionsIsRecountedByTheJSONRoute() async throws {
@@ -278,6 +282,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
         let routes: [(String, [String: String], Any.Type)] = [
             ("/api/v1/catalog/items/1001", [:], ItemDetail.self),
+            // The season recount reuses the reply it already read.
+            ("/api/v1/catalog/items/3001", [:], ItemDetail.self),
             ("/api/v1/catalog", ["type": "movie", "offset": "2"], CatalogResponse.self),
             ("/api/v1/catalog/series/S1/seasons/1/episodes", [:], EpisodesResponse.self),
         ]
@@ -315,6 +321,38 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             let answer = try await adapter.typedAnswer(method: method, path: path, query: query, expecting: type)
             XCTAssertNil(answer, "\(method) \(path)")
         }
+    }
+
+    func testAnEpisodeRowWithoutNumbersFailsAsTheJSONDecodeDoes() async throws {
+        let adapter = adapter { request in
+            request.url!.path.hasSuffix("/Episodes")
+                ? (200, "{\"Items\": [{\"Id\": \"9\", \"Name\": \"Stray\", \"Type\": \"Movie\"}]}")
+                : (404, "{}")
+        }
+        let path = "/api/v1/catalog/series/S1/seasons/1/episodes"
+        do {
+            _ = try await legacy(adapter, path, [:], as: EpisodesResponse.self)
+            XCTFail("expected the JSON decode to fail")
+        } catch is DecodingError {}
+        do {
+            _ = try await adapter.typedAnswer(method: "GET", path: path, query: [:], expecting: EpisodesResponse.self)
+            XCTFail("expected the typed answer to fail")
+        } catch HTTPError.decodingFailed(let type, _) {
+            XCTAssertEqual(type, "EpisodesResponse")
+        }
+    }
+
+    /// The one intended difference: a field of the wrong type reads as nil
+    /// instead of failing the whole reply's decode.
+    func testAFractionalCriticRatingNoLongerFailsTheDetail() async throws {
+        let adapter = adapter { _ in (200, "{\"Id\": \"9\", \"Name\": \"Odd\", \"Type\": \"Movie\", \"CriticRating\": 87.5}") }
+        do {
+            _ = try await legacy(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
+            XCTFail("the JSON route's decode refuses a fractional critic rating")
+        } catch is DecodingError {}
+        let detail = try await answered(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)?.0
+        XCTAssertEqual(detail?.title, "Odd")
+        XCTAssertNil(detail?.ratingRtCritic)
     }
 
     func testRepliesThatArentObjectsFailAsTheJSONRouteDoes() throws {

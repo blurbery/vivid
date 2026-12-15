@@ -344,6 +344,7 @@ Use these limits when planning further TestFlight checks.
   The API translation is in [EmbyProvider+Items](../../iosApp/iosApp/Networking/EmbyProvider+Items.swift) (items, versions and tracks), [EmbyProvider+Home](../../iosApp/iosApp/Networking/EmbyProvider+Home.swift) (Home) and [EmbyProvider+Routes](../../iosApp/iosApp/Networking/EmbyProvider+Routes.swift) (collections, seasons, metadata and the routes it answers).
 - [EmbyDTO](../../iosApp/iosApp/Networking/EmbyDTO.swift) and [EmbyProvider+Typed](../../iosApp/iosApp/Networking/EmbyProvider+Typed.swift): Emby's item replies as typed values, and the typed answers for item detail, catalogue pages, seasons, episodes and episode files, which map them straight to Vivid's models without a JSON round trip (see [server connections](../server-connections.md#existing-connection-code)).
   They share the JSON route's query building and its marker, dynamic range and same-cut rules.
+  A detail with trailers and extras (`extras=1`) and a collection's items stay on the JSON route.
 - [EmbyProvider+ThemeSongs](../../iosApp/iosApp/Networking/EmbyProvider+ThemeSongs.swift): theme song lookup and download, and the reply and container rules Jellyfin shares; [ThemeSongFiles](../../iosApp/iosApp/Playback/ThemeMusic/ThemeSongFiles.swift) keeps the downloaded songs.
 - [EmbyProvider+Extras](../../iosApp/iosApp/Networking/EmbyProvider+Extras.swift): a movie's or series' local trailers and special features.
 - [EmbyLocalPreferences](../../iosApp/iosApp/Networking/EmbyLocalPreferences.swift): account-scoped Vivid preferences.

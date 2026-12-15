@@ -725,7 +725,7 @@ actor HTTPClient {
 /// Jellyfin adapter answered with directly (see `MediaServerAnswer`).
 enum AuthorisedReply {
     case data(Data, HTTPURLResponse)
-    case typed(Any)
+    case typed(any Sendable)
 }
 
 /// Lets a generic `send` return for an empty body.

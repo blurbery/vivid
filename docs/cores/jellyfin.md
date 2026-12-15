@@ -14,6 +14,7 @@ The connection supplies metadata and playable sources to Vivid's shared player; 
 `JellyfinProvider.swift` owns Jellyfin discovery, sign-in and authenticated transport, with its catalogue mapping in `JellyfinProvider+Items.swift` and `JellyfinProvider+Routes.swift`.
 `JellyfinDTO.swift` decodes Jellyfin's item replies into typed values, and `JellyfinProvider+Typed.swift` answers item detail, catalogue pages and episode lists from them directly, without a JSON round trip (see [server connections](../server-connections.md#existing-connection-code)).
 Season lists, and a season's detail when it may count every version, stay with the JSON route, which recounts them.
+A detail with trailers and extras (`extras=1`) stays with the JSON route too.
 `JellyfinTypedAdapterTests` checks that the typed answers give the same models, and send the same requests, as the JSON routes.
 `JellyfinPlayback.swift` owns playback negotiation and reporting.
 `JellyfinProvider+ThemeSongs.swift` finds and opens theme songs, using the reply and container rules in `EmbyProvider+ThemeSongs.swift`.

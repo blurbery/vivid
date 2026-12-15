@@ -10,7 +10,7 @@ import Foundation
 /// a Silo reply. Routes without a typed mapping, and readers that want the
 /// raw bytes (`requestData`), get `json`.
 enum MediaServerAnswer {
-    case typed(Any)
+    case typed(any Sendable)
     case json(Any)
 }
 
