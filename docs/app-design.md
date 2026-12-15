@@ -675,8 +675,8 @@ They use Vivid's black background, the text scale from `VividColours.swift` and 
 | --- | --- | --- |
 | Small | One 16:9 card: artwork with the resume bar, the title and its second line | One card, with when it airs and its episode as the second line |
 | Medium | A "Continue Watching" heading over two cards side by side | An "Upcoming" heading over two cards |
-| Lock Screen rectangular | The title, its episode or year, and a progress bar | The series and when it airs |
-| Lock Screen inline | The title and its episode or year | The series and when it airs |
+| Lock Screen rectangular | The title, its episode or year, and a progress bar | The series, then when it airs and its episode |
+| Lock Screen inline | The title and its episode or year | The series, when it airs and its episode |
 | Lock Screen circular | A progress ring around a play symbol | Not offered |
 
 Continue Watching lists Home's Continue Watching entries, then Next Up, each title once, with each episode on its series backdrop as Home shows it.

@@ -57,6 +57,9 @@ extension AppRootModel {
         // requests back; nothing server-scoped may run before it commits.
         guard await HTTPClient.shared.waitForRequestDispatchOpen(), !Task.isCancelled else { return }
         await TokenStore.shared.switchActiveServer(serverId: ServerRegistry.shared.activeServerId ?? "")
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         OverlayPrefsStore.shared.clear()
         guard !Task.isCancelled else { return }
         Task { await AuthService.shared.refreshActiveServerName() }
@@ -103,8 +106,6 @@ extension AppRootModel {
             ServerRouteCoordinator.shared.enteredForeground()
             SiloDirectConnection.shared.sceneBecameActive()
             #if os(iOS)
-            // Catches anything that changed while Vivid was closed.
-            HomeScreenSurfaces.viewerMayHaveChanged()
             DownloadManager.shared.resumeNormalPreparation()
             #endif
         case .background:
@@ -119,8 +120,6 @@ extension AppRootModel {
             TVTopShelfContentProvider.topShelfContentDidChange()
             #endif
             #if os(iOS)
-            // The time-away lock starts now, so the widgets plan when to hide.
-            HomeScreenSurfaces.viewerMayHaveChanged()
             VividImagePipeline.shared.prepareForMacSuspension()
             let downloads = DownloadManager.shared
             downloads.handOffQueuedTransfers()
@@ -139,17 +138,29 @@ extension AppRootModel {
 
         if phase == .background {
             applyBackgroundAwayClock()
+            #if os(iOS)
+            // After the away clock is stamped, so the widgets can plan when
+            // the time-away lock hides them.
+            HomeScreenSurfaces.viewerMayHaveChanged()
+            #endif
         } else if phase == .active, router.authState == .authenticated {
             let launch = ProfileLaunchPreferences.shared
             if isPictureInPictureEngaged {
                 launch.clearBackgroundedAt()
             } else if launch.requiresSelectionAfterBackground() {
+                #if os(iOS)
+                HomeScreenSurfaces.viewerMayHaveChanged()
+                #endif
                 Task { await applyProfileReturnLock() }
                 return
             } else {
                 launch.clearBackgroundedAt()
             }
         }
+        #if os(iOS)
+        // Catches anything that changed while Vivid was away or closed.
+        if phase == .active { HomeScreenSurfaces.viewerMayHaveChanged() }
+        #endif
 
         guard phase == .active, router.authState == .authenticated else { return }
         Task { await hydrateOverlayPreferences(phase: "foreground_refresh") }

@@ -57,6 +57,10 @@ final class HomeViewModel {
         if let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) {
             HomeSectionPreferences.shared.enforceVisibleRowLimit(in: cached.sections)
             sections = cached.sections.filter { !$0.items.isEmpty }
+            #if os(iOS)
+            // didSet doesn't run in an initialiser.
+            HomeWidgetPublisher.shared.homeSectionsDidChange(sections)
+            #endif
         }
     }
 

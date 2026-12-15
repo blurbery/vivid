@@ -37,14 +37,15 @@ final class LibrarySpotlightPreferences {
 protocol LibrarySpotlightIndexing: Sendable {
     func index(_ entries: [LibrarySpotlightEntry]) async throws
     /// Starts removing every item straight away; `completion` runs once
-    /// they're gone or the removal failed.
-    func deleteAll(completion: @escaping @Sendable () -> Void)
+    /// they're gone (true) or the removal failed (false).
+    func deleteAll(completion: @escaping @Sendable (Bool) -> Void)
 }
 
 extension LibrarySpotlightIndexing {
-    func deleteAll() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            deleteAll { continuation.resume() }
+    @discardableResult
+    func deleteAll() async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            deleteAll { continuation.resume(returning: $0) }
         }
     }
 }
@@ -73,8 +74,8 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
         }
     }
 
-    func deleteAll(completion: @escaping @Sendable () -> Void) {
-        searchableIndex.deleteAllSearchableItems { _ in completion() }
+    func deleteAll(completion: @escaping @Sendable (Bool) -> Void) {
+        searchableIndex.deleteAllSearchableItems { error in completion(error == nil) }
     }
 }
 
@@ -218,12 +219,19 @@ final class LibrarySpotlightIndexer {
         runningMarker = nil
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
-        let removal = AsyncStream<Void>.makeStream()
-        index.deleteAll { removal.continuation.finish() }
+        let removal = AsyncStream<Bool>.makeStream()
+        index.deleteAll { succeeded in
+            removal.continuation.yield(succeeded)
+            removal.continuation.finish()
+        }
         work = Task { [weak self] in
-            for await _ in removal.stream {}
+            var succeeded = false
+            for await result in removal.stream { succeeded = result }
             // A cancelled run removes anything it added after this removal.
             await previous?.value
+            // A failed removal may have left items, so the next check
+            // removes everything again.
+            if !succeeded, self?.generation == token { self?.stateKnown = false }
             self?.workEnded(token)
         }
     }
@@ -258,8 +266,9 @@ final class LibrarySpotlightIndexer {
         // Whatever cancelled this run has already removed every item.
         guard !Task.isCancelled else { return false }
         await index.deleteAll()
-        // An unreadable library, or one an older version wrote, adds nothing.
-        let titles = loadTitles(target.libraryURL) ?? []
+        // An unreadable library, or one an older version wrote, adds nothing
+        // and isn't marked done, so the next check tries again.
+        guard let titles = loadTitles(target.libraryURL) else { return false }
         var start = titles.startIndex
         while start < titles.endIndex {
             guard !Task.isCancelled, await isCurrent(token, target) else {

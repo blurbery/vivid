@@ -332,4 +332,40 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertEqual(IntentDeepLink.term(from: try XCTUnwrap(IntentDeepLink.searchURL(for: "   "))), "")
         XCTAssertNil(IntentDeepLink.term(from: try XCTUnwrap(URL(string: "vivid://item/abc"))))
     }
+
+    func testDeepLinkKeepsAnEscapedIDWhole() throws {
+        XCTAssertEqual(AppRootModel.contentID(fromDeepLink: try XCTUnwrap(URL(string: "vivid://play/a%2Fb"))), "a/b")
+        XCTAssertEqual(AppRootModel.contentID(fromDeepLink: try XCTUnwrap(URL(string: "vivid://item/abc"))), "abc")
+        XCTAssertNil(AppRootModel.contentID(fromDeepLink: try XCTUnwrap(URL(string: "vivid://open"))))
+        XCTAssertNil(AppRootModel.contentID(fromDeepLink: try XCTUnwrap(URL(string: "vivid://item/%20"))))
+    }
+
+    func testRowsReadWhileRefusedAreSavedOnceTheViewerIsAllowed() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        var decision: Result<HomeScreenViewer, TopShelfAccess.Refusal> = .failure(.viewingProfilesUnknown)
+        let session = HomeWidgetPublisher.Session(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                                  profileID: owner.profileID)
+        let publisher = HomeWidgetPublisher(store: store, reloadWidgets: {}, viewer: { decision }, session: { session })
+
+        // Home loads before the Silo profile list says the profile has no PIN.
+        publisher.homeSectionsDidChange([section("continue_watching", [try sectionItem("a", position: 10)])])
+        XCTAssertNil(store.load())
+
+        decision = .success(HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                             profileID: owner.profileID, accountEpoch: owner.accountEpoch))
+        publisher.revalidate()
+        for _ in 0..<50 where store.load() == nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(store.load()?.continueWatching.map(\.contentID), ["a"])
+        XCTAssertEqual(store.load()?.owner, owner)
+
+        // Another profile's session never reuses those rows.
+        decision = .success(HomeScreenViewer(serverID: owner.serverID, savedAccountID: owner.savedAccountID,
+                                             profileID: "user-b", accountEpoch: owner.accountEpoch))
+        publisher.revalidate()
+        XCTAssertNil(store.load())
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNil(store.load())
+    }
 }

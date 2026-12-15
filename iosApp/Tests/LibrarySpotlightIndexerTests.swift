@@ -12,6 +12,35 @@ import XCTest
 final class LibrarySpotlightIndexerTests: XCTestCase {
     // MARK: Removing
 
+    func testTimeAwayLaunchSettingKeepsSpotlightEmpty() {
+        let viewer = HomeScreenViewer(serverID: "server", savedAccountID: "account", profileID: "profile", accountEpoch: "epoch")
+        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .afterOneHour), .failure(.awayLock))
+        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .afterTwelveHours), .failure(.awayLock))
+        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .automatic), .success(viewer))
+        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.failure(.launchAsks), launchBehavior: .automatic), .failure(.launchAsks))
+    }
+
+    func testFailedRemovalIsTriedAgainOnTheNextCheck() async throws {
+        let harness = try Harness(enabled: false)
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll])
+
+        harness.index.deleteSucceeds = true
+        harness.index.clearCalls()
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll], "a removal that failed is tried again")
+
+        harness.index.clearCalls()
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [])
+    }
+
+
     func testOffRemovesEverythingOnceAndNeverIndexes() async throws {
         let harness = try Harness(enabled: false)
         defer { harness.tearDown() }
@@ -281,12 +310,19 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         await afterIndex?()
     }
 
-    func deleteAll(completion: @escaping @Sendable () -> Void) {
-        lock.withLock {
+    private var deleteResult = true
+    var deleteSucceeds: Bool {
+        get { lock.withLock { deleteResult } }
+        set { lock.withLock { deleteResult = newValue } }
+    }
+
+    func deleteAll(completion: @escaping @Sendable (Bool) -> Void) {
+        let succeeds = lock.withLock {
             recorded.append(.deleteAll)
-            stored = []
+            if deleteResult { stored = [] }
+            return deleteResult
         }
-        completion()
+        completion(succeeds)
     }
 }
 
@@ -343,14 +379,6 @@ private final class Harness {
 
     func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-    }
-
-    func testTimeAwayLaunchSettingKeepsSpotlightEmpty() {
-        let viewer = HomeScreenViewer(serverID: "server", savedAccountID: "account", profileID: "profile", accountEpoch: "epoch")
-        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .afterOneHour), .failure(.awayLock))
-        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .afterTwelveHours), .failure(.awayLock))
-        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.success(viewer), launchBehavior: .automatic), .success(viewer))
-        XCTAssertEqual(LibrarySpotlightPlan.spotlightViewer(.failure(.launchAsks), launchBehavior: .automatic), .failure(.launchAsks))
     }
 }
 #endif

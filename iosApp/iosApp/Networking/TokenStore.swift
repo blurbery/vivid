@@ -589,6 +589,10 @@ actor TokenStore {
         dropCachedCredentials()
         loadedForServerId = nil
         clearMirroredTokensForExtension()
+        #if os(iOS)
+        // The sign-in marker is gone, so the widgets and Spotlight refuse.
+        HomeScreenSurfaces.requestRevalidation()
+        #endif
     }
 
     /// Removes a server's tokens, Emby or Jellyfin user, epoch and profile

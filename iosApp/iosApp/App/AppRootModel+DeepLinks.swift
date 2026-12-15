@@ -63,10 +63,7 @@ extension AppRootModel {
             return
         }
 
-        let components = url.pathComponents
-        guard components.count > 1 else { return }
-        let contentId = components[1].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !contentId.isEmpty else { return }
+        guard let contentId = Self.contentID(fromDeepLink: url) else { return }
 
         guard isAuthenticated else {
             pendingDeepLink = url
@@ -79,10 +76,26 @@ extension AppRootModel {
         case "play":
             let router = router
             Task { @MainActor in
+                #if os(iOS)
+                // The iPhone and iPad player is a cover, not a page on the stack.
+                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true)
+                #else
                 router.navigate(to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil))
+                #endif
             }
         default:
             break
         }
+    }
+
+    /// The item ID in `vivid://<action>/<id>`. The ID is one escaped path
+    /// segment, so it's read before unescaping: an ID holding `/` stays whole.
+    nonisolated static func contentID(fromDeepLink url: URL) -> String? {
+        let segments = url.path(percentEncoded: true).split(separator: "/", omittingEmptySubsequences: true)
+        guard let first = segments.first,
+              let id = String(first).removingPercentEncoding?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !id.isEmpty
+        else { return nil }
+        return id
     }
 }

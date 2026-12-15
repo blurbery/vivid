@@ -134,7 +134,7 @@ private struct HomeWidgetView: View {
         case .titles(let titles):
             titles.map { title in
                 CardModel(id: title.id, name: title.name, detail: CardText.detail(for: title),
-                          progress: title.progress, artwork: title.artwork.flatMap { entry.artwork[$0] },
+                          progress: title.progress.map { $0.isFinite ? min(max($0, 0), 1) : 0 }, artwork: title.artwork.flatMap { entry.artwork[$0] },
                           link: HomeWidgetLink.url(for: title))
             }
         case .airings(let airings):

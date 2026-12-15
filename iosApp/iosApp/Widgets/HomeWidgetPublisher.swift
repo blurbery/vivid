@@ -22,36 +22,67 @@ final class HomeWidgetPublisher {
     /// The rows last handed over, with the viewer they were read for.
     private var titles: (owner: HomeWidgetSnapshot.Owner, items: [SectionItem])?
     private var airings: (owner: HomeWidgetSnapshot.Owner, items: [UpcomingEpisode])?
+    /// The latest rows whoever was signed in had, kept in memory even while
+    /// the rules refuse them, so a viewer who becomes allowed (a Silo profile
+    /// list arriving, a PIN removed) gets them at once. Only used when the
+    /// allowed viewer is the session they were read under.
+    private var latestTitles: (session: Session, items: [SectionItem])?
+    private var latestAirings: (session: Session, items: [UpcomingEpisode])?
     private var publishTask: Task<Void, Never>?
+    private var publishID = 0
     /// Moves on whenever the snapshot is cleared, so a save already on its
     /// way can't bring the old rows back.
     private var generation = 0
 
+    /// The server, saved profile and profile a session's rows belong to.
+    struct Session: Equatable {
+        let serverID: String?
+        let savedAccountID: String?
+        let profileID: String?
+
+        func matches(_ owner: HomeWidgetSnapshot.Owner) -> Bool {
+            serverID == owner.serverID && savedAccountID == owner.savedAccountID && profileID == owner.profileID
+        }
+    }
+
+    private let session: () -> Session
+
     init(
         store: HomeWidgetStore = .shared,
         reloadWidgets: @escaping () -> Void = { WidgetCenter.shared.reloadAllTimelines() },
-        viewer: @escaping () -> Result<HomeScreenViewer, TopShelfAccess.Refusal> = { HomeScreenViewer.current() }
+        viewer: @escaping () -> Result<HomeScreenViewer, TopShelfAccess.Refusal> = { HomeScreenViewer.current() },
+        session: @escaping () -> Session = { HomeWidgetPublisher.currentSession() }
     ) {
         self.store = store
         self.reloadWidgets = reloadWidgets
         self.viewer = viewer
+        self.session = session
+    }
+
+    /// The live session, as the App Group defaults name it.
+    static func currentSession(defaults: SharedDefaults = .shared) -> Session {
+        Session(serverID: defaults.string(forKey: SharedStorage.activeServerIdKey),
+                savedAccountID: defaults.string(forKey: SharedStorage.activeSavedAccountKey),
+                profileID: defaults.string(forKey: SharedStorage.profileIdKey))
     }
 
     // MARK: Inputs
 
     /// Home loaded or changed its rows for the current viewer.
     func homeSectionsDidChange(_ sections: [ResolvedSection]) {
+        let items = Self.continueWatching(from: sections)
+        latestTitles = (session(), items)
         guard case .success(let current) = viewer() else {
             revalidate()
             return
         }
-        let items = Self.continueWatching(from: sections)
         titles = (current.widgetOwner, items)
         schedulePublish()
     }
 
     /// The Calendar's Upcoming list changed for the current viewer.
     func upcomingDidChange(_ upcoming: [UpcomingEpisode]) {
+        latestAirings = (session(), upcoming)
         guard case .success(let current) = viewer() else {
             revalidate()
             return
@@ -78,7 +109,19 @@ final class HomeWidgetPublisher {
                 // A file this build can't read could still be someone else's.
                 clear()
             }
-            if titles != nil || airings != nil { schedulePublish() }
+            var gained = false
+            if titles == nil, let latest = latestTitles, latest.session.matches(owner) {
+                titles = (owner, latest.items)
+                gained = true
+            }
+            if airings == nil, let latest = latestAirings, latest.session.matches(owner) {
+                airings = (owner, latest.items)
+                gained = true
+            }
+            // A save already on its way for this viewer is left to finish.
+            if gained || (publishTask == nil && store.load() == nil && (titles != nil || airings != nil)) {
+                schedulePublish()
+            }
         }
         reloadWidgets()
     }
@@ -97,12 +140,18 @@ final class HomeWidgetPublisher {
     private func schedulePublish() {
         publishTask?.cancel()
         let expected = generation
+        publishID &+= 1
+        let id = publishID
         publishTask = Task { [weak self] in
             // Gathers the bursts of changes a refresh makes into one save.
             try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            await self?.publish(expected: expected)
+            if !Task.isCancelled { await self?.publish(expected: expected) }
+            self?.publishFinished(id)
         }
+    }
+
+    private func publishFinished(_ id: Int) {
+        if publishID == id { publishTask = nil }
     }
 
     private func publish(expected: Int) async {
@@ -150,14 +199,23 @@ final class HomeWidgetPublisher {
         for (name, link) in artworkLinks where !store.hasArtwork(named: name) {
             guard !Task.isCancelled, generation == expected else { return }
             if let data = await Self.artworkData(link) {
-                guard generation == expected else { return }
+                guard !Task.isCancelled, generation == expected else { return }
+                guard case .success(let still) = viewer(), still.widgetOwner == owner else {
+                    revalidate()
+                    return
+                }
                 store.saveArtwork(data, named: name)
             } else {
                 missing.insert(name)
             }
         }
-        guard !Task.isCancelled, generation == expected,
-              case .success(let still) = viewer(), still.widgetOwner == owner else { return }
+        guard !Task.isCancelled, generation == expected else { return }
+        guard case .success(let still) = viewer(), still.widgetOwner == owner else {
+            // The viewer changed or stopped being allowed while artwork
+            // loaded: nothing of theirs may stay.
+            revalidate()
+            return
+        }
         planned.continueWatching = planned.continueWatching.map { $0.withoutArtwork(in: missing) }
         planned.upcoming = planned.upcoming.map { $0.withoutArtwork(in: missing) }
         store.save(planned)
