@@ -15,8 +15,12 @@ extension PlayerViewModel: PrismPlaybackTarget {
 
     /// True for seeks the viewer made, which the group follows.
     nonisolated static func prismReportsSeek(source: String) -> Bool {
-        source != prismSeekSource && !source.hasPrefix("queued")
+        source != prismSeekSource && source != adminRemoteSeekSource && !source.hasPrefix("queued")
     }
+
+    /// The seek source for an administrator's remote seek, which concerns
+    /// this server's session and isn't the group's.
+    nonisolated static let adminRemoteSeekSource = "adminRemoteCommand"
 
     var prismSnapshot: PrismPlayerSnapshot {
         PrismPlayerSnapshot(
@@ -24,8 +28,12 @@ extension PlayerViewModel: PrismPlaybackTarget {
             position: currentTime,
             isPlaying: isPlaying,
             isReady: prismIsReady,
-            isBuffering: isBuffering || isLoading,
-            rate: Double(vividPlaybackController.requestedRate),
+            // A seek still landing, or a quality change reloading, counts as
+            // busy: the frozen position would otherwise read as drift and
+            // send another seek over the one in flight.
+            isBuffering: isBuffering || isLoading || seekTargetTime != nil || isQualitySwitching,
+            // A held 2x is temporary and never the group's speed.
+            rate: isHoldFastForwarding ? prismEffectivePlaybackSpeed : Double(vividPlaybackController.requestedRate),
             canNudgeRate: prismCanNudgeRate
         )
     }
@@ -85,7 +93,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {
         guard !isDisposed else { return }
         let sameItem = lastLoadRequest?.contentId == contentId
-        let request = LoadRequest(
+        var request = LoadRequest(
             contentId: contentId,
             preferredFileId: fileId,
             preferredAudioTrackIndex: sameItem ? resolvedAudioTrackIndexForResume() : nil,
@@ -95,6 +103,14 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // beginning, never from this viewer's own resume point.
             startFromBeginning: position == nil && !sameItem
         )
+        if sameItem {
+            // Another version of the same title keeps this viewing's quality
+            // and cap, and an automatic subtitle stays automatic, as a
+            // quality change does.
+            request.preferredQualityOverride = activeQualityId
+            request.carriedBandwidthCap = activeBandwidthCap
+            request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice
+        }
         if !sameItem {
             applyArtworkURLHints(posterURL: nil, backdropURL: nil)
         }

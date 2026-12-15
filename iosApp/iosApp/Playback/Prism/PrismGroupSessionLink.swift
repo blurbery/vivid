@@ -52,7 +52,13 @@ final class PrismGroupSessionLink: PrismTransport {
         receiveTask = Task { @MainActor [weak self] in
             for await (message, context) in messenger.messages(of: PrismWireMessage.self) {
                 guard let self, !Task.isCancelled else { return }
-                self.coordinator?.receive(message, from: context.source.id.uuidString)
+                let peer = context.source.id.uuidString
+                // A peer's message can arrive before this device's list of
+                // participants has it; without it a reply would be dropped.
+                if context.source.id != self.session.localParticipant.id, self.participants[peer] == nil {
+                    self.participants[peer] = context.source
+                }
+                self.coordinator?.receive(message, from: peer)
             }
         }
     }

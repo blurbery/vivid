@@ -197,8 +197,9 @@ struct MobilePlayerMorePopover: View {
                 isSelected: version.id == current,
                 identifier: "player.more.prismVersion." + version.id
             ) {
-                prism.switchVersion(to: version)
-                onDismiss()
+                // Closed only when the switch was taken; otherwise the list
+                // stays for another try.
+                if prism.switchVersion(to: version) { onDismiss() }
             }
         }
     }

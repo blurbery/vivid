@@ -48,6 +48,9 @@ extension PlayerViewModel {
         guard !isDisposed else { return }
         cancelNextUpAutoPlay()
         vividPlaybackController.pause()
+        // The viewer has gone to sleep: this device leaves a Prism session,
+        // so the group's next action can't start it playing again.
+        PrismCenter.shared.sleepTimerStopped(self)
         // A load still being prepared starts playing when it's ready, which
         // would undo the pause, so it is told to come up paused instead.
         if freshLoadOwnsFailureHandling, freshLoadTask != nil {

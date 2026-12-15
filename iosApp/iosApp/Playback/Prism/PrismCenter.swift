@@ -118,6 +118,29 @@ final class PrismCenter {
     @ObservationIgnored private var localTitlePendingContentId: String?
     /// A group title that arrived while `localTitlePendingContentId` was set.
     @ObservationIgnored private var deferredGroupTitle = false
+    /// Tries left at finding the group's next title after the server failed.
+    @ObservationIgnored private var titleRetriesLeft = PrismCenter.titleRetryLimit
+    @ObservationIgnored private var startWatchdog: Task<Void, Never>?
+    /// Changes whenever a session starts or ends, so work begun for one
+    /// session (a title being worked out, say) can't touch the next.
+    @ObservationIgnored private var sessionGeneration = 0
+    /// The session an alert waits on, so closing it can't leave another.
+    @ObservationIgnored private var alertGeneration = 0
+    /// Each Watch with Prism press, so a slow activation or sheet from an
+    /// earlier press can't act after the player closed or a newer press.
+    @ObservationIgnored private var startAttempt = UUID()
+    @ObservationIgnored private var sharingTask: Task<Void, Never>?
+    #if os(iOS)
+    @ObservationIgnored private weak var presentedAlert: UIAlertController?
+    #endif
+
+    /// How often a group title the server couldn't be asked about is tried
+    /// again, and how long apart.
+    static let titleRetryLimit = 3
+    static let titleRetryDelay: Duration = .seconds(15)
+    /// How long a started activation waits for its session before Watch
+    /// with Prism can be pressed again.
+    static let startTimeout: Duration = .seconds(20)
     /// Kept for the app's life: a new observer reads false until it has
     /// heard from the system, even during a FaceTime call.
     @ObservationIgnored private let groupStateObserver = GroupStateObserver()
@@ -164,6 +187,31 @@ final class PrismCenter {
 
     private func joinIncoming(_ incoming: GroupSession<PrismActivity>) {
         let title = incoming.activity.title.sanitised()
+        // A session that launched Vivid arrives before the saved login has
+        // been read: wait for the first screen rather than call it signed out.
+        if router?.authState == .loading || TVSavedAccountStore.shared.busy {
+            phase = .joining
+            resolveTask?.cancel()
+            resolveTask = Task { @MainActor [weak self] in
+                for _ in 0..<60 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard let self, !Task.isCancelled, self.session === incoming else { return }
+                    if self.router?.authState != .loading, !TVSavedAccountStore.shared.busy { break }
+                }
+                guard let self, !Task.isCancelled, self.session === incoming else { return }
+                if self.router?.authState == .loading {
+                    // Still starting after 15 seconds: say so, with Try Again.
+                    self.phase = .idle
+                    self.report(PrismAlert(kind: .serverError)) { [weak self] in
+                        guard let self, self.session === incoming else { return }
+                        self.joinIncoming(incoming)
+                    }
+                    return
+                }
+                self.joinIncoming(incoming)
+            }
+            return
+        }
         if let reason = libraryUnavailableReason() {
             phase = .idle
             report(PrismAlert(kind: reason == .locked ? .locked : .signedOut)) { [weak self] in
@@ -179,6 +227,15 @@ final class PrismCenter {
             guard let self, !Task.isCancelled, self.session === incoming else { return }
             if case .invalidated = incoming.state {
                 self.endSession(leaving: false)
+                return
+            }
+            // Who's Watching or a PIN may have come up while looking.
+            if case .found = outcome, let reason = self.libraryUnavailableReason() {
+                self.phase = .idle
+                self.report(PrismAlert(kind: reason == .locked ? .locked : .signedOut)) { [weak self] in
+                    guard let self, self.session === incoming else { return }
+                    self.joinIncoming(incoming)
+                }
                 return
             }
             switch outcome {
@@ -234,6 +291,7 @@ final class PrismCenter {
         coordinator.target = player
         self.link = link
         self.coordinator = coordinator
+        sessionGeneration += 1
         phase = .active
         participantCount = max(1, session.activeParticipants.count)
         // Listening starts before the join, so nothing sent as this device
@@ -260,7 +318,24 @@ final class PrismCenter {
         expectedContentId = resolution.item.itemID
         expectedTitle = title
         pendingMismatchNotice = resolution.hasRuntimeMismatch
-        let fileId = resolution.version.flatMap { Int($0.id) }
+        // A file is asked for only when the versions are different cuts;
+        // otherwise the viewer's quality choice picks among them as usual.
+        let fileId = resolution.pinsVersion ? resolution.version.flatMap { Int($0.id) } : nil
+        if let player, !player.isDisposed, player.currentWatchDetail?.contentId == resolution.item.itemID,
+           fileId == nil || player.currentSelectedVersion?.fileId == fileId {
+            // Already playing it (rejoining, say): no reload, the group's
+            // state just applies.
+            playerItem = (resolution.item.itemID, title)
+            expectedContentId = nil
+            expectedTitle = nil
+            if pendingMismatchNotice {
+                pendingMismatchNotice = false
+                showMismatchNotice(on: player)
+            }
+            coordinator?.target = player
+            coordinator?.requestReapply()
+            return
+        }
         // Without the group's position yet, the title opens from its start
         // rather than this viewer's own resume point, and moves to the
         // group's position as soon as the state arrives.
@@ -285,14 +360,22 @@ final class PrismCenter {
             deferredGroupTitle = true
             return
         }
+        // A locked library looks nothing up and changes nothing.
+        guard libraryUnavailableReason() == nil else { return }
+        let generation = sessionGeneration
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
-            guard let self, !Task.isCancelled, self.session != nil else { return }
+            guard let self, !Task.isCancelled, self.session != nil, self.sessionGeneration == generation else { return }
+            // The group may have moved on (or back) while this looked, or the
+            // library been locked: only a title still wanted is opened.
+            guard let group = self.coordinator?.groupState, group.title.isSameContent(as: title),
+                  self.localTitlePendingContentId == nil, self.libraryUnavailableReason() == nil else { return }
             switch outcome {
             case .found(let resolution):
+                self.titleRetriesLeft = Self.titleRetryLimit
                 self.resolution = resolution
-                self.open(resolution, as: title, at: self.coordinator?.groupState?.position(atSenderTime: PrismSyncCoordinator.systemClock()))
+                self.open(resolution, as: title, at: group.position(atSenderTime: PrismSyncCoordinator.systemClock()))
             case .notInLibrary:
                 self.player?.showNotice(
                     title: String(localized: "Not on Your Server", comment: "Prism notice title"),
@@ -301,12 +384,22 @@ final class PrismCenter {
                     tone: .warning, duration: 6
                 )
             case .unavailable:
-                self.player?.showNotice(
-                    title: String(localized: "Couldn't Reach Your Server", comment: "Prism notice title"),
-                    message: String(localized: "Prism couldn't find the group's next title on your server.",
-                                    comment: "Prism notice"),
-                    tone: .warning, duration: 6
-                )
+                // The server failing is usually brief: the title is asked
+                // for again a few times, with the notice shown only once.
+                if self.titleRetriesLeft == Self.titleRetryLimit {
+                    self.player?.showNotice(
+                        title: String(localized: "Couldn't Reach Your Server", comment: "Prism notice title"),
+                        message: String(localized: "Prism couldn't find the group's next title on your server.",
+                                        comment: "Prism notice"),
+                        tone: .warning, duration: 6
+                    )
+                }
+                guard self.titleRetriesLeft > 0 else { return }
+                self.titleRetriesLeft -= 1
+                try? await Task.sleep(for: Self.titleRetryDelay)
+                guard !Task.isCancelled, self.session != nil else { return }
+                self.coordinator?.titleLoadDeferred()
+                self.coordinator?.tick()
             }
         }
     }
@@ -317,6 +410,8 @@ final class PrismCenter {
     func startWatching(from player: PlayerViewModel) {
         guard phase == .idle, !player.isDisposed, let watch = player.currentWatchDetail else { return }
         phase = .starting
+        let attempt = UUID()
+        startAttempt = attempt
         let duration = player.currentSelectedVersion?.duration ?? (player.duration > 0 ? player.duration : nil)
         startTask = Task { @MainActor [weak self, weak player] in
             guard let self else { return }
@@ -337,16 +432,22 @@ final class PrismCenter {
             }
             self.player = player
             self.playerItem = (watch.contentId, title)
-            await self.activate(PrismActivity(title: title), from: player)
+            self.resolution = Self.localResolution(for: watch, selected: player.currentSelectedVersion)
+            await self.activate(PrismActivity(title: title), from: player, attempt: attempt)
         }
     }
 
-    private func activate(_ activity: PrismActivity, from player: PlayerViewModel) async {
+    /// True while this press is still the one in charge.
+    private func isCurrent(_ attempt: UUID) -> Bool {
+        !Task.isCancelled && startAttempt == attempt && phase == .starting
+    }
+
+    private func activate(_ activity: PrismActivity, from player: PlayerViewModel, attempt: UUID) async {
         locallyStartedSessionID = activity.sessionID
         let eligible = groupStateObserver.isEligibleForGroupSession
         if !eligible {
             #if os(iOS)
-            presentSharingController(for: activity)
+            presentSharingController(for: activity, attempt: attempt)
             #else
             locallyStartedSessionID = nil
             phase = .idle
@@ -358,11 +459,16 @@ final class PrismCenter {
             #endif
             return
         }
-        switch await activity.prepareForActivation() {
+        let preparation = await activity.prepareForActivation()
+        guard isCurrent(attempt) else { return }
+        switch preparation {
         case .activationPreferred:
             do {
                 let activated = try await activity.activate()
-                if !activated {
+                guard startAttempt == attempt else { return }
+                if activated {
+                    armStartWatchdog()
+                } else {
                     locallyStartedSessionID = nil
                     if phase == .starting { phase = .idle }
                 }
@@ -380,16 +486,29 @@ final class PrismCenter {
         }
     }
 
+    /// A started activation that never brings its session (the people
+    /// asked never answer, say) mustn't leave Watch with Prism disabled.
+    private func armStartWatchdog() {
+        startWatchdog?.cancel()
+        startWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.startTimeout)
+            guard let self, !Task.isCancelled, self.phase == .starting, self.session == nil else { return }
+            self.locallyStartedSessionID = nil
+            self.phase = .idle
+        }
+    }
+
     #if os(iOS)
     /// Without a FaceTime call, Apple's sheet lets the viewer pick people
     /// to watch with.
-    private func presentSharingController(for activity: PrismActivity) {
+    private func presentSharingController(for activity: PrismActivity, attempt: UUID) {
         guard let controller = try? GroupActivitySharingController(activity) else {
             locallyStartedSessionID = nil
             phase = .idle
             return
         }
-        Task { @MainActor [weak self] in
+        sharingTask?.cancel()
+        sharingTask = Task { @MainActor [weak self] in
             // The More popover that started this may still be closing, and
             // UIKit won't present over a dismissal in progress.
             var presenter = Self.topViewController()
@@ -397,7 +516,7 @@ final class PrismCenter {
                 try? await Task.sleep(for: .milliseconds(50))
                 presenter = Self.topViewController()
             }
-            guard let self else { return }
+            guard let self, self.isCurrent(attempt) else { return }
             guard let presenter, presenter.presentedViewController == nil else {
                 self.locallyStartedSessionID = nil
                 if self.phase == .starting { self.phase = .idle }
@@ -405,7 +524,11 @@ final class PrismCenter {
             }
             presenter.present(controller, animated: true)
             let result = await controller.result
-            if case .success = result { return }
+            guard self.startAttempt == attempt else { return }
+            if case .success = result {
+                self.armStartWatchdog()
+                return
+            }
             self.locallyStartedSessionID = nil
             if self.phase == .starting { self.phase = .idle }
         }
@@ -435,6 +558,20 @@ final class PrismCenter {
         resolveTask = nil
         startTask?.cancel()
         startTask = nil
+        startWatchdog?.cancel()
+        startWatchdog = nil
+        sharingTask?.cancel()
+        sharingTask = nil
+        startAttempt = UUID()
+        titleRetriesLeft = Self.titleRetryLimit
+        sessionGeneration += 1
+        // An alert still waiting on this session goes with it.
+        alert = nil
+        pendingRetry = nil
+        #if os(iOS)
+        presentedAlert?.dismiss(animated: true)
+        presentedAlert = nil
+        #endif
         link?.stop()
         link = nil
         coordinator?.stop()
@@ -469,6 +606,7 @@ final class PrismCenter {
             // Remember the open player so a session that arrives later
             // can use it instead of opening another.
             self.player = player
+            self.coordinator?.target = player
             return
         }
         self.player = player
@@ -489,9 +627,11 @@ final class PrismCenter {
         let duration = player.currentSelectedVersion?.duration
         let contentId = watch.contentId
         localTitlePendingContentId = contentId
+        let generation = sessionGeneration
         Task { @MainActor [weak self, weak player] in
             let title = await PrismTitleBuilder.title(for: watch, durationSeconds: duration)
-            guard let self else { return }
+            // Only the session and player that started this may use it.
+            guard let self, self.sessionGeneration == generation, player === self.player else { return }
             if self.localTitlePendingContentId == contentId { self.localTitlePendingContentId = nil }
             let deferred = self.deferredGroupTitle
             self.deferredGroupTitle = false
@@ -502,15 +642,18 @@ final class PrismCenter {
                 return
             }
             self.playerItem = (contentId, title)
-            self.resolution = nil
+            self.resolution = Self.localResolution(for: watch, selected: player.currentSelectedVersion)
             self.coordinator?.localIntent(.titleChanged(title, position: player.currentTime))
         }
     }
 
     /// The player reached its first picture: a pending state applies now.
+    /// Every new load starts playing, and a reload (a seek outside the
+    /// loaded stream, a quality or track change) may come back playing while
+    /// the group is paused, so the group's state is applied again.
     func playerStarted(_ player: PlayerViewModel) {
         guard player === self.player else { return }
-        coordinator?.tick()
+        coordinator?.requestReapply()
     }
 
     /// Closing the player leaves the session.
@@ -520,6 +663,14 @@ final class PrismCenter {
             endSession(leaving: true)
         }
         self.player = nil
+    }
+
+    /// The Sleep Timer paused this device for the night (or at the end of
+    /// the episode): it leaves the session, so the group's next action or
+    /// episode can't start it playing again. Everyone else watches on.
+    func sleepTimerStopped(_ player: PlayerViewModel) {
+        guard player === self.player, session != nil else { return }
+        endSession(leaving: true)
     }
 
     /// The viewer did something in the player that the group follows.
@@ -545,16 +696,40 @@ final class PrismCenter {
 
     // MARK: - Versions
 
+    /// The versions of a title this device chose itself (it started the
+    /// session, or moved on to the next episode), so its Version row works
+    /// like everyone else's.
+    static func localResolution(for watch: WatchDetail, selected: FileVersion?) -> PrismResolution {
+        let kind: PrismCandidate.Kind = watch.type.lowercased() == "episode" ? .episode : .movie
+        let item = PrismCandidate(
+            itemID: watch.contentId, kind: kind, title: watch.title, seriesTitle: watch.seriesTitle,
+            year: watch.year, seasonNumber: watch.seasonNumber, episodeNumber: watch.episodeNumber,
+            durationSeconds: selected?.duration
+        )
+        let versions = watch.versions.map(PrismServerLookup.version(from:))
+        let chosen = selected.map(PrismServerLookup.version(from:)) ?? versions.first
+        return PrismResolution(
+            item: item, series: nil, matchedBy: .title, version: chosen, versions: versions, runtimeDifference: nil
+        )
+    }
+
     /// Versions to offer during a session, when there is a choice.
     var switchableVersions: [PrismVersion] {
-        guard isActive, let resolution, resolution.versions.count > 1 else { return [] }
+        // Only for the title the player shows: while another loads, the
+        // versions listed would belong to a different item.
+        guard isActive, let resolution, resolution.versions.count > 1,
+              let playing = player?.currentWatchDetail?.contentId, playing == resolution.item.itemID
+        else { return [] }
         return resolution.versions
     }
 
     /// Plays another version of the group's title, at the group's position.
-    func switchVersion(to version: PrismVersion) {
+    @discardableResult
+    func switchVersion(to version: PrismVersion) -> Bool {
         guard let player, var resolution, let fileId = Int(version.id),
-              let contentId = player.currentWatchDetail?.contentId else { return }
+              resolution.versions.contains(version),
+              player.currentWatchDetail?.contentId == resolution.item.itemID else { return false }
+        let contentId = resolution.item.itemID
         resolution.version = version
         resolution.runtimeDifference = PrismContentResolver.runtimeDifference(
             local: version.durationSeconds, shared: playerItem?.title.durationSeconds ?? expectedTitle?.durationSeconds
@@ -565,10 +740,12 @@ final class PrismCenter {
         // The reload starts playing; the group's play or pause, speed and
         // position apply again once it's ready.
         coordinator?.requestReapply()
+        return true
     }
 
     private func showMismatchNotice(on player: PlayerViewModel) {
         guard let difference = resolution?.runtimeDifference else { return }
+        guard difference.isFinite, difference < 86_400 else { return }
         let minutes = max(1, Int((difference / 60).rounded()))
         let message: String
         if switchableVersions.isEmpty {
@@ -611,6 +788,7 @@ final class PrismCenter {
             )
             return
         }
+        alertGeneration = sessionGeneration
         if alert.canRetry, let retry {
             pendingRetry = retry
         } else {
@@ -618,8 +796,33 @@ final class PrismCenter {
             pendingRetry = nil
             if phase != .active, session != nil { endSession(leaving: true) }
         }
+        #if os(iOS)
+        // A detail page's sheet would hide an alert on the app's root view,
+        // so it is shown over whatever is on top.
+        if presentOverTop(alert) { return }
+        #endif
         self.alert = alert
     }
+
+    #if os(iOS)
+    private func presentOverTop(_ alert: PrismAlert) -> Bool {
+        guard let presenter = Self.topViewController(), presenter.presentedViewController == nil else { return false }
+        let controller = UIAlertController(
+            title: String(localized: alert.title), message: String(localized: alert.message), preferredStyle: .alert
+        )
+        if alert.canRetry, pendingRetry != nil {
+            controller.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { [weak self] _ in
+                MainActor.assumeIsolated { self?.retryAlert() }
+            })
+        }
+        controller.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismissAlert() }
+        })
+        presenter.present(controller, animated: true)
+        presentedAlert = controller
+        return true
+    }
+    #endif
 
     /// Try Again on an alert.
     func retryAlert() {
@@ -636,8 +839,15 @@ final class PrismCenter {
         alert = nil
         let wasWaiting = pendingRetry != nil
         pendingRetry = nil
-        if wasWaiting, phase != .active {
+        // Only the session the alert was about is left.
+        if wasWaiting, phase != .active, alertGeneration == sessionGeneration {
             endSession(leaving: true)
         }
+    }
+
+    /// The alert went off screen. Its button (Try Again or OK) decides what
+    /// happens next; Apple TV's alert closes before running it.
+    func alertClosed() {
+        alert = nil
     }
 }

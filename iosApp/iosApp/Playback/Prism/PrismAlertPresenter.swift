@@ -9,8 +9,10 @@ struct PrismAlertPresenter: ViewModifier {
     private var isPresented: Binding<Bool> {
         Binding(
             get: { prism.alert != nil },
+            // Closing only hides the alert: its button decides what happens,
+            // and on Apple TV the alert closes before the button's action runs.
             set: { presented in
-                if !presented, prism.alert != nil { prism.dismissAlert() }
+                if !presented { prism.alertClosed() }
             }
         )
     }

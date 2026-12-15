@@ -12,10 +12,15 @@ enum PrismTitleBuilder {
             let detail = try? await MetadataRequestPool.shared.itemDetail(contentId: watch.contentId)
             return movie(title: watch.title, year: watch.year ?? detail?.year, ids: detail, durationSeconds: durationSeconds)
         case "episode":
-            guard let seriesId = watch.seriesId, !seriesId.isEmpty else { return nil }
-            let series = try? await MetadataRequestPool.shared.itemDetail(contentId: seriesId)
+            // The series' details give its IDs and year; without a series ID
+            // the episode can still be shared by its series name.
+            var series: ItemDetail?
+            if let seriesId = watch.seriesId, !seriesId.isEmpty {
+                series = try? await MetadataRequestPool.shared.itemDetail(contentId: seriesId)
+            }
+            let watchSeriesName = watch.seriesTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return episode(
-                title: watch.title, seriesTitle: watch.seriesTitle ?? series?.title,
+                title: watch.title, seriesTitle: watchSeriesName.isEmpty ? series?.title : watchSeriesName,
                 season: watch.seasonNumber, episode: watch.episodeNumber,
                 series: series, durationSeconds: durationSeconds
             )

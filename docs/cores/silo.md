@@ -364,7 +364,7 @@ Not yet verified: any physical device, other NAT types and other Silo servers, a
 Prism, Vivid's SharePlay Watch Together, finds the group's title on a Silo server with the catalogue search, item details and season episode routes the app already uses.
 Silo's search results carry no TMDb, IMDb or TVDb IDs, so Prism reads the details of up to eight results to compare them; a TMDb match from the saved library index needs no search.
 Each of a title's files is a version Prism can pick by running time.
-Nothing about the Silo server, account, profile or items crosses SharePlay; see [Prism](../playback/README.md#prism) and [server connections](../server-connections.md#prism).
+The title, year and running time Silo holds for the item go into the shared canonical metadata; Silo's addresses, account, profile and its item and file IDs never cross SharePlay; see [Prism](../playback/README.md#prism) and [server connections](../server-connections.md#prism).
 
 ## Current implementation
 

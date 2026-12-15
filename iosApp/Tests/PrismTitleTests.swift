@@ -70,7 +70,8 @@ final class PrismTitleTests: XCTestCase {
         XCTAssertNil(movie(tmdbId: thirteen).sanitised().tmdbId)
         XCTAssertNil(movie(tvdbId: thirteen).sanitised().tvdbId)
         // Leading zeros are still digits.
-        XCTAssertEqual(movie(tmdbId: "007").sanitised().tmdbId, "007")
+        // Leading zeros are dropped, so "007" and "7" are one ID.
+        XCTAssertEqual(movie(tmdbId: "007").sanitised().tmdbId, "7")
     }
 
     func testSanitisedDropsInvalidNumericIDs() {
@@ -131,7 +132,9 @@ final class PrismTitleTests: XCTestCase {
     }
 
     func testSanitisedKeepsDurationsBetweenZeroAndADay() {
-        XCTAssertEqual(movie(durationSeconds: 0.5).sanitised().durationSeconds, 0.5)
+        // Whole seconds are shared, so a fraction never singles out a file.
+        XCTAssertEqual(movie(durationSeconds: 0.5).sanitised().durationSeconds, 1)
+        XCTAssertEqual(movie(durationSeconds: 10_200.4).sanitised().durationSeconds, 10_200)
         XCTAssertEqual(movie(durationSeconds: 10_200).sanitised().durationSeconds, 10_200)
         XCTAssertEqual(movie(durationSeconds: 86_399).sanitised().durationSeconds, 86_399)
         XCTAssertNil(movie(durationSeconds: 0).sanitised().durationSeconds)

@@ -369,21 +369,21 @@ extension TVPlayerInfoHUD {
             .focused($focusedField, equals: .prismVersion)
         }
 
-        /// Watch with Prism, or Leave Prism during a session. Focus stays on
-        /// the row, whose label changes in place.
-        @ViewBuilder
+        /// Watch with Prism, or Leave Prism during a session: one button
+        /// whose label changes in place, so focus stays on it. It never goes
+        /// disabled, since a disabled control can't hold focus; while
+        /// SharePlay is starting, Select does nothing.
         private var prismRow: some View {
             let prism = PrismCenter.shared
-            Group {
+            let label: LocalizedStringKey = prism.isActive ? "Leave Prism" : "Watch with Prism"
+            return HUDActionRow(label: label, systemImage: "shareplay") {
+                guard !prism.isBusy else { return }
                 if prism.isActive {
-                    HUDActionRow(label: "Leave Prism", systemImage: "shareplay") { prism.leave() }
+                    prism.leave()
                 } else {
-                    HUDActionRow(label: "Watch with Prism", systemImage: "shareplay") {
-                        prism.startWatching(from: viewModel)
-                    }
+                    prism.startWatching(from: viewModel)
                 }
             }
-            .disabled(prism.isBusy)
             .focused($focusedField, equals: .prism)
         }
 

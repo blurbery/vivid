@@ -15,7 +15,10 @@ import XCTest
 /// can be set up like each of them:
 ///
 /// - **Silo**: the saved index knows TMDb IDs, and name-search results come
-///   back without any provider IDs.
+///   back with the IDs their item details hold, which here is none: a Silo
+///   item its server never matched to TMDb, IMDb or TVDb. (Silo's search
+///   rows themselves carry no IDs; `PrismServerLookup` reads each result's
+///   details for them.)
 /// - **Emby**: the saved index knows TMDb IDs, and name-search results
 ///   carry every ID the server holds.
 /// - **Jellyfin**: no index has been built, so everything goes through the
@@ -471,10 +474,10 @@ final class PrismContentResolverTests: XCTestCase {
 
     // MARK: Movies by title and year
 
-    func testSiloMovieFallsBackToTitleAndYearWhenSearchResultsCarryNoIDs() async throws {
-        // Not in the saved index (it has no TMDb ID there), and Silo's
-        // search results carry no IDs, so the name and year decide.
-        let local = movie("local", "Heat", year: 1995, imdbId: "tt0113277")
+    func testSiloMovieFallsBackToTitleAndYearWhenItsDetailsCarryNoIDs() async throws {
+        // Not in the saved index, and the item's details hold no IDs (the
+        // server never matched it), so the name and year decide.
+        let local = movie("local", "Heat", year: 1995)
         let library = PrismFakeLibrary.silo([movie("ronin", "Ronin", year: 1998), local])
 
         let resolution = try found(await resolve(sharedHeat, in: library))

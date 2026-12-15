@@ -586,7 +586,14 @@ final class PrismSyncEngineTests: XCTestCase {
         ]
         for old in stale {
             let effects = engine.handle(message(old), from: "A", snapshot: player, now: 1_002)
-            XCTAssertEqual(effects, [], "Revision \(old.revision) should be ignored")
+            if old.revision == adopted?.revision {
+                XCTAssertEqual(effects, [], "The same revision again needs nothing")
+            } else {
+                // An older state is never adopted; its sender gets the
+                // current one back instead.
+                XCTAssertEqual(effects, [.send(message(try XCTUnwrap(adopted)), to: "A")],
+                               "Revision \(old.revision) should be answered with the current state")
+            }
         }
         XCTAssertEqual(engine.groupState, adopted)
         XCTAssertFalse(engine.hasPendingApply)
@@ -690,7 +697,8 @@ final class PrismSyncEngineTests: XCTestCase {
 
         // The messages cross. "B" outranks "A", so "B" keeps its own...
         let atB = b.handle(message(stateA), from: "A", snapshot: snapshot(position: 500), now: 110.5)
-        XCTAssertEqual(atB, [])
+        // (and sends it to "A", which lost the tie, in case it missed it)
+        XCTAssertEqual(atB, [.send(message(stateB), to: "A")])
         // ...and "A" gives way: it seeks and plays again.
         let atA = a.handle(message(stateB), from: "B", snapshot: snapshot(position: 110, playing: false), now: 110.5)
         XCTAssertEqual(commands(atA), [.seek(to: 500.5), .play])
@@ -1712,6 +1720,55 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertEqual(configuration.pingInterval, 10)
         XCTAssertEqual(configuration.initialPingInterval, 1)
         XCTAssertEqual(configuration.initialPingCount, 3)
-        XCTAssertEqual(configuration.seekNoChangeTolerance, 0.5)
+        XCTAssertEqual(configuration.seekNoChangeTolerance, 0.4)
+    }
+
+    // MARK: Review follow-ups
+
+    /// A peer that missed the group's newer state (its reply was lost as it
+    /// joined) and offers an older one gets the current state back, instead
+    /// of being ignored and left playing on its own.
+    func testAnOlderStateFromAPeerIsAnsweredWithTheCurrentOne() {
+        var engine = seededEngine(position: 0, now: 100)
+        _ = engine.handleLocalIntent(.seek(to: 600), snapshot: snapshot(position: 10), now: 110)
+        let current = try! XCTUnwrap(engine.groupState)
+        // B seeds its own position after not hearing from anyone.
+        let stale = state(counter: 1, origin: "B", position: 0, anchor: 112)
+        let effects = engine.handle(message(stale), from: "B", snapshot: snapshot(position: 602), now: 112)
+        XCTAssertTrue(effects.contains(.send(PrismWireMessage(.state(current)), to: "B")))
+        XCTAssertEqual(engine.groupState, current, "The older state is never adopted")
+    }
+
+    /// The same state coming back, or a duplicate, gets no reply, so two
+    /// peers can never answer each other forever.
+    func testTheSameStateComingBackGetsNoReply() {
+        var engine = seededEngine(position: 0, now: 100)
+        // B is already known, so it isn't greeted with the state as new.
+        _ = engine.peersJoined(["B"], now: 100.5)
+        let current = try! XCTUnwrap(engine.groupState)
+        let effects = engine.handle(message(current), from: "B", snapshot: snapshot(position: 1), now: 101)
+        XCTAssertFalse(effects.contains { effect in
+            if case .send(let message, _) = effect, case .state = message.body { return true }
+            return false
+        })
+    }
+
+    /// Playing here while the group is paused only comes from a path that
+    /// isn't the viewer's, such as a retry: the player is paused again at
+    /// the group's position.
+    func testPlayingWhileTheGroupIsPausedIsPausedAgain() {
+        var engine = seededEngine(position: 300, playing: false, now: 100)
+        let effects = engine.tick(snapshot: snapshot(position: 305, playing: true), now: 110)
+        XCTAssertEqual(commands(effects), [.pause, .seek(to: 300)])
+        // Settling: nothing more straight away.
+        XCTAssertTrue(commands(engine.tick(snapshot: snapshot(position: 300, playing: true), now: 110.5)).isEmpty)
+    }
+
+    /// Paused here while the group plays (the viewer's own pause, say) is
+    /// still left alone.
+    func testPausedHereWhileTheGroupPlaysIsLeftAlone() {
+        var engine = seededEngine(position: 300, playing: true, now: 100)
+        let effects = engine.tick(snapshot: snapshot(position: 300, playing: false), now: 110)
+        XCTAssertTrue(commands(effects).isEmpty)
     }
 }

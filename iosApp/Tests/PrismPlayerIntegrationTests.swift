@@ -68,9 +68,10 @@ final class PrismPlayerIntegrationTests: XCTestCase {
         let fixture = try PlayerPolishFixture.make(in: self)
         let model = fixture.model
 
+        let savedSpeed = model.settings.playbackSpeed
         model.prismApply(.setRate(1.05))
         XCTAssertEqual(model.vividPlaybackController.requestedRate, 1.05, accuracy: 0.0001)
-        XCTAssertEqual(model.settings.playbackSpeed, PlayerSettings.shared.playbackSpeed, "A nudge is never saved")
+        XCTAssertEqual(model.settings.playbackSpeed, savedSpeed, "A nudge is never saved")
 
         model.prismApply(.seek(to: 1_500))
         XCTAssertEqual(model.currentTime, 1_500)

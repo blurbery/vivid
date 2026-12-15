@@ -67,12 +67,25 @@ struct PrismServerLookup: PrismLibraryLookup {
             for await result in group { collected.append(result) }
             return collected.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        let details = results.compactMap { try? $0.get() }
         // Every detail failing is the server failing, not a missing title.
-        if details.isEmpty, case .failure(let error) = results.first {
+        if results.allSatisfy({ if case .failure = $0 { true } else { false } }), case .failure(let error) = results.first {
             throw error
         }
-        return details.compactMap(Self.candidate(from:))
+        // A result whose details failed stays in, marked, so it can still
+        // make a name ambiguous; a matched ID elsewhere is unaffected.
+        return zip(likely, results).compactMap { item, result in
+            switch result {
+            case .success(let detail):
+                return Self.candidate(from: detail)
+            case .failure:
+                var candidate = PrismCandidate(
+                    itemID: item.contentId, kind: kind, title: item.title,
+                    year: item.year.flatMap { (1800...2300).contains($0) ? $0 : nil }
+                )
+                candidate.detailsUnavailable = true
+                return candidate
+            }
+        }
     }
 
     /// 0 for the same name, 1 for a name holding it, 2 otherwise.
@@ -113,14 +126,16 @@ struct PrismServerLookup: PrismLibraryLookup {
         }
         return PrismCandidate(
             itemID: detail.contentId, kind: kind, title: detail.title, seriesTitle: detail.seriesTitle,
-            year: detail.year, tmdbId: detail.tmdbId, imdbId: detail.imdbId, tvdbId: detail.tvdbId,
+            year: detail.year.flatMap { (1800...2300).contains($0) ? $0 : nil }, tmdbId: detail.tmdbId, imdbId: detail.imdbId, tvdbId: detail.tvdbId,
             seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber,
             durationSeconds: detail.runtime.map { Double($0) * 60 }
         )
     }
 
     static func version(from file: FileVersion) -> PrismVersion {
-        PrismVersion(id: String(file.fileId), name: versionName(file), durationSeconds: file.duration)
+        // A malformed duration (negative, or longer than a day) counts as none.
+        let duration = file.duration.flatMap { $0.isFinite && $0 > 0 && $0 < 86_400 ? $0 : nil }
+        return PrismVersion(id: String(file.fileId), name: versionName(file), durationSeconds: duration)
     }
 
     /// The edition when the file names one, else its quality, as the detail

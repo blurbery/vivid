@@ -913,14 +913,14 @@ This does not change the Silo reporting contract.
 ## Prism
 
 Prism, Vivid's SharePlay Watch Together, has each person play the shared title from their own server, which can be Silo, Emby or Jellyfin and needn't match anyone else's; see [Prism](playback/README.md#prism).
-Nothing about a server crosses SharePlay: only the title's canonical metadata does.
-The title is found on the active server through routes the app already uses, so Prism adds no requests of its own to any provider.
+Nothing about a server crosses SharePlay: only the title's canonical metadata and the playback state (play or pause, position, speed and clock readings) do.
+The title is found on the active server with its own catalogue and item-detail requests, sent through routes the app already uses, so no provider gains a new endpoint.
 
 <table width="100%">
   <thead><tr><th align="left">Step</th><th align="left" width="10000">Route</th></tr></thead>
   <tbody>
     <tr><td>TMDb ID</td><td>The saved library index of <a href="apple-tv-browsing.md#studios--networks">Studios &amp; Networks</a>, then <code>/api/v1/catalog/items/{id}</code> for the match. No server search.</td></tr>
-    <tr><td>Search</td><td><code>/api/v1/catalog</code> with <code>source=query</code>, the title and <code>type=movie</code> or <code>type=series</code>, then <code>/api/v1/catalog/items/{id}</code> for up to eight results whose names hold the title, to compare their TMDb, IMDb and TVDb IDs.</td></tr>
+    <tr><td>Search</td><td><code>/api/v1/catalog</code> with <code>source=query</code>, the title and <code>type=movie</code> or <code>type=series</code>, then <code>/api/v1/catalog/items/{id}</code> for the eight likeliest results (the same name first, then names holding it, then the rest in the server's order), to compare their TMDb, IMDb and TVDb IDs.</td></tr>
     <tr><td>Episode</td><td><code>/api/v1/catalog/series/{id}/seasons/{season}/episodes</code>, then the episode's details for its versions.</td></tr>
   </tbody>
 </table>

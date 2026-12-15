@@ -10,7 +10,8 @@ enum PrismText {
 
     /// A version in the Version list: its name and running time.
     static func versionLabel(_ version: PrismVersion) -> String {
-        guard let seconds = version.durationSeconds, seconds > 0 else { return version.name }
+        // A running time a server got wrong (days long, say) shows no time.
+        guard let seconds = version.durationSeconds, seconds > 0, seconds < 86_400 else { return version.name }
         let runtime = Duration.seconds(seconds.rounded())
             .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
         return String(localized: "\(version.name) · \(runtime)", comment: "Prism: a version's name and running time, for example Extended · 2 hr 58 min")

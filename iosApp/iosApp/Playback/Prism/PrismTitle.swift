@@ -82,7 +82,9 @@ struct PrismTitle: Codable, Hashable, Sendable {
         copy.title = Self.cleanText(title) ?? ""
         copy.seriesTitle = Self.cleanText(seriesTitle)
         copy.year = year.flatMap { (1870...2200).contains($0) ? $0 : nil }
-        copy.durationSeconds = durationSeconds.flatMap { $0.isFinite && $0 > 0 && $0 < 86_400 ? $0 : nil }
+        // Whole seconds: enough to tell cuts apart, without a fraction that
+        // could single out the exact file.
+        copy.durationSeconds = durationSeconds.flatMap { $0.isFinite && $0 > 0 && $0 < 86_400 ? $0.rounded() : nil }
         switch mediaType {
         case .movie:
             copy.seasonNumber = nil
@@ -123,7 +125,14 @@ struct PrismTitle: Codable, Hashable, Sendable {
               (1...12).contains(trimmed.count),
               trimmed.allSatisfy({ $0.isASCII && $0.isNumber }),
               trimmed.contains(where: { $0 != "0" }) else { return nil }
-        return trimmed
+        // Leading zeros dropped, so "00949" and "949" are the same ID.
+        return String(trimmed.drop { $0 == "0" })
+    }
+
+    /// A TMDb or TVDb ID in the form `sanitised()` gives, for comparing IDs
+    /// that came from a server with the shared ones.
+    static func canonicalNumericID(_ value: String?) -> String? {
+        numericID(value)
     }
 
     private static func imdbID(_ value: String?) -> String? {
@@ -146,6 +155,11 @@ struct PrismTitle: Codable, Hashable, Sendable {
                 head.removeLast()
             }
             text = String(head)
+        }
+        // An address without a scheme ("//media.local:8096/…") goes the same
+        // way; a title like Face/Off has a single slash and is kept.
+        if let slashes = text.range(of: "//") {
+            text = String(text[..<slashes.lowerBound])
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.count > maximumTitleLength {
@@ -170,16 +184,27 @@ struct PrismTitle: Codable, Hashable, Sendable {
         let pairs: [(String?, String?)] = [(tmdbId, other.tmdbId), (imdbId, other.imdbId), (tvdbId, other.tvdbId)]
         var sharedIDs = 0
         for (lhs, rhs) in pairs {
-            guard let lhs, let rhs else { continue }
+            guard let lhs = Self.idKey(lhs), let rhs = Self.idKey(rhs) else { continue }
             if lhs != rhs { return false }
             sharedIDs += 1
         }
         if sharedIDs > 0 { return true }
         let lhsName = mediaType == .episode ? (seriesTitle ?? "") : title
         let rhsName = other.mediaType == .episode ? (other.seriesTitle ?? "") : other.title
-        guard !lhsName.isEmpty, Self.normalisedName(lhsName) == Self.normalisedName(rhsName) else { return false }
-        if let year, let otherYear = other.year, abs(year - otherYear) > 1 { return false }
+        // Names that fold to nothing ("?!" and "...") say nothing about the
+        // title, so they never match.
+        let lhsKey = Self.normalisedName(lhsName)
+        guard !lhsKey.isEmpty, lhsKey == Self.normalisedName(rhsName) else { return false }
+        if let distance = PrismContentResolver.yearDistance(year, other.year), distance > 1 { return false }
         return true
+    }
+
+    /// An ID folded for comparison: numeric IDs without leading zeros, IMDb
+    /// IDs in lower case.
+    static func idKey(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        if trimmed.lowercased().hasPrefix("tt") { return trimmed.lowercased() }
+        return canonicalNumericID(trimmed) ?? trimmed
     }
 
     /// The title folded for comparison: case, accents, punctuation and

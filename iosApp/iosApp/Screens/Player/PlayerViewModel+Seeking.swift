@@ -398,6 +398,9 @@ extension PlayerViewModel {
         }
         if resumePlayback, !reloadsPlaybackPipeline {
             vividPlaybackController.play()
+        }
+        if resumePlayback {
+            // A reload resumes playback by itself, so the group plays too.
             prismNote(.play)
         }
         scheduleHideControls()

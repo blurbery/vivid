@@ -21,6 +21,10 @@ struct PrismCandidate: Equatable, Sendable {
     var seasonNumber: Int?
     var episodeNumber: Int?
     var durationSeconds: Double?
+    /// True for a search result whose details couldn't be read: its IDs are
+    /// unknown, so it can't be matched, but it can still make a name
+    /// ambiguous.
+    var detailsUnavailable = false
 
     init(
         itemID: String, kind: Kind, title: String, seriesTitle: String? = nil, year: Int? = nil,
@@ -65,9 +69,9 @@ enum PrismProviderID: Equatable, Sendable {
     /// True when the candidate carries exactly this ID.
     func matches(_ candidate: PrismCandidate) -> Bool {
         switch self {
-        case .tmdb(let id): candidate.tmdbId == id
-        case .imdb(let id): candidate.imdbId?.lowercased() == id.lowercased()
-        case .tvdb(let id): candidate.tvdbId == id
+        case .tmdb(let id): PrismTitle.idKey(candidate.tmdbId) == PrismTitle.idKey(id)
+        case .imdb(let id): PrismTitle.idKey(candidate.imdbId) == PrismTitle.idKey(id)
+        case .tvdb(let id): PrismTitle.idKey(candidate.tvdbId) == PrismTitle.idKey(id)
         }
     }
 }
@@ -127,6 +131,16 @@ struct PrismResolution: Equatable, Sendable {
     var runtimeDifference: Double?
 
     var hasRuntimeMismatch: Bool { runtimeDifference != nil }
+
+    /// True when the versions are different cuts (their running times are
+    /// further apart than the mismatch threshold), so the closest one has to
+    /// be asked for. Versions of one cut (4K and 1080p files, say) are left
+    /// to the viewer's quality choice.
+    var pinsVersion: Bool {
+        let durations = versions.compactMap(\.durationSeconds).filter { $0 > 0 }
+        guard durations.count > 1, let shortest = durations.min(), let longest = durations.max() else { return false }
+        return longest - shortest > PrismContentResolver.runtimeMismatchThreshold
+    }
 }
 
 enum PrismResolveOutcome: Equatable, Sendable {
@@ -213,9 +227,9 @@ struct PrismContentResolver: Sendable {
     /// same kind and the two differ.
     static func conflicts(_ candidate: PrismCandidate, with title: PrismTitle) -> Bool {
         let pairs: [(String?, String?)] = [
-            (candidate.tmdbId, title.tmdbId),
-            (candidate.imdbId?.lowercased(), title.imdbId?.lowercased()),
-            (candidate.tvdbId, title.tvdbId),
+            (PrismTitle.idKey(candidate.tmdbId), PrismTitle.idKey(title.tmdbId)),
+            (PrismTitle.idKey(candidate.imdbId), PrismTitle.idKey(title.imdbId)),
+            (PrismTitle.idKey(candidate.tvdbId), PrismTitle.idKey(title.tvdbId)),
         ]
         return pairs.contains { lhs, rhs in
             guard let lhs, let rhs else { return false }
@@ -254,8 +268,8 @@ struct PrismContentResolver: Sendable {
     static func preferred(_ candidates: [PrismCandidate], year: Int?) -> PrismCandidate? {
         guard let year else { return candidates.first }
         return candidates.enumerated().min { lhs, rhs in
-            let l = lhs.element.year.map { abs($0 - year) } ?? Int.max
-            let r = rhs.element.year.map { abs($0 - year) } ?? Int.max
+            let l = yearDistance(lhs.element.year, year) ?? Int.max
+            let r = yearDistance(rhs.element.year, year) ?? Int.max
             return l == r ? lhs.offset < rhs.offset : l < r
         }?.element
     }
@@ -270,12 +284,19 @@ struct PrismContentResolver: Sendable {
         let target = PrismTitle.normalisedName(name)
         guard !target.isEmpty else { return nil }
         let named = candidates.filter { $0.kind == kind && PrismTitle.normalisedName($0.title) == target }
+        // A same-named result whose details couldn't be read might be the
+        // right one or another title: no name-only match is made then.
+        guard !named.contains(where: \.detailsUnavailable) else { return nil }
         guard let year else { return named.count == 1 ? named.first : nil }
-        let close = named.filter { candidate in
-            guard let candidateYear = candidate.year else { return false }
-            return abs(candidateYear - year) <= 1
-        }
+        let close = named.filter { (yearDistance($0.year, year) ?? Int.max) <= 1 }
         return preferred(close, year: year)
+    }
+
+    /// Years apart, or nil when either year is missing or implausible (a
+    /// malformed year mustn't overflow the subtraction).
+    static func yearDistance(_ lhs: Int?, _ rhs: Int?) -> Int? {
+        guard let lhs, let rhs, (1800...2300).contains(lhs), (1800...2300).contains(rhs) else { return nil }
+        return abs(lhs - rhs)
     }
 
     /// The version whose running time is closest to the sharer's; the

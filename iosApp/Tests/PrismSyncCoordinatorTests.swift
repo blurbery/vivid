@@ -1028,11 +1028,13 @@ final class PrismSyncCoordinatorTests: XCTestCase {
         target = nil
 
         XCTAssertNil(coordinator.target)
-        // The session carries on without it.
+        // The session carries on without it. With no player showing the
+        // group's title, nothing done here is the group's.
+        let before = coordinator.groupState
         coordinator.tick()
         coordinator.localIntent(.pause)
         XCTAssertTrue(coordinator.isRunning)
-        XCTAssertEqual(coordinator.groupState?.isPlaying, false)
+        XCTAssertEqual(coordinator.groupState, before)
     }
 
     func testTheTickTaskDrivesTheEngineUntilStop() async {

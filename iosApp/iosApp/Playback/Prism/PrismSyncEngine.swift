@@ -99,8 +99,9 @@ struct PrismSyncEngine: Sendable {
         var initialPingInterval: Double = 1
         /// Samples gathered at `initialPingInterval`.
         var initialPingCount = 3
-        /// A seek within this of the group's position is no change.
-        var seekNoChangeTolerance: Double = 0.5
+        /// A seek within this of the group's position is no change. It
+        /// matches `ignoredDrift`, so any seek a receiver would act on is sent.
+        var seekNoChangeTolerance: Double = 0.4
     }
 
     let localID: PrismPeerID
@@ -130,6 +131,12 @@ struct PrismSyncEngine: Sendable {
     /// for that peer re-anchors the state, so a state that arrived before
     /// the first clock probe answered isn't read with no offset for good.
     private var stateSource: (peer: PrismPeerID, anchorTime: Double)?
+    /// Corrective seeks in a row that didn't bring the player into step.
+    /// Each waits twice as long as the last before another, so a stream
+    /// that takes seconds to seek (a transcode, a slow server) isn't sought
+    /// over and over.
+    private var correctiveSeeks = 0
+    private var lastTick: Double?
     private var highestCounter: UInt64 = 0
     private var settleUntil: Double = -.infinity
     private var helloSentAt: Double?
@@ -226,6 +233,12 @@ struct PrismSyncEngine: Sendable {
         // or a speed change keeps the group's position, and a seek in the
         // old title means nothing to the group.
         let showsGroupTitle = snapshot.title.map { $0.isSameContent(as: base.title) } ?? false
+        // Something else in the player (an extra, say, or an episode the
+        // group left that this server lacks the next of) isn't the group's:
+        // only while the group's title is on its way do actions still count.
+        if !showsGroupTitle, requestedTitle == nil, groupState != nil {
+            if case .titleChanged = intent {} else { return [] }
+        }
         let localPosition = showsGroupTitle && snapshot.isReady ? snapshot.position : expected
         switch intent {
         case .play:
@@ -238,7 +251,7 @@ struct PrismSyncEngine: Sendable {
             next.position = localPosition
         case .seek(let target):
             guard showsGroupTitle, target.isFinite,
-                  abs(target - expected) >= configuration.seekNoChangeTolerance else { return [] }
+                  abs(target - expected) > configuration.seekNoChangeTolerance else { return [] }
             next.position = max(0, target)
         case .rate(let rate):
             guard rate.isFinite, rate > 0, abs(rate - base.rate) >= 0.01 else { return [] }
@@ -258,6 +271,7 @@ struct PrismSyncEngine: Sendable {
         next.revision = revision
         groupState = next
         stateSource = nil
+        correctiveSeeks = 0
         settleUntil = now + configuration.settleInterval
         var effects: [PrismEffect] = []
         if isNudging {
@@ -272,6 +286,10 @@ struct PrismSyncEngine: Sendable {
     /// the local player's, when it has a title.
     private func baseState(snapshot: PrismPlayerSnapshot, now: Double) -> PrismPlaybackState? {
         if let groupState { return groupState }
+        // A joiner that hasn't heard the group's state yet doesn't make one
+        // up while others are there: it would pull everyone to its own
+        // position. The device that started, or one alone, may.
+        guard mayStartGroup || peers.isEmpty else { return nil }
         guard let title = snapshot.title else { return nil }
         return PrismPlaybackState(
             revision: .zero, title: title, isPlaying: snapshot.isPlaying,
@@ -328,8 +346,23 @@ struct PrismSyncEngine: Sendable {
               incoming.position.isFinite, incoming.rate.isFinite, incoming.rate > 0,
               incoming.anchorTime.isFinite else { return [] }
         highestCounter = max(highestCounter, incoming.revision.counter)
-        // Our own state coming back, a duplicate or an older state.
-        if let groupState, incoming.revision <= groupState.revision { return [] }
+        if let groupState, incoming.revision == groupState.revision,
+           peer == incoming.revision.origin, peer != localID, stateSource?.peer != peer {
+            // The same state from the device that wrote it, after a copy
+            // passed on by someone else: the writer's anchor is read with
+            // its own clock, so a relay's estimate can't leave this device
+            // off by the relay's error for good.
+            self.groupState?.anchorTime = clock.localTime(fromPeer: peer, time: incoming.anchorTime)
+            stateSource = (peer, incoming.anchorTime)
+            return []
+        }
+        if let groupState, incoming.revision <= groupState.revision {
+            // Our own state coming back or a duplicate needs nothing. An
+            // older state means the sender missed a newer one (a reply lost
+            // as it joined, say), so it gets ours, or it would play on alone.
+            guard incoming.revision < groupState.revision else { return [] }
+            return [.send(PrismWireMessage(.state(groupState)), to: peer)]
+        }
         var adopted = incoming
         adopted.title = incoming.title.sanitised()
         adopted.position = max(0, incoming.position)
@@ -338,6 +371,7 @@ struct PrismSyncEngine: Sendable {
         adopted.anchorTime = clock.localTime(fromPeer: peer, time: incoming.anchorTime)
         groupState = adopted
         stateSource = (peer, incoming.anchorTime)
+        correctiveSeeks = 0
         return reconcile(snapshot: snapshot, now: now)
     }
 
@@ -383,6 +417,14 @@ struct PrismSyncEngine: Sendable {
     /// device's playback when the group has none, probes clocks and
     /// corrects drift.
     mutating func tick(snapshot: PrismPlayerSnapshot, now: Double) -> [PrismEffect] {
+        // The wall clock went back (a time zone or network time change):
+        // waits measured on it would otherwise last as long as the jump.
+        if let lastTick, now < lastTick - 1 {
+            settleUntil = min(settleUntil, now)
+            for peer in lastPingAt.keys { lastPingAt[peer] = min(lastPingAt[peer] ?? now, now) }
+            if let helloSentAt { self.helloSentAt = min(helloSentAt, now) }
+        }
+        lastTick = now
         var effects: [PrismEffect] = []
         for peer in peers.sorted() {
             effects.append(contentsOf: pingIfDue(peer, now: now))
@@ -402,6 +444,12 @@ struct PrismSyncEngine: Sendable {
     private mutating func seedIfDue(snapshot: PrismPlayerSnapshot, now: Double) -> [PrismEffect] {
         guard snapshot.isReady, let title = snapshot.title?.sanitised() else { return [] }
         let waitedLongEnough = helloSentAt.map { now - $0 >= configuration.seedTimeout } ?? false
+        if !mayStartGroup, waitedLongEnough, !peers.isEmpty {
+            // Others are there but haven't answered: ask again rather than
+            // pulling the group to this device's own position.
+            helloSentAt = now
+            return [.broadcast(PrismWireMessage(.hello))]
+        }
         guard mayStartGroup || waitedLongEnough, let revision = nextRevision() else { return [] }
         let seed = PrismPlaybackState(
             revision: revision, title: title, isPlaying: snapshot.isPlaying,
@@ -417,10 +465,21 @@ struct PrismSyncEngine: Sendable {
         guard let group = groupState,
               let title = snapshot.title, title.isSameContent(as: group.title),
               snapshot.isReady, !snapshot.isBuffering,
-              // A viewer who paused only here (the sleep timer, say) is
-              // left paused; drift only matters while both play.
-              group.isPlaying, snapshot.isPlaying,
               now >= settleUntil else { return [] }
+        if !group.isPlaying, snapshot.isPlaying {
+            // Playing here while the group is paused only happens through a
+            // path that isn't the viewer's (a retry or a recovery reload
+            // resuming by itself), so the player goes back to the group.
+            settleUntil = now + configuration.settleInterval
+            var effects: [PrismEffect] = [.apply(.pause)]
+            if abs(snapshot.position - group.position) > configuration.ignoredDrift {
+                effects.append(.apply(.seek(to: group.position)))
+            }
+            return effects
+        }
+        // A viewer who paused only here is left paused; drift only matters
+        // while both play.
+        guard group.isPlaying, snapshot.isPlaying else { return [] }
         let expected = group.position(atSenderTime: now)
         let drift = snapshot.position - expected
         let size = abs(drift)
@@ -438,8 +497,7 @@ struct PrismSyncEngine: Sendable {
                 nudgeRate = nil
                 var effects: [PrismEffect] = [.apply(.setRate(group.rate))]
                 if size >= configuration.ignoredDrift {
-                    settleUntil = now + configuration.settleInterval
-                    effects.append(.apply(.seek(to: expected)))
+                    effects.append(correctiveSeek(to: expected, now: now))
                 }
                 return effects
             }
@@ -451,13 +509,22 @@ struct PrismSyncEngine: Sendable {
             }
             return []
         }
-        guard size >= configuration.ignoredDrift else { return [] }
+        guard size >= configuration.ignoredDrift else {
+            correctiveSeeks = 0
+            return []
+        }
         if size <= configuration.seekThreshold, snapshot.canNudgeRate {
             nudgeRate = wantedNudge
             return [.apply(.setRate(wantedNudge))]
         }
-        settleUntil = now + configuration.settleInterval
-        return [.apply(.seek(to: expected))]
+        return [correctiveSeek(to: expected, now: now)]
+    }
+
+    private mutating func correctiveSeek(to target: Double, now: Double) -> PrismEffect {
+        let backoff = pow(2, Double(min(correctiveSeeks, 5)))
+        settleUntil = now + configuration.settleInterval * backoff
+        correctiveSeeks += 1
+        return .apply(.seek(to: target))
     }
 
     // MARK: - Clock probes
