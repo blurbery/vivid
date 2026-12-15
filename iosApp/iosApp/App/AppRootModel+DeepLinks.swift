@@ -38,7 +38,14 @@ extension AppRootModel {
         // profile's data, even briefly.
         if ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
             pendingDeepLink = url
+            #if os(iOS)
+            // With the saved-profile picker up as well, the link still opens
+            // only for the same saved profile.
+            let savedAccounts = TVSavedAccountStore.shared
+            pendingDeepLinkAccountID = savedAccounts.showsSelector ? savedAccounts.activeAccount?.id : nil
+            #else
             pendingDeepLinkAccountID = nil
+            #endif
             return
         }
 
