@@ -5,7 +5,11 @@ struct ErrorState: Equatable {
     let statusCode: Int?
     let message: String
 
-    var isAuthFailure: Bool { statusCode == 401 || statusCode == 403 }
+    /// The sign-in is no longer accepted, so signing in again is the way on.
+    var isAuthFailure: Bool { statusCode == 401 }
+    /// The server knows who is asking and refuses: signing in again as the
+    /// same person wouldn't change the answer.
+    var isForbidden: Bool { statusCode == 403 }
     var isNotFound: Bool { statusCode == 404 }
     /// Worth retrying: no status at all, a server fault, a timeout or rate limiting.
     var isTransient: Bool {
@@ -13,13 +17,21 @@ struct ErrorState: Equatable {
         return statusCode >= 500 || statusCode == 408 || statusCode == 429
     }
 
-    init(_ error: Error) {
+    /// `isDeviceOnline` chooses between "you're offline" and "the server
+    /// isn't answering" for a request that got no reply.
+    init(_ error: Error, isDeviceOnline: Bool = ConnectionMonitor.isDeviceOnlineSnapshot) {
         if let httpError = error as? HTTPError {
             statusCode = httpError.statusCode
-            message = Self.message(for: httpError)
+            message = Self.message(for: httpError, isDeviceOnline: isDeviceOnline)
         } else if let apiError = error as? APIError, case .httpError(let code) = apiError {
             statusCode = code
             message = Self.statusMessage(code)
+        } else if let urlError = error as? URLError {
+            // Emby and Jellyfin's transports throw the system's error as it
+            // is, where Silo's wraps it in `HTTPError.network`. Both read
+            // the same here, never as the system's own text.
+            statusCode = nil
+            message = NetworkFailure(urlError, isDeviceOnline: isDeviceOnline).message
         } else {
             statusCode = nil
             if let localized = error as? LocalizedError, let description = localized.errorDescription {
@@ -30,7 +42,56 @@ struct ErrorState: Equatable {
         }
     }
 
-    private static func message(for error: HTTPError) -> String {
+    /// Why a request got no reply, as far as the device can tell.
+    enum NetworkFailure: Equatable {
+        /// The device has no network, by the system's error or the path monitor.
+        case deviceOffline
+        /// TLS couldn't be set up, or the server's certificate was refused.
+        case insecureConnection
+        case timedOut
+        /// Refused, unresolved, dropped or anything else: the device is
+        /// online and the server didn't answer.
+        case serverUnreachable
+
+        private static let offlineCodes: Set<URLError.Code> = [
+            .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+        ]
+        private static let insecureCodes: Set<URLError.Code> = [
+            .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+            .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
+            .clientCertificateRejected, .clientCertificateRequired,
+        ]
+
+        init(_ error: Error, isDeviceOnline: Bool) {
+            let code = (error as? URLError)?.code
+            if let code, Self.offlineCodes.contains(code) {
+                self = .deviceOffline
+            } else if !isDeviceOnline {
+                self = .deviceOffline
+            } else if let code, Self.insecureCodes.contains(code) {
+                self = .insecureConnection
+            } else if code == .timedOut {
+                self = .timedOut
+            } else {
+                self = .serverUnreachable
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .deviceOffline:
+                String(localized: "You're offline. Connect to a network and try again.")
+            case .insecureConnection:
+                String(localized: "Couldn't make a secure connection to the server. Check its address and certificate.")
+            case .timedOut:
+                String(localized: "The server took too long to respond. Try again in a moment.")
+            case .serverUnreachable:
+                String(localized: "Can't reach the server. It may be offline, or not reachable from this network.")
+            }
+        }
+    }
+
+    private static func message(for error: HTTPError, isDeviceOnline: Bool) -> String {
         switch error {
         case .serverUrlNotConfigured:
             String(localized: "No server is configured.")
@@ -40,8 +101,8 @@ struct ErrorState: Equatable {
             String(localized: "The request URL was invalid.")
         case .invalidResponse:
             String(localized: "The server returned an unexpected response.")
-        case .network:
-            String(localized: "Can't reach the server. Check your connection and try again.")
+        case .network(let underlying):
+            NetworkFailure(underlying, isDeviceOnline: isDeviceOnline).message
         case .encodingFailed, .decodingFailed:
             String(localized: "The server response was in an unexpected format.")
         case .http(let statusCode, _):
@@ -51,8 +112,10 @@ struct ErrorState: Equatable {
 
     private static func statusMessage(_ code: Int) -> String {
         switch code {
-        case 401, 403:
+        case 401:
             String(localized: "Your session has expired. Sign in again to continue.")
+        case 403:
+            String(localized: "You don't have permission to view this.")
         case 404:
             String(localized: "We couldn't find what you were looking for. It may have been removed or moved.")
         case 408, 504:

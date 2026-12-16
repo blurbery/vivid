@@ -14799,6 +14799,41 @@
         }
       }
     },
+    "Can't reach the server. It may be offline, or not reachable from this network." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server nicht erreichbar. Er ist möglicherweise offline oder von diesem Netzwerk aus nicht erreichbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede conectar con el servidor. Puede que esté desconectado o que no sea accesible desde esta red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre le serveur. Il est peut-être hors ligne ou inaccessible depuis ce réseau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できません。サーバがオフラインか、このネットワークからアクセスできない可能性があります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器。服务器可能已离线，或无法从当前网络访问。"
+          }
+        }
+      }
+    },
     "Can't reach the server. Showing cached content." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20829,6 +20864,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法载入你的日历"
+          }
+        }
+      }
+    },
+    "Couldn't make a secure connection to the server. Check its address and certificate." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es konnte keine sichere Verbindung zum Server hergestellt werden. Prüfe seine Adresse und sein Zertifikat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo establecer una conexión segura con el servidor. Comprueba su dirección y su certificado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’établir une connexion sécurisée avec le serveur. Vérifiez son adresse et son certificat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバとの安全な接続を確立できませんでした。サーバのアドレスと証明書を確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法与服务器建立安全连接。请检查服务器地址和证书。"
           }
         }
       }
@@ -41653,6 +41723,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无主页栏目"
+          }
+        }
+      }
+    },
+    "No access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Zugriff"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin acceso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès refusé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセス権がありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无权访问"
           }
         }
       }
@@ -81568,6 +81673,41 @@
         }
       }
     },
+    "You don't have permission to view this." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast keine Berechtigung, dies anzusehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tienes permiso para ver esto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n’avez pas l’autorisation de voir ce contenu."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これを表示する権限がありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有权限查看此内容。"
+          }
+        }
+      }
+    },
     "You stopped at %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -81634,6 +81774,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已离线，正在显示缓存内容"
+          }
+        }
+      }
+    },
+    "You're offline. Connect to a network and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist offline. Verbinde dich mit einem Netzwerk und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tienes conexión. Conéctate a una red e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes hors ligne. Connectez-vous à un réseau et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインです。ネットワークに接続して、もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已离线。请连接网络后重试。"
           }
         }
       }

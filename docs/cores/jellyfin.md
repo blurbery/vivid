@@ -41,6 +41,7 @@ That includes the server's transcode address (`TranscodingUrl`).
 Jellyfin's server builds it as `/videos/...` without the base path (`StreamInfo.ToUrl` is given no base URL), and its web client joins it to the server address, so Vivid does the same: a server behind `/jellyfin` transcodes at `/jellyfin/videos/...`.
 An address that already starts with the base path is used as sent, so the base path is never doubled (`ServerTranscodingURLTests`).
 This follows Jellyfin's source; it hasn't been played against a live server behind a base path.
+The signed-in account's requests report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public`, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Jellyfin server going down.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 
 ### Quick Connect

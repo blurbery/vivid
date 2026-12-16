@@ -1608,7 +1608,20 @@ final class SettingValuesAPITests: XCTestCase {
     func testCandidateProbeDoesNotChangeActiveServerReachability() async throws {
         SettingsStubProtocol.reset(mode: .normal)
         let harness = try await makeRefreshHarness(testName: "CandidateReachabilityIsolation")
-        await MainActor.run { ConnectionMonitor.shared.noteServerUnreachable() }
+        // Two failures in a row mark the server unreachable; the check that
+        // follows the first is stubbed so it can't answer for a real server.
+        addTeardownBlock {
+            await MainActor.run {
+                ConnectionMonitor.shared.noteServerResponded()
+                ConnectionMonitor.shared.probeOverride = nil
+            }
+        }
+        await MainActor.run {
+            ConnectionMonitor.shared.probeOverride = { false }
+            ConnectionMonitor.shared.noteServerResponded()
+            ConnectionMonitor.shared.noteServerUnreachable()
+            ConnectionMonitor.shared.noteServerUnreachable()
+        }
 
         let health: HealthStatus = try await harness.http.getUnauthenticated(
             serverURL: harness.identity.serverURL,
@@ -1623,7 +1636,6 @@ final class SettingValuesAPITests: XCTestCase {
             activeStillUnreachable,
             "a candidate response must not mark the unrelated active server healthy"
         )
-        await MainActor.run { ConnectionMonitor.shared.noteServerResponded() }
     }
 
     func testCancelledQueuedSessionInstallNeverAcquiresLeaseOrWritesTokens() async throws {

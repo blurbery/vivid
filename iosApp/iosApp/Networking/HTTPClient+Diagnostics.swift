@@ -44,6 +44,17 @@ extension HTTPClient {
             )
         }
 
+        /// A GET's first failure, which is being sent once more. A warning,
+        /// not an error: if the second attempt fails too, that one is.
+        func transportFailureBeforeRetry(_ error: Error) {
+            var attrs = attrs()
+            attrs["outcome"] = .string(HTTPDiagnosticsOutcome.transportError)
+            attrs["error_code"] = .string(HTTPDiagnosticsErrorCode.classify(transport: error))
+            attrs["attempt"] = .int(1)
+            DiagTrace.log(.essential, level: .warning, category: .network, tag: "HTTP",
+                          message: "transport failure, retrying", attrs: attrs)
+        }
+
         func nonHTTPResponse() {
             var attrs = attrs()
             attrs["outcome"] = .string(HTTPDiagnosticsOutcome.invalidResponse)

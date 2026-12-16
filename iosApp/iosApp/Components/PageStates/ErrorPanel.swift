@@ -83,6 +83,7 @@ struct ErrorView: View {
 
     private var headline: LocalizedStringKey {
         if state.isAuthFailure { return "Session expired" }
+        if state.isForbidden { return "No access" }
         if state.isNotFound { return "Not found" }
         return "Something went wrong"
     }
