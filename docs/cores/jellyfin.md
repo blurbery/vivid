@@ -222,6 +222,15 @@ When Jellyfin groups multiple versions under a different representative ID, the 
 Earlier unwatched episodes do not override an explicit resume selection; Next Up retains the server’s ordering.
 On iPhone, initial episode-rail positioning does not replace Jellyfin’s requested resume episode; a user scroll can change the selected episode.
 
+Artwork links ask Jellyfin for at most 780 pixels wide (1920 for backgrounds) at quality 90.
+On iPhone and iPad, a poster, background or thumb drawn smaller than that asks for the width it is drawn at on that screen instead, rounded up to 300, 500, 780, 1280 or 1920 pixels and never more than the link's own width, so detail heroes and full-width backgrounds keep their full size (`ServerArtworkSizing`).
+Logos and people's photos keep their widths.
+A filled box can need more width than it has: until an image has been seen, a background is assumed to be 16:9 and a primary image a 2:3 poster, and a primary image that turns out wider, such as an episode still in a poster card, asks again at a width that covers the card while the first image stays up.
+Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
+The Home widget, the profile poster wall and the background tint sample keep full widths.
+A box that crosses a width step, after a rotation or a fold, loads the new width from the server and keeps the old image up meanwhile.
+Apple TV keeps the full widths, as it asks Silo for large artwork.
+
 Jellyfin series discovery cards use portrait posters on iOS and tvOS, including newly added episodes or seasons.
 Series posters request the main series artwork rather than episode or season artwork.
 The season list is the exception: each season there carries its own poster when Jellyfin has one, and the series poster otherwise, so the Apple TV series page and an episode's page on iPhone and iPad show the season's artwork, as they do on Emby.

@@ -100,10 +100,10 @@ struct VividImageRequest: Hashable, Sendable {
     }
 
     /// True when `other` is the same artwork with the same treatment, and
-    /// differs at most in decoded size, so its bitmap can stand in for this
-    /// one while this size loads.
+    /// differs at most in decoded size or in the width asked of the server,
+    /// so its bitmap can stand in for this one while this size loads.
     func isSameArtwork(as other: Self) -> Bool {
-        url == other.url
+        (url == other.url || ServerArtworkSizing.identity(of: url) == ServerArtworkSizing.identity(of: other.url))
             && cacheScope == other.cacheScope
             && softening == other.softening
             && trimsTransparentEdges == other.trimsTransparentEdges
@@ -1000,6 +1000,8 @@ final class VividImagePrefetcher: @unchecked Sendable {
 struct VividImageState {
     let image: Image?
     let error: Error?
+    /// The pixel size of the bitmap behind `image`.
+    var pixelSize: CGSize? = nil
 }
 
 /// Shows artwork from the pipeline. A bitmap already in memory shows at once;
@@ -1044,7 +1046,11 @@ struct VividLazyImage<Content: View>: View {
         )
         // Never counted as available: the new size still has to load.
         let shown = available ?? request.flatMap(standIn(for:))
-        content(VividImageState(image: shown.map(Image.init(uiImage:)), error: failure))
+        content(VividImageState(
+            image: shown.map(Image.init(uiImage:)),
+            error: failure,
+            pixelSize: shown.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) }
+        ))
             .task(id: key) {
                 diagnostics.count(request == nil ? "lazy.nilTask" : "lazy.taskStarted")
                 failure = nil

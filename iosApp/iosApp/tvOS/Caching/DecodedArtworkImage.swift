@@ -19,8 +19,9 @@ extension EnvironmentValues {
 
 /// Server artwork decoded at the size it is drawn, through the shared
 /// pipeline. A card-size decode warmed earlier stands in until the exact
-/// size is ready. On iPhone and iPad, artwork already shown stays up while
-/// a new size of it loads.
+/// size is ready. On iPhone and iPad, Emby and Jellyfin artwork is asked for
+/// at a width that fits the box (``PosterImageCache/displayArtwork``), and
+/// artwork already shown stays up while a new size of it loads.
 struct CachedAsyncImage: View {
     let url: String
     var targetSize: CGSize?
@@ -35,6 +36,9 @@ struct CachedAsyncImage: View {
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped when a decoded image turns out wider than its kind suggested,
+    /// so the box asks again for a width that covers it.
+    @State private var aspectRevision = 0
     #if os(tvOS)
     @Environment(\.tvHomeStableRows) private var inStableRows
     @Environment(\.tvHomeRowArtworkGate) private var rowGate
@@ -70,9 +74,8 @@ struct CachedAsyncImage: View {
     private struct Source {
         let url: URL?
         let scope: String
-        let cardImage: PlatformImage?
         let mayLoad: Bool
-        let transaction: Transaction
+        let inHomeRow: Bool
     }
 
     var body: some View {
@@ -100,20 +103,11 @@ struct CachedAsyncImage: View {
         let allowed = isArtworkResident
         let loadingSwitch = true
         #endif
-        let scope = cacheScope ?? VividCacheScope.artwork
-        let resolved = allowed ? resolvedURL : nil
-        let cardImage = softening == nil
-            ? resolved.flatMap { PosterImageCache.warmedCardImage(for: $0, cacheScope: scope) }
-            : nil
-        let animates = !inHomeRow && !reduceMotion && cardImage == nil
-        var transaction = Transaction(animation: animates ? .easeOut(duration: VividTheme.slowDuration) : nil)
-        if inHomeRow { transaction.disablesAnimations = true }
         return Source(
-            url: resolved,
-            scope: scope,
-            cardImage: cardImage,
+            url: allowed ? resolvedURL : nil,
+            scope: cacheScope ?? VividCacheScope.artwork,
             mayLoad: allowed && loadingSwitch,
-            transaction: transaction
+            inHomeRow: inHomeRow
         )
     }
 
@@ -125,14 +119,28 @@ struct CachedAsyncImage: View {
 
     private func artwork(_ source: Source, drawSize: CGSize) -> some View {
         let decodeSize = targetSize ?? drawSize
-        let request = source.url.map {
+        let pixelSize = CGSize(width: decodeSize.width * displayScale, height: decodeSize.height * displayScale)
+        let _ = aspectRevision
+        let display = source.url.map {
+            PosterImageCache.displayArtwork(
+                for: $0,
+                pixelSize: pixelSize,
+                fills: contentMode == .fill,
+                cacheScope: source.scope
+            )
+        }
+        let cardImage = softening == nil ? display?.warmed : nil
+        let request = display?.url.map {
             PosterImageCache.displayRequest(
                 url: $0,
-                pixelSize: CGSize(width: decodeSize.width * displayScale, height: decodeSize.height * displayScale),
+                pixelSize: pixelSize,
                 cacheScope: source.scope,
                 softening: softening
             )
         }
+        let animates = !source.inHomeRow && !reduceMotion && cardImage == nil
+        var transaction = Transaction(animation: animates ? .easeOut(duration: VividTheme.slowDuration) : nil)
+        if source.inHomeRow { transaction.disablesAnimations = true }
         // iPhone and iPad redraw the same artwork at a new size when the Duo
         // folds, the device turns or the window is resized. Apple TV keeps
         // its row memory budget: nothing there outlives its request.
@@ -143,18 +151,24 @@ struct CachedAsyncImage: View {
         #endif
         return VividLazyImage(
             request: request,
-            transaction: source.transaction,
+            transaction: transaction,
             isLoadingEnabled: source.mayLoad,
             keepsImageAcrossSizes: keepsImageAcrossSizes
         ) { state in
-            if let image = state.image ?? source.cardImage.map({ Image(platformImage: $0) }) {
+            if let image = state.image ?? cardImage.map({ Image(platformImage: $0) }) {
                 image
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
                     .frame(width: drawSize.width, height: drawSize.height, alignment: alignment)
                     .clipped()
                     .transition(.opacity)
-                    .onAppear { onImageLoaded?() }
+                    .onAppear {
+                        onImageLoaded?()
+                        noteDecodedShape(state.pixelSize ?? cardImage.map(Self.pixelSize(of:)), of: source.url, shown: request, boxPixels: pixelSize)
+                    }
+                    .onChange(of: state.pixelSize) { _, shape in
+                        noteDecodedShape(shape, of: source.url, shown: request, boxPixels: pixelSize)
+                    }
             } else {
                 placeholder
                     .frame(width: drawSize.width, height: drawSize.height)
@@ -179,6 +193,30 @@ struct CachedAsyncImage: View {
             )
         }
         #endif
+    }
+
+    private static func pixelSize(of image: PlatformImage) -> CGSize {
+        CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    }
+
+    /// Remembers the shape of a decoded Emby or Jellyfin image. When it's
+    /// wider than its kind suggested (an Emby episode's 16:9 still in a
+    /// poster box) and the link in use is too narrow to cover the box, asks
+    /// again; the shown image stays up meanwhile.
+    private func noteDecodedShape(_ shape: CGSize?, of url: URL?, shown request: VividImageRequest?, boxPixels: CGSize) {
+        guard let shape, let url, let request, ServerArtworkSizing.platformSizesArtwork else { return }
+        ServerArtworkAspects.shared.record(shape, for: url)
+        guard contentMode == .fill,
+              let current = ServerArtworkSizing.artwork(in: request.url)?.maxWidth,
+              let corrected = ServerArtworkSizing.artwork(in: ServerArtworkSizing.sizedURL(
+                  url,
+                  pixelSize: boxPixels,
+                  fills: true,
+                  aspect: shape.width / shape.height
+              ))?.maxWidth,
+              corrected > current
+        else { return }
+        aspectRevision &+= 1
     }
 
     @ViewBuilder

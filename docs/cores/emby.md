@@ -27,7 +27,15 @@ Address fallback, TMDb lookup, direct-play HDR options and download checks remai
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` under the `/emby` base without following redirects.
 
 More Like This on iPhone, iPad and Apple TV uses Emby’s native similar-items endpoint with browse fields only and retains results in the existing account-scoped cache. iPhone and iPad pass the detail page's own item, so the movie isn't fetched again.
-Emby item artwork shares in-flight image bytes across display, crop and palette sizes, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.
+Artwork links ask Emby for at most 780 pixels wide (1920 for backgrounds) at quality 90.
+On iPhone and iPad, a poster, background or thumb drawn smaller than that asks for the width it is drawn at on that screen instead, rounded up to 300, 500, 780, 1280 or 1920 pixels and never more than the link's own width, so detail heroes and full-width backgrounds keep their full size (`ServerArtworkSizing`).
+Logos and people's photos keep their widths.
+A filled box can need more width than it has: until an image has been seen, a background is assumed to be 16:9 and a primary image a 2:3 poster, and a primary image that turns out wider, such as an episode still in a poster card, asks again at a width that covers the card while the first image stays up.
+Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
+The Home widget, the profile poster wall and the background tint sample keep full widths.
+A box that crosses a width step, after a rotation or a fold, loads the new width from the server and keeps the old image up meanwhile.
+Apple TV keeps the full widths, as it asks Silo for large artwork.
+Emby item artwork shares in-flight image bytes across display, crop and palette sizes of the same link, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.
 On iOS and tvOS, the shared artwork view adds up to three recovery attempts after 2, 5 and 15 seconds for temporary transport failures and HTTP 408/500/502/503/504 responses.
 Each round retains the existing single transport retry, for at most eight transport attempts or four HTTP attempts per uninterrupted view task.
 This applies to Silo, Emby and Jellyfin.

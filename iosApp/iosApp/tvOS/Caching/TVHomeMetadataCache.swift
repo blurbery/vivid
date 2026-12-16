@@ -405,29 +405,54 @@ final class TVHomeMetadataCache {
     }
 
     /// The artwork the saved rows and slides show, series backgrounds included.
+    /// On iPhone and iPad, row artwork is warmed at the width Home's cards
+    /// ask for (``PosterImageCache/homeCardURL(for:isStill:)``), so the cards
+    /// find it on disk rather than downloading it again.
     private func artworkURLs(in value: Snapshot) -> Set<URL> {
         let backdrops = HomeSeriesBackdrops.shared
-        var strings: [String] = []
+        let base = artworkBase
+        var rowURLs: Set<URL> = []
         for row in value.rows {
+            let strings: [String]
             if HomeSeriesBackdrops.applies(toSectionType: row.section.sectionType) {
-                strings += row.section.items.map { backdrops.art(for: $0).url }
+                strings = row.section.items.map { backdrops.art(for: $0).url }
             } else {
-                strings += row.section.items.compactMap(\.posterUrl)
+                strings = row.section.items.compactMap(\.posterUrl)
+            }
+            #if os(iOS)
+            let isStill = HomeFeedMeta.usesStills(row.section)
+            #endif
+            for raw in strings {
+                guard let url = Self.webArtworkURL(raw, base: base) else { continue }
+                #if os(iOS)
+                rowURLs.insert(PosterImageCache.homeCardURL(for: url, isStill: isStill))
+                #else
+                rowURLs.insert(url)
+                #endif
             }
         }
+        var strings: [String] = []
         for slide in value.spotlight {
-            strings += [backdrops.art(for: slide.item).url, slide.item.posterUrl, slide.item.logoUrl]
+            strings += [backdrops.art(for: slide.item).url, slide.item.logoUrl]
                 .compactMap { $0 }.filter { !$0.isEmpty }
             #if os(iOS)
             strings += [value.details[slide.id]?.backdropUrl].compactMap { $0 }
+            // The iPhone and iPad spotlight draws no poster; this one is
+            // usually a row's too, so it's warmed at the row's width.
+            if let poster = slide.item.posterUrl, let url = Self.webArtworkURL(poster, base: base) {
+                rowURLs.insert(PosterImageCache.homeCardURL(for: url, isStill: false))
+            }
+            #else
+            strings += [slide.item.posterUrl].compactMap { $0 }.filter { !$0.isEmpty }
             #endif
         }
-        let base = artworkBase
-        return Set(strings.compactMap { raw in
-            guard let url = SiloAPICompatibility.artworkURL(raw, relativeTo: base),
-                  ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-            return url
-        })
+        return rowURLs.union(strings.compactMap { Self.webArtworkURL($0, base: base) })
+    }
+
+    private static func webArtworkURL(_ raw: String, base: URL?) -> URL? {
+        guard let url = SiloAPICompatibility.artworkURL(raw, relativeTo: base),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return url
     }
 
     /// Evicts artwork the snapshot no longer shows and warms what it does,

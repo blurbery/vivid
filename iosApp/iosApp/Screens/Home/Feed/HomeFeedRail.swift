@@ -25,9 +25,7 @@ struct HomeFeedRow: View {
 
     private var isNextRow: Bool { section.sectionType.lowercased().contains("next") }
 
-    private var usesStills: Bool {
-        isResumeRow || (isNextRow && section.items.contains { $0.type.lowercased() == "episode" })
-    }
+    private var usesStills: Bool { HomeFeedMeta.usesStills(section) }
 
     private var usesSeriesBackdrops: Bool {
         usesStills && HomeSeriesBackdrops.applies(toSectionType: section.sectionType)

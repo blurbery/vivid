@@ -93,6 +93,66 @@ enum PosterImageCache {
         return request
     }
 
+    /// What artwork drawn `pixelSize` big loads, and a warmed card decode to
+    /// show until it's ready.
+    ///
+    /// Emby and Jellyfin artwork asks for a width that fits the box on iPhone
+    /// and iPad (``ServerArtworkSizing``). A card warmed at a width that's big
+    /// enough is loaded at that width rather than fetched again at a smaller
+    /// one, and one warmed smaller stands in while the right width loads.
+    /// Nothing loads for an empty box: it waits for layout, so a first pass
+    /// can't fetch a width it then throws away. Other links load as given.
+    static func displayArtwork(
+        for url: URL,
+        pixelSize: CGSize,
+        fills: Bool,
+        cacheScope: String,
+        sizesArtwork: Bool = ServerArtworkSizing.platformSizesArtwork
+    ) -> (url: URL?, warmed: PlatformImage?) {
+        guard sizesArtwork, let artwork = ServerArtworkSizing.artwork(in: url) else {
+            return (url, warmedCardImage(for: url, cacheScope: cacheScope))
+        }
+        let aspect = ServerArtworkAspects.shared.aspect(of: artwork)
+        guard let needed = artwork.width(pixelSize: pixelSize, fills: fills, aspect: aspect) else { return (nil, nil) }
+        let sized = artwork.url(width: needed)
+        if let warmed = warmedCardImage(for: sized, cacheScope: cacheScope) { return (sized, warmed) }
+        let others = artwork.availableWidths.filter { $0 != needed }
+        for width in others where width > needed {
+            let larger = artwork.url(width: width)
+            if let warmed = warmedCardImage(for: larger, cacheScope: cacheScope) { return (larger, warmed) }
+        }
+        for width in others.reversed() where width < needed {
+            if let warmed = warmedCardImage(for: artwork.url(width: width), cacheScope: cacheScope) {
+                return (sized, warmed)
+            }
+        }
+        return (sized, nil)
+    }
+
+    #if os(iOS)
+    /// The link a warm loads so the card that draws it finds it: Emby and
+    /// Jellyfin artwork sized for a card `width` points wide, a 16:9 still
+    /// when `isStill` and a 2:3 poster otherwise.
+    static func cardWarmURL(for url: URL, width: CGFloat, isStill: Bool) -> URL {
+        let height = isStill ? width * 9 / 16 : width * 3 / 2
+        return ServerArtworkSizing.sizedURL(
+            url,
+            pixelSize: CGSize(width: width * displayScale, height: height * displayScale),
+            fills: true,
+            aspect: ServerArtworkAspects.shared.aspect(of: url)
+        )
+    }
+
+    /// The link a Home card loads for its artwork: Home's poster or still
+    /// width at the chosen card size, so warms and the card share it.
+    @MainActor
+    static func homeCardURL(for url: URL, isStill: Bool) -> URL {
+        let scale = TVHomeCardPreferences.shared.presentation.posterSize.scale
+        let width = isStill ? HomeFeedMetrics.stillWidth : HomeFeedMetrics.posterWidth
+        return cardWarmURL(for: url, width: width * scale, isStill: isStill)
+    }
+    #endif
+
     static func cardWarmRequest(for url: URL) -> VividImageRequest {
         cardRequest(for: url, cacheScope: VividCacheScope.artwork)
     }
@@ -138,6 +198,7 @@ enum PosterImageCache {
 
     static func resetForAccountSwitch() async {
         prefetcher.stopPrefetching()
+        ServerArtworkAspects.shared.removeAll()
         await VividImagePipeline.shared.cancelForAccountSwitch()
     }
 }
