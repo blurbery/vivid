@@ -155,6 +155,7 @@ struct TVServerSetupView: View {
                         }
                         .buttonStyle(.vividFlat)
                         .focused($focusedTarget, equals: .protocolChoice(choice))
+                        .accessibilityAddTraits(form.protocolChoice == choice ? .isSelected : [])
                     }
                 }
             }

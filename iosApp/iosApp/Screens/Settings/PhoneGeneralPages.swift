@@ -17,6 +17,8 @@ extension SettingsView {
         @State private var episodeAlerts = EpisodeAirNotifications.shared
         @State private var registry = ServerRegistry.shared
         @State private var librarySpotlight = LibrarySpotlightPreferences.shared
+        @Environment(\.openURL) private var openURL
+        @Environment(\.scenePhase) private var scenePhase
 
         private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
@@ -56,7 +58,7 @@ extension SettingsView {
                 } header: {
                     PhoneSettingsSectionHeader("Poster Configuration")
                 } footer: {
-                    Text("Captions apply across Home, Search, Movies, Series and For You. Title & Year, Title Only and Artwork Only keep the same text size and left alignment. Episodes show episode details instead of the year.")
+                    Text("Captions apply across Home, Search and Library. Title & Year, Title Only and Artwork Only keep the same text size and left alignment. Episodes show episode details instead of the year.")
                 }
                 Section {
                     NavigationLink("Customise Tab Bar") { TabBarEditor() }
@@ -142,6 +144,11 @@ extension SettingsView {
                 Toggle("New Episode Alerts", isOn: Binding(get: { episodeAlerts.isOn }, set: { isOn in
                     Task { await episodeAlerts.setEnabled(isOn) }
                 }))
+                if episodeAlerts.notificationsDenied,
+                   let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    Button("Open Settings") { openURL(url) }
+                        .foregroundStyle(.white)
+                }
             } header: {
                 PhoneSettingsSectionHeader("Calendar")
             } footer: {
@@ -152,6 +159,11 @@ extension SettingsView {
                 }
             }
             .task { await episodeAlerts.refreshAuthorization() }
+            // Coming back from the Settings app picks up the new permission.
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task { await episodeAlerts.refreshAuthorization() }
+            }
         }
 
         private var languageSelection: Binding<VividAppLanguage> {

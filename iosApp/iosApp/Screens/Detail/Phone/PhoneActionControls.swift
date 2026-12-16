@@ -309,13 +309,23 @@ struct MobileNamedAction: View {
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
     @Environment(\.phoneDetailActionsShareRow) private var sharesRow
+    /// Counts taps on an on/off action, such as Favourite, Watchlist or
+    /// Watched, for a selection haptic. Counted on the tap rather than read
+    /// from `isActive`, so the state loading in doesn't tap the hand.
+    @State private var toggleTaps = 0
 
     private var shownIcon: String {
         isActive ? (activeIcon ?? icon) : icon
     }
 
+    /// An action with an "on" icon is an on/off toggle.
+    private var isToggle: Bool { activeIcon != nil }
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            if isToggle { toggleTaps += 1 }
+            action()
+        } label: {
             if usesTVStyle {
                 MobileActionCircle(icon: shownIcon, isActive: isActive)
             } else {
@@ -341,6 +351,7 @@ struct MobileNamedAction: View {
         .accessibilityLabel(Text(spokenLabel ?? caption))
         .accessibilityValue(isActive ? Text("On") : Text("Off"))
         .accessibilityAddTraits(isActive ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: toggleTaps)
     }
 }
 

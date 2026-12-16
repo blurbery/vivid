@@ -92,6 +92,11 @@ struct PINEntryView: View {
                     .frame(width: size, height: size)
             }
         }
+        // One element that says how many digits are in, rather than four
+        // unlabelled circles.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("PIN"))
+        .accessibilityValue(Text("\(pin.count) of \(Self.length) digits"))
     }
 
     private var numberPad: some View {
@@ -108,6 +113,7 @@ struct PINEntryView: View {
             }
             .buttonStyle(KeyStyle())
             .modifier(KeyFocus(binding: $focusedKey, value: Self.deleteKey))
+            .accessibilityLabel(Text("Delete"))
         }
         #if os(tvOS)
         .frame(width: 360)

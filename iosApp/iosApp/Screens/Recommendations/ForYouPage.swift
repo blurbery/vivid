@@ -93,16 +93,21 @@ struct RecommendationsView: View {
     private var selectedList: some View {
         switch selection {
         case .watchlist:
-            SavedTitlesList(kind: .watchlist, filter: filter(for: .watchlist))
+            SavedTitlesList(kind: .watchlist, filter: filter(for: .watchlist), onClearFilters: clearFilters)
         case .favourites:
-            SavedTitlesList(kind: .favourites, filter: filter(for: .favourites))
+            SavedTitlesList(kind: .favourites, filter: filter(for: .favourites), onClearFilters: clearFilters)
         case .collections:
-            ForYouCollectionsGrid(filter: filter(for: .collections))
+            ForYouCollectionsGrid(filter: filter(for: .collections), onClearFilters: clearFilters)
         case .history:
-            SavedTitlesList(kind: .history, filter: filter(for: .history))
+            SavedTitlesList(kind: .history, filter: filter(for: .history), onClearFilters: clearFilters)
         case .playlists:
-            ForYouCollectionsGrid(filter: filter(for: .playlists), showsPlaylists: true)
+            ForYouCollectionsGrid(filter: filter(for: .playlists), showsPlaylists: true, onClearFilters: clearFilters)
         }
+    }
+
+    /// The same as Clear filters in the filter menu.
+    private func clearFilters() {
+        selectedFilter.wrappedValue = PersonalListFilter()
     }
 
     private func filter(for list: ForYouList) -> PersonalListFilter {
@@ -212,6 +217,7 @@ struct RecommendationsView: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .id(list)
         }
     }
