@@ -123,7 +123,8 @@ final class SearchPageModelTests: XCTestCase {
 
         await waitUntil { catalogue.requests.count == 1 }
         // The wait is 300 ms; a little slack for the clock reads.
-        XCTAssertGreaterThanOrEqual(clock.now - typed, .milliseconds(280), "the query waits before it's sent")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(catalogue.arrivals.first) - typed, .milliseconds(280),
+                                    "the query waits before it's sent")
         catalogue.answer(0, with: try Self.page(["typed"]))
         await waitUntil { !model.isSearching }
         // Long enough for the first query's wait to have ended too.
@@ -386,12 +387,15 @@ final class SearchPageModelTests: XCTestCase {
 @MainActor
 private final class SearchTestCatalogue {
     private(set) var requests: [[String: String]] = []
+    /// When each request arrived, in the same order.
+    private(set) var arrivals: [ContinuousClock.Instant] = []
     private var waiting: [Int: CheckedContinuation<CatalogResponse, Error>] = [:]
     private var early: [Int: Result<CatalogResponse, Error>] = [:]
 
     func hold(_ query: [String: String]) async throws -> CatalogResponse {
         let index = requests.count
         requests.append(query)
+        arrivals.append(ContinuousClock.now)
         if let reply = early.removeValue(forKey: index) { return try reply.get() }
         return try await withCheckedThrowingContinuation { waiting[index] = $0 }
     }
