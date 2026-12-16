@@ -62,7 +62,7 @@ This has not been verified against a live Emby server.
 ### Emby Connect
 
 Emby users linked to an [Emby Connect](https://emby.media/connect.html) account can sign in without their server password.
-The sign-in form shows Use Emby Connect on iPhone, iPad and Apple TV, and Add Profile, Sign In and Update Login on an Emby profile offer it too.
+The sign-in form offers it on iPhone, iPad and Apple TV (a round Emby Connect button under Sign in on iPhone and iPad, a Use Emby Connect row on Apple TV), and Add Profile, Sign In and Update Login on an Emby profile offer it too.
 Vivid asks Emby's own service for a PIN (`POST https://connect.emby.media/service/pin`, with Vivid's generated Emby device ID and an `X-Application: Vivid/<version>` header) and shows it.
 The user enters it at emby.media/pin with their Emby Connect email and password, which Vivid never sees.
 Vivid checks the PIN every five seconds (`GET /service/pin`), exchanges it for an Emby Connect token (`POST /service/pin/authenticate`) and lists that account's linked servers (`GET /service/servers`).

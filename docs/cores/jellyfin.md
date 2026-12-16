@@ -46,7 +46,7 @@ For a server with [extra addresses](../server-connections.md#extra-server-addres
 ### Quick Connect
 
 Accounts without a password, such as OIDC-only users, sign in with [Jellyfin Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/).
-When the server reports Quick Connect turned on, the first-run sign-in form shows Use Quick Connect on iPhone, iPad and Apple TV.
+When the server reports Quick Connect turned on, the first-run sign-in form offers it on iPhone, iPad and Apple TV: a round Quick Connect button under Sign in on iPhone and iPad, and a Use Quick Connect row on Apple TV.
 Add Profile, Sign In and Update Login on a Jellyfin profile offer it too; there the server is checked when the code is requested.
 Vivid shows the six-digit code Jellyfin returns, and the user approves it from a signed-in Jellyfin app under Settings > Quick Connect.
 Vivid asks every five seconds whether the code has been approved, then exchanges it for an ordinary session, saved like a password sign-in.
