@@ -1011,7 +1011,11 @@ final class JellyfinAdapterTests: XCTestCase {
         } catch HTTPError.http(let status, _) {
             XCTAssertEqual(status, 500)
         }
-        XCTAssertEqual(Set(asked.values), ["library1", "library2"], "Only the failed row's pair is asked for, as before")
+        // The second request of the pair is cancelled, so it may or may not
+        // have reached the server; nothing after the pair is asked for.
+        let requested = Set(asked.values)
+        XCTAssertTrue(requested.contains("library1"))
+        XCTAssertTrue(requested.isSubset(of: ["library1", "library2"]), "Only the failed row's pair is asked for, as before")
 
         // A row Home has never shown doesn't stop the rest.
         asked.removeAll()
