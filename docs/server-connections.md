@@ -57,7 +57,8 @@ A restore that finishes after setup has appeared keeps going in the background: 
 Restore from iCloud then shows them in the saved-profile selector, signing in lets sync restore profiles again, and the next launch restores one before routing, as an on-time restore would.
 A fresh Apple TV opens the provider selector directly.
 On iPhone, iPad and Apple TV, Restore from iCloud below the provider cards lets you check for saved accounts manually, retry or go back to server setup.
-The selector uses Vivid branding and three 16:9 provider cards.
+Its sheet uses the first-run design: on Apple TV a glass card with Try Again and Back, with focus starting on Back; on iPhone and iPad the mark, title and message on the sheet's glass, with Try Again and Back in a glass card.
+The selector uses the first-run design on the theme backdrop: on iPhone and iPad the silver mark over "Connect to your server" and three full-width glass provider cards; on Apple TV the 96-point logo at the top left, as on the pages after it, three 16:9 provider cards, and Restore from iCloud in the layout under them, which Down reaches from any card.
 Silo opens native server/account setup.
 Emby opens the same form with native Emby authentication on mobile and Apple TV.
 Jellyfin opens the same form with its own native authentication.
