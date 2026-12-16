@@ -59,7 +59,7 @@ extension EmbyAdapter {
         // every version, which season and series download menus need.
         if let id = route.capture("catalog/items/*/files"), method == "GET" {
             let raw = try await connection.object(
-                "GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": "MediaSources,MediaStreams"]
+                "GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": Self.fileFields]
             )
             return ["files": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0) }]
         }
@@ -73,17 +73,11 @@ extension EmbyAdapter {
             return try await trackPreferenceRoute(kind: route.parts[2], id: route.parts[3], method: method, payload: payload)
         }
         if let series = route.capture("catalog/series/*/seasons") {
-            let result = try await connection.object("GET", "/Shows/\(EmbyConnection.id(series))/Seasons", query: [
-                "UserId": userID, "Fields": Self.fields, "Recursive": "false",
-                "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
-            ])
+            let result = try await connection.object("GET", "/Shows/\(EmbyConnection.id(series))/Seasons", query: seasonsQuery)
             return ["seasons": try seasonRows(result["Items"] as? [[String: Any]] ?? [])]
         }
         if route.parts.count == 8, route.parts[2] == "catalog", route.parts[3] == "series", route.parts[7] == "episodes" {
-            let result = try await items("/Shows/\(EmbyConnection.id(route.parts[4]))/Episodes", query: [
-                "Season": route.parts[6], "Recursive": "false", "IncludeItemTypes": "Episode",
-                "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
-            ])
+            let result = try await items("/Shows/\(EmbyConnection.id(route.parts[4]))/Episodes", query: Self.episodesQuery(season: route.parts[6]))
             return ["episodes": result["items"] ?? []]
         }
         if route.parts.count == 4, ["favorites", "watched"].contains(route.parts[2]) {
@@ -258,9 +252,47 @@ extension EmbyAdapter {
         isVersion(version, atLeast: [4, 9, 0, 17])
     }
 
+    /// A series' seasons, from `/Shows/{id}/Seasons`.
+    var seasonsQuery: [String: String] {
+        [
+            "UserId": userID, "Fields": Self.fields, "Recursive": "false",
+            "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
+        ]
+    }
+
+    /// A season's episodes, from `/Shows/{id}/Episodes` through ``items(_:query:)``.
+    static func episodesQuery(season: String) -> [String: String] {
+        [
+            "Season": season, "Recursive": "false", "IncludeItemTypes": "Episode",
+            "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+        ]
+    }
+
+    /// An item's files for the download menus.
+    static let fileFields = "MediaSources,MediaStreams"
+
     func catalog(_ input: [String: String]) async throws -> [String: Any] {
-        if let collection = input["collection_id"] {
+        switch try await catalogPlan(input) {
+        case .collection(let collection):
             return try await collectionItems(collection, offset: input["offset"] ?? "0", limit: input["limit"] ?? "60", fields: Self.browseFields)
+        case .emptyWatchlist:
+            return ["items": [], "total": 0, "hasMore": false]
+        case .items(let query):
+            return try await items(query: query)
+        }
+    }
+
+    /// How a catalogue request is answered: from a collection, as an empty
+    /// watchlist, or as an item query for ``items(_:query:)``.
+    enum CatalogPlan {
+        case collection(String)
+        case emptyWatchlist
+        case items([String: String])
+    }
+
+    func catalogPlan(_ input: [String: String]) async throws -> CatalogPlan {
+        if let collection = input["collection_id"] {
+            return .collection(collection)
         }
         var query = [
             "Fields": Self.browseFields,
@@ -309,13 +341,13 @@ extension EmbyAdapter {
             }
         case "watchlist":
             let ids = watchlistIDs
-            guard !ids.isEmpty else { return ["items": [], "total": 0, "hasMore": false] }
+            guard !ids.isEmpty else { return .emptyWatchlist }
             query["Ids"] = ids.joined(separator: ",")
             if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
         default:
             break
         }
-        return try await items(query: query)
+        return .items(query)
     }
 
     nonisolated static func catalogFilterOptions(_ raw: [String: Any]) -> [String: Any] {
@@ -528,7 +560,7 @@ extension EmbyAdapter {
 
 /// A `/api/v1/...` path split at `/` (empty pieces dropped), for matching
 /// the rest of the path against patterns such as `catalog/items/*`.
-private struct EmbyRoute {
+struct EmbyRoute {
     let parts: [String]
 
     init(_ path: String) {

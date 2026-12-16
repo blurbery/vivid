@@ -485,8 +485,34 @@ actor HTTPClient {
         expectedAuth: CapturedOrdinaryRequestAuth? = nil,
         sendsProfile: Bool = true
     ) async throws -> T {
-        let data = try await sendRaw(method: method, path: path, query: query, body: body, timeout: timeout,
-                                     expectedAuth: expectedAuth, sendsProfile: sendsProfile)
+        // An Emby or Jellyfin adapter may answer with `T` itself; anything
+        // else (Silo, or an adapter's JSON) is decoded as before.
+        let reply: AuthorisedReply
+        do {
+            reply = try await performAuthorised(
+                method: method, path: path, timeout: timeout, expectedAuth: expectedAuth, sendsProfile: sendsProfile,
+                expecting: T.self
+            ) { serverUrl in
+                try self.buildRequest(serverUrl: serverUrl, method: method, path: path, query: query, body: body)
+            }
+        } catch HTTPError.decodingFailed(let type, let underlying) {
+            // A typed Emby or Jellyfin answer that failed where the decode
+            // below would have is logged the same way.
+            Self.logDecodingFailure(type: type, path: path, error: underlying, data: Data())
+            throw HTTPError.decodingFailed(type: type, underlying: underlying)
+        }
+        let data: Data
+        switch reply {
+        case .typed(let value):
+            guard let typed = value as? T else {
+                let type = String(describing: T.self)
+                Self.logDecodingFailure(type: type, path: path, error: HTTPError.invalidResponse, data: Data())
+                throw HTTPError.decodingFailed(type: type, underlying: HTTPError.invalidResponse)
+            }
+            return typed
+        case .data(let bytes, _):
+            data = bytes
+        }
         if data.isEmpty, let empty = EmptyResponse.empty as? T { return empty }
         return try decode(T.self, from: data, path: path)
     }
@@ -555,6 +581,36 @@ actor HTTPClient {
         sendsProfile: Bool = true,
         makeRequest: (String) throws -> URLRequest
     ) async throws -> (Data, HTTPURLResponse) {
+        let reply = try await performAuthorised(
+            method: method, path: path, additionalHeaders: additionalHeaders, quietStatuses: quietStatuses,
+            timeout: timeout, expectedAccount: expectedAccount, expectedAuth: expectedAuth, sendsProfile: sendsProfile,
+            expecting: nil, makeRequest: makeRequest
+        )
+        switch reply {
+        case .data(let data, let response):
+            return (data, response)
+        case .typed:
+            // Only a request that names the model it expects is answered
+            // with one.
+            throw HTTPError.invalidResponse
+        }
+    }
+
+    /// ``performWithAuthRetry(method:path:additionalHeaders:quietStatuses:timeout:expectedAccount:expectedAuth:sendsProfile:makeRequest:)``,
+    /// letting an Emby or Jellyfin adapter answer with the model `expecting`
+    /// directly.
+    private func performAuthorised(
+        method: String,
+        path: String,
+        additionalHeaders: [String: String] = [:],
+        quietStatuses: Set<Int> = [],
+        timeout: HTTPTimeout,
+        expectedAccount: RefreshAccountIdentity? = nil,
+        expectedAuth: CapturedOrdinaryRequestAuth? = nil,
+        sendsProfile: Bool = true,
+        expecting: Any.Type?,
+        makeRequest: (String) throws -> URLRequest
+    ) async throws -> AuthorisedReply {
         let dispatchRevision = try captureRequestDispatchRevision()
         if let requestCaptureBarrier { await requestCaptureBarrier() }
         let capturedAuth: CapturedOrdinaryRequestAuth?
@@ -576,7 +632,7 @@ actor HTTPClient {
         case .jellyfin, .emby:
             return try await routeToNativeAdapter(
                 method: method, path: path, serverUrl: serverUrl, capturedAuth: capturedAuth,
-                additionalHeaders: additionalHeaders, makeRequest: makeRequest
+                additionalHeaders: additionalHeaders, expecting: expecting, makeRequest: makeRequest
             )
         case .silo:
             break
@@ -606,14 +662,14 @@ actor HTTPClient {
                 logRefreshRetry(method: method, path: path, retried: true)
                 let (retryData, retryResponse) = try await perform(request: retry, timeout: timeout, dispatchRevision: dispatchRevision)
                 try ensureSuccess(retryData, retryResponse, method: method, quietStatuses: quietStatuses)
-                return (retryData, retryResponse)
+                return .data(retryData, retryResponse)
             }
             // No captured credentials, the refresh failed, or the identity
             // moved underneath it.
             logRefreshRetry(method: method, path: path, retried: false)
         }
         try ensureSuccess(data, response, method: method, quietStatuses: quietStatuses)
-        return (data, response)
+        return .data(data, response)
     }
 
     /// A request pinned to a captured Silo identity. Its 401 only refreshes
@@ -673,6 +729,13 @@ actor HTTPClient {
         try ensureSuccess(data, response, method: method, quietStatuses: quietStatuses)
         return HTTPRawResponse(data: data, statusCode: response.statusCode, headers: response.allHeaderFields)
     }
+}
+
+/// What a signed request returns: the reply's bytes, or the model an Emby or
+/// Jellyfin adapter answered with directly (see `MediaServerAnswer`).
+enum AuthorisedReply {
+    case data(Data, HTTPURLResponse)
+    case typed(any Sendable)
 }
 
 /// Lets a generic `send` return for an empty body.

@@ -311,6 +311,9 @@ The media server still owns the saved watch state and determines when Continue W
 - [PlaybackTimelineMapper](../../iosApp/iosApp/Screens/Player/ProtocolV3/PlaybackTimelineMapper.swift): server, source and presentation clocks.
 - [PlayerViewModel](../../iosApp/iosApp/Screens/Player/PlayerViewModel.swift): app-facing playback state.
   Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+TrackSelection` and `+NextUp`.
+- [PlayerView](../../iosApp/iosApp/Screens/Player/PlayerView.swift): the player screen, with its state and layers.
+  Its appearance and dismissal, the iPhone and iPad controls, the Apple TV remote and the Apple TV timeline preview are in the `PlayerView+Presentation`, `+Mobile`, `+TVRemote` and `+TVTimelinePreview` extensions beside it.
+  The failure panel is in [PlaybackFailurePanel](../../iosApp/iosApp/Screens/Player/PlaybackFailurePanel.swift), the Next Up screen in [PlayerNextUpScreen](../../iosApp/iosApp/Screens/Player/PlayerNextUpScreen.swift) and its `+Mobile` and `+TV` extensions, and the playback notifications in [PlayerPlaybackEvents](../../iosApp/iosApp/Screens/Player/PlayerPlaybackEvents.swift).
 
 Silo uses its existing playback protocol.
 A Silo server that offers direct connections is played over them when the address in use allows it, with Settings → Playback → Direct Connections as the one switch, on by default; see [Silo direct connections](../cores/silo.md#direct-connections) and the [direct path in the player](architecture.md#silo-direct-path).

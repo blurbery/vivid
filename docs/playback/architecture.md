@@ -668,7 +668,7 @@ Because the receiver's player prefers external playback, starting a title while 
 The iOS audio session uses Apple's long-form video route sharing policy for all playback, so video can follow the system's AirPlay video route; under long-form audio, Apple keeps video on the playing device.
 Apple TV keeps the long-form audio policy and has no hand-off.
 
-The receiver's session asks for formats it can play: HLS with H.264 (up to 1080p) or HEVC (up to 2160p) video and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with those codecs.
+The receiver's session asks for formats it can play: HLS with H.264 (up to 1080p) or HEVC (up to 2160p) video and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with those video codecs and AAC, AC-3, E-AC-3 or ALAC audio.
 The server will often transcode or remux: Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p, while HDR10 and HLG HEVC can be copied on Jellyfin and Silo.
 Emby's receiver profile uses MPEG-TS HLS with H.264 only, so HEVC reaches an Emby receiver only as a direct MP4, M4V or MOV file.
 Jellyfin and Emby text subtitles become WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; Silo's receiver subtitles are burned in only.

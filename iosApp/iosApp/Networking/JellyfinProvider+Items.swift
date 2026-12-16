@@ -21,8 +21,13 @@ struct JellyfinAdapter {
     /// Jellyfin ticks (100 ns) as seconds; anything missing, negative or not
     /// finite reads as 0.
     static func seconds(_ ticks: Any?) -> Double {
-        guard let number = ticks as? NSNumber else { return 0 }
-        let value = number.doubleValue / 10_000_000
+        seconds(ticks: (ticks as? NSNumber)?.doubleValue)
+    }
+
+    /// ``seconds(_:)`` for a typed tick count.
+    static func seconds(ticks: Double?) -> Double {
+        guard let ticks else { return 0 }
+        let value = ticks / 10_000_000
         return value.isFinite ? max(0, value) : 0
     }
 
@@ -91,7 +96,7 @@ struct JellyfinAdapter {
         return try? JellyfinConnection.url(serverURL: connection.serverURL, path: "/Items/\(seriesID)/Images/Primary", query: query).absoluteString
     }
 
-    private func personPhoto(id: String, tag: String) -> String? {
+    func personPhoto(id: String, tag: String) -> String? {
         try? JellyfinConnection.url(
             serverURL: connection.serverURL,
             path: "/Items/\(JellyfinConnection.id(id))/Images/Primary",
@@ -352,7 +357,7 @@ struct JellyfinAdapter {
 
     /// The usual name for a frame size, allowing for cropped widths and
     /// heights; anything smaller than 720p keeps its own height.
-    private static func resolutionLabel(width: Int, height: Int) -> Int {
+    static func resolutionLabel(width: Int, height: Int) -> Int {
         if width >= 3800 || height >= 2100 { return 2160 }
         if width >= 1900 || height >= 1050 { return 1080 }
         if width >= 1260 || height >= 700 { return 720 }
@@ -439,11 +444,7 @@ struct JellyfinAdapter {
     /// resume point is in), that episode's row takes the place of the one
     /// with its number, so the list resumes the right version.
     func episodes(seriesID: String, seasonNumber: String, resumeEpisodeID: String?) async throws -> [String: Any] {
-        async let page = connection.object("GET", "/Shows/\(JellyfinConnection.id(seriesID))/Episodes", query: [
-            "Season": seasonNumber, "UserId": userID, "EnableUserData": "true",
-            "Fields": Self.fields, "Recursive": "false", "IncludeItemTypes": "Episode",
-            "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
-        ])
+        async let page = connection.object("GET", "/Shows/\(JellyfinConnection.id(seriesID))/Episodes", query: episodesQuery(season: seasonNumber))
         async let resume = resumeItem(resumeEpisodeID)
         var rows = try await page["Items"] as? [[String: Any]] ?? []
         if let selected = try await resume {
@@ -463,6 +464,15 @@ struct JellyfinAdapter {
         }
         try await connection.validate()
         return ["episodes": try convert(rows)]
+    }
+
+    /// A season's episodes, from `/Shows/{id}/Episodes`.
+    func episodesQuery(season: String) -> [String: String] {
+        [
+            "Season": season, "UserId": userID, "EnableUserData": "true",
+            "Fields": Self.fields, "Recursive": "false", "IncludeItemTypes": "Episode",
+            "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+        ]
     }
 
     /// A deleted resume version mustn't hide the rest of the season, so a
@@ -641,7 +651,7 @@ struct JellyfinAdapter {
 
     /// Vivid's person routes use numeric IDs, so Jellyfin's own ID is kept
     /// for each, letting navigation and filmographies round-trip.
-    private func rememberPerson(_ nativeID: String) -> String {
+    func rememberPerson(_ nativeID: String) -> String {
         let routeID = String(Self.numberID(nativeID))
         JellyfinPeopleStore.shared.remember(routeID: routeID, nativeID: nativeID, partition: storagePrefix)
         return routeID

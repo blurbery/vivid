@@ -397,6 +397,7 @@ Twenty-six focused tests passed against the production language-selection logic.
 Earlier Apple TV checks covered seeking, synchronised playback and Dolby Vision with selected film and episode samples.
 These observations do not certify Atmos output, every codec or source, physical iPad behaviour, every PiP/AirPlay route or full external ASS styling.
 A successful build is separate from a device playback check.
+The physical-device matrix for Lucid Engine on iPhone, iPad and Apple TV (decoders, display switching, AirPlay and HomePod timing, Audio Delay and ASS styling) has no automated substitute and is still outstanding.
 
 On Apple TV, detail-screen subtitle discovery starts when the subtitle selector receives focus for that file, rather than whenever a detail screen appears.
 If the file changes while that selector retains focus, its subtitle list refreshes.

@@ -22,8 +22,13 @@ struct EmbyAdapter {
     /// Emby ticks (100 ns) as seconds; anything missing, negative or not
     /// finite reads as 0.
     static func seconds(_ ticks: Any?) -> Double {
-        guard let number = ticks as? NSNumber else { return 0 }
-        let value = number.doubleValue / 10_000_000
+        seconds(ticks: (ticks as? NSNumber)?.doubleValue)
+    }
+
+    /// ``seconds(_:)`` for a typed tick count.
+    static func seconds(ticks: Double?) -> Double {
+        guard let ticks else { return 0 }
+        let value = ticks / 10_000_000
         return value.isFinite ? max(0, value) : 0
     }
 
@@ -254,11 +259,16 @@ struct EmbyAdapter {
     /// gets no markers rather than the main file's.
     static func versionSources(_ raw: [String: Any], duration: Double) -> [(source: [String: Any], usesItemChapters: Bool)] {
         let sources = raw["MediaSources"] as? [[String: Any]] ?? []
-        guard sources.count > 1 else { return sources.map { ($0, true) } }
-        return sources.map { source in
-            let runtime = seconds(source["RunTimeTicks"])
-            let sameCut = duration > 0 && runtime > 0 && abs(runtime - duration) <= sameCutToleranceSeconds
-            return (source, sameCut)
+        return zip(sources, usesItemChapters(runtimes: sources.map { seconds($0["RunTimeTicks"]) }, duration: duration))
+            .map { ($0, $1) }
+    }
+
+    /// For each media source's runtime in seconds, whether the item's
+    /// chapters belong to it (see ``versionSources(_:duration:)``).
+    static func usesItemChapters(runtimes: [Double], duration: Double) -> [Bool] {
+        guard runtimes.count > 1 else { return runtimes.map { _ in true } }
+        return runtimes.map { runtime in
+            duration > 0 && runtime > 0 && abs(runtime - duration) <= sameCutToleranceSeconds
         }
     }
 
@@ -272,31 +282,47 @@ struct EmbyAdapter {
     /// ``maximumUnendedIntroSeconds``, so a skip never jumps over real
     /// content. Emby has no recap marker.
     static func markers(chapters: [[String: Any]], duration: Double) -> [String: Any] {
+        let found = markerRanges(
+            chapters: chapters.map { (markerType: $0["MarkerType"] as? String, startTicks: ($0["StartPositionTicks"] as? NSNumber)?.doubleValue) },
+            duration: duration
+        )
+        var value: [String: Any] = [:]
+        if let intro = found.intro { value["intro"] = ["start": intro.start, "end": intro.end] }
+        if let credits = found.credits { value["credits"] = ["start": credits.start, "end": credits.end] }
+        return value
+    }
+
+    /// ``markers(chapters:duration:)`` for each chapter's marker type and
+    /// start in ticks, shared by the typed answers.
+    static func markerRanges(
+        chapters: [(markerType: String?, startTicks: Double?)], duration: Double
+    ) -> (intro: TimeRange?, credits: TimeRange?) {
         func starts(_ type: String?) -> [Double] {
             chapters.filter { chapter in
                 guard let type else { return true }
-                return (chapter["MarkerType"] as? String)?.lowercased() == type.lowercased()
+                return chapter.markerType?.lowercased() == type.lowercased()
             }
-            .compactMap { $0["StartPositionTicks"] is NSNumber ? seconds($0["StartPositionTicks"]) : nil }
+            .compactMap { $0.startTicks.map { seconds(ticks: $0) } }
             .sorted()
         }
-        var value: [String: Any] = [:]
         let nextChapter = { (start: Double) in
             starts(nil).first { $0 > start }.flatMap { $0 - start <= maximumUnendedIntroSeconds ? $0 : nil }
         }
+        var intro: TimeRange?
+        var credits: TimeRange?
         if let start = starts("IntroStart").first,
            let end = starts("IntroEnd").first(where: { $0 > start }) ?? nextChapter(start) {
-            value["intro"] = ["start": start, "end": end]
+            intro = TimeRange(start: start, end: end)
         }
         if let start = starts("CreditsStart").first, duration > start {
-            value["credits"] = ["start": start, "end": duration]
+            credits = TimeRange(start: start, end: duration)
         }
-        return value
+        return (intro, credits)
     }
 
     /// The usual name for a frame size, allowing for cropped widths and
     /// heights; anything smaller than 720p keeps its own height.
-    private static func resolutionLabel(width: Int, height: Int) -> Int {
+    static func resolutionLabel(width: Int, height: Int) -> Int {
         if width >= 3800 || height >= 2100 { return 2160 }
         if width >= 1900 || height >= 1050 { return 1080 }
         if width >= 1260 || height >= 700 { return 720 }
@@ -331,20 +357,30 @@ struct EmbyAdapter {
     /// the Apple TV Continue Watching overlays (`TVFocusMarquee`) read them;
     /// other cards use `OverlaySummary`.
     static func dynamicRange(_ raw: [String: Any]) -> [String: Any] {
-        var value: [String: Any] = [:]
-        value["videoRangeType"] = rangeType(
-            extended: raw["ExtendedVideoType"] as? String ?? "",
-            display: raw["VideoRange"] as? String ?? ""
+        let range = dynamicRange(
+            extended: raw["ExtendedVideoType"] as? String,
+            display: raw["VideoRange"] as? String,
+            subtype: raw["ExtendedVideoSubtype"] as? String ?? raw["ExtendedVideoSubType"] as? String
         )
-        let subtype = raw["ExtendedVideoSubtype"] as? String ?? raw["ExtendedVideoSubType"] as? String ?? ""
-        let digits = subtype.hasPrefix("DoviProfile") ? subtype.dropFirst("DoviProfile".count) : ""
-        if digits.count == 2,
-           let profile = digits.first?.wholeNumberValue,
-           let compatibility = digits.last?.wholeNumberValue {
-            value["dvProfile"] = profile
-            value["dvBlCompatId"] = compatibility
-        }
+        var value: [String: Any] = [:]
+        value["videoRangeType"] = range.rangeType
+        value["dvProfile"] = range.dvProfile
+        value["dvBlCompatId"] = range.dvBlCompatId
         return value
+    }
+
+    /// ``dynamicRange(_:)`` for typed stream fields.
+    static func dynamicRange(
+        extended: String?, display: String?, subtype: String?
+    ) -> (rangeType: String?, dvProfile: Int?, dvBlCompatId: Int?) {
+        let type = rangeType(extended: extended ?? "", display: display ?? "")
+        let subtype = subtype ?? ""
+        let digits = subtype.hasPrefix("DoviProfile") ? subtype.dropFirst("DoviProfile".count) : ""
+        guard digits.count == 2,
+              let profile = digits.first?.wholeNumberValue,
+              let compatibility = digits.last?.wholeNumberValue
+        else { return (type, nil, nil) }
+        return (type, profile, compatibility)
     }
 
     private static func rangeType(extended: String, display: String) -> String? {

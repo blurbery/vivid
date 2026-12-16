@@ -1,0 +1,136 @@
+import SwiftUI
+#if os(tvOS)
+import UIKit
+#endif
+
+/// Appearing and disappearing, the first-playback report and closing the
+/// player.
+extension PlayerView {
+    // MARK: Presentation
+
+    func presentationDidAppear() {
+        ThemeMusicCenter.shared.videoPlayerDidAppear()
+        #if os(tvOS)
+        // Keep the screen awake for as long as the player is up, paused or
+        // not. Playback state has no say over the idle timer here.
+        isOnScreen = true
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active
+        #endif
+        #if os(iOS)
+        // Coming back from Picture in Picture shows this cover again for a
+        // session that never stopped. Take over that model as it is, without
+        // making a new one or loading anything.
+        if let resumed = PlayerPresentationRestoration.consumeAdoption(matching: contentId) {
+            player = resumed
+            attachMobilePresentation(to: resumed)
+            return
+        }
+        #endif
+        let model = modelForThisPresentation()
+        #if os(iOS)
+        attachMobilePresentation(to: model)
+        #endif
+        model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
+        model.loadAndPlay(
+            contentId: contentId,
+            preferredFileId: preferredFileId,
+            preferredAudioTrackIndex: preferredAudioTrackIndex,
+            preferredSubtitleTrackIndex: preferredSubtitleTrackIndex,
+            startFromBeginning: startFromBeginning,
+            resumePositionOverride: resumePositionOverride,
+            prefersLastUsedVersion: prefersLastUsedVersion,
+            offlineDownloadId: offlineDownloadId
+        )
+    }
+
+    /// The model this appearance plays with: the current one, or a fresh one
+    /// when the current one can't be used for another presentation.
+    private func modelForThisPresentation() -> PlayerViewModel {
+        guard player.needsReplacementForPresentation else { return player }
+        let fresh = PlayerViewModel()
+        player = fresh
+        return fresh
+    }
+
+    func presentationDidDisappear() {
+        ThemeMusicCenter.shared.videoPlayerDidDisappear()
+        #if os(tvOS)
+        isOnScreen = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        peekHideTask?.cancel()
+        peekHideTask = nil
+        #endif
+        #if os(iOS)
+        player.playerPresentationDidDisappear()
+        orientation.deactivatePlayer()
+        #else
+        player.cleanup()
+        #endif
+        #if os(tvOS)
+        // A detail or Home read started by this same disappearance could
+        // overtake cleanup's final progress write and cache the old watched
+        // state. So the affected items are noted now, and the caches are only
+        // cleared and reloaded once the session bridge has finished writing.
+        let played: Set<String> = player.contentIdsNeedingDetailRefresh.isEmpty
+            ? [contentId]
+            : player.contentIdsNeedingDetailRefresh
+        let finished = player.completedContentIdsNeedingDetailAdvance
+        Task { @MainActor in
+            await player.waitForCleanupCompletion()
+            await Self.refreshScreensAfterPlayback(played: played, finished: finished)
+        }
+        #endif
+    }
+
+    #if os(tvOS)
+    @MainActor
+    private static func refreshScreensAfterPlayback(played: Set<String>, finished: Set<String>) async {
+        // A Home request may have begun as the cover went away. Retire it
+        // before asking for the Continue Watching row the finished write
+        // produced.
+        StartupContentPrefetcher.invalidateHomeSectionsInFlight()
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
+
+        let reloaded = await ItemDetailCache.shared.refreshAfterPlayback(contentIds: played)
+        let event = TVPlaybackStateRefreshEvent(refreshedContentIds: reloaded, completedContentIds: finished)
+        NotificationCenter.default.post(name: .tvPlaybackStateDidRefresh, object: event)
+    }
+    #endif
+
+    func reportFirstPlayback(_ playing: Bool) {
+        guard playing, !hasReportedPlayback else { return }
+        hasReportedPlayback = true
+        onPlaybackStarted?()
+    }
+
+    func closePlayer() {
+        #if os(iOS)
+        orientation.refreshInterfaceOrientation()
+        let phoneInLandscape = UIDevice.current.userInterfaceIdiom == .phone
+            && orientation.observedOrientation == .landscape
+        if phoneInLandscape {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            UIView.performWithoutAnimation {
+                withTransaction(still) {
+                    orientation.deactivatePlayer()
+                    finishClosing()
+                }
+            }
+            return
+        }
+        orientation.deactivatePlayer()
+        #endif
+        finishClosing()
+    }
+
+    private func finishClosing() {
+        player.cleanup()
+        guard let onDismissRequested else {
+            dismiss()
+            return
+        }
+        onDismissRequested()
+    }
+}

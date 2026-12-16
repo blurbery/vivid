@@ -18,6 +18,8 @@ Its current feature and verification limits are listed below.
 
 Emby uses its own server identity, native user ID, authentication headers, endpoints and playback reporting.
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
+Vivid joins a transcode's root-relative address (`TranscodingUrl`, such as `/videos/...`) to the server address and `/emby`, keeping any reverse-proxy base path, as Emby's own clients do; an address that already starts with that base is used as sent (`ServerTranscodingURLTests`).
+That Emby sends the address without `/emby` comes from how its clients join it, not from a live check.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
@@ -72,7 +74,9 @@ Local-only users with no Emby Connect link still sign in with their password.
 Emby itself has no Quick Connect.
 
 PIN creation and the waiting screen were checked on the iPad simulator against Emby's live service, with a local stand-in for the Emby server.
-Approval, the server list and `/Connect/Exchange` are covered by a request test only: a full sign-in with a real Emby Connect account hasn't been run yet.
+The server list, `/Connect/Exchange` and the local user read are covered by a request test.
+PIN creation, the approval poll, PIN expiry and the Connect sign-in call use a session the tests can't replace, so they have no automated test.
+A full sign-in with a real Emby Connect account hasn't been run yet.
 Apple TV builds, but its Emby Connect screens haven't been run.
 
 <table width="100%">
@@ -155,7 +159,7 @@ The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoTy
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
-Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video, so Emby will often transcode.
+Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
 Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
 Text subtitles are requested as WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
@@ -193,7 +197,9 @@ IntroDB uses the series IMDb ID; TheIntroDB prefers TMDb and falls back to IMDb.
 Both use season/episode numbers through the shared Intro & Credit Skipper toggle and separate automatic-skip switches.
 Emby's own skip markers come from the item's chapter markers: `MarkerType` `IntroStart` to the next `IntroEnd` is the intro, and `CreditsStart` to the end of the file is the credits.
 Without a later `IntroEnd`, Vivid ends the intro at the next chapter, but only when that chapter starts within three minutes.
+That next chapter can itself be a marker, such as `CreditsStart`.
 Emby keeps chapters on the item, from its main file, so when an item has several versions, only a version whose runtime is within two seconds of the item's (the same cut, such as a 4K and a 1080p copy) gets these markers; a longer or shorter cut, or a version whose runtime isn't known, gets neither the markers nor the chapter list rather than the main file's.
+When an item has several versions and no runtime of its own, none of them gets them; a single version still does.
 Emby has no recap marker.
 While the Intro & Credit Skipper is on, these fill only the kinds TheIntroDB and IntroDB lack; while it is off, they are used alone.
 See [marker timing](../playback/architecture.md#introdb-marker-timing).
@@ -327,7 +333,10 @@ Sampled source image files remained readable.
 The internal server cause is unconfirmed; the tvOS request coalescing and bounded retry changes do not establish that this server issue is fixed.
 No server configuration was changed.
 
-Physical iPad testing, all audio layouts, transcoding routes and live Emby IntroDB, chapter skip marker, trailer, local trailer and extras, and theme music coverage remain outstanding.
+Automated tests pin the deterministic parts of the live-check backlog, on the iOS simulator:
+`ServerSkipMarkerEdgeCaseTests` covers chapter-marker case, ordering, unended intros, credits and same-cut versions; `ServerScrubPreviewEdgeCaseTests` covers reading BIF indexes and the BIF address; `ServerThemeSongFormatTests` covers theme song containers, routes and replies; `OfflineStopReportSyncTests` covers the offline stop reports and how refusals leave the queue; and `JellyfinAirPlayQueryTests` covers the AirPlay receiver URL keeping exactly one credential (`api_key` for Emby).
+They don't show that a live Emby server sends these values or accepts these requests.
+Physical iPad testing, all audio layouts, transcoding routes and live Emby IntroDB, chapter skip marker, scrub preview, trailer, local trailer and extras, theme music and offline stop report coverage remain outstanding.
 Historical full-suite CI results and optional live-fixture skips are recorded in [App Design](../app-design.md#responsive-layout-validation); automated mapping tests do not replace those live checks.
 Use these limits when planning further TestFlight checks.
 
@@ -335,6 +344,9 @@ Use these limits when planning further TestFlight checks.
 
 - [EmbyProvider](../../iosApp/iosApp/Networking/EmbyProvider.swift): connection, sign-in, Emby Connect and the library directory.
   The API translation is in [EmbyProvider+Items](../../iosApp/iosApp/Networking/EmbyProvider+Items.swift) (items, versions and tracks), [EmbyProvider+Home](../../iosApp/iosApp/Networking/EmbyProvider+Home.swift) (Home) and [EmbyProvider+Routes](../../iosApp/iosApp/Networking/EmbyProvider+Routes.swift) (collections, seasons, metadata and the routes it answers).
+- [EmbyDTO](../../iosApp/iosApp/Networking/EmbyDTO.swift) and [EmbyProvider+Typed](../../iosApp/iosApp/Networking/EmbyProvider+Typed.swift): Emby's item replies as typed values, and the typed answers for item detail, catalogue pages, seasons, episodes and episode files, which map them straight to Vivid's models without a JSON round trip (see [server connections](../server-connections.md#existing-connection-code)).
+  They share the JSON route's query building and its marker, dynamic range and same-cut rules.
+  A detail with trailers and extras (`extras=1`) and a collection's items stay on the JSON route.
 - [EmbyProvider+ThemeSongs](../../iosApp/iosApp/Networking/EmbyProvider+ThemeSongs.swift): theme song lookup and download, and the reply and container rules Jellyfin shares; [ThemeSongFiles](../../iosApp/iosApp/Playback/ThemeMusic/ThemeSongFiles.swift) keeps the downloaded songs.
 - [EmbyProvider+Extras](../../iosApp/iosApp/Networking/EmbyProvider+Extras.swift): a movie's or series' local trailers and special features.
 - [EmbyLocalPreferences](../../iosApp/iosApp/Networking/EmbyLocalPreferences.swift): account-scoped Vivid preferences.
@@ -343,3 +355,4 @@ Use these limits when planning further TestFlight checks.
 - [EmbyDownloadConversion](../../iosApp/iosApp/Downloads/EmbyDownloadConversion.swift): the conversion-job fallback's `/Sync/Options` check and job requests.
 - [StreamedTranscodeDownload](../../iosApp/iosApp/Downloads/StreamedTranscodeDownload.swift): smaller downloads saved from the playback transcode, shared with Jellyfin.
 - [EmbyAdapterTests](../../iosApp/Tests/EmbyAdapterTests.swift): focused regression cases.
+- [EmbyTypedAdapterTests](../../iosApp/Tests/EmbyTypedAdapterTests.swift): checks that the typed answers give the same models, and send the same requests, as the JSON routes.

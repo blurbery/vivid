@@ -178,6 +178,17 @@ targets:
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift
+      # Emby and Jellyfin typed answers, transcode addresses, and the
+      # deterministic parts of their live-check backlog.
+      - path: Tests/EmbyTypedAdapterTests.swift
+      - path: Tests/JellyfinTypedAdapterTests.swift
+      - path: Tests/ServerTranscodingURLTests.swift
+      - path: Tests/JellyfinAirPlayQueryTests.swift
+      - path: Tests/OfflineStopReportSyncTests.swift
+      - path: Tests/ServerScrubPreviewEdgeCaseTests.swift
+      - path: Tests/ServerSkipMarkerEdgeCaseTests.swift
+      - path: Tests/ServerThemeSongFormatTests.swift
+      - path: Tests/VerificationBacklogJellyfinTests.swift
       # Automatic subtitle choice: Auto, forced subtitles and audio language.
       - path: Tests/SubtitleAutoResolverTests.swift
       - path: Tests/SubtitleAutoSelectionTests.swift

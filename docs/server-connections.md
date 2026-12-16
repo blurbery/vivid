@@ -818,11 +818,22 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
     <tr><td><a href="../iosApp/iosApp/Networking/ServerIdentityResolver.swift">ServerIdentityResolver</a></td><td>Read the server&#x27;s advertised display name</td></tr>
     <tr><td><a href="../iosApp/iosApp/Screens/Auth/AuthService.swift">AuthService</a></td><td>Setup checks, login, session installation and profiles</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/HTTPClient.swift">HTTPClient</a></td><td>Requests and request-identity boundaries</td></tr>
+    <tr><td><a href="../iosApp/iosApp/Networking/MediaServerClient.swift">MediaServerClient</a></td><td>The shape the HTTP client calls on the Emby and Jellyfin adapters, their typed answers, and the mapped item the two cores fill from their own DTOs</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/VividAPI.swift">VividAPI</a></td><td>Typed library and app-facing API calls</td></tr>
     <tr><td><a href="../iosApp/iosApp/Networking/ResponseCache.swift">ResponseCache</a></td><td>Cached responses</td></tr>
     <tr><td><a href="../iosApp/iosApp/Screens/Player/PlaybackSessionBridge.swift">PlaybackSessionBridge</a></td><td>Server playback sessions. The main file keeps session state, native start reporting and the Emby and Jellyfin stream helpers; start, planning, progress, stopping and the other workflows are in the <code>PlaybackSessionBridge+&lt;Area&gt;.swift</code> extensions beside it</td></tr>
   </tbody>
 </table>
+
+Vivid's screens ask for Silo-shaped `/api/v1` routes whatever the server.
+For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the request to that server's adapter after the same identity checks a Silo request gets: the connection must still be the captured sign-in, and an explicit `X-Profile-Id` must be its user.
+A `get` that names the model it decodes can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
+Item detail, catalogue pages (browse, search, favourites, history and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
+An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
+Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
+Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
+`EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.
+The one intended difference is that a field of the wrong type in a reply, such as a fractional `CriticRating`, now reads as missing instead of failing the whole page's decode.
 
 `ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
 `AuthService`'s network-only work, such as fetching the profile list and probing a server, stays off the main actor.
@@ -917,6 +928,7 @@ The Emby adapter applies the following boundaries; they also govern future provi
 - Identify the provider before selecting its login and API flow.
 - Keep provider, server and user identity attached to tokens, requests, caches and playback sessions.
 - Translate provider metadata, images, resume positions and playback sources into Vivid's UI and player inputs.
+  Decode the provider's replies into its own typed DTOs, and answer the busiest routes with typed models through `MediaServerClient`, with tests that hold them to the JSON route.
 - Represent capabilities explicitly.
   A provider without a feature should not receive unsupported requests or expose a misleading control.
 - Cancel and invalidate obsolete work when the provider, server or user changes.

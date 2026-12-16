@@ -12,6 +12,10 @@ The connection supplies metadata and playable sources to Vivid's shared player; 
 ## Ownership and authentication
 
 `JellyfinProvider.swift` owns Jellyfin discovery, sign-in and authenticated transport, with its catalogue mapping in `JellyfinProvider+Items.swift` and `JellyfinProvider+Routes.swift`.
+`JellyfinDTO.swift` decodes Jellyfin's item replies into typed values, and `JellyfinProvider+Typed.swift` answers item detail, catalogue pages and episode lists from them directly, without a JSON round trip (see [server connections](../server-connections.md#existing-connection-code)).
+Season lists, and a season's detail when it may count every version, stay with the JSON route, which recounts them.
+A detail with trailers and extras (`extras=1`) stays with the JSON route too.
+`JellyfinTypedAdapterTests` checks that the typed answers give the same models, and send the same requests, as the JSON routes.
 `JellyfinPlayback.swift` owns playback negotiation and reporting.
 `JellyfinProvider+ThemeSongs.swift` finds and opens theme songs, using the reply and container rules in `EmbyProvider+ThemeSongs.swift`.
 `JellyfinProvider+Extras.swift` reads a movie's or series' local trailers and special features, with its own rules rather than Emby's.
@@ -28,6 +32,10 @@ Credentials are not placed in generated image, subtitle or media URLs, and API r
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `ApiKey` (see [Playback and limits](#playback-and-limits)).
 Custom server base paths are preserved without adding `/emby` or `/jellyfin`.
+That includes the server's transcode address (`TranscodingUrl`).
+Jellyfin's server builds it as `/videos/...` without the base path (`StreamInfo.ToUrl` is given no base URL), and its web client joins it to the server address, so Vivid does the same: a server behind `/jellyfin` transcodes at `/jellyfin/videos/...`.
+An address that already starts with the base path is used as sent, so the base path is never doubled (`ServerTranscodingURLTests`).
+This follows Jellyfin's source; it hasn't been played against a live server behind a base path.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 
 ### Quick Connect
@@ -139,7 +147,7 @@ On a transcode, the audio (its single track can't be matched to the file's) and 
 Jellyfin can remember these selections for the user's other clients, depending on its playback settings; that hasn't been checked against a live server.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
-Its profile offers only what the receiver plays: HLS with H.264 (up to 1080p) or HEVC (up to 2160p) video and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with those codecs, so Jellyfin will often transcode or remux.
+Its profile offers only what the receiver plays: HLS with H.264 (up to 1080p) or HEVC (up to 2160p) video and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with those video codecs and AAC, AC-3, E-AC-3 or ALAC audio, so Jellyfin will often transcode or remux.
 Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p, while HDR10 and HLG HEVC can be copied.
 Text subtitles are requested as WebVTT renditions in the HLS stream (`Hls`), selected on the receiver, and bitmap subtitles are burned in (`Encode`); sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
 The receiver can't send request headers, so its URL carries the account's access token as `ApiKey`.
@@ -299,7 +307,11 @@ These checks did not submit watched-progress changes.
   Before the `ChildCount` check was added, the fixed seasons route and a season detail returned the episode-list counts for every season with versions, and a series without versions kept matching counts.
   The check itself is covered by focused provider tests and a simulator build, not a further live run.
   Watched counts for seasons with versions are covered by provider tests only, as no watched state was changed on the server.
-- Full on-device settings coverage, saved-account switching, native Apple TV user switching, live tvOS playback, media-segment skip markers, theme music, local trailers and extras, and older Jellyfin server versions still need verification.
+- Automated tests pin the deterministic parts of the live-check backlog, on the iOS simulator.
+  `JellyfinAirPlayQueryTests` covers the AirPlay receiver URL: it carries the token once as `ApiKey`, never `api_key`, and keeps the server's base path and other query items.
+  `ServerSkipMarkerEdgeCaseTests` and `VerificationBacklogJellyfinTests` cover media-segment parsing and each version keeping its own segments; `ServerScrubPreviewEdgeCaseTests` covers choosing and reading trickplay sets; `ServerThemeSongFormatTests` covers theme song containers, routes and replies; `OfflineStopReportSyncTests` covers the offline stop reports; and `VerificationBacklogJellyfinTests` also covers the Quick Connect code screen's states and reading a PlaybackInfo burn-in offer.
+  They don't show which Jellyfin versions accept `ApiKey`, that a live server sends these replies, or how the Apple TV Quick Connect screens take focus.
+- Full on-device settings coverage, saved-account switching, native Apple TV user switching, the Apple TV Quick Connect screens, live tvOS playback, media-segment skip markers, trickplay previews, bitmap subtitle burn-in, theme music, offline stop reports, local trailers and extras, and older Jellyfin server versions still need verification.
 
 
 For an iOS Debug test launch, `VIVID_SHOW_SERVER_SETUP=1` opens the provider chooser before account restoration.
