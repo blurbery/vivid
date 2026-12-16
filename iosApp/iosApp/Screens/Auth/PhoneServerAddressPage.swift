@@ -88,12 +88,16 @@ struct ServerSetupView: View {
             if let message = form.message {
                 AuroraErrorLabel(message)
             }
-            Button(action: connect) {
-                form.isBusy ? Text("Connecting…") : Text("Connect")
+            if let detected = form.detectedServer, !form.isBusy {
+                detectedServerOffer(detected)
+            } else {
+                Button(action: connect) {
+                    form.isBusy ? Text("Connecting…") : Text("Connect")
+                }
+                .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
+                .disabled(form.isBusy)
+                .padding(.top, 4)
             }
-            .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
-            .disabled(form.isBusy)
-            .padding(.top, 4)
             if form.isBusy {
                 // Trying every address can take a minute when the host
                 // doesn't answer.
@@ -105,6 +109,32 @@ struct ServerSetupView: View {
         .padding(22)
         .auroraGlass(cornerRadius: 24, emphasized: true)
         .animation(.easeInOut(duration: 0.2), value: form.message)
+        .animation(.easeInOut(duration: 0.2), value: form.detectedServer)
+        // A changed address, port or protocol needs checking again.
+        .onChange(of: form.address) { form.dismissDetectedServer() }
+        .onChange(of: form.port) { form.dismissDetectedServer() }
+        .onChange(of: form.protocolChoice) { form.dismissDetectedServer() }
+    }
+
+    /// The address answered as another type of server: say which, and offer
+    /// to carry on as that type.
+    @ViewBuilder
+    private func detectedServerOffer(_ detected: ServerAddressForm.DetectedServer) -> some View {
+        ServerTypeNotice(detected: detected.provider, chosen: provider)
+        Button {
+            if addsServer {
+                form.findDetectedServer()
+            } else {
+                form.connectToDetectedServer(router: router)
+            }
+        } label: {
+            Text(verbatim: ServerTypeMismatch.continueTitle(for: detected.provider))
+        }
+        .buttonStyle(AuroraPrimaryButtonStyle(isLoading: false))
+        .padding(.top, 4)
+        Button("Cancel") { form.dismissDetectedServer() }
+            .buttonStyle(AuroraGhostButtonStyle())
+            .frame(maxWidth: .infinity)
     }
 
     private var advanced: some View {

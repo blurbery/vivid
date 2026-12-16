@@ -74,7 +74,7 @@ A download's media file transfers run in a background session, which follows red
 The address form tries up to three addresses in turn.
 In Auto with no scheme or port typed, that's HTTPS, plain HTTP, then plain HTTP on the provider's usual port (8090 for Silo, 8096 for Emby and Jellyfin), but the two plain HTTP addresses are only tried for a local address.
 A public hostname in Auto gets HTTPS only, unless it was typed with `http://`.
-A host that doesn't answer can keep it busy for about a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes.
+A host that doesn't answer can keep it busy for about a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes (or moves to Continue when the search ends with an offer to carry on as another server type; see [Server type detection](#server-type-detection)).
 Cancel, Back and leaving the page all stop the search: the form is free again straight away, no further address is tried, and a stopped search shows no error afterwards, and only moves on to sign-in when the server had already answered (see below).
 A request already on its way is cancelled where it can be; one that can't be, such as Silo's shared API version check, is left to finish and its answer is ignored.
 The address and settings stay as typed.
@@ -86,6 +86,35 @@ In Auto, a local address typed without a scheme that doesn't answer over HTTPS, 
 A local Silo address typed with `https://` and no port also goes on to plain HTTP on port 8090, while Emby and Jellyfin addresses typed with `https://` get no plain HTTP fallback.
 A public hostname never falls back to plain HTTP on its own, so a failed HTTPS connection doesn't quietly send the password unencrypted over the internet.
 A denied Local Network permission also gets the general message: Vivid only uses documented APIs here, and none of them reports that refusal for a particular server.
+
+### Server type detection
+
+When the address answers as a different type of server than the one picked, the form says so ("This is an Emby server.") and offers Continue with Emby, with Cancel beside it, instead of failing.
+Continue carries on as that type at the address that answered: Connect in first-run setup, or opening the sign-in page in Add Server, exactly as if that type had been picked.
+The form keeps the type that was picked, so a later Connect checks that type again.
+Editing the address, port or protocol, or Cancel, drops the offer, and a search started before such an edit makes no offer.
+VoiceOver reads the offer out when it appears.
+On Apple TV, focus on Connect or the busy Cancel moves to Continue when the offer appears, and back to Connect when it goes; focus anywhere else, such as the address field, stays put.
+Emby and Jellyfin both answer `/System/Info/Public` without credentials, and Emby answers it without its `/emby` prefix too, so before this an Emby server picked as Jellyfin, or a Jellyfin server picked as Emby, could be saved as the wrong type.
+Jellyfin names itself in that reply's `ProductName`; Emby sends none, and its versions are below 10 (3.x and 4.x so far) where Jellyfin's started at 10.
+Each provider's check now turns down a reply that clearly comes from the other one, and a reply that could be either (version 10 or later with no product name) is still accepted as before.
+An address that answers as the other type doesn't stop the search: the remaining addresses are still tried as the type picked, and the offer is made only when none of them answers as it.
+When no address answers as the type picked, each address whose host did reply (an HTTP error or an unusable reply, rather than no connection; a proxy's gateway error such as 502, 503 or 504 counts as no connection, since the server behind it is down) is asked what it is: Jellyfin's `/System/Info/Public` at the address as typed, the same under Emby's `/emby` prefix, and Silo's `/api/v2/system/identity` then `/api/v1/health`, Emby and Jellyfin first.
+Only the typed address is asked: no redirect is followed, no credentials are sent and nothing is saved.
+Each address's check stops at the first request that gets no connection, and ends after 10 seconds at most; an address with nothing behind it is never asked, so it fails as quickly as before.
+Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
+There, a reply at the picked type's own path that could be Emby or Jellyfin counts as the picked type.
+The submit row keeps focus while it checks, and pressing it again meanwhile does nothing; Menu leaves the page and cancels the check, and nothing is sent afterwards.
+A sign-in that has started finishes even when the page goes, as before.
+Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
+A type accepted from the offer holds only for that address: editing the address checks it again.
+Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in and forgets the accepted type, so the next submit checks the address afresh.
+Continue as Silo switches the form to Silo and waits, so Silo's own sign-in rules (Device Sign-In only, for one) apply before the password is sent.
+Starting a code sign-in (Quick Connect, Emby Connect or Device Sign-In) stops a password sign-in that is still checking the type.
+The sign-in uses the address and type the check allowed, and doesn't start if either changed meanwhile.
+For the type that was picked (not one accepted from the offer), when nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
+A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.
+Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
 
 The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.

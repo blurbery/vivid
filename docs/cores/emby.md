@@ -48,6 +48,9 @@ See [Localisation](../localisation.md).
 
 On iPhone, iPad and Apple TV, the Emby provider card opens the existing native server and login form.
 Setup probes `/System/Info/Public`; login uses `/Users/AuthenticateByName`.
+Jellyfin can answer that probe under the `/emby` base too, so a reply whose `ProductName` names Jellyfin is turned down and the address form offers to continue as Jellyfin; see [server type detection](../server-connections.md#server-type-detection).
+A reply without a product name is accepted as before, so a real Emby server is never turned away.
+This is covered by `ServerTypeDetectionTests` and hasn't been checked against a live server.
 An explicitly entered HTTPS address keeps HTTPS during Emby discovery.
 Saved sessions retain the native Emby user ID.
 The current user's details come from `/Users/{userId}`, and its `Policy.IsAdministrator` becomes the Admin or User shown on the profile in Settings.

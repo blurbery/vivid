@@ -140,6 +140,77 @@ private extension URL {
     }
 }
 
+extension ServerAddressProbe {
+    /// Which type of server answers at `address`, asking each type in
+    /// `order` its public identity endpoint until one claims it: Jellyfin's
+    /// `/System/Info/Public`, the same under Emby's `/emby` prefix, and
+    /// Silo's identity, then health. Only `address` is asked: no redirect is
+    /// followed, no credentials are sent and nothing is saved. A reply that
+    /// could be Emby or Jellyfin, at the path of the type that was `picked`,
+    /// counts as that type, as its own check accepts it. Nothing answering,
+    /// no type claiming the replies, or `timeout` twice over passing, gives
+    /// nil. `session` is for tests.
+    static func identify(_ address: String, order: [MediaServerProvider], picked: MediaServerProvider? = nil,
+                         session: URLSession? = nil) async -> MediaServerProvider? {
+        let session = session ?? nativeSession
+        return await withTaskGroup(of: MediaServerProvider?.self) { group in
+            group.addTask { await identifyWithoutDeadline(address, order: order, picked: picked, session: session) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout * 2))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private static func identifyWithoutDeadline(_ address: String, order: [MediaServerProvider], picked: MediaServerProvider?,
+                                                session: URLSession) async -> MediaServerProvider? {
+        var asked = Set<URL>()
+        for provider in order {
+            guard !Task.isCancelled else { return nil }
+            switch provider {
+            case .silo:
+                guard let base = URL(string: ServerRegistry.normalize(url: address)) else { continue }
+                switch await get(base.appendingSiloPath("/api/v2/system/identity"), session: session) {
+                case .transportFailure:
+                    // Nothing answers, so no other path will either.
+                    return nil
+                case .object(let identity):
+                    if let id = identity["server_id"] as? String, !id.isEmpty { return .silo }
+                case .other:
+                    break
+                }
+                guard !Task.isCancelled else { return nil }
+                // A Silo server older than the identity endpoint.
+                if case .object(let health) = await get(base.appendingSiloPath("/api/v1/health"), session: session),
+                   health["status"] != nil {
+                    return .silo
+                }
+            case .emby, .jellyfin:
+                let url = provider == .emby
+                    ? try? EmbyConnection.url(serverURL: address, path: "/System/Info/Public")
+                    : try? JellyfinConnection.url(serverURL: address, path: "/System/Info/Public")
+                // An address already ending in /emby is the same request both ways.
+                guard let url, asked.insert(url).inserted else { continue }
+                switch await get(url, session: session) {
+                case .transportFailure:
+                    return nil
+                case .other:
+                    continue
+                case .object(let info):
+                    if let product = ServerProduct.provider(forPublicInfo: info) { return product }
+                    // A reply that could be either type counts only at the
+                    // picked type's own path, where its own check accepts it.
+                    if provider == picked, info["Id"] is String, info["Version"] is String { return provider }
+                }
+            }
+        }
+        return nil
+    }
+}
+
 /// Which address to use, decided from answers as they arrive.
 ///
 /// The identity to match is the saved one, or else the one the main address

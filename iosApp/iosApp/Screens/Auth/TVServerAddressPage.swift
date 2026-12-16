@@ -13,6 +13,7 @@ struct TVServerSetupView: View {
 
     private enum Target: Hashable {
         case address, advanced, protocolChoice(ServerProtocolChoice), port, connect, cancel
+        case continueDetected, dismissDetected
     }
 
     init(router: AppRouter, prefillCurrentServer: Bool = false, provider: MediaServerProvider = .silo) {
@@ -50,8 +51,26 @@ struct TVServerSetupView: View {
         .onDisappear { form.cancel() }
         .onChange(of: form.isBusy) { _, busy in
             // Cancel goes away with the search, so focus returns to Connect.
-            if !busy, focusedTarget == .cancel { focusedTarget = .connect }
+            // An offer to carry on as another type stands where Connect was.
+            if !busy, focusedTarget == .cancel { focusedTarget = form.detectedServer == nil ? .connect : .continueDetected }
         }
+        .onChange(of: form.detectedServer) { _, detected in
+            // The offer replaces Connect, so focus on Connect (or on the
+            // busy Cancel, or nowhere) moves to it, and back to Connect when
+            // the offer goes away. Focus elsewhere, such as the address
+            // field, stays put.
+            if detected != nil {
+                if focusedTarget == nil || focusedTarget == .connect || focusedTarget == .cancel {
+                    focusedTarget = .continueDetected
+                }
+            } else if focusedTarget == .continueDetected || focusedTarget == .dismissDetected {
+                focusedTarget = .connect
+            }
+        }
+        // A changed address, port or protocol needs checking again.
+        .onChange(of: form.address) { form.dismissDetectedServer() }
+        .onChange(of: form.port) { form.dismissDetectedServer() }
+        .onChange(of: form.protocolChoice) { form.dismissDetectedServer() }
     }
 
     private var chooser: some View {
@@ -113,17 +132,33 @@ struct TVServerSetupView: View {
                 TVFormMessage(text: message)
                     .transition(.opacity)
             }
+            if let detected = form.detectedServer, !form.isBusy {
+                ServerTypeNotice(detected: detected.provider, chosen: form.provider)
+            }
             Spacer(minLength: 0)
             // Cancel sits beside Connect so the fixed-height card doesn't
             // grow while a search runs.
             HStack(spacing: 18) {
-                Button {
-                    form.connect(router: router)
-                } label: {
-                    form.isBusy ? Text("Connecting…") : Text("Connect to server")
+                if let detected = form.detectedServer, !form.isBusy {
+                    Button {
+                        form.connectToDetectedServer(router: router)
+                    } label: {
+                        Text(verbatim: ServerTypeMismatch.continueTitle(for: detected.provider))
+                    }
+                    .buttonStyle(AuroraPrimaryButtonStyle(isLoading: false))
+                    .focused($focusedTarget, equals: .continueDetected)
+                    Button("Cancel") { form.dismissDetectedServer() }
+                        .buttonStyle(AuroraGhostButtonStyle())
+                        .focused($focusedTarget, equals: .dismissDetected)
+                } else {
+                    Button {
+                        form.connect(router: router)
+                    } label: {
+                        form.isBusy ? Text("Connecting…") : Text("Connect to server")
+                    }
+                    .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
+                    .focused($focusedTarget, equals: .connect)
                 }
-                .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
-                .focused($focusedTarget, equals: .connect)
                 if form.isBusy {
                     Button("Cancel") { form.cancel() }
                         .buttonStyle(AuroraGhostButtonStyle())
@@ -135,6 +170,7 @@ struct TVServerSetupView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .auroraGlass(cornerRadius: 28)
         .animation(.easeInOut(duration: 0.2), value: form.message)
+        .animation(.easeInOut(duration: 0.2), value: form.detectedServer)
         .animation(VividTheme.springAnimation, value: form.showsAdvanced)
     }
 
