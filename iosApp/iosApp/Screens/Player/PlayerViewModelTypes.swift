@@ -231,6 +231,9 @@ final class PlayerTestRecorder {
         /// A reload that couldn't resume in place asked Silo to re-anchor
         /// the route at this source position instead.
         case recoveryReanchor(position: Double)
+        /// An Emby, Jellyfin or other URL stream about to be opened again at
+        /// this position, once the device has a network path.
+        case directStreamReopen(position: Double)
         /// A replan about to be sent, with the audio ordinal it asks for.
         case serverReplan(classification: String, audioTrackIndex: Int?)
         case terminalError(String)

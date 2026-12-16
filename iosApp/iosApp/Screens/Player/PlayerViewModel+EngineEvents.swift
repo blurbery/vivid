@@ -129,6 +129,13 @@ extension PlayerViewModel {
             playing: isAdvancing,
             rate: prismEffectivePlaybackSpeed
         )
+
+        transientRecoveryBudget.observe(
+            position: movieTime,
+            uptime: ProcessInfo.processInfo.systemUptime,
+            playing: isAdvancing,
+            rate: prismEffectivePlaybackSpeed
+        )
         currentTime = movieTime
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
@@ -256,14 +263,16 @@ extension PlayerViewModel {
         // A connection error on Silo's direct path means the path itself is
         // in doubt, so reopening the same loopback URL would only wait on it
         // again. It goes straight to a replan, which leaves the direct path.
+        // Lucid reports a connection lost mid-playback as an early end
+        // (`handleEndOfFile`), not as one of these typed errors, so this
+        // covers sources that report them.
         if let code = failure.transientSourceCode,
            activePreparedProtocolV3?.directGateway == nil,
-           vividPlaybackController.activeSpec?.options.nativeRemoteHLS == false,
            beginProtocolV3SameRouteReload(
                fallbackClassification: failure.kind.rawValue,
                fallbackMessage: failure.message,
                transientFailureCode: code
-           ) {
+           ) || beginDirectStreamReopen(.connectionError(code), failure: failure) {
             return
         }
         if failure.kind == .audioSessionUnavailable {
