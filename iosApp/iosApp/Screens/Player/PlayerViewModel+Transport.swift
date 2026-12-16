@@ -297,9 +297,13 @@ extension PlayerViewModel {
     /// and nothing else in flight: no load, seek, quality change, replan,
     /// session renewal or credential reload, and not while buffering. A
     /// download, an AirPlay receiver's own stream and audio-only playback
-    /// have no transcode to ask for.
-    private var canChangeQualityForHeat: Bool {
-        !isDisposed && isPlaying && !isBuffering
+    /// have no transcode to ask for. Nor has a viewing already on the 1080p
+    /// or 720p mode: the server was asked for that size and has answered,
+    /// so asking again would change nothing.
+    var canChangeQualityForHeat: Bool {
+        let cappedAtOrBelowTarget = [PlaybackFallbackMode.fullHD, .hd]
+            .contains { $0.isActive(qualityID: activeQualityId) }
+        return !isDisposed && isPlaying && !isBuffering && !cappedAtOrBelowTarget
             && staleSessionRecoveryTask == nil && authenticationReloadGeneration == nil
             && !vividPlaybackController.isAirPlayHandOffEngaged
             && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch

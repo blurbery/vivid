@@ -614,7 +614,7 @@ The order, gaps, specials and edge cases are described in [Playback](README.md).
 While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
 [PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
 Only work that starts nothing on the server is prepared.
-For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, reads no stream or transcode address from the answer and reports no play session until the episode starts.
+For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, builds the stream or transcode address from the answer without opening it, and reports no play session until the episode starts.
 Vivid already negotiates PlaybackInfo beside a playing session in other places (the embedded-subtitle probe and the AirPlay receiver), but the effect of this one hasn't been checked on an Emby or Jellyfin dashboard.
 For Silo it is the watch detail alone, because `/api/v1/playback/start` allocates a server session that counts as playing; that request still goes out only when the episode starts.
 A download plays from the device and prepares nothing.
@@ -623,7 +623,7 @@ The request prepared is built by the same function the start uses, so it is the 
 The next `startSession` takes what was prepared, used or not, so it never outlives the start it was made for, and closing the player drops it.
 It is used only for the same episode, provider, profile and server address, with no change of network since (`ConnectionMonitor.pathGeneration` steps on a move between kinds of network, and on going offline and coming back), while the sign-in it was loaded with is still the active one, and within five minutes.
 The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
-Anything that doesn't match is dropped and the start asks from cold, exactly as it did before.
+A prepared start that fails any of the first checks (episode, server, network, sign-in or age) is dropped whole, and the start asks from cold exactly as it did before.
 A preparation still running when the episode starts is waited for rather than repeated, inside autoplay's 15-second limit for starting the session, and cancelling the start cancels it.
 
 A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.
@@ -729,7 +729,7 @@ None of this applies to Emby, Jellyfin, downloads or a Silo plan on the regular 
 
 [PlaybackHeat](../../iosApp/iosApp/Screens/Player/PlaybackHeat.swift) reads `ProcessInfo.thermalState` and `isLowPowerModeEnabled`, and only acts in two places.
 At `.serious` or `.critical`, a picture larger than 1920 × 1080 that the engine reports it is decoding on the processor is swapped for a 1080p server transcode of the same file, through the same reload a quality change makes.
-It is asked once per item, only for a stream with a lower quality to go to that has shown its picture, with nothing else in flight (no load, seek, quality change, replan, session renewal, credential reload or buffering) and at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
+It is asked once per item, only for a stream with a lower quality to go to that has shown its picture and isn't already on the 1080p or 720p mode, with nothing else in flight (no load, seek, quality change, replan, session renewal, credential reload or buffering) and at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
 Once asked for it is an ordinary quality change: if the server can't deliver the transcode, playback ends as a failed quality change does.
 The check runs on the player's ten-second progress tick, and the request is recorded as an essential diagnostics event with the thermal state and the picture's size.
 The transcode isn't the viewer's choice, so it doesn't enrol the item in the 1080p mode's buffering fallback and isn't carried to the next episode, which works its quality out from what was playing before; if the device is still hot and that picture is again a large one decoded in software, it is asked again there.
