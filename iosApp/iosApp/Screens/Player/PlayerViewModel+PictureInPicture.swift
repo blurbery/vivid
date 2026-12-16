@@ -129,15 +129,15 @@ extension PlayerViewModel {
     /// A server Stop or Terminate normally closes the player through
     /// `remoteDismissToken`, which only a mounted cover acts on. Once PiP
     /// has closed the cover, nothing would, leaving a paused window and an
-    /// open server session, so the session ends here instead. `cleanup()`
-    /// also takes the PiP window down. A restore on its way keeps the token
-    /// route: the adopting cover checks it as it takes the session over.
-    /// Returns whether the session was ended here.
-    func endRemotelyDismissedSessionWithoutCover() -> Bool {
-        guard !isPlayerPresentationVisible, pendingRestoreCompletion == nil else { return false }
+    /// open server session, so the session ends here as well. `cleanup()`
+    /// also takes the PiP window down. The caller still sets the token, for
+    /// a cover that is still closing for a PiP start. A restore on its way
+    /// is left to the token: the adopting cover checks it as it takes the
+    /// session over.
+    func endRemotelyDismissedSessionWithoutCover() {
+        guard !isPlayerPresentationVisible, pendingRestoreCompletion == nil else { return }
         Self.logger.info("Remote stop with no player cover; ending the PiP session")
         cleanup()
-        return true
     }
 
     /// AVKit tells only its delegate when Picture in Picture fails to start,

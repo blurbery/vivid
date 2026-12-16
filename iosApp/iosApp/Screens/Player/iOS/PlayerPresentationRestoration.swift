@@ -17,10 +17,13 @@ import SwiftUI
 /// a main-actor namespace with static state.
 @MainActor
 enum PlayerPresentationRestoration {
-    /// A view model waiting for the next `PlayerView` of the same title.
+    /// A view model waiting for the next `PlayerView` of the same title, and
+    /// the presentation written to bring that view up.
     private struct StagedAdoption {
         let viewModel: PlayerViewModel
         let contentId: String
+        weak var router: AppRouter?
+        let presentationID: UUID
     }
 
     private static let log = Logger(
@@ -30,7 +33,16 @@ enum PlayerPresentationRestoration {
 
     /// The router that owns the player cover. Held weakly: restoring must
     /// never be what keeps the app's navigation alive.
-    static weak var presenter: AppRouter?
+    private static weak var presenter: AppRouter?
+    /// The app's own router, for when `presenter` belongs to a page that has
+    /// closed since, such as Search with its own router: Picture in Picture
+    /// keeps playing after the player closes, so that page can go first.
+    private static weak var fallbackPresenter: AppRouter?
+    /// How many root player sites (`PlayerPresentationModifier` without a
+    /// detail) each router has in the view tree. A router with none, such as
+    /// a closed Search page's, can't show a cover, so a restore written to
+    /// it would never mount.
+    private static var mountedSites: [ObjectIdentifier: Int] = [:]
 
     /// The payload the current player was shown with, recorded where it's
     /// presented. `PlayerView`'s own parameters lack `returnToContentId`, so
@@ -42,22 +54,53 @@ enum PlayerPresentationRestoration {
     /// nothing else keeps it alive.
     private static var staged: StagedAdoption?
 
-    static func recordPresentation(_ payload: AppRouter.PlayerPresentation) {
+    static func recordPresentation(_ payload: AppRouter.PlayerPresentation, from router: AppRouter) {
+        presenter = router
+        fallbackPresenter = router.appRouter ?? router
         recordedPayload = payload
+    }
+
+    static func rootSiteAdded(_ routerID: ObjectIdentifier) {
+        mountedSites[routerID, default: 0] += 1
+    }
+
+    static func rootSiteRemoved(_ routerID: ObjectIdentifier) {
+        guard let count = mountedSites[routerID] else { return }
+        mountedSites[routerID] = count > 1 ? count - 1 : nil
+    }
+
+    /// The router a restore can show the player through: the one it was
+    /// shown from while that page is still up, otherwise the app's.
+    private static var liveRouter: AppRouter? {
+        [presenter, fallbackPresenter].lazy
+            .compactMap { $0 }
+            .first { mountedSites[ObjectIdentifier($0), default: 0] > 0 }
     }
 
     /// Shows the full-screen player again for a view model AVKit is
     /// restoring. `false` means there's nowhere to show it, and the caller
     /// must end the session rather than let it play with no screen.
     static func reopen(_ viewModel: PlayerViewModel) -> Bool {
-        guard let router = presenter, let payload = recordedPayload else {
+        guard let router = liveRouter, let payload = recordedPayload else {
             log.error("No player presentation owner available for a PiP restore")
             return false
         }
-        staged = StagedAdoption(viewModel: viewModel, contentId: payload.contentId)
+        // The player closed for PiP cleared the router's slot, so anything in
+        // it now is a newer Play that hasn't bound yet. It wins: taking its
+        // slot would answer AVKit for the old title and drop the new one.
+        guard router.presentedPlayer == nil else {
+            log.info("PiP restore found a newer player request; ending the PiP session")
+            return false
+        }
         // A new id makes `fullScreenCover(item:)` present again, even while
         // the router still holds the old payload.
         var presentation = payload.reopened()
+        staged = StagedAdoption(
+            viewModel: viewModel,
+            contentId: payload.contentId,
+            router: router,
+            presentationID: presentation.id
+        )
         // The detail the player came from may have closed during PiP. Return
         // above whatever detail is showing now, never a sheet that's gone.
         presentation.detailPresentationID = router.presentedItemDetail?.id
@@ -83,10 +126,13 @@ enum PlayerPresentationRestoration {
     }
 
     /// Drops the staged view model when it's being torn down, so a restore
-    /// SwiftUI never mounted can't keep the whole playback graph alive.
+    /// SwiftUI never mounted can't keep the whole playback graph alive. The
+    /// presentation written for it goes too: mounting late, with nothing to
+    /// adopt, it would start the title again as a new session.
     static func discardAdoption(for viewModel: PlayerViewModel) {
-        guard staged?.viewModel === viewModel else { return }
+        guard let adoption = staged, adoption.viewModel === viewModel else { return }
         staged = nil
+        adoption.router?.dismissPlayerPresentation(id: adoption.presentationID)
     }
 }
 

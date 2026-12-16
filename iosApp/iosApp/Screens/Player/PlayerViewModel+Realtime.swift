@@ -235,8 +235,10 @@ extension PlayerViewModel {
             }
             self.remoteDismissTask = nil
             #if os(iOS)
-            if self.endRemotelyDismissedSessionWithoutCover() { return }
+            self.endRemotelyDismissedSessionWithoutCover()
             #endif
+            // Set even when the session has just ended: a cover still on its
+            // way out for a PiP start, or one adopting a restore, closes on it.
             self.remoteDismissToken = UUID()
         }
     }

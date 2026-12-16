@@ -220,7 +220,7 @@ End of Episode lets the episode play to its end and then stops there, and credit
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
 While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
-The timer lasts until the player closes and is never saved.
+The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 End of Episode isn't offered for a movie, which stops at its end anyway.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
@@ -294,6 +294,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
 - Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
+  On iPhone and iPad the player closing for Picture in Picture doesn't, and the session is left when the window closes.
 
 While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
