@@ -631,6 +631,7 @@ It runs the same artefact checks, reads the pins, link list and patch series fro
 A test app can then depend on that folder.
 Such a package cannot be published, and the tool prints no command that would.
 `--allow-mixed-commits` accepts provenance reports from different commits, to try a new `VDC` with an earlier build's libraries.
+Those libraries must have today's framework set: the tool checks the zips against the frameworks the working tree builds, so media built before the slimming (release `0.3.0` and earlier, with MoltenVK, `Libshaderc_combined`, `lcms2` and `Libbluray`) is refused; to pair a new `VDC` with them, run the tool from a commit of that time.
 It only relaxes that check: `lucid.py package` refuses to combine slices and a `VDC` from different commits, so that folder is put together by hand.
 Start from an earlier `lucid.py package` output (its media engine zips, `SHA256SUMS` and `provenance` folder), add `VDC.xcframework.zip` and the Silo direct engine's provenance reports from the output of `lucid.py package --silodirect` run on its own, and add the new zip's line, as `shasum -a 256` prints it, to `SHA256SUMS`.
 

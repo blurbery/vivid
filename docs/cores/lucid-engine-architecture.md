@@ -663,7 +663,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
 ### The package and the app's pin
 
 - **`Package.swift`** at release `0.3.0` (package commit `79a6bd5`), as at `0.2.0` (`ea151e9`), declares 23 binary targets, the 21 frameworks, MoltenVK and `VDC`, each with its release asset's URL and checksum, and names no other URL; at release `0.1.0` (`53ebeac`) it declared the first 22, and at `0.1.0-interim.1` (`11d60dc`) eleven, plus the eleven interim binaries by URL and SHA-256.
-  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of [`engine/config/app-link.txt`](../../engine/config/app-link.txt), plus the 22 binary targets of the media engine.
+  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of `engine/config/app-link.txt` as it was at that release's pipeline commit (`54c023b`; IOSurface included, which [today's file](../../engine/config/app-link.txt) no longer lists), plus the 22 binary targets of the media engine.
   Its `SiloDirect` product is a dynamic library of the target `SiloDirectShim`, whose one dependency is the binary target `VDC`.
   Platforms are iOS 14 and tvOS 14. The package's `NOTICE` and `LICENSES` folder list every library with its version, upstream commit and licence text, and its `LICENSE` puts the package's own files under LGPL-2.1-or-later.
 - **The app's pin.**

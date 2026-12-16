@@ -211,9 +211,13 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     }
 
     /// At most one early write per file, however often video reconfigures.
-    func finishEarlySnapshot() {
+    /// A deinterlacer the early snapshot saw counts for the rest of the file,
+    /// as an observed one does, even if mpv merged that change away before the
+    /// observer saw it.
+    func finishEarlySnapshot(deinterlaced: Bool = false) {
         inputsLock.lock(); defer { inputsLock.unlock() }
         state.earlySnapshotWanted = false
+        if deinterlaced { state.inputs.deinterlaced = true }
     }
 
     /// Whether the caller should queue a cached apply; false while one is queued.

@@ -440,6 +440,26 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
         XCTAssertEqual(written.last, 25)
     }
 
+    /// The early snapshot's deinterlacer reading is kept for the file, so a
+    /// restart snapshot taken in a progressive section doesn't drop the rate.
+    func testAnEarlyDeinterlacerReadingKeepsTheFieldRate() {
+        let criteria = Criteria()
+        let params: [String: Any] = ["w": Int64(1_920), "h": Int64(1_080)]
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.finishEarlySnapshot(deinterlaced: true)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        var written: [Double] = []
+        criteria.runCachedApply { written.append($0.rate) }
+        // A false early reading changes nothing.
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.finishEarlySnapshot(deinterlaced: false)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        criteria.runCachedApply { written.append($0.rate) }
+        XCTAssertEqual(written, [50, 25])
+    }
+
     func testHoldAndEarlySnapshotFlags() {
         let criteria = Criteria()
         XCTAssertNil(criteria.earlySnapshotEpoch(), "held from creation, but no early snapshot wanted")

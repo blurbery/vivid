@@ -696,7 +696,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         let request = VividPlayerDisplayCriteria.earlyRequest(
             outputParams: output, videoTrack: videoInfo, width: width, height: height,
             containerFps: containerFps, measuredFps: measuredFps, deinterlaced: deinterlacing)
-        displayCriteria.finishEarlySnapshot()
+        displayCriteria.finishEarlySnapshot(deinterlaced: deinterlacing)
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isTerminal else { return }
             self.displayCriteria.commitEarly(request, epoch: epoch, write: self.commitDisplayCriteria) {
