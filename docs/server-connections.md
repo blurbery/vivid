@@ -258,7 +258,7 @@ A Keychain that can't answer yet, as before the first unlock after a restart, le
 The widget extension checks again everything the App Group defaults say each time WidgetKit asks it for a timeline.
 With a time-away lock, the rows stay until the lock would ask who's watching, then the timeline switches to the placeholder; while Vivid is on screen, the timeline asks again within one lock period in case the reload Vivid requests as it leaves is refused.
 Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
-While the device is locked, the cards' titles, details, progress and artwork are redacted, and they appear once it's unlocked.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 

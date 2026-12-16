@@ -743,7 +743,7 @@ A card in Continue Watching resumes a movie or episode and opens anything else; 
 When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each Home Screen widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason.
 Upcoming shows the same placeholder until the Calendar's Upcoming list has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
 On the Lock Screen, hidden or empty rows show "Vivid" inline, a play symbol in the circle, and the widget's name over "Open Vivid" in the rectangle.
-While the device is locked, the cards' titles, details, progress and artwork are redacted as iOS draws private widget content.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted as iOS draws private widget content; the paging chevrons stay visible.
 
 Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
