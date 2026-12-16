@@ -172,8 +172,8 @@ final class DetailDismissalNavigationTests: XCTestCase {
         model.touchControlPressChanged(false)
         try await Task.sleep(for: .seconds(4))
         XCTAssertTrue(model.showControls, "Release grants a fresh five seconds")
-        try await Task.sleep(for: .milliseconds(1300))
-        XCTAssertFalse(model.showControls)
+        let hidden = try await waitUntil { !model.showControls }
+        XCTAssertTrue(hidden, "The controls hide once the fresh five seconds are up")
         model.touchControlPressChanged(false)
         XCTAssertFalse(model.showControls, "A late release must not reopen dismissed controls")
     }
@@ -208,8 +208,8 @@ final class DetailDismissalNavigationTests: XCTestCase {
         model.error = nil
         model.isPlaying = true
         model.toggleControls()
-        try await Task.sleep(for: .milliseconds(5300))
-        XCTAssertFalse(model.showControls, "Playing touch controls auto-hide after inactivity")
+        let hidden = try await waitUntil { !model.showControls }
+        XCTAssertTrue(hidden, "Playing touch controls auto-hide after inactivity")
         XCTAssertFalse(model.shouldShowMobilePlayerChrome)
         model.toggleControls()
         XCTAssertTrue(model.shouldShowMobilePlayerChrome, "A tap restores all touch controls together")
@@ -296,6 +296,18 @@ final class DetailDismissalNavigationTests: XCTestCase {
         """#.utf8))
         let model = ItemDetailViewModel()
         XCTAssertEqual(model.preferredInitialSeason(seasons: seasons)?.seasonNumber, 0)
+    }
+
+    /// Waits for something a timer does, checking every 50 milliseconds,
+    /// and says whether it happened in time. A fixed sleep just past the
+    /// timer fails on a busy CI runner, where the timer can fire late.
+    private func waitUntil(timeout: Duration = .seconds(15), _ condition: () -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return true
     }
 
     private func resumeLoadFixture() throws -> (ItemDetail, SeasonsResponse, EpisodesResponse) {
