@@ -155,8 +155,8 @@ final class LibrarySpotlightIndexer {
     private let removalRetryDelays: [Duration]
     /// The scheduled retry of a failed removal, if one is waiting.
     private var retryTask: Task<Void, Never>?
-    /// Retries used since the last removal that worked, or that a user or
-    /// viewer change started.
+    /// Retries used since the last removal that worked, or since a check
+    /// other than a retry started a removal or run.
     private var retryAttempt = 0
     /// Whether the check in progress was started by a retry.
     private var isRetrying = false
@@ -435,8 +435,10 @@ final class LibrarySpotlightIndexer {
         }
     }
 
-    /// A removal or run is starting. One started by a user or viewer change
-    /// gets the full set of retries again; one a retry started keeps counting.
+    /// A removal or run is starting. One started by any check other than a
+    /// retry (the switch, a viewer change, a library read, Vivid coming to
+    /// the front) gets the full set of retries again; one a retry started
+    /// keeps counting.
     private func startRemovalAttempt() {
         if !isRetrying { retryAttempt = 0 }
         cancelRetry()
