@@ -68,6 +68,9 @@ struct ForYouCollectionsGrid: View {
     /// Emby and Jellyfin loads: the newest started, and the newest on screen.
     @State private var latestNativeLoad = 0
     @State private var shownNativeLoad = 0
+    /// The newest Silo load started. An older one still running leaves the
+    /// spinner and the outcome to it.
+    @State private var latestSiloLoad = 0
     @State private var gridWidth: CGFloat = 0
     @Environment(\.forYouPageTabs) private var pageTabs
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -313,7 +316,9 @@ struct ForYouCollectionsGrid: View {
     private func loadSiloCollections(refreshingLibraries: Bool = false) async {
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        latestSiloLoad += 1
+        let load = latestSiloLoad
+        defer { if load == latestSiloLoad { isLoading = false } }
         async let personalLoad: Void = personal.load()
 
         let libraries: [Library]
@@ -323,8 +328,7 @@ struct ForYouCollectionsGrid: View {
             }
         } catch {
             await personalLoad
-            // A load the page has already replaced leaves the outcome to its successor.
-            guard !Task.isCancelled else { return }
+            guard load == latestSiloLoad else { return }
             if entries.isEmpty && personal.collections.isEmpty {
                 self.error = ErrorState(error)
             } else {
@@ -367,7 +371,7 @@ struct ForYouCollectionsGrid: View {
         }
 
         await personalLoad
-        guard !Task.isCancelled else { return }
+        guard load == latestSiloLoad else { return }
         if entries.isEmpty && personal.collections.isEmpty {
             error = firstFailure.map { ErrorState($0) } ?? personal.error
         } else {
