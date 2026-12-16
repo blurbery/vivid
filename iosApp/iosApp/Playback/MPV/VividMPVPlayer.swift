@@ -268,6 +268,7 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var headers: [String: String] = [:]
     var reconnectsDroppedConnections = true
+    var readsStoredFile = false
     var registersManagedStreams = false
     private(set) var managedStreamsRegistered = false
     var startPosition: Double = 0
@@ -369,7 +370,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         #endif
         if audioOnly { checkError(mpv_set_option_string(mpv, "vid", "no")) }
         VividMPVHeaders.apply(headers, to: mpv)
-        for option in VividMPVNetwork.options(reconnects: reconnectsDroppedConnections) {
+        for option in VividMPVNetwork.options(storedFile: readsStoredFile, reconnects: reconnectsDroppedConnections) {
             checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
         }
         if registersManagedStreams { managedStreamsRegistered = VividManagedStreamProtocol.register(on: mpv) }
@@ -380,15 +381,21 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
 /// Jellyfin, plain HTTP and server HLS. Silo's managed reader
 /// (`vividstream://`) and downloads don't use it.
 enum VividMPVNetwork {
-    /// How long a connect or a read may stall before it counts as failed.
-    /// mpv's own default is a minute, which left a connection that died
-    /// silently, such as Wi-Fi handing over to cellular, frozen for that
-    /// long. It stays well above the few seconds a server transcode can
-    /// take to start a segment.
-    static let timeoutSeconds = 30
+    /// How long a connect or a read of a stored file may stall before it
+    /// counts as failed. mpv's own default is a minute, which left a
+    /// connection that died silently, such as Wi-Fi handing over to
+    /// cellular, frozen for that long. A stored file is served straight
+    /// from disk, so its bytes never wait on a transcoder.
+    ///
+    /// Server streams (HLS, Silo's progressive remux) keep mpv's minute:
+    /// a transcoder can take a long time to produce a segment after a start
+    /// or seek, and FFmpeg's HLS demuxer skips a segment whose open times
+    /// out rather than failing, so a shorter limit would skip slow segments.
+    static let storedFileTimeoutSeconds = 30
     /// The longest wait between FFmpeg's reconnect attempts. It retries
-    /// straight away and then after 1, 3 and 7 seconds, about 11 seconds
-    /// in all, before the stream ends early and the player reopens it.
+    /// straight away and then after 1, 3 and 7 seconds, about 11 seconds of
+    /// waiting, plus each attempt's own connect time, which on a path that
+    /// drops packets silently can reach the timeout.
     static let reconnectDelayMaxSeconds = 7
 
     /// `reconnect` resumes a response of known length at the first byte not
@@ -401,8 +408,11 @@ enum VividMPVNetwork {
     /// failures and HTTP errors aren't retried here
     /// (`reconnect_on_network_error` and `reconnect_on_http_error` stay off),
     /// so a source that can't be opened still fails at once.
-    static func options(reconnects: Bool) -> [(name: String, value: String)] {
-        var options = [(name: "network-timeout", value: String(timeoutSeconds))]
+    static func options(storedFile: Bool, reconnects: Bool) -> [(name: String, value: String)] {
+        var options: [(name: String, value: String)] = []
+        if storedFile {
+            options.append((name: "network-timeout", value: String(storedFileTimeoutSeconds)))
+        }
         if reconnects {
             options.append((name: "stream-lavf-o", value: "reconnect=1,reconnect_delay_max=\(reconnectDelayMaxSeconds)"))
         }

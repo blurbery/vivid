@@ -651,6 +651,11 @@ class PlayerViewModel {
     @ObservationIgnored var directStreamNetworkIsAvailable: @MainActor () -> Bool = {
         ConnectionMonitor.shared.isDeviceOnline
     }
+    /// The address the active server is reached at now, compared with the
+    /// kept stream's before a reopen.
+    @ObservationIgnored var directStreamServerAddress: @MainActor () -> String? = {
+        ServerRegistry.shared.activeServerRoutingAddress
+    }
     var nextUpLookupTask: Task<Void, Never>?
     var nextUpOnDeckTask: Task<Void, Never>?
     var nextUpArtworkTask: Task<Void, Never>?

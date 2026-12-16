@@ -14,10 +14,13 @@ import XCTest
 final class StreamRecoveryOptionsTests: XCTestCase {
     // MARK: Lucid's reader
 
-    func testReaderReconnectsAndTimesOutWithinHalfAMinute() {
-        let options = VividMPVNetwork.options(reconnects: true)
+    func testStoredFilesTimeOutWithinHalfAMinuteAndEverythingReconnects() {
+        let options = VividMPVNetwork.options(storedFile: true, reconnects: true)
         XCTAssertEqual(options.map(\.name), ["network-timeout", "stream-lavf-o"])
         XCTAssertEqual(options.map(\.value), ["30", "reconnect=1,reconnect_delay_max=7"])
+        // A server stream keeps mpv's minute, so a slow transcoded segment
+        // isn't skipped.
+        XCTAssertEqual(VividMPVNetwork.options(storedFile: false, reconnects: true).map(\.name), ["stream-lavf-o"])
         // Never a piped stream (it would restart from the first byte), and
         // never a source that can't be opened at all.
         for unsafe in ["reconnect_streamed", "reconnect_at_eof", "reconnect_on_network_error", "reconnect_on_http_error"] {
@@ -26,7 +29,8 @@ final class StreamRecoveryOptionsTests: XCTestCase {
     }
 
     func testDirectPathKeepsTheTimeoutButNotTheReconnect() {
-        XCTAssertEqual(VividMPVNetwork.options(reconnects: false).map(\.name), ["network-timeout"])
+        XCTAssertEqual(VividMPVNetwork.options(storedFile: true, reconnects: false).map(\.name), ["network-timeout"])
+        XCTAssertTrue(VividMPVNetwork.options(storedFile: false, reconnects: false).isEmpty)
     }
 
     func testOnlySiloDirectPathLoadsTurnTheReconnectOff() throws {
@@ -40,6 +44,37 @@ final class StreamRecoveryOptionsTests: XCTestCase {
         spec.usesDirectTransport = false
         XCTAssertTrue(spec.options.reconnectsDroppedConnections)
         XCTAssertTrue(LoadOptions().reconnectsDroppedConnections)
+    }
+
+    func testOnlyStoredFilesReadOverTheNetworkGetTheShorterTimeout() throws {
+        let file = try VividLoadSpec(
+            directURL: try XCTUnwrap(URL(string: "https://media.example.invalid/videos/1/stream?Static=true")),
+            headers: [:], startPosition: 0, audioOnly: false, panelIsInHDRMode: false
+        )
+        XCTAssertTrue(file.options.readsStoredFile)
+        let transcode = try VividLoadSpec(
+            directURL: try XCTUnwrap(URL(string: "https://media.example.invalid/videos/1/master.m3u8")),
+            headers: [:], startPosition: 0, audioOnly: false, nativeHLS: true, panelIsInHDRMode: false
+        )
+        XCTAssertFalse(transcode.options.readsStoredFile)
+        let silo = try VividLoadSpec(
+            validating: PlaybackEndFixtures.plan(sessionId: "s1", durationSeconds: 3_600),
+            sessionID: "s1", matchContentEnabled: false,
+            sourceURLOverride: URL(string: "https://media.example.invalid/stream/s1"), panelIsInHDRMode: false
+        )
+        XCTAssertTrue(silo.options.readsStoredFile, "Silo's original file")
+        let remux = try VividLoadSpec(
+            validating: PlaybackEndFixtures.plan(sessionId: "s1", durationSeconds: 3_600,
+                                                 delivery: PlaybackProtocolV3.PlanDelivery.remuxProgressive),
+            sessionID: "s1", matchContentEnabled: false,
+            sourceURLOverride: URL(string: "https://media.example.invalid/stream/s1"), panelIsInHDRMode: false
+        )
+        XCTAssertFalse(remux.options.readsStoredFile, "Silo's remux comes from a transcoder")
+        let download = try VividLoadSpec(
+            offlineURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("fixture.mp4"),
+            startPosition: 0, audioOnly: false, panelIsInHDRMode: false
+        )
+        XCTAssertFalse(download.options.readsStoredFile, "a local file never waits on the network")
     }
 
     // MARK: Typed connection errors

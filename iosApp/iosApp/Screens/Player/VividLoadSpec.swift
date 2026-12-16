@@ -375,6 +375,7 @@ struct VividLoadSpec {
             forwardBufferSegments: forwardBufferSegments,
             autoplay: false
         )
+        options.readsStoredFile = playsStoredFile && !directURL.isFileURL
     }
 
     /// A validated Silo Protocol V3 plan.
@@ -452,6 +453,7 @@ struct VividLoadSpec {
             audioTrackOrdinal: isOriginalFile ? plan.selectedTracks.audio?.index : nil,
             managedHTTPReader: isOriginalFile
         )
+        options.readsStoredFile = playsStoredFile && !sourceURL.isFileURL
     }
 
     /// The headers a subtitle file request may carry: all of them on a

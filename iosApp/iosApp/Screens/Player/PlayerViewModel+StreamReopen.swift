@@ -22,7 +22,10 @@ import OSLog
 /// `transientRecoveryBudget` for a typed connection error), so a stream that
 /// fails again straight away ends at Retry rather than looping. A reopen
 /// that doesn't play takes the failure path it would have taken without one
-/// (`handlePlaybackError`).
+/// (`handlePlaybackError`). When the server is now reached at another
+/// address, as after a move between networks with a server that has a home
+/// and a remote address, a new session is started there instead
+/// (`attemptStaleSessionRenewal`).
 ///
 /// Silo plans reopen through `beginProtocolV3SameRouteReload` instead, and
 /// downloads are never reopened.
@@ -40,6 +43,11 @@ extension PlayerViewModel {
         let epoch: VividPlaybackController.LoadEpoch
         let prepared: PreparedPlayback
         let streamRequest: StreamRequest
+    }
+
+    enum DirectStreamReopenError: Error {
+        /// The server is now reached at another address than the kept stream.
+        case serverAddressChanged
     }
 
     /// How long a reopen waits for the device to have a network path again.
@@ -101,6 +109,9 @@ extension PlayerViewModel {
             // Where the reopen goes if it doesn't recover: nil means it did,
             // or was cancelled.
             var fallback: PlaybackErrorInfo? = fallbackFailure
+            // The server now answers at another address, which only a new
+            // session picks up.
+            var renewsSession = false
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
                 if self.authenticationReloadGeneration == generation {
@@ -110,7 +121,11 @@ extension PlayerViewModel {
                 // task handle.
                 if !self.isDisposed, generation == self.streamLoadGeneration {
                     self.protocolV3ReplanTask = nil
-                    if let fallback {
+                    if renewsSession,
+                       self.attemptStaleSessionRenewal(reason: "server_address_changed",
+                                                       observedPosition: self.currentTime) {
+                        // The renewal's fresh load owns the outcome now.
+                    } else if let fallback {
                         self.handlePlaybackError(fallback.message, failure: fallback)
                     }
                 }
@@ -123,14 +138,19 @@ extension PlayerViewModel {
             } catch is CancellationError {
                 fallback = nil
                 Self.logger.info("Stream recovery route=direct outcome=cancelled")
+            } catch DirectStreamReopenError.serverAddressChanged {
+                renewsSession = true
+                Self.logger.warning("Stream recovery route=direct outcome=session_renewal reason=server_address_changed")
             } catch {
                 let failure = VividAuthenticationRecoveryPolicy.finalFailure(error)
                 Self.logger.error(
                     "Stream recovery route=direct outcome=failed kind=\(failure.kind.rawValue, privacy: .public) code=\(failure.underlyingCode ?? 0, privacy: .public)"
                 )
-                // The original failure is what the viewer sees: the reopen
-                // was only an attempt to get past it.
-                fallback = fallbackFailure
+                // The original failure is what the viewer sees, as the reopen
+                // was only an attempt to get past it, unless the reopen
+                // learned that the server session has gone, which
+                // `handlePlaybackError` answers with a new session.
+                fallback = self.isExpiredPlaybackSessionSource(failure) ? failure : fallbackFailure
             }
         }
         return true
@@ -144,6 +164,14 @@ extension PlayerViewModel {
         generation: UInt64
     ) async throws {
         try await waitForDirectStreamNetwork(generation: generation)
+        // A move to another network can switch a server with several
+        // addresses to another one (`ServerRouteCoordinator`). The kept
+        // stream still names the old one, so a new session is started there
+        // instead.
+        if let routed = directStreamServerAddress(),
+           ServerRegistry.comparisonKey(for: routed) != ServerRegistry.comparisonKey(for: source.streamRequest.serverUrl) {
+            throw DirectStreamReopenError.serverAddressChanged
+        }
         // A local seek can finish during the wait, so the position is read
         // again at the last moment, and the reopen never jumps back past it.
         let reopenAt = currentTime.isFinite ? max(0, currentTime) : startPosition

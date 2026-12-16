@@ -53,6 +53,12 @@ extension PlayerViewModel {
             return
         }
 
+        // A reopen of an Emby, Jellyfin or other URL stream owns this
+        // stream generation's failures, and ends in one of its own.
+        if activePreparedProtocolV3 == nil, protocolV3ReplanTask != nil,
+           authenticationReloadGeneration == streamLoadGeneration {
+            return
+        }
         let sessionIsGone = isPlaybackSessionMissingMessage(message) || isExpiredPlaybackSessionSource(failure)
         if sessionIsGone, attemptStaleSessionRenewal(reason: "player_error", observedPosition: currentTime) {
             return

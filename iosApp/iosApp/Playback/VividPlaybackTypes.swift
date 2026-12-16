@@ -366,6 +366,9 @@ struct LoadOptions: Equatable, Sendable {
     /// path, which keeps mpv's defaults, so a lost path still goes straight
     /// to a replan as before.
     var reconnectsDroppedConnections = true
+    /// The source is a file exactly as the server stores it, read over the
+    /// network, so a stall can be called sooner (`VividMPVNetwork`).
+    var readsStoredFile = false
 }
 
 /// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.
