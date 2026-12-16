@@ -233,8 +233,11 @@ extension PlayerViewModel {
             if delay <= 0 {
                 self.activeNotice = nil
             }
-            self.remoteDismissToken = UUID()
             self.remoteDismissTask = nil
+            #if os(iOS)
+            if self.endRemotelyDismissedSessionWithoutCover() { return }
+            #endif
+            self.remoteDismissToken = UUID()
         }
     }
 }

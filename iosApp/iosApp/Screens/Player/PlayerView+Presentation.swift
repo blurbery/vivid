@@ -23,6 +23,9 @@ extension PlayerView {
         if let resumed = PlayerPresentationRestoration.consumeAdoption(matching: contentId) {
             player = resumed
             attachMobilePresentation(to: resumed)
+            // A server Stop or Terminate that arrived during the restore set
+            // its token before this cover could observe it.
+            if resumed.remoteDismissToken != nil { closePlayer() }
             return
         }
         #endif

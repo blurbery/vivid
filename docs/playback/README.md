@@ -125,8 +125,9 @@ Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has 
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
 Tapping PiP closes the player straight away, without sliding down, back to the page it was opened from, so the rest of the app can be used while the video plays on in the window.
-The window's restore button opens the player again on the same session, and closing the window ends playback and saves progress.
-When Vivid goes to the background, PiP starts by itself and the player stays open behind it, so returning to Vivid puts the video back in the player.
+The window's restore button opens the player again on the same session, straight away rather than sliding up, so the window's own animation carries the video back; closing the window ends playback and saves progress.
+A server Stop or Terminate while the player is closed for PiP ends the session and closes the window.
+When Vivid goes to the background while a video is playing, iOS can start PiP by itself, except while an [AirPlay video](architecture.md#airplay-video) hand-off has the title; the player then stays open behind the window, so returning to Vivid puts the video back in the player.
 Loading uses four staggered white dots.
 On the iPhone Duo's cover screen the controls, the Skip Intro and Skip Credits buttons and the loading dots run under the side status strip, which centres the play and 10-second skip buttons and the loading dots on the whole screen, while the top row stays beside the strip, as the bottom rows and the Skip Intro and Skip Credits buttons do when the camera is at their end of it; see [iPhone Duo](../app-design.md#iphone-duo).
 There is no mobile Info pill.
