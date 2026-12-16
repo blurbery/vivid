@@ -87,6 +87,56 @@ final class PlaybackHeatTests: XCTestCase {
         XCTAssertEqual(PlaybackHeatPolicy.decodesInSoftware(videoDecoder: "Lucid (VideoToolbox)"), false)
     }
 
+    // MARK: - The next episode
+
+    private func asked(contentId: String = PlayerPolishFixture.contentId) -> PlaybackHeatPolicy.Asked {
+        PlaybackHeatPolicy.Asked(contentId: contentId, priorQualityId: ApplePlaybackQuality.autoId,
+                                 priorBandwidthCap: .inEffect(nil))
+    }
+
+    func testHeatsTranscodeIsNotCarriedToTheNextEpisode() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.heatTranscode = asked()
+        model.activeQualityId = PlaybackHeatPolicy.transcodeQualityId
+        model.activeBandwidthCap = .inEffect(10_000)
+
+        let request = model.nextEpisodeLoadRequest(contentId: PlayerPolishFixture.nextContentId, offlineDownloadId: nil)
+
+        // Auto played before the device got hot, and Auto carries nothing:
+        // the next episode isn't pinned to 1080p or enrolled in its fallback.
+        XCTAssertNil(request.preferredQualityOverride)
+        XCTAssertEqual(request.carriedBandwidthCap, .inEffect(nil))
+    }
+
+    func testAQualityTheViewerPicksAfterwardsCarriesAsUsual() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.heatTranscode = asked()
+        model.activeQualityId = PlaybackHeatPolicy.transcodeQualityId
+        model.activeBandwidthCap = .inEffect(10_000)
+
+        // Picking the quality that's playing changes nothing but whose it is.
+        model.switchQuality(PlaybackHeatPolicy.transcodeQualityId)
+
+        let request = model.nextEpisodeLoadRequest(contentId: PlayerPolishFixture.nextContentId, offlineDownloadId: nil)
+        XCTAssertEqual(request.preferredQualityOverride, PlaybackHeatPolicy.transcodeQualityId)
+        XCTAssertEqual(request.carriedBandwidthCap, .inEffect(10_000))
+    }
+
+    func testOnlyHeatsOwnTranscodeOfThisItemIsSetAside() {
+        let cap = CarriedBandwidthCap.inEffect(10_000)
+        func carried(_ asked: PlaybackHeatPolicy.Asked?, contentId: String? = PlayerPolishFixture.contentId,
+                     active: String = PlaybackHeatPolicy.transcodeQualityId) -> String {
+            PlaybackHeatPolicy.qualityCarriedToNextItem(
+                asked: asked, contentId: contentId, activeQualityId: active, activeBandwidthCap: cap).qualityId
+        }
+        XCTAssertEqual(carried(asked()), ApplePlaybackQuality.autoId)
+        XCTAssertEqual(carried(nil), PlaybackHeatPolicy.transcodeQualityId, "heat asked for nothing")
+        XCTAssertEqual(carried(asked(contentId: "another-item")), PlaybackHeatPolicy.transcodeQualityId,
+                       "asked for an earlier item")
+        XCTAssertEqual(carried(asked(), active: ApplePlaybackQuality.originalId), ApplePlaybackQuality.originalId,
+                       "the viewer went back to Original")
+    }
+
     // MARK: - The scrub stills
 
     func testTheStillServiceIsToldWhyHeatHoldsIt() {
@@ -106,7 +156,7 @@ final class PlaybackHeatTests: XCTestCase {
 
         model.respondToDeviceHeat()
 
-        XCTAssertNil(model.heatTranscodeContentId)
+        XCTAssertNil(model.heatTranscode)
         XCTAssertFalse(model.isQualitySwitching)
     }
 
@@ -118,7 +168,7 @@ final class PlaybackHeatTests: XCTestCase {
 
         model.respondToDeviceHeat()
 
-        XCTAssertNil(model.heatTranscodeContentId)
+        XCTAssertNil(model.heatTranscode)
         XCTAssertFalse(model.isQualitySwitching)
         XCTAssertEqual(model.freshLoadGeneration, loads)
     }

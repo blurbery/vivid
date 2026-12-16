@@ -58,6 +58,8 @@ extension PlayerViewModel {
     // MARK: - Quality
 
     func switchQuality(_ qualityId: String) {
+        // From here the quality is the viewer's, whatever heat asked for.
+        heatTranscode?.isStillHeatsChoice = false
         performQualitySwitch(qualityId, isFallback: false)
     }
 
@@ -240,9 +242,13 @@ extension PlayerViewModel {
     /// worse) and a larger picture is being decoded on the processor, which
     /// is the work heating it. Once per item, and only for a stream with a
     /// lower quality to go to; `PlaybackHeatPolicy` has the rule. The file
-    /// stays the one playing, as in a buffering fallback, and the 1080p
-    /// choice carries to the next episode like any other capped quality.
-    /// Called on the progress tick, so it answers within ten seconds.
+    /// stays the one playing, as in a buffering fallback, and the change
+    /// isn't carried to the next episode. Called on the progress tick, so
+    /// it answers within ten seconds.
+    ///
+    /// The change is an ordinary quality change once asked for: if the
+    /// server can't deliver it, playback ends as a failed quality change
+    /// does.
     func respondToDeviceHeat() {
         let reading = heatReading()
         guard reading.isHot else { return }
@@ -254,12 +260,13 @@ extension PlayerViewModel {
             videoHeight: Int(engine.sourceVideoHeight),
             canChangeQuality: canChangeQualityForHeat,
             remainingSeconds: duration.isFinite && duration > 0 ? duration - currentTime : nil,
-            alreadyAsked: contentId != nil && heatTranscodeContentId == contentId
+            alreadyAsked: contentId != nil && heatTranscode?.contentId == contentId
         )
-        guard contentId != nil, PlaybackHeatPolicy.action(reading: reading, playback: playback) == .requestTranscode else {
+        guard let contentId, PlaybackHeatPolicy.action(reading: reading, playback: playback) == .requestTranscode else {
             return
         }
-        heatTranscodeContentId = contentId
+        heatTranscode = PlaybackHeatPolicy.Asked(
+            contentId: contentId, priorQualityId: activeQualityId, priorBandwidthCap: activeBandwidthCap)
         Self.logger.warning(
             "Device is hot (\(reading.thermalToken, privacy: .public)); asking for a 1080p transcode of a software-decoded \(playback.videoWidth)x\(playback.videoHeight) picture"
         )
@@ -287,10 +294,13 @@ extension PlayerViewModel {
     }
 
     /// A stream that has shown its picture, with a lower quality to go to
-    /// and nothing else in flight. A download, an AirPlay receiver's own
-    /// stream and audio-only playback have no transcode to ask for.
+    /// and nothing else in flight: no load, seek, quality change, replan,
+    /// session renewal or credential reload, and not while buffering. A
+    /// download, an AirPlay receiver's own stream and audio-only playback
+    /// have no transcode to ask for.
     private var canChangeQualityForHeat: Bool {
-        !isDisposed && isPlaying
+        !isDisposed && isPlaying && !isBuffering
+            && staleSessionRecoveryTask == nil && authenticationReloadGeneration == nil
             && !vividPlaybackController.isAirPlayHandOffEngaged
             && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch
             && !isAudioOnlyVividLoad && lastLoadRequest?.offlineDownloadId == nil

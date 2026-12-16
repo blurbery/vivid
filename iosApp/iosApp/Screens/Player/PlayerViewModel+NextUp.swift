@@ -651,12 +651,18 @@ extension PlayerViewModel {
         )
         // A download plays its own file, so no quality carries over to it.
         if offlineDownloadId == nil {
+            // A transcode a hot device asked for isn't the viewer's choice,
+            // so what played before it is what carries.
+            let carried = PlaybackHeatPolicy.qualityCarriedToNextItem(
+                asked: heatTranscode, contentId: currentWatchDetail?.contentId,
+                activeQualityId: activeQualityId, activeBandwidthCap: activeBandwidthCap
+            )
             request.preferredQualityOverride = ApplePlaybackQuality.nextEpisodeQualityOverride(
-                activeQualityId: activeQualityId
+                activeQualityId: carried.qualityId
             )
             // Keep the cap this episode actually ran with instead of reading
             // one from the tier table. Ignored when nothing carries over.
-            request.carriedBandwidthCap = activeBandwidthCap
+            request.carriedBandwidthCap = carried.bandwidthCap
         }
         return request
     }

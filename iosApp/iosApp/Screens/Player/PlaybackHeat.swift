@@ -44,6 +44,7 @@ struct PlaybackHeatReading: Equatable, Sendable {
 /// larger one that is being decoded on the processor, once per item. A
 /// picture VideoToolbox decodes is left alone, and Low Power Mode never
 /// changes the picture: it only holds background work (the scrub stills).
+/// The transcode isn't carried to the next episode.
 ///
 /// Which codecs a device decodes in software at all is `AppleDecodeCapabilities`'
 /// business, settled before the stream is chosen. This only reads what the
@@ -76,6 +77,31 @@ enum PlaybackHeatPolicy {
     enum Action: Equatable {
         case none
         case requestTranscode
+    }
+
+    /// A transcode asked for because the device was hot: the item, and the
+    /// quality it was playing at before.
+    struct Asked: Equatable {
+        var contentId: String
+        var priorQualityId: String
+        var priorBandwidthCap: CarriedBandwidthCap
+        /// False once the viewer has picked a quality themselves since.
+        var isStillHeatsChoice = true
+    }
+
+    /// The quality the next episode works its own out from. A transcode
+    /// heat asked for was about this item's picture on a hot device, not a
+    /// choice of the viewer's: while it's still what is playing, the next
+    /// episode carries what played before it. So one hot spell doesn't pin
+    /// the rest of a viewing to 1080p, or enrol it in the 1080p mode's
+    /// buffering fallback. If the device is still hot and the next picture
+    /// is again a large one decoded in software, it's asked again there.
+    static func qualityCarriedToNextItem(
+        asked: Asked?, contentId: String?, activeQualityId: String, activeBandwidthCap: CarriedBandwidthCap
+    ) -> (qualityId: String, bandwidthCap: CarriedBandwidthCap) {
+        guard let asked, asked.isStillHeatsChoice, asked.contentId == contentId,
+              activeQualityId == transcodeQualityId else { return (activeQualityId, activeBandwidthCap) }
+        return (asked.priorQualityId, asked.priorBandwidthCap)
     }
 
     /// Anything other than VideoToolbox is decoding on the processor. Nil

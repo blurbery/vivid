@@ -49,7 +49,7 @@ The logo of the series (or of the movie, when a movie reaches Next Up) replaces 
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
 While Next Up shows a streamed next episode, Vivid works out that episode's start ahead of time, so Play Now and the end of the countdown don't wait for it.
-Nothing is started on the server and nothing is reported as playing until the episode starts, and the start asks again from cold whenever the episode, version, audio, subtitle, quality, sign-in or network has changed; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
+Vivid opens no stream and reports nothing as playing until the episode starts, and the start asks the server again whenever the episode, version, audio, subtitle, quality, sign-in or network has changed; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
 
 On iPhone and iPad, a downloaded episode played offline goes on to the next downloaded episode of the same series, with the same Next Up prompt, credits behaviour, countdown and Auto-play.
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
@@ -295,7 +295,7 @@ Recovery or an ineligible phase cancels the timer.
 Source, position and selected tracks use the existing session/recovery path; the lower temporary ceiling does not overwrite the saved maximum.
 Original, Auto and older saved presets are not silently enrolled, and failed or rejected changes cannot trigger an unrelated fallback.
 
-On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
+On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file, which isn't carried to the next episode and doesn't enrol the item in a buffering fallback; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
 
 The next episode only inherits Original or a capped mode (including a buffering fallback).
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.

@@ -192,6 +192,18 @@ final class PlaybackStartPreparationTests: XCTestCase {
                                                   seriesTitle: "Fixture series")
         model.prepareNextEpisodeStart()
         XCTAssertEqual(preparedStarts(model), [], "the candidate is already the one loaded")
+
+        let next = try JSONDecoder().decode(EpisodeListItem.self, from: Data(
+            #"{"contentId":"fixture-episode-2","seasonNumber":1,"episodeNumber":2,"title":"The next one"}"#.utf8
+        ))
+        model.nextUpEpisode = PlayerNextUpEpisode(episode: next, seriesId: "fixture-series",
+                                                  seriesTitle: "Fixture series")
+        model.isNextUpTransitioning = true
+        model.prepareNextEpisodeStart()
+        XCTAssertEqual(preparedStarts(model), [], "the next episode is already loading")
+        model.isNextUpTransitioning = false
+        model.prepareNextEpisodeStart()
+        XCTAssertEqual(preparedStarts(model).count, 1)
     }
 
     // MARK: - The trace
