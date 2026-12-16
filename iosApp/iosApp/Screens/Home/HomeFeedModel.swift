@@ -129,16 +129,20 @@ final class HomeViewModel {
     /// reloads. Any refresh in the meantime, such as one after playback,
     /// moves the next one back. Returns when the task is cancelled or
     /// `isInFront` stops holding.
-    func refreshWhileInFront(_ isInFront: () -> Bool) async {
+    func refreshWhileInFront(
+        _ isInFront: () -> Bool,
+        now: () -> Date = Date.init,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
         while !Task.isCancelled, isInFront() {
-            let wait = max(refreshSchedule.delay(at: Date()), HomeRefreshSchedule.firstRetryDelay)
+            let wait = max(refreshSchedule.delay(at: now()), HomeRefreshSchedule.firstRetryDelay)
             do {
-                try await Task.sleep(for: wait)
+                try await sleep(wait)
             } catch {
                 return
             }
             guard !Task.isCancelled, isInFront() else { return }
-            if refreshSchedule.delay(at: Date()) == .zero {
+            if refreshSchedule.delay(at: now()) == .zero {
                 await loadSections()
             }
         }

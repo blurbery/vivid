@@ -15,8 +15,18 @@ final class ResponseCache {
     static let shared = ResponseCache()
 
     private var entries: [String: Any] = [:]
+    /// How many times each key's entry has been removed, plus `clears`.
+    private var removals: [String: Int] = [:]
+    private var clears = 0
 
     private init() {}
+
+    /// Moves on whenever `key`'s entry is removed or the cache is cleared, so
+    /// a caller can tell that a value it saw was dropped since, even when
+    /// something has filled the key again.
+    func removalGeneration(of key: String) -> Int {
+        clears + removals[key, default: 0]
+    }
 
     /// The cached value as `T`, or nil when there's none or it has another
     /// type, which callers treat like any other miss.
@@ -30,6 +40,7 @@ final class ResponseCache {
 
     func remove(_ key: String) {
         entries.removeValue(forKey: key)
+        removals[key, default: 0] += 1
     }
 
     /// Changes a cached value in place, so an optimistic change (favourite,
@@ -43,6 +54,9 @@ final class ResponseCache {
 
     /// Drops every entry whose key starts with `prefix`, such as `item:`.
     func removeAll(withPrefix prefix: String) {
+        for key in entries.keys where key.hasPrefix(prefix) {
+            removals[key, default: 0] += 1
+        }
         entries = entries.filter { !$0.key.hasPrefix(prefix) }
     }
 
@@ -63,6 +77,7 @@ final class ResponseCache {
 
     func clearAll() {
         entries.removeAll()
+        clears += 1
     }
 }
 

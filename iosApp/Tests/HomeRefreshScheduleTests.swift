@@ -280,9 +280,118 @@ final class HomeRefreshScheduleTests: XCTestCase {
         await model.refreshWhileInFront { false }
         XCTAssertEqual(shared.requests, 0)
 
+        // Cancelled while it waits, as when Home leaves the front.
         let task = Task { await model.refreshWhileInFront { true } }
+        try await Task.sleep(for: .milliseconds(50))
         task.cancel()
         await task.value
         XCTAssertEqual(shared.requests, 0)
+    }
+
+    @MainActor
+    func testFallbackWaitsUntilDueThenRefreshes() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("latest", itemID: "movie"))
+        // The default follows the signed-in server, which can be Apple TV's
+        // half-hour Silo fallback.
+        let model = shared.model(fallbackInterval: HomeRefreshSchedule.standardFallbackInterval)
+        await model.loadSections()
+        XCTAssertEqual(shared.requests, 1)
+        let fetchedAt = try XCTUnwrap(model.refreshSchedule.lastSuccessAt)
+
+        // A hundred seconds on, it waits out the rest and doesn't ask.
+        var waits: [Duration] = []
+        var checks = 0
+        await model.refreshWhileInFront(
+            { checks += 1; return checks <= 2 },
+            now: { fetchedAt.addingTimeInterval(100) },
+            sleep: { waits.append($0) }
+        )
+        XCTAssertEqual(waits.map { seconds($0) }, [200])
+        XCTAssertEqual(shared.requests, 1)
+
+        // Once due, it waits the shortest pause and asks.
+        waits = []
+        checks = 0
+        await model.refreshWhileInFront(
+            { checks += 1; return checks <= 2 },
+            now: { fetchedAt.addingTimeInterval(301) },
+            sleep: { waits.append($0) }
+        )
+        XCTAssertEqual(waits, [HomeRefreshSchedule.firstRetryDelay])
+        XCTAssertEqual(shared.requests, 2)
+    }
+
+    @MainActor
+    func testFallbackRetriesSoonAfterAFailure() async throws {
+        // Cached rows, so the failure keeps them instead of retrying at once.
+        let row = try makeRow("latest", itemID: "movie")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let shared = SharedFetch(row)
+        shared.fails = true
+        let model = shared.model()
+        await model.loadSections()
+        let failedAt = try XCTUnwrap(model.refreshSchedule.lastFailureAt)
+
+        shared.fails = false
+        var waits: [Duration] = []
+        var checks = 0
+        await model.refreshWhileInFront(
+            { checks += 1; return checks <= 2 },
+            now: { failedAt.addingTimeInterval(10) },
+            sleep: { waits.append($0) }
+        )
+        XCTAssertEqual(waits, [HomeRefreshSchedule.firstRetryDelay])
+        XCTAssertEqual(shared.requests, 2)
+        XCTAssertEqual(model.refreshSchedule.consecutiveFailures, 0)
+    }
+
+    // MARK: Shared fetch record
+
+    /// Goes through `StartupContentPrefetcher` itself: dropping the cached
+    /// Home rows ends the shortcut, even after the snapshot fills the entry
+    /// again as `TVHomeMetadataCache.hydrate()` does.
+    @MainActor
+    func testDroppedHomeCacheEndsTheSharedRowsEvenAfterARefill() throws {
+        let response = SectionsResponse(sections: [try makeRow("latest", itemID: "movie")])
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+
+        StartupContentPrefetcher.rememberHomeSections(RecentHomeSections(response: response, fetchedAt: Date()))
+        XCTAssertNotNil(StartupContentPrefetcher.currentHomeSections)
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
+        ResponseCache.shared.set(response, for: CacheKey.homeSections)
+        XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
+
+        StartupContentPrefetcher.rememberHomeSections(RecentHomeSections(response: response, fetchedAt: Date()))
+        XCTAssertNotNil(StartupContentPrefetcher.currentHomeSections)
+        ResponseCache.shared.invalidateAllItemMetadata()
+        ResponseCache.shared.set(response, for: CacheKey.homeSections)
+        XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
+
+        StartupContentPrefetcher.rememberHomeSections(RecentHomeSections(response: response, fetchedAt: Date()))
+        StartupContentPrefetcher.invalidateHomeSectionsInFlight()
+        XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
+        XCTAssertNil(StartupContentPrefetcher.latestHomeSections)
+    }
+
+    func testRemovalGenerationMovesOnForEveryKindOfRemoval() async {
+        await MainActor.run {
+            let cache = ResponseCache.shared
+            let key = CacheKey.homeSections
+            var last = cache.removalGeneration(of: key)
+            cache.set(1, for: key)
+            XCTAssertEqual(cache.removalGeneration(of: key), last, "a write isn't a removal")
+            cache.remove(key)
+            XCTAssertGreaterThan(cache.removalGeneration(of: key), last)
+            last = cache.removalGeneration(of: key)
+            cache.set(1, for: key)
+            cache.removeAll(withPrefix: "home:")
+            XCTAssertGreaterThan(cache.removalGeneration(of: key), last)
+            last = cache.removalGeneration(of: key)
+            cache.remove(CacheKey.recommendations)
+            XCTAssertEqual(cache.removalGeneration(of: key), last, "another key's removal leaves it alone")
+        }
     }
 }

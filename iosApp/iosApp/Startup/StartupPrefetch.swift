@@ -25,15 +25,29 @@ enum StartupContentPrefetcher {
     /// What the last shared Home fetch returned. Cleared by every reset or
     /// invalidation that would have cut that fetch off.
     private(set) static var latestHomeSections: RecentHomeSections?
+    /// The Home cache entry's removal generation when that fetch stored it.
+    private static var latestHomeCacheGeneration = 0
 
-    /// The last shared Home fetch, while the Home cache still holds it, so
-    /// Home's first showing right after the launch prefetch takes these rows
-    /// up instead of asking again. Anything that drops the cached Home rows
-    /// to make the next visit fetch fresh, such as a watchlist change, ends
-    /// this too.
+    /// The last shared Home fetch, while the Home cache entry it stored has
+    /// not been removed since, so Home's first showing right after the
+    /// launch prefetch takes these rows up instead of asking again. Anything
+    /// that drops the cached Home rows to make the next visit fetch fresh,
+    /// such as a watchlist change, ends this, even if the snapshot has
+    /// filled the entry again since.
     static var currentHomeSections: RecentHomeSections? {
-        guard ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) != nil else { return nil }
+        let cache = ResponseCache.shared
+        guard latestHomeCacheGeneration == cache.removalGeneration(of: CacheKey.homeSections),
+              cache.get(CacheKey.homeSections, as: SectionsResponse.self) != nil
+        else { return nil }
         return latestHomeSections
+    }
+
+    /// Stores rows a Home fetch returned in the response cache and keeps
+    /// them as the latest shared fetch.
+    static func rememberHomeSections(_ recent: RecentHomeSections) {
+        ResponseCache.shared.set(recent.response, for: CacheKey.homeSections)
+        latestHomeSections = recent
+        latestHomeCacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
     }
 
     /// The resets that cut a fetch off.
@@ -120,11 +134,10 @@ enum StartupContentPrefetcher {
         }
 
         let capped = TVHomeMetadataCache.capped(response)
-        ResponseCache.shared.set(capped, for: CacheKey.homeSections)
         #if os(iOS)
-        latestHomeSections = RecentHomeSections(response: capped, fetchedAt: Date(), session: session)
+        rememberHomeSections(RecentHomeSections(response: capped, fetchedAt: Date(), session: session))
         #else
-        latestHomeSections = RecentHomeSections(response: capped, fetchedAt: Date())
+        rememberHomeSections(RecentHomeSections(response: capped, fetchedAt: Date()))
         #endif
         TVHomeMetadataCache.shared.store(capped)
         let seriesRowItems = capped.sections
