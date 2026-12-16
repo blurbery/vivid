@@ -109,11 +109,11 @@ The submit row keeps focus while it checks, and pressing it again meanwhile does
 A sign-in that has started finishes even when the page goes, as before.
 Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
 A type accepted from the offer holds only for that address: editing the address checks it again.
-Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in.
+Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in and forgets the accepted type, so the next submit checks the address afresh.
 Continue as Silo switches the form to Silo and waits, so Silo's own sign-in rules (Device Sign-In only, for one) apply before the password is sent.
 Starting a code sign-in (Quick Connect, Emby Connect or Device Sign-In) stops a password sign-in that is still checking the type.
 The sign-in uses the address and type the check allowed, and doesn't start if either changed meanwhile.
-When nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
+For the type that was picked (not one accepted from the offer), when nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
 A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.
 Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
 
