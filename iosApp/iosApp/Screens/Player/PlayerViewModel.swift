@@ -114,6 +114,8 @@ class PlayerViewModel {
         #if os(iOS) || os(tvOS)
         if !forReplacement { removeOpenSubtitleFiles(openSubtitleFiles.clear()) }
         #endif
+        // A translation's live track belongs to this file's loads.
+        if !forReplacement { endSiloTranslation(updatingTracks: false) }
         return previewShutdown
     }
 
@@ -880,6 +882,22 @@ class PlayerViewModel {
     /// replacement loads of the same file re-apply it here. `storedID` names a
     /// stored subtitle, which another plan can list at a different index.
     var localExternalSubtitlePick: (trackID: Int64, contentID: String, fileID: Int?, storedID: Int?)?
+    /// The Silo subtitle translation this player asked for, until its stored
+    /// subtitle takes over or it fails. Its live track's row reads it.
+    var siloTranslation: SiloSubtitleTranslation.Session?
+    /// Whether the Silo server said subtitle translation is on. Nil until it
+    /// answers, and for Emby, Jellyfin and downloads.
+    var siloTranslationEnabled: Bool?
+    /// The language the Translate menu was last set to in this player.
+    var siloTranslationLanguageChoice: String?
+    @ObservationIgnored var siloTranslationStatusTask: Task<Void, Never>?
+    /// The request and the job checks of the current translation.
+    @ObservationIgnored var siloTranslationTask: Task<Void, Never>?
+    /// The wait for a finished translation's stored subtitle to load.
+    @ObservationIgnored var siloTranslationHandoffTask: Task<Void, Never>?
+    /// Counts translations started and ended, so a late answer for an
+    /// earlier one is dropped.
+    @ObservationIgnored var siloTranslationGeneration: UInt64 = 0
     /// Emby and Jellyfin transcodes: what the server does with bitmap
     /// subtitles for the current load. Nil on direct play, Silo and offline.
     var serverTranscodeSubtitles: ServerTranscodeSubtitles?
@@ -1068,6 +1086,8 @@ class PlayerViewModel {
         directStallTask = nil
         directStartWatchTask?.cancel()
         directStartWatchTask = nil
+        siloTranslationStatusTask?.cancel()
+        siloTranslationStatusTask = nil
         SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
         Self.logger.info("PlayerViewModel.cleanup()")
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)

@@ -108,6 +108,7 @@ extension VividMPVPlayer {
         videoTrack = [:]
         externalTracks = [:]
         externalCues = [:]
+        liveSubtitleIDs = []
         for task in subtitleTasks.values { task.cancel() }
         subtitleTasks = [:]
         isLoadingSubtitles = false

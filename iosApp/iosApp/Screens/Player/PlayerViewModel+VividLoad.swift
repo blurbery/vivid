@@ -132,6 +132,7 @@ extension PlayerViewModel {
         restoreSubtitleChoicesAfterLoad(prepared: prepared)
         #endif
         restoreLocalExternalSubtitlePick(prepared: prepared)
+        restoreSiloTranslationAfterLoad(prepared: prepared)
         reapplyVividGain()
         // A new engine starts with Settings' style and the plain subtitle
         // delay. Re-apply the current ones, including an OpenSubtitles file's
@@ -627,17 +628,29 @@ extension PlayerViewModel {
             version: currentSelectedVersion
         )
         // External tracks the engine holds are listed only when they're ours:
-        // an OpenSubtitles file or a server file in the sidecar ID space.
+        // an OpenSubtitles file, a server file in the sidecar ID space or a
+        // Silo translation's live track.
         let vividSubtitleTracks = engine.subtitleTracks.filter { track in
             #if os(iOS) || os(tvOS)
             let appTrackID = vividPlaybackController.appSubtitleID(forVividID: track.id)
             return !track.isExternal || openSubtitleIDs.contains(appTrackID) || SubtitleTrackIdSpace.isSidecar(appTrackID)
+                || appTrackID == SiloSubtitleTranslation.liveTrackID
             #endif
         }.map { track in
             if !track.isExternal {
                 return LucidSubtitleInventory.playerTrack(track, selectedID: engine.activeSubtitleTrackIndex)
             }
             let appTrackID = vividPlaybackController.appSubtitleID(forVividID: track.id)
+            // A live translation is named by its language alone; its row
+            // shows the progress under it.
+            if appTrackID == SiloSubtitleTranslation.liveTrackID {
+                return PlayerTrack(
+                    trackId: appTrackID, kind: .sub, title: nil, lang: track.language, codec: nil,
+                    audioChannelCount: nil, bitrate: nil, isDefault: false, isForced: false,
+                    isHearingImpaired: false, isExternal: true,
+                    isSelected: engine.activeSubtitleTrackIndex == track.id, ffIndex: nil, srcId: nil
+                )
+            }
             // One of the file's own streams, fetched from Silo: it keeps the
             // row it had before it was chosen.
             if let row = siloEmbeddedSubtitleRows[appTrackID] {
