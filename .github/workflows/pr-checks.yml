@@ -7,8 +7,9 @@ name: PR checks
 #   [skip release] when nothing in the app changes), the branch name and the
 #   description. Editing the title or description runs it again.
 # - When the release tooling, the release workflow, the diagnostics or TMDb relay,
-#   the PR, docs, action pin or translation checker, the PR template or this
-#   workflow change, their tests run here before merge.
+#   the PR, docs, action pin, translation or Silo upstream checker, the PR
+#   template, round preparation, player regression or this workflow change,
+#   their tests run here before merge.
 #   The release workflow runs only the release tests, and only after merge.
 # - "Docs" runs scripts/ci/check-docs.py: every relative Markdown link and
 #   anchor (a broken one the base already had is only reported), repository
@@ -82,6 +83,8 @@ jobs:
               scripts/tests/check-translations-tests.py|\
               scripts/ci/check-silo-direct-upstream.py|\
               scripts/tests/check-silo-direct-upstream-tests.py|\
+              scripts/ci/prepare-round.py|scripts/tests/prepare-round-tests.py|\
+              .github/workflows/player-regression.yml|\
               .github/workflows/release.yml|\
               .github/workflows/pr-checks.yml)
                 echo "Tooling change: $file"
@@ -135,13 +138,14 @@ jobs:
         run: npm run test:release
       - name: Check the diagnostics and TMDb relays
         run: npm run test:relay
-      - name: Check the PR, docs, action pin, translation and Silo upstream checkers
+      - name: Check the PR, docs, action pin, translation and Silo upstream checkers and round preparation
         run: |
           python3 scripts/tests/check-pr-tests.py
           python3 scripts/tests/check-docs-tests.py
           python3 scripts/tests/check-action-pins-tests.py
           python3 scripts/tests/check-translations-tests.py
           python3 scripts/tests/check-silo-direct-upstream-tests.py
+          python3 scripts/tests/prepare-round-tests.py
 
   docs:
     name: Docs

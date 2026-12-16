@@ -86,6 +86,9 @@ Merge with the title as it stands: a subject changed in the merge dialog skips t
 The `Translations` job in PR checks fails a pull request that leaves a string the app uses without a translation in one of Vivid's languages, so translate new interface text in the same pull request and run `python3 scripts/ci/check-translations.py` first; [the localisation guide](docs/localisation.md#the-translation-check) has the rules.
 Pin every workflow action and reusable workflow from another repository to a full commit SHA with its version in a trailing comment (`uses: actions/checkout@<sha> # v4`); the `Action pins` job in PR checks fails a workflow that doesn't. Local `./` actions and `docker://` images are exempt.
 Branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass and every conversation to be resolved; the branch doesn't have to be up to date with `main` (see [Validation](docs/release/versioning.md#validation)).
+For [PR rounds](docs/release/versioning.md#pr-rounds), blurbery reserves `ci/round/` branches in this repository for individual reviews.
+Only the combined PR gets the required player result and can land the round.
+Forks and ordinary PRs keep their usual checks.
 On a pull request from an outside contributor's fork, the checks wait until blurbery approves its workflow runs.
 The release workflow creates the release tags (`v*`), and the `Release tags` repository ruleset stops them being moved or deleted.
 

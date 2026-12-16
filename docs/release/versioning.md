@@ -168,6 +168,42 @@ To release before the wait ends, or when steady merges keep restarting it, run t
 Write specific changes in plain language; do not describe planned integrations as delivered.
 Internal commit bodies and AI attribution trailers are not copied into release notes.
 
+## PR rounds
+
+Use an ordinary PR to ship a change on its own.
+To share the Apple tests and one release across several changes, blurbery can group any number of reviewed PRs into one squash merge.
+The list can include just one PR if the rest need more work.
+
+1. Ask each working chat to “open this PR for the round”.
+   Use a new branch named `ci/round/<description>` in Vivid before the first push.
+   Open a ready PR against `main` with the normal title, evidence, review and proposed release bullets.
+   Each member runs the usual quick checks and any applicable Lucid Engine build.
+   Player regression reports `Waiting for combined PR` and leaves the required `Player regression result` outstanding.
+   Never merge a member on its own or bypass the missing result.
+2. Ask one chat to list the waiting PRs, then name the ones to combine in order.
+   Check that each selected head has passed the other required checks and review, including any design approval.
+   From a full checkout with Git 2.38 or later and an authenticated GitHub CLI, run the helper with the selected numbers, for example `python3 scripts/ci/prepare-round.py 101 102`.
+   The helper accepts only open, ready PRs that blurbery opened from round branches into `main`.
+   It stops if a reviewer has requested changes, a review thread is unresolved or a PR has more than 100 review threads to check.
+   It combines their exact revisions on the latest `main` and creates a local `ci/combined-<id>` branch without switching branches, pushing or changing any PR.
+   A conflict or a member with nothing left to add stops the run.
+   Fix the source PR or change the selection and try again.
+3. Compare the recorded member revisions with the reviewed ones and check the combined diff.
+   When authorised, publish that branch and open one PR into `main` with the usual template.
+   Link each original PR and revision and keep its evidence, approvals and AI disclosure.
+   Give the combined PR a descriptive title with the largest applicable increment (`!`, then `feat:`, then patch).
+   Use `[skip release]` only if the whole round is housekeeping.
+   This PR runs the usual checks on the combined changes, including the applicable iOS and Apple TV suites and device builds.
+4. Once checks and reviews pass, verify the current combined PR head immediately before an authorised merge with `python3 scripts/ci/prepare-round.py --verify FULL_HEAD_SHA 101 102`, using the same list in order.
+   This is a manual check, so keep other merges on hold until the squash finishes.
+   If `main`, a member revision or the combined code has changed, rebuild the round and wait for fresh checks.
+   A failing suite may need a smaller round to isolate the cause.
+5. Squash only the combined PR, using the verified head and one [release notes block](#github-release-note-format) with the app changes from every member.
+   The usual 15-minute wait still applies, giving the round one source release and one Discord post when it contains app changes.
+   After it lands, close the unchanged originals as included in the combined PR when authorised.
+   GitHub shows the originals as closed and the combined PR as merged.
+   Leave an original open if it has newer work.
+
 ## Validation
 
 ```sh
@@ -186,9 +222,12 @@ The workflow uses its scoped `GITHUB_TOKEN` and does not publish an npm package 
 Each workflow in `.github/workflows/` on main has its own triggers.
 The source-release workflow runs on pushes to main, where it waits 15 minutes for further merges before releasing, and on manual request, where it releases straight away.
 Player regression runs on every pull request, on manual request and on pushes to main that change anything under `iosApp/` or `scripts/xcode/` (the app targets' build phases), its check scripts or the workflow.
-On a pull request its `changes` job first checks for changes to those same files and skips the build and test jobs when there are none, building everything when it can't compare the pull request with its base commit; its `Player regression result` job always runs and fails when any other job failed or was cancelled, and a skipped job counts as passed.
-Pull requests that change those files run the complete iOS suite as a normal Debug build, plus the `VividTVTests` suite on a tvOS simulator unless every changed app file is iOS-only (the iOS spec, `iosApp/DownloadsActivity/`, the iOS entitlements and signing files, and tests outside `VividTVTests`; source in `iOS/` folders still counts, because the tvOS target compiles it); docs, the check scripts and other files outside the app don't count towards the tvOS suite, but `scripts/xcode/` and the workflow itself do.
-Pull requests that can't be compared with their base commit run the iOS suite, the tvOS suite and the device builds.
+On an ordinary or combined pull request its `changes` job first checks for changes to those same files and skips the build and test jobs when there are none, building everything when it can't compare the pull request with its base commit.
+Its `Player regression result` job fails when any other job failed or was cancelled, and a skipped job counts as passed.
+Only [round members](#pr-rounds) from this repository skip the player Mac jobs and use a different result name, as skipping a job with the required name would count as passing.
+Forks, manual runs and pushes to `main` ignore the round prefix.
+Ordinary and combined pull requests that change those files run the complete iOS suite as a normal Debug build, plus the `VividTVTests` suite on a tvOS simulator unless every changed app file is iOS-only (the iOS spec, `iosApp/DownloadsActivity/`, the iOS entitlements and signing files, and tests outside `VividTVTests`; source in `iOS/` folders still counts, because the tvOS target compiles it); docs, the check scripts and other files outside the app don't count towards the tvOS suite, but `scripts/xcode/` and the workflow itself do.
+Ordinary and combined pull requests that can't be compared with their base commit run the iOS suite, the tvOS suite and the device builds.
 After a merge to main that changes those files, player regression runs the complete iOS suite only as a build compiled with the Release optimiser (`-O`, whole-module), with no Debug or tvOS suite, because some faults only appear in optimised TestFlight and App Store builds.
 Manual runs can add the optimised build with the `optimised` input.
 Each suite step allows 20 minutes, which includes the simulator installing and launching the tests (several minutes on a fresh runner), and each test is limited to 60 seconds, so a hung test still fails quickly.
@@ -240,8 +279,10 @@ A failure that outlasts the retries still fails the job.
 PR checks (`pr-checks.yml`) runs on every pull request, and again whenever its title or description is edited, it moves between draft and ready, or a label is added or removed, on standard Ubuntu runners.
 `scripts/ci/check-pr.py` checks that the title is a Conventional Commit; that a PR changing nothing shipped in the app (nothing under `iosApp/` outside `iosApp/Tests/`, and nothing under `scripts/xcode/`, which holds the app targets' build phases) has `[skip release]` in its title; that a branch in this repository is named `<type>/<short-description>` (with `release/`, `experiment/` and GitHub's own `revert-<number>-` branches also allowed); and that the description completes every section of the PR template, with the documentation box ticked.
 Draft PRs get warnings for the description until they are marked ready, branches in forks are not checked, and bot PRs such as Dependabot's skip the branch and description checks but not the title check.
-When the release tooling, the release workflow, the diagnostics relay, the TMDb relay, the PR, docs, action pin, translation or Silo upstream checker, the PR template or this workflow change, the workflow also runs `npm run test:release`, `npm run test:relay`, `scripts/tests/check-pr-tests.py`, `scripts/tests/check-docs-tests.py`, `scripts/tests/check-action-pins-tests.py`, `scripts/tests/check-translations-tests.py` and `scripts/tests/check-silo-direct-upstream-tests.py`, so they pass before merge; the release workflow runs only the release tests, and only after merge.
-Its `PR checks result` job always runs and fails when any of its other jobs failed or was cancelled.
+The tooling tests run when the release tooling, either relay, the PR template, the PR, docs, action pin, translation or Silo upstream checker, `scripts/ci/prepare-round.py`, their tests, or the workflows `release.yml`, `player-regression.yml` or `pr-checks.yml` change.
+The job runs `npm run test:release`, `npm run test:relay`, `scripts/tests/check-pr-tests.py`, `scripts/tests/check-docs-tests.py`, `scripts/tests/check-action-pins-tests.py`, `scripts/tests/check-translations-tests.py`, `scripts/tests/check-silo-direct-upstream-tests.py` and `scripts/tests/prepare-round-tests.py` before merge.
+The release workflow runs only the release tests after merge.
+The `PR checks result` job always runs and fails when any of its other jobs failed or was cancelled.
 Its checking jobs skip closed PRs, where the result job still runs and passes.
 Editing a title or description, or adding or removing a label, doesn't change the commit, and the result job only reports once the jobs it waits for finish, so branch protection also requires the `PR title, branch and description` and `Docs` jobs, which report as soon as the run starts; a merge then waits until the edit or label change is checked.
 
