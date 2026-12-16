@@ -160,6 +160,15 @@ extension PlaybackSessionBridge {
                 subtitleIndex: subtitles.ffmpegStreamIndex, bitrateKbps: bitrateCap,
                 quality: planningQuality, burnInSubtitleIndex: burnIn
             )
+            // A start that a newer start or a stop overtook while it was
+            // preparing mustn't take the session over from it. Its own
+            // session never reported, so it's only retired.
+            do {
+                try validateJellyfinStart(attempt)
+            } catch {
+                Task { try? await playback.stopWithoutProgress() }
+                throw error
+            }
             embyPlayback = playback
             adoptSession(prepared.session)
             return prepared

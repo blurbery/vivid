@@ -311,7 +311,9 @@ final class PrismCenter {
         // otherwise the viewer's quality choice picks among them as usual.
         let fileId = resolution.pinsVersion ? resolution.version.flatMap { Int($0.id) } : nil
         if let player, !player.isDisposed, player.currentWatchDetail?.contentId == resolution.item.itemID,
-           fileId == nil || player.currentSelectedVersion?.fileId == fileId {
+           fileId == nil || player.currentSelectedVersion?.fileId == fileId,
+           // An intro can't be synchronised, so the group's title loads over it.
+           !player.isPlayingCinemaIntro {
             // Already playing it (rejoining, say): no reload, the group's
             // state just applies.
             playerItem = (resolution.item.itemID, title)

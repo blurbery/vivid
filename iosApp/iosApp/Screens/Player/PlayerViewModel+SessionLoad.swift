@@ -514,7 +514,13 @@ extension PlayerViewModel {
         }
         defer { timeoutTask.cancel() }
         do {
-            return try await startTask.value
+            // A replaced load (a skipped intro, say) cancels the start too,
+            // so it can't finish later and hand the bridge its session.
+            return try await withTaskCancellationHandler {
+                try await startTask.value
+            } onCancel: {
+                startTask.cancel()
+            }
         } catch is CancellationError {
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
