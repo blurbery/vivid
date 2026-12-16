@@ -118,6 +118,16 @@ enum LoginPreparationFailure: Equatable {
         }
     }
 
+    /// What the PIN pad says when a PIN it checked was refused. Nil for the
+    /// failures that leave the pad for the failure page.
+    var pinPadMessage: String? {
+        switch self {
+        case .wrongPIN: String(localized: "That PIN didn’t match. Try again.")
+        case .tooManyAttempts: String(localized: "Too many attempts. Wait a minute, then try again.")
+        default: nil
+        }
+    }
+
     /// An expired sign-in can't be fixed by retrying, so its primary action
     /// leaves the account instead.
     var primaryActionSignsOut: Bool { self == .signInExpired }
@@ -153,6 +163,9 @@ final class TVLoginPreparation {
     /// server it is stuck on.
     private(set) var failedServerName: String?
     var pinProfile: UserProfile?
+    /// Why the server refused the PIN just typed. The pad stays up and shows
+    /// it, where this used to open the failure page.
+    private(set) var pinRejection: LoginPreparationFailure?
     /// Household members to choose from when a new saved profile signs in to
     /// a Silo account with more than one viewing profile.
     private(set) var profileChoices: [UserProfile]?
@@ -183,7 +196,10 @@ final class TVLoginPreparation {
         ready = false
         failure = nil
         status = String(localized: "Getting ready")
-        pinProfile = nil
+        // The pad stays up while its PIN is checked, so a wrong one is
+        // answered on it.
+        if pin == nil { pinProfile = nil }
+        pinRejection = nil
         profileChoices = nil
         // Only the PIN check itself can mean a wrong PIN. A 401 from the
         // profile list is an expired sign-in even when a PIN was typed.
@@ -193,7 +209,11 @@ final class TVLoginPreparation {
             let store = TVSavedAccountStore.shared
             if !AuthService.shared.hasProfile {
                 let profiles = try await retryTemporaryFailure { try await StartupContentPrefetcher.fetchProfiles() }
-                guard let target = profileToEnter(in: profiles, store: store) else { return }
+                guard let target = profileToEnter(in: profiles, store: store) else {
+                    pinProfile = nil
+                    return
+                }
+                let pin = Self.pinToSubmit(pin, typedFor: pinProfile, target: target)
                 if target.hasPin, pin == nil {
                     pinProfile = target
                     return
@@ -202,6 +222,7 @@ final class TVLoginPreparation {
                 try await AuthService.shared.selectProfile(profileId: target.id, pin: pin, requiresPIN: target.hasPin)
                 store.noteChosenProfile(target, profileCount: profiles.count)
             }
+            pinProfile = nil
             guard try await savePendingProfile(store) else { return }
             // Home hydrates its profile-scoped disk snapshot before its first
             // render. Fresh sections and libraries must not gate the handoff.
@@ -216,8 +237,38 @@ final class TVLoginPreparation {
         } catch {
             Logger(subsystem: "Vivid", category: "LoginPreparation")
                 .error("Profile preparation failed: \(String(describing: type(of: error)), privacy: .public)")
-            fail(LoginPreparationFailure.classify(error, enteredPIN: checkedPIN))
+            let failure = LoginPreparationFailure.classify(error, enteredPIN: checkedPIN)
+            if Self.staysOnPINPad(failure, checkedPIN: checkedPIN, padIsShowing: pinProfile != nil) {
+                pinRejection = failure
+            } else {
+                pinProfile = nil
+                fail(failure)
+            }
         }
+    }
+
+    /// A PIN the server refused, or refused to check after too many tries,
+    /// is answered on the pad that asked for it. Everything else, and the
+    /// same answers with no pad showing, opens the failure page.
+    static func staysOnPINPad(_ failure: LoginPreparationFailure, checkedPIN: Bool, padIsShowing: Bool) -> Bool {
+        checkedPIN && padIsShowing && failure.pinPadMessage != nil
+    }
+
+    /// The PIN to check against the profile about to be entered. A PIN
+    /// typed on a pad that named another profile is dropped, so the profile
+    /// the server now gives is asked for by name, never tried with it.
+    nonisolated static func pinToSubmit(_ pin: String?, typedFor shown: UserProfile?, target: UserProfile) -> String? {
+        guard let pin else { return nil }
+        if let shown, shown.id != target.id { return nil }
+        return pin
+    }
+
+    /// Checks a PIN typed on the pad and enters its profile. The pad stays
+    /// open for a refused PIN; any other ending has left the pad already.
+    func submitPIN(_ pin: String) async -> PINEntryOutcome {
+        await prepare(pin: pin)
+        if let message = pinRejection?.pinPadMessage, pinProfile != nil { return .rejected(message) }
+        return pinProfile == nil ? .accepted : .dismissed
     }
 
     /// The viewing profile to enter, or nil when preparation stopped to show
@@ -359,6 +410,7 @@ final class TVLoginPreparation {
         guard isPresented, !isSigningOut, let router else { return }
         isSigningOut = true
         pinProfile = nil
+        pinRejection = nil
         profileChoices = nil
         defer { isSigningOut = false }
         let store = TVSavedAccountStore.shared
@@ -392,6 +444,7 @@ final class TVLoginPreparation {
     func cancel() {
         isPresented = false
         pinProfile = nil
+        pinRejection = nil
         profileChoices = nil
         chosenProfile = nil
         isNewSignIn = false
@@ -423,7 +476,7 @@ struct TVLoginPreparationView: View {
             LoginPreparationSigningOutView()
         } else if let profile = preparation.pinProfile {
             PINEntryView(profile: profile, onCancel: { Task { await preparation.cancelPIN() } }) { pin in
-                Task { await preparation.prepare(pin: pin) }
+                await preparation.submitPIN(pin)
             }
         } else if let profiles = preparation.profileChoices {
             SiloProfileChoiceView(

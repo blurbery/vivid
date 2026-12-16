@@ -102,7 +102,7 @@ struct PhoneSavedProfilesScreen: View {
     }
 }
 
-/// Asks for a saved profile's Vivid PIN, then switches to it.
+/// Unused since `SavedAccountPINEntry` took over. Kept for now, to be removed.
 struct PhoneSavedAccountPINSheet: View {
     let account: TVSavedAccount
     let onClose: () -> Void
@@ -231,7 +231,7 @@ extension PhoneSavedProfilesScreen {
                 Text(store.error ?? "")
             }
             .sheet(item: $pinAccount) { account in
-                PhoneSavedAccountPINSheet(account: account) { pinAccount = nil }
+                SavedAccountPINEntry(account: account) { pinAccount = nil }
             }
         }
 

@@ -62,6 +62,8 @@
 	</dict>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Vivid uses Face ID to unlock profiles you turn it on for.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vivid uses your local network to connect to your media servers.</string>
 	<key>VividBuildChannel</key>

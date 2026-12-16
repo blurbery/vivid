@@ -185,8 +185,6 @@ struct PhoneSettingsProfilesPage: View {
     @State private var store = TVSavedAccountStore.shared
     @State private var editor: PhoneSavedProfilesScreen.EditorTarget?
     @State private var pinAccount: TVSavedAccount?
-    @State private var pin = ""
-    @State private var pinError: String?
     @State private var editMode: EditMode = .inactive
     @State private var otherProfileSearch = OtherProfileSearchSettings.shared
     @Environment(AppRouter.self) private var router
@@ -241,7 +239,9 @@ struct PhoneSettingsProfilesPage: View {
         )) {
             Button("OK", role: .cancel) { store.error = nil }
         } message: { Text(store.error ?? "") }
-        .sheet(item: $pinAccount) { account in pinSheet(account) }
+        .sheet(item: $pinAccount) { account in
+            SavedAccountPINEntry(account: account) { pinAccount = nil }
+        }
     }
 
     private func row(_ account: TVSavedAccount) -> some View {
@@ -278,8 +278,6 @@ struct PhoneSettingsProfilesPage: View {
         if store.needsLogin(account) || store.isCurrent(account) {
             editor = .init(accountID: account.id)
         } else if store.hasPIN(account.id) {
-            pin = ""
-            pinError = nil
             pinAccount = account
         } else {
             Task { await store.select(account, router: router) }
@@ -290,40 +288,6 @@ struct PhoneSettingsProfilesPage: View {
         var ids = store.accounts.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         _ = store.saveAccountOrder(ids)
-    }
-
-    private func pinSheet(_ account: TVSavedAccount) -> some View {
-        NavigationStack {
-            Form {
-                SecureField("PIN", text: $pin)
-                    .keyboardType(.numberPad)
-                if let pinError {
-                    Text(pinError).foregroundStyle(.red)
-                }
-                Button("Unlock") { unlock(account) }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
-            .navigationTitle(account.displayName)
-            .toolbar {
-                VividSheetCloseItem {
-                    pinAccount = nil
-                    pin = ""
-                }
-            }
-        }
-        .vividGlassSheet()
-    }
-
-    private func unlock(_ account: TVSavedAccount) {
-        if store.unlock(account.id, pin: pin) {
-            pinAccount = nil
-            pin = ""
-            Task { await store.select(account, router: router) }
-        } else {
-            pinError = store.error ?? String(localized: "Incorrect PIN")
-            pin = ""
-        }
     }
 }
 #endif

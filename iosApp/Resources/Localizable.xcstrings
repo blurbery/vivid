@@ -600,6 +600,41 @@
         }
       }
     },
+    "%@ can open this profile on this device without typing its PIN. Changing the PIN on another device turns this off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kann dieses Profil auf diesem Gerät öffnen, ohne dass die PIN eingegeben wird. Wird die PIN auf einem anderen Gerät geändert, wird dies deaktiviert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ puede abrir este perfil en este dispositivo sin escribir su PIN. Si cambias el PIN en otro dispositivo, esta opción se desactiva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ peut ouvrir ce profil sur cet appareil sans saisir son code PIN. Modifier le code PIN sur un autre appareil désactive cette option."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を使うと、このデバイスでPINを入力せずにこのプロフィールを開けます。別のデバイスでPINを変更すると、この設定はオフになります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@可在此设备上打开此个人资料，无需输入 PIN 码。在其他设备上更改 PIN 码会关闭此功能。"
+          }
+        }
+      }
+    },
     "%@ depending on server choice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1229,6 +1264,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 样本缓冲视频"
+          }
+        }
+      }
+    },
+    "%@ was turned off for this profile. Enter the PIN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde für dieses Profil deaktiviert. Gib die PIN ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se ha desactivado para este perfil. Introduce el PIN."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a été désactivé pour ce profil. Saisissez le code PIN."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールの%@はオフになりました。PINを入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此个人资料的%@已关闭。请输入 PIN 码。"
           }
         }
       }
@@ -76999,6 +77069,41 @@
         }
       }
     },
+    "Unlock %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のロックを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁%@"
+          }
+        }
+      }
+    },
     "Unlock screen rotation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77030,6 +77135,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解锁屏幕旋转"
+          }
+        }
+      }
+    },
+    "Unlock with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit %@ entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear con %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller avec %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@でロック解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用%@解锁"
           }
         }
       }

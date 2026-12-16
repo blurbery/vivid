@@ -223,7 +223,8 @@ Home then opens directly without a server-driven personalisation tour.
 Studios & Networks loads at the same time, and Home waits for it, for up to two minutes, so its row is there when Home appears.
 Saved results make it almost instant after the first time.
 Adding or re-authenticating a saved account from the selector or Settings also keeps the startup presentation visible until the profile is entered and Home's saved snapshot is ready, with a recovery page if preparation fails.
-That page names the server and the cause (offline, server unreachable, wrong PIN, expired sign-in, server error or unexpected response) and offers the matching action.
+That page names the server and the cause (offline, server unreachable, wrong PIN, too many attempts, expired sign-in, server error or unexpected response) and offers the matching action.
+While the PIN pad is showing, a PIN the server refuses, or won't check after too many attempts, is answered on [the pad](#pin-entry) instead, which stays open for another try; the page covers those two causes only when no pad is up, such as a refusal after the profile was entered or a limit hit while reading the profile list.
 Back to sign in on that page, or cancelling its PIN prompt, signs out of the account being prepared and marks it as needing sign-in (cancelling a Silo household member's PIN while choosing a profile returns to the list instead), so an unreachable server can't hold the app on it after a relaunch, reinstall or iCloud restore.
 Normal cached startup does not repeat those setup messages.
 When an account has no active viewing profile, Vivid enters the card's household member, or otherwise its primary profile (or its only profile), and asks for that profile's PIN when one is set.
@@ -458,6 +459,33 @@ Delete Profile is inside the profile’s account settings and still requires con
 The visible profile selector, and the Settings profile rows and Profiles page, refresh iCloud every ten seconds while active and no move is in progress.
 Apple TV wobble honours Reduce Motion.
 These controls manage saved Vivid connections, not accounts on the media server.
+
+### PIN entry
+
+A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+Setting or changing a Vivid PIN in Settings still uses its own fields.
+The pad checks the PIN once the fourth digit is in and takes no input, Cancel or Menu press until the answer arrives.
+A refused PIN shakes the dots, clears them and says why under them, with the error haptic on iPhone and iPad and a VoiceOver announcement; the pad stays open for another try.
+Reduce Motion drops the shake and keeps the rest.
+That covers a wrong Vivid PIN, its thirty-second delay, a Silo PIN the server refuses and a server that answers a PIN with "too many attempts".
+A PIN typed for one Silo profile is never tried on another: if the server now gives a different profile to enter, the pad asks for that one by name.
+A sheet holding the pad can't be swiped away while a PIN, or Face ID, is being checked.
+Any other failure while a Silo PIN is checked, such as an unreachable server or an expired sign-in, still leaves the pad for the recovery page or the message on the profile's page.
+
+### Face ID and Touch ID
+
+On iPhone and iPad, a saved profile with a Vivid PIN can turn on Unlock with Face ID (Touch ID or Optic ID on devices that have those) in its page in Settings > Profiles, under PIN Protection.
+The switch appears for the signed-in profile once it has a PIN and the device has Face ID or Touch ID set up, and turning it on asks for the PIN on the pad first.
+Vivid then keeps that PIN in its own Keychain item, in the same Keychain service and access group as Vivid's other items.
+The item can only be read on that device after Face ID or Touch ID (`kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` with `biometryCurrentSet`), is never synced to iCloud or restored to another device, and stops being readable when a face or fingerprint is added or removed.
+The choice is per profile and per device.
+
+The PIN pad of a profile with this on asks for Face ID or Touch ID as it opens, and has a key to ask again; the pad stays for typing the PIN.
+Each unlock reads the PIN back and checks it against the profile's PIN record exactly as a typed PIN is checked, so the thirty-second delay still applies and no profile opens without a matching PIN.
+Changing the PIN on that device keeps the choice with the new PIN.
+Removing the PIN, deleting the profile, a PIN set or removed on another device, or a kept PIN that no longer matches turns it off there until it is turned on again.
+It never covers a Silo viewing profile's PIN, which the server checks each time it is typed, and Apple TV has no Face ID or Touch ID.
+The logic is in <a href="../iosApp/iosApp/Screens/Profiles/ProfileBiometricUnlock.swift">ProfileBiometricUnlock</a>.
 
 ## Home refresh
 

@@ -248,6 +248,21 @@ final class TVSavedAccountStore {
         SHA256.hash(data: Data((salt + pin).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Changes whenever a PIN kept for Face ID or Touch ID may have been
+    /// saved or removed, so Settings reads the switch again.
+    private(set) var biometricUnlockRevision = 0
+
+    /// Whether a PIN record from iCloud holds another PIN than the one here.
+    /// Records also count wrong tries, so only the PIN's own fields compare.
+    nonisolated static func pinChanged(from current: String?, to incoming: String?) -> Bool {
+        func identity(_ raw: String?) -> [String]? {
+            guard let data = raw?.data(using: .utf8),
+                  let record = try? JSONDecoder().decode(PINRecord.self, from: data) else { return nil }
+            return [record.salt, record.digest]
+        }
+        return identity(current) != identity(incoming)
+    }
+
     func hasPIN(_ id: String) -> Bool {
         accounts.first { $0.id == id }?.pinEnabled == true || keychain.get(pinKey(id)) != nil
     }
@@ -270,6 +285,10 @@ final class TVSavedAccountStore {
             error = String(localized: "Couldn’t save the PIN."); return false
         }
         if let index = accountIndex(accountID) { accounts[index].pinEnabled = true }
+        #if os(iOS)
+        biometricUnlock.pinChanged(for: accountID, to: pin)
+        biometricUnlockRevision += 1
+        #endif
         commitChange(to: accountID)
         return true
     }
@@ -277,6 +296,10 @@ final class TVSavedAccountStore {
     func removePIN(_ id: String) -> Bool {
         guard canChangePIN(of: id), keychain.delete(pinKey(id)) else { return false }
         if let index = accountIndex(id) { accounts[index].pinEnabled = false }
+        #if os(iOS)
+        biometricUnlock.disable(for: id)
+        biometricUnlockRevision += 1
+        #endif
         commitChange(to: id)
         return true
     }
@@ -284,9 +307,17 @@ final class TVSavedAccountStore {
     /// Checks a PIN. Five wrong tries in a row block the profile for 30
     /// seconds, and the count starts again after the block.
     func unlock(_ id: String, pin: String) -> Bool {
-        guard var record = readJSON(PINRecord.self, from: pinKey(id)) else { return false }
+        guard checkPIN(id, pin: pin) == .valid else { return false }
+        unlockedID = id
+        return true
+    }
+
+    /// Checks a PIN and counts a wrong one, without opening the profile.
+    /// `error` says why a PIN was refused.
+    private func checkPIN(_ id: String, pin: String) -> SavedProfilePINCheck {
+        guard var record = readJSON(PINRecord.self, from: pinKey(id)) else { return .unreadable }
         if let until = record.blockedUntil, until > Date() {
-            error = String(localized: "Too many attempts. Wait 30 seconds and try again."); return false
+            error = String(localized: "Too many attempts. Wait 30 seconds and try again."); return .blocked
         }
         let valid = pin.count == 4 && Self.pinDigest(salt: record.salt, pin: pin) == record.digest
         if valid {
@@ -299,15 +330,60 @@ final class TVSavedAccountStore {
                 record.failures = 0
             }
         }
-        guard writeJSON(record, to: pinKey(id)) else { return false }
+        guard writeJSON(record, to: pinKey(id)) else { return .unreadable }
         if valid {
-            unlockedID = id
             error = nil
         } else {
             error = String(localized: "Incorrect PIN. Try again.")
         }
-        return valid
+        return valid ? .valid : .wrong
     }
+
+    #if os(iOS)
+    // MARK: Face ID and Touch ID
+
+    @ObservationIgnored private let biometricUnlock = ProfileBiometricUnlock(vault: KeychainProfileBiometricVault())
+
+    /// The check that opens this profile on this device in place of typing
+    /// its Vivid PIN, or nil when that is off or the profile has no PIN.
+    func biometricUnlockKind(for id: String) -> PINBiometricKind? {
+        hasPIN(id) ? biometricUnlock.enabledKind(for: id) : nil
+    }
+
+    /// The check this device offers for a profile with a Vivid PIN.
+    var availableBiometricKind: PINBiometricKind? { biometricUnlock.kind }
+
+    /// Turns it on for the signed-in active profile, once its PIN is typed
+    /// correctly. A wrong PIN counts towards the block like any other.
+    func enableBiometricUnlock(_ id: String, pin: String) -> Bool {
+        guard canChangePIN(of: id) else { return false }
+        defer { biometricUnlockRevision += 1 }
+        return biometricUnlock.enable(for: id, pin: pin) { checkPIN(id, pin: $0) } == .valid
+    }
+
+    /// Turns it off. False when the kept PIN couldn't be removed, in which
+    /// case it is still on.
+    @discardableResult
+    func disableBiometricUnlock(_ id: String) -> Bool {
+        defer { biometricUnlockRevision += 1 }
+        return biometricUnlock.disable(for: id)
+    }
+
+    /// Asks for Face ID or Touch ID and opens the profile for `select` when
+    /// the PIN kept on this device still matches.
+    func unlockWithBiometrics(_ id: String, reason: String) async -> ProfileBiometricUnlock.Unlock {
+        let result = await biometricUnlock.unlock(id, reason: reason) { checkPIN(id, pin: $0) }
+        if result == .unlocked { unlockedID = id }
+        // The kept PIN no longer matched and was removed. The pad says so
+        // itself, so the check's "Incorrect PIN" isn't left for the page
+        // behind it to show.
+        if result == .turnedOff {
+            error = nil
+            biometricUnlockRevision += 1
+        }
+        return result
+    }
+    #endif
 
     // MARK: Launch and background
 
@@ -931,6 +1007,9 @@ final class TVSavedAccountStore {
                 error = String(localized: "Couldn’t delete the saved profile. Try again.")
                 return false
             }
+            #if os(iOS)
+            biometricUnlock.disable(for: account.id)
+            #endif
             if let index = accountIndex(account.id) {
                 accounts[index].requiresLogin = true
                 accounts[index].pinEnabled = false
@@ -1125,6 +1204,9 @@ final class TVSavedAccountStore {
         for account in matching {
             _ = keychain.delete(sessionKey(account.id))
             _ = keychain.delete(pinKey(account.id))
+            #if os(iOS)
+            biometricUnlock.disable(for: account.id)
+            #endif
             modificationDates.removeValue(forKey: account.id)
             if account.id == previousActiveID { result.activeAccountDeleted = true }
             result.orphanedServerIDs.insert(account.serverID)
@@ -1169,6 +1251,14 @@ final class TVSavedAccountStore {
         } else {
             _ = keychain.delete(sessionKey(localID))
         }
+        #if os(iOS)
+        // A PIN set or removed on another device ends Face ID and Touch ID
+        // unlock here: the PIN kept for it no longer opens the profile.
+        if Self.pinChanged(from: keychain.get(pinKey(localID)), to: envelope.pinRecord) {
+            biometricUnlock.disable(for: localID)
+            biometricUnlockRevision += 1
+        }
+        #endif
         if let pin = envelope.pinRecord {
             guard keychain.set(pin, for: pinKey(localID)) else { return }
         } else {
