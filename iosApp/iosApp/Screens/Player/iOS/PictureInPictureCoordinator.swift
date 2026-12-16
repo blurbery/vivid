@@ -65,6 +65,10 @@ final class PictureInPictureCoordinator {
         /// so the full-screen player should step aside for the rest of the
         /// app while the window flies into place.
         var startedFromPlayer: (() -> Void)?
+        /// The window was stopped to rebuild the controller for a new picture
+        /// and AVKit didn't restore the player on the way. The session isn't
+        /// over, so the player has to come back to show it.
+        var stoppedForRebind: (() -> Void)?
 
         /// Each hook from `newer`, or this value's hook where `newer` has none.
         func overlaid(with newer: Callbacks) -> Callbacks {
@@ -72,7 +76,8 @@ final class PictureInPictureCoordinator {
                 engagementEnded: newer.engagementEnded ?? engagementEnded,
                 restoreInterface: newer.restoreInterface ?? restoreInterface,
                 startFailure: newer.startFailure ?? startFailure,
-                startedFromPlayer: newer.startedFromPlayer ?? startedFromPlayer
+                startedFromPlayer: newer.startedFromPlayer ?? startedFromPlayer,
+                stoppedForRebind: newer.stoppedForRebind ?? stoppedForRebind
             )
         }
     }
@@ -140,13 +145,15 @@ final class PictureInPictureCoordinator {
         onEngagementEnded: (() -> Void)? = nil,
         onRestoreUserInterface: ((@escaping (Bool) -> Void) -> Void)? = nil,
         onStartFailure: ((StartFailure) -> Void)? = nil,
-        onStartedFromPlayer: (() -> Void)? = nil
+        onStartedFromPlayer: (() -> Void)? = nil,
+        onStoppedForRebind: (() -> Void)? = nil
     ) {
         let incoming = Callbacks(
             engagementEnded: onEngagementEnded,
             restoreInterface: onRestoreUserInterface,
             startFailure: onStartFailure,
-            startedFromPlayer: onStartedFromPlayer
+            startedFromPlayer: onStartedFromPlayer,
+            stoppedForRebind: onStoppedForRebind
         )
         let ownerUnchanged = self.owner === owner
 
@@ -649,12 +656,19 @@ final class PictureInPictureCoordinator {
         applyNativeSubtitleOwnership()
         // Only a confirmed restore keeps the engagement going. The close
         // button, a failed restore and a stop for a rebind all end it, so the
-        // player's put-off cleanup runs.
+        // player's put-off cleanup runs, unless the player is coming back.
         let restored = restoreConfirmed
         restoreConfirmed = false
-        Self.log.info("PiP stopped restored=\(restored ? 1 : 0, privacy: .public)")
+        let forRebind = stopForRebind
+        Self.log.info("PiP stopped restored=\(restored ? 1 : 0, privacy: .public) rebind=\(forRebind ? 1 : 0, privacy: .public)")
         NotificationCenter.default.post(name: Self.engagementDidChangeNotification, object: self)
         rebindIfDeferred()
+        // A stop Vivid asked for to swap controllers isn't the viewer closing
+        // the window. With the player closed for PiP, it's brought back here,
+        // and its own restore wait holds off the cleanup below.
+        if forRebind, !restored {
+            callbacks.stoppedForRebind?()
+        }
         finishEngagement(runningCleanup: !restored)
     }
 

@@ -125,6 +125,7 @@ Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has 
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
 Tapping PiP closes the player straight away, without sliding down, back to the page it was opened from, so the rest of the app can be used while the video plays on in the window.
+If Vivid has to rebuild the window for a new picture, for example when playback moves between the native and software video routes, the player opens again instead of playback ending.
 The window's restore button opens the player again on the same session, straight away rather than sliding up, so the window's own animation carries the video back; closing the window ends playback and saves progress.
 A server Stop or Terminate while the player is closed for PiP ends the session and closes the window.
 When Vivid goes to the background while a video is playing, iOS can start PiP by itself, except while an [AirPlay video](architecture.md#airplay-video) hand-off has the title; the player then stays open behind the window, so returning to Vivid puts the video back in the player.
@@ -294,7 +295,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
 - Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
-  On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when playback ends.
+  On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when the window or the player is closed.
 
 While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.

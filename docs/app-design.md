@@ -771,7 +771,7 @@ While the device is locked, the cards' titles, details, progress, artwork and pa
 
 Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
-On iPhone and iPad it closes an open item's details first, and while a video is playing it waits until the player closes.
+On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
 
 On iPhone and iPad, Settings > General ends with an iPhone Search section (iPad Search on iPad): the Show Library in iPhone Search switch (Show Library in iPad Search), on by default, and a footer saying it's the device's built-in search on the Home Screen, outside Vivid, how to use it and which profiles it covers.

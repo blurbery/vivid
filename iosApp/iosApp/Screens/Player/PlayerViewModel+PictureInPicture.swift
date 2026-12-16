@@ -126,6 +126,17 @@ extension PlayerViewModel {
         pictureInPictureMinimiseToken = UUID()
     }
 
+    /// The coordinator stopped the window to rebuild its controller for a new
+    /// picture, such as the engine moving between its native and software
+    /// routes. That isn't the viewer ending playback: with the player closed
+    /// for PiP, it comes back through the restore path, whose wait also holds
+    /// off the cleanup the ended engagement asks for next.
+    func pictureInPictureStoppedForRebind() {
+        guard !isDisposed, !isPlayerPresentationVisible, pendingRestoreCompletion == nil else { return }
+        Self.logger.info("PiP stopped for a rebind with no player cover; bringing the player back")
+        restorePictureInPictureUserInterface { _ in }
+    }
+
     /// A server Stop or Terminate normally closes the player through
     /// `remoteDismissToken`, which only a mounted cover acts on. Once PiP
     /// has closed the cover, nothing would, leaving a paused window and an

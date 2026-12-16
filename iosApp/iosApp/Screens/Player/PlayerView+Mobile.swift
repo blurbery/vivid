@@ -43,6 +43,9 @@ extension PlayerView {
             },
             onStartedFromPlayer: { [weak model] in
                 model?.pictureInPictureWillStartFromPlayer()
+            },
+            onStoppedForRebind: { [weak model] in
+                model?.pictureInPictureStoppedForRebind()
             }
         )
     }
