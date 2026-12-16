@@ -305,6 +305,21 @@ final class CalendarStore {
             }
         }
 
+        // Shows the profile is caught up on: watched in the last
+        // `caughtUpDays` but out of Next Up because no episode is left to
+        // watch. They count as Continue Watching, up to its share, so the
+        // Watchlist keeps its room, and one with nothing coming soon simply
+        // lists nothing. A failed read keeps last visit's shows.
+        if let caughtUp = await recentlyWatchedSeries() {
+            var watching = sources.values.filter { $0.contains(.continueWatching) }.count
+            for id in caughtUp where watching < maxWatchingSeries && sources[id]?.contains(.continueWatching) != true {
+                add(id, .continueWatching)
+                watching += 1
+            }
+        } else if !failed.contains(.continueWatching) {
+            failed.insert(.continueWatching)
+        }
+
         async let watchlist = try? VividAPI.shared.catalog(query: [
             "source": "watchlist", "type": "series", "offset": "0", "limit": "200", "include_total": "false",
         ], as: CatalogPage.self)
@@ -315,6 +330,99 @@ final class CalendarStore {
         }
         guard failed.count < 2 else { throw URLError(.cannotLoadFromNetwork) }
         return (ranked(order.map { Candidate(contentId: $0, sources: sources[$0]!) }), failed)
+    }
+
+    /// How far back a watched show counts as one the profile is following.
+    nonisolated static let caughtUpDays = 60
+
+    /// A series and when the profile last watched it.
+    struct RecentWatch: Hashable, Sendable {
+        let seriesId: String
+        let watchedAt: Date
+    }
+
+    /// The series watched in the last `days`, most recent first, once each.
+    nonisolated static func caughtUpSeries(_ watches: [RecentWatch], now: Date, days: Int = caughtUpDays) -> [String] {
+        let since = now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
+        var seen = Set<String>()
+        return watches.filter { $0.watchedAt >= since }.sorted { $0.watchedAt > $1.watchedAt }.compactMap {
+            seen.insert($0.seriesId).inserted ? $0.seriesId : nil
+        }
+    }
+
+    /// Emby's or Jellyfin's played episodes, as each one's series and when
+    /// it was last played.
+    nonisolated static func nativeRecentWatches(_ data: Data) -> [RecentWatch] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["Items"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard let series = row["SeriesId"] as? String, !series.isEmpty,
+                  let played = (row["UserData"] as? [String: Any])?["LastPlayedDate"] as? String,
+                  let date = serverDate(played) else { return nil }
+            return RecentWatch(seriesId: series, watchedAt: date)
+        }
+    }
+
+    /// Silo's `/api/v2/history` cards: an episode's watch is shown as its
+    /// series' card, with the watch's time.
+    nonisolated static func siloRecentWatches(_ data: Data) -> [RecentWatch] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["items"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard VividMediaType.isSeries(row["type"] as? String ?? ""),
+                  let series = row["content_id"] as? String, !series.isEmpty,
+                  let watched = (row["watch"] as? [String: Any])?["watched_at"] as? String,
+                  let date = serverDate(watched) else { return nil }
+            return RecentWatch(seriesId: series, watchedAt: date)
+        }
+    }
+
+    /// ISO 8601 with or without a fraction, including Jellyfin's seven
+    /// fractional digits.
+    nonisolated static func serverDate(_ text: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
+        // Trim a longer fraction to milliseconds.
+        guard let dot = text.firstIndex(of: "."),
+              let end = text[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) else { return nil }
+        let digits = text[text.index(after: dot)..<end].prefix(3)
+        return fractional.date(from: String(text[..<dot]) + "." + digits + String(text[end...]))
+    }
+
+    /// Recently watched series from the server's watch history, or nil when
+    /// it can't be read. An optional read: nothing here signs anyone out.
+    private static func recentlyWatchedSeries() async -> [String]? {
+        let query = [
+            "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
+            "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": "200",
+            "EnableUserData": "true", "EnableImages": "false",
+        ]
+        let watches: [RecentWatch]
+        switch MediaServerProvider.active {
+        case .jellyfin:
+            guard let connection = try? await JellyfinConnection.current(), let user = connection.userID,
+                  let data = await connection.optionalData("/Items", query: query.merging(["UserId": user]) { _, new in new })
+            else { return nil }
+            watches = nativeRecentWatches(data)
+        case .emby:
+            guard let connection = try? await EmbyConnection.current(), let user = connection.userID,
+                  let data = await connection.optionalData("/Users/\(user)/Items", query: query)
+            else { return nil }
+            watches = nativeRecentWatches(data)
+        case .silo:
+            // A Silo server without the v2 history list has no caught-up
+            // shows to add, which isn't a failed read.
+            do {
+                guard let response = try await HTTPClient.shared.optionalSiloV2Request(
+                    method: "GET", path: "/api/v2/history", query: ["limit": "100"], quietStatuses: [401, 403, 404]
+                ) else { return [] }
+                watches = siloRecentWatches(response.data)
+            } catch {
+                return nil
+            }
+        }
+        return caughtUpSeries(watches, now: Date())
     }
 
     /// An in-progress or next episode on Emby or Jellyfin.

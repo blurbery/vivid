@@ -262,19 +262,21 @@ The full Home cache, current Spotlight and normal browse-page caches remain. iOS
 Season-page caching remains unchanged.
 
 Calendar, on iPhone and iPad, switches between Upcoming and Trending with the same glass control as Library's page tabs.
-Upcoming lists new episodes of series from the profile's Continue Watching, Next Up and Watchlist for the next 90 days, grouped by day under a two-week strip whose dots mark days with episodes.
+Upcoming lists new episodes of series from the profile's Continue Watching, Next Up and Watchlist, and series it's caught up on, for the next 90 days, grouped by day under a two-week strip whose dots mark days with episodes.
 Each row shows the series poster from the server, the season, episode and title, the air time and where the series came from, and opens the series.
 Air times come from TVmaze through Vivid's relay (see [TMDb Relay](tmdb-relay.md)) as UTC times and are shown in the device's time zone and locale, so a 9 pm US episode appears the next day in Australia.
 A streaming release with no set time keeps its listed day, and a series TVmaze doesn't know, or can't answer for at the time, uses TMDb's next air date, also without a time.
 Ended series are skipped, a show in two libraries is listed once, and each series shows at most six episodes.
 On Emby and Jellyfin, the Calendar asks the server for up to 50 episodes in progress and 200 in Next Up itself, whether or not Home shows those rows, because Home loads only 20 of each.
 Next Up is ordered with the most recently added episode first, so a finished show whose new season has reached the server is found even when the server lists it far down Next Up.
-Up to 40 of these series are kept, leaving at least 20 of the Calendar's 60 places for the Watchlist.
 Silo's Continue Watching and Next Up come from Home.
+A series the profile has watched every available episode of leaves Next Up, so Upcoming also reads the server's watch history (Emby's and Jellyfin's played episodes, newest first, and Silo's `/api/v2/history`) and adds the series watched in the last 60 days, labelled Continue Watching.
+One with nothing coming in the next 90 days simply lists nothing, and a Silo server without the v2 history list adds none.
+Up to 40 Continue Watching series are kept, caught-up ones included, leaving at least 20 of the Calendar's 60 places for the Watchlist.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
 If one of those reads fails, that source's series from the last visit stay rather than dropping out.
-Watch history isn't read, so a series the profile has only watched before doesn't appear.
+Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
