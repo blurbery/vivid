@@ -234,7 +234,7 @@ On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and 
 On iPhone and iPad the button is always offered, because every list has at least the A–Z choice.
 Each list keeps its own filter.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
-On iPhone and iPad it says the same, as does History, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
+On iPhone and iPad it says the same, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
 Mine includes the profile's own collections whether or not they are shared into a library.
 On Apple TV, iPhone and iPad, a Silo profile's Collections has two headed groups: User Collections (the profile's own and those shared into a library) above the server's Collections, each A to Z, skipping a leading The, A or An.

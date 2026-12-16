@@ -126,9 +126,8 @@ struct RecommendationsView: View {
         let shown = libraryOrder.ordered(libraries)
         return VStack(spacing: 4) {
             if !shown.isEmpty {
-                // Titled like a Home row.
+                // Titled like a Home row, which VoiceOver reads as a heading.
                 HomeSectionHeader(title: String(localized: "Libraries"))
-                    .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                 PhoneLibraryCardRow(
                     libraries: shown,
