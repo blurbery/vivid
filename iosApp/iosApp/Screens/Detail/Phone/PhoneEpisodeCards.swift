@@ -258,6 +258,13 @@ struct MobileEpisodeCarouselSkeleton: View {
     let captionOverride: CardCaptionStyle?
 
     @State private var preferences = UICustomizationPreferences.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// A placeholder bar's height grown as much as the text it stands for,
+    /// so the carousel keeps its height when the episodes arrive.
+    private func grown(_ height: CGFloat, textSize: CGFloat) -> CGFloat {
+        height * VividTextStyle(size: textSize).scaledSize(for: dynamicTypeSize) / textSize
+    }
 
     var body: some View {
         let presentation = preferences.cardPresentation
@@ -272,13 +279,17 @@ struct MobileEpisodeCarouselSkeleton: View {
                             .frame(width: width, height: width * 9 / 16)
                         if caption.showsTitle {
                             VStack(alignment: .leading, spacing: 4) {
-                                Self.bar(width: 62, height: 8, opacity: 0.12)
-                                Self.bar(width: 0.68 * width, height: 12, opacity: 0.16)
+                                Self.bar(width: 62, height: grown(8, textSize: 12), opacity: 0.12)
+                                Self.bar(width: 0.68 * width, height: grown(12, textSize: 14), opacity: 0.16)
+                                if VividTextStyle.textIsGrown(dynamicTypeSize) {
+                                    // The card reserves a second title line once text has grown.
+                                    Self.bar(width: 0.5 * width, height: grown(12, textSize: 14), opacity: 0.16)
+                                }
                                 if caption.showsMetadata {
-                                    Self.bar(width: 0.42 * width, height: 9, opacity: 0.10)
-                                    Self.bar(width: 0.92 * width, height: 9, opacity: 0.09)
-                                    Self.bar(width: 0.78 * width, height: 9, opacity: 0.09)
-                                    Self.bar(width: 0.55 * width, height: 9, opacity: 0.09)
+                                    Self.bar(width: 0.42 * width, height: grown(9, textSize: 12), opacity: 0.10)
+                                    Self.bar(width: 0.92 * width, height: grown(9, textSize: 12), opacity: 0.09)
+                                    Self.bar(width: 0.78 * width, height: grown(9, textSize: 12), opacity: 0.09)
+                                    Self.bar(width: 0.55 * width, height: grown(9, textSize: 12), opacity: 0.09)
                                 }
                             }
                         }
