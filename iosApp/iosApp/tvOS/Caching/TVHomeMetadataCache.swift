@@ -190,6 +190,10 @@ final class TVHomeMetadataCache {
         cancelSpotlightWork()
         prefetcher.stopPrefetching()
         warmedURLs.removeAll()
+        #if os(iOS)
+        // An artwork warm still being worked out can't start after this.
+        artworkWarmGeneration &+= 1
+        #endif
         loadedScope = nil
         snapshot = Snapshot()
         preparedSpotlight.removeAll()
