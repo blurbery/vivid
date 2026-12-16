@@ -155,7 +155,22 @@ Subtitles Silo stores for a file (downloaded from a provider, uploaded, or made 
 Silo pins each one's URL to its stored row with `downloaded_subtitle_id`, so Vivid finds a stored subtitle by that ID rather than by its index, which moves when an earlier one is removed.
 The catalogue doesn't list them, so detail pages read them from `GET /api/v1/subtitles/{file}` (v2 `listStoredSubtitles`) and add them to the subtitle menu and the Auto preview after the file's own tracks, with the plan's label (release name and provider); a detail choice of one is applied only when the plan lists that stored ID.
 When Silo finishes making a subtitle during playback, its `subtitle_ready` event adds the row straight away.
-Stored bitmap files have no sidecar and aren't offered, and Vivid doesn't start translations.
+Stored bitmap files have no sidecar and aren't offered.
+On a Silo server with subtitle translation turned on (`GET /api/v2/subtitles/ai/status` answers `enabled`), the player's subtitle menus offer Translate Subtitles: the viewer sets the language, then picks one of the plan's text tracks.
+The file's own text streams can be translated, and so can SubRip and WebVTT files beside the media or stored by Silo; ASS files and bitmap tracks aren't listed, because Silo turns them down only after the job has started.
+The language starts as the Subtitles language setting, or Vivid's language when that names none, and the menu keeps the last one chosen while the player is open.
+Vivid sends one `POST /api/v2/subtitles/ai/translate` with the file, the track's combined index, both languages, the playback session's ID and the playhead, so Silo translates from where the viewer is watching and sends the lines over that session's realtime channel (`subtitle_translation_started`, `subtitle_translation_cues`, `subtitle_translation_completed` and `subtitle_translation_failed`).
+The lines fill a live track that Vivid's subtitle overlay draws like a subtitle file's, with the viewer's styling, position and delay; playback isn't paused, and the track's row reads "Translating… 42%" until Silo finishes.
+Silo then stores the subtitle and names it in the completed event, and that stored subtitle takes the live track's place as an ordinary row, which reloads and later sessions list too.
+Silo sends lines only to the session that asked, so Vivid also asks for the job's state every five seconds (`GET /api/v2/subtitles/ai/jobs/{id}`): that covers a job another session started, a dropped channel and a replacement load, after which the live track keeps the lines it has until the stored subtitle arrives.
+The job works forward from where it started and then wraps round to the beginning, so a seek to a part Silo hasn't reached shows no lines until it gets there.
+A request Silo turns down (the account's translation limit, translation turned off or not set up) or a job that fails puts back the subtitle that was showing and says why in a notice.
+Picking another subtitle, or Off, leaves the job running on the server, and its subtitle is still stored and offered when it's done.
+In a Prism session each device translates for itself: nothing is paused and nothing is sent to the group.
+Translate Subtitles isn't offered for a download or during an AirPlay hand-off, and Picture in Picture shows the stored subtitle but not the live track.
+A translation Silo has finished is one of its stored subtitles, so a download made afterwards saves it with the others.
+Emby and Jellyfin have no translation in Vivid, and Apple's on-device Translation framework isn't used.
+This was checked with unit tests only: it hasn't been run against a live Silo server with translation turned on, in a simulator or on a device.
 While the stored file plays (`original_http`), embedded tracks come from the media, not from Silo's extracted sidecars.
 Silo makes its HLS streams and remuxes without subtitle streams, and Vivid doesn't ask for HLS subtitle renditions, so on those plans the player lists the file's own text tracks from the plan instead: the `source: embedded` items Silo serves as a WebVTT or ASS sidecar.
 They take the place of the engine's embedded rows, with the plan's label, language, codec and default, forced and SDH flags, and are fetched only when chosen, by hand or by Auto, like the other Silo files.
@@ -165,7 +180,7 @@ Silo reads the track out of the media file on request and can answer `503` with 
 Embedded bitmap tracks (PGS, VobSub and DVB) aren't listed on those plans: Silo serves PGS only as a `.sup` file, which Vivid can't draw from a file, and the others only by burning them into a transcode, which Vivid doesn't ask for.
 A bitmap track picked while the stored file plays is therefore dropped when playback moves to one of those plans.
 This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
-Server appearance settings, live subtitle translation and skip markers do not supply the player’s subtitle or chapter inventory.
+Server appearance settings and skip markers do not supply the player’s subtitle or chapter inventory.
 Phone-assisted Apple TV setup and its Bonjour discovery are removed.
 Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it, or only Device Sign-In when the server takes no passwords.
 Manual account login and the TV remote-playback receiver remain distinct active paths.

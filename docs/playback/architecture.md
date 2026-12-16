@@ -282,7 +282,12 @@ Separately, the chosen file is remembered per account/profile, item and file ver
 Choosing another track, Off or Auto forgets it, and disconnecting OpenSubtitles removes every remembered file for that account/profile.
 The detail menus list a staged or remembered file, ticked, as "OpenSubtitles · file name", with Auto and Off unticked, and choosing it keeps it.
 The detail pages load the plugin's connection and scope when they appear, so the row shows straight after launch.
-AI translation is not exposed.
+Translated subtitles come from Silo only.
+The Translate Subtitles menu asks Silo to translate one of the plan's text tracks for the playing session (`SiloSubtitleTranslation`, `PlayerViewModel+SiloTranslation`), and Silo sends the lines over the realtime channel as it makes them.
+They go into a live track: an external track the engine adapter holds with no file behind it (`addLiveSubtitleTrack`), whose cues are replaced as lines arrive (`setLiveSubtitleCues`) and drawn by Vivid's overlay like a text file's, on the movie's timeline.
+Lines are only ever added to the end, in arrival order, so the offsets of cues already on screen don't move.
+The live track's row ID (`SiloSubtitleTranslation.liveTrackID`) sits outside the sidecar ID space, so it's never carried to a server as a subtitle index: a replacement load asks for no subtitle and puts the live track back itself.
+When Silo stores the finished subtitle, the player selects that stored row and removes the live track; [Silo](../cores/silo.md) describes the requests, the fallbacks and what isn't covered.
 Lucid Engine uses the media core’s renderer for embedded subtitles and Vivid’s overlay for external text subtitles.
 Picture in Picture shows only the engine's pictures, so on iOS a chosen external text file is also handed to the engine as an unselected copy in a temporary file, selected only while Picture in Picture runs and removed when the load ends.
 Primary and secondary selection, delay and styling remain scoped to the active playback session.

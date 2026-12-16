@@ -157,6 +157,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var pictureInPictureTexts: [Int: String] = [:]
     var pictureInPictureCopying: Set<Int> = []
     var externalCues: [Int: VividSubtitleCueCursor] = [:]
+    /// External tracks whose cues are given as they arrive, not read from a
+    /// file (a live translation).
+    var liveSubtitleIDs: Set<Int> = []
     var subtitleTasks: [Int: Task<Void, Never>] = [:]
 
     /// What the overlay was last given, so a clock tick that changes no cue

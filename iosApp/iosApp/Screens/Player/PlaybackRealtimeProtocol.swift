@@ -47,7 +47,8 @@ let supportedApplePlaybackRealtimeCommands: [PlaybackRealtimeCommandName] = [
 enum PlaybackRealtimeEventName: Codable, Equatable {
     case chapterThumbnailReady
     case markersUpdated
-    // Known for wire compatibility; the translation events are ignored.
+    // A live translation this session asked for: its start, its lines as
+    // they're made, and how it ended.
     case subtitleTranslationStarted
     case subtitleTranslationCues
     case subtitleTranslationCompleted

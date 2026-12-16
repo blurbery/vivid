@@ -5,7 +5,8 @@ import SwiftUI
 /// The audio or subtitle list in the player's anchored popover on iPhone and
 /// iPad. The audio list ends with the live audio settings
 /// (`PlayerAudioOptions`). The subtitle list also offers OpenSubtitles search when the plugin
-/// can search for this title, and secondary subtitles when the route
+/// can search for this title, Translate Subtitles when a Silo server can
+/// translate one of the tracks, and secondary subtitles when the route
 /// supports them and a main subtitle is on. Choosing a row closes the popover.
 struct TrackSelectionSheet: View {
     enum Scope { case audio, subtitles }
@@ -14,6 +15,7 @@ struct TrackSelectionSheet: View {
     let scope: Scope
     let onDismiss: () -> Void
     @State private var showOpenSubtitles = false
+    @State private var showTranslate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,6 +53,10 @@ struct TrackSelectionSheet: View {
             OpenSubtitlesSearchView(viewModel: viewModel)
                 .vividGlassSheet(startsTall: true, overVideo: true)
         }
+        .sheet(isPresented: $showTranslate) {
+            SiloTranslateSubtitlesView(viewModel: viewModel, onStart: onDismiss)
+                .vividGlassSheet(startsTall: true, overVideo: true)
+        }
     }
 
     private var audioRows: some View {
@@ -77,6 +83,9 @@ struct TrackSelectionSheet: View {
         }
         if viewModel.openSubtitleContext != nil {
             Button("Find on OpenSubtitles") { showOpenSubtitles = true }.padding(.vertical, 12)
+        }
+        if !viewModel.siloTranslationSources.isEmpty {
+            Button("Translate Subtitles") { showTranslate = true }.padding(.vertical, 12)
         }
         subtitleRows(isSecondary: false)
         if viewModel.orderedSubtitleTracks.isEmpty {
@@ -131,7 +140,8 @@ struct TrackSelectionSheet: View {
 
             TrackSelectionRow(
                 name: track.languageFirstPrimaryLabel,
-                detail: track.languageFirstDetailLabel,
+                // A live translation says how far along it is.
+                detail: viewModel.siloTranslationProgressLabel(for: track.trackId) ?? track.languageFirstDetailLabel,
                 attributes: pills.isEmpty ? nil : pills.joined(separator: " · "),
                 pills: pills,
                 isSelected: isSelected,

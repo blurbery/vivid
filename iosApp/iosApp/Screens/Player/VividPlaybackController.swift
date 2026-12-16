@@ -675,6 +675,33 @@ final class VividPlaybackController {
         return appTrackID
     }
 
+    /// Registers a track whose cues arrive while it plays (a live
+    /// translation) under `appTrackID`, at most once per load. Its cues are
+    /// on the movie's timeline, like a subtitle file's.
+    func addLiveSubtitleTrack(_ track: ExternalSubtitleTrack, appTrackID: Int64) {
+        guard engineSubtitleIDs[appTrackID] == nil else { return }
+        var timed = track
+        timed.nativeTimelineOffsetSeconds = activeSpec?.timeline.timelineOffsetSeconds ?? 0
+        let engineID = engine.addLiveSubtitleTrack(timed).id
+        engineSubtitleIDs[appTrackID] = engineID
+        appSubtitleIDs[engineID] = appTrackID
+    }
+
+    /// Gives a live track its cues so far. Nothing happens when this load
+    /// doesn't hold the track.
+    func setLiveSubtitleCues(_ cues: [SubtitleCue], appTrackID: Int64) {
+        guard let engineID = engineSubtitleIDs[appTrackID] else { return }
+        engine.setLiveSubtitleCues(cues, id: engineID)
+    }
+
+    /// Takes a live track away, turning it off if it was showing.
+    func removeLiveSubtitleTrack(appTrackID: Int64) {
+        guard let engineID = engineSubtitleIDs[appTrackID] else { return }
+        engine.removeLiveSubtitleTrack(id: engineID)
+        engineSubtitleIDs[appTrackID] = nil
+        appSubtitleIDs[engineID] = nil
+    }
+
     /// Forgets a subtitle file whose text never arrived, so adding it again
     /// under the same `appTrackID` fetches it again. A file that loaded, or
     /// an ID that names no file, is left alone. Returns whether it was

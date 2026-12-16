@@ -140,6 +140,8 @@ extension PlayerViewModel {
         if track.isExternal || SubtitleTrackIdSpace.isSidecar(track.trackId) {
             return (openSubtitleIDs.contains(track.trackId) && vividPlaybackController.containsSubtitle(appTrackID: track.trackId))
                 || isServerSidecarSubtitle(track.trackId)
+                || (track.trackId == SiloSubtitleTranslation.liveTrackID
+                    && vividPlaybackController.containsSubtitle(appTrackID: track.trackId))
         }
         #endif
         return !track.isExternal && vividPlaybackController.containsSubtitle(appTrackID: track.trackId)
@@ -158,6 +160,8 @@ extension PlayerViewModel {
         openSubtitleFiles.selectedID = openSubtitleIDs.contains(track.trackId) ? track.trackId : nil
         rememberOpenSubtitleChoice(openSubtitleFiles.selectedID)
         #endif
+        // A translation carries on behind another pick, without showing.
+        siloTranslation?.showsLiveTrack = track.trackId == SiloSubtitleTranslation.liveTrackID
         hasExplicitSubtitleChoice = true
         pendingSubtitleFfIndex = nil
         pendingSidecarSubtitleTrackId = nil
@@ -179,6 +183,7 @@ extension PlayerViewModel {
         rememberOpenSubtitleChoice(nil)
         #endif
         localExternalSubtitlePick = nil
+        siloTranslation?.showsLiveTrack = false
         hasExplicitSubtitleChoice = true
         pendingSubtitleFfIndex = -1
         pendingSidecarSubtitleTrackId = nil

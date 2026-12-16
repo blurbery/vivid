@@ -526,7 +526,8 @@ Choosing the backup's language as the main language clears the backup.
 Device Accessibility settings can control caption selection and appearance; local overrides expose size, colour, background and position.
 Preferences remain on the device for the current profile.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
-Downloaded tracks remain temporary and use the existing subtitle renderer; translation is not offered.
+Downloaded tracks remain temporary and use the existing subtitle renderer.
+On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
 Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
 About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark, version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.

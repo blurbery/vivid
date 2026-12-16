@@ -22,8 +22,8 @@ extension PlayerViewModel {
         case .subtitleTranslationStarted, .subtitleTranslationCues,
              .subtitleTranslationCompleted, .subtitleTranslationFailed:
             // Silo sends these only to the session that asked for a live
-            // translation, which Vivid doesn't do.
-            break
+            // translation.
+            handleSiloTranslationEvent(event.name, payload: event.payload)
         case .unknown(let raw):
             Self.logger.debug("[CMP-RT] ignoring unknown realtime event \(raw, privacy: .public)")
         }
@@ -39,6 +39,8 @@ extension PlayerViewModel {
               let item = Self.readySiloSubtitle(payload, fileID: plan.effectiveMediaFileId),
               offerSiloSidecar(item, request: request, nativeApiMajor: plan.nativeApiMajor) else { return }
         adoptVividInventory()
+        // It may be the translation this player is waiting for.
+        adoptSiloTranslationResult()
     }
 
     /// The stored subtitle a `subtitle_ready` event names for this file, or

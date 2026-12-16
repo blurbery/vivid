@@ -110,7 +110,13 @@ The iPhone Duo's deck uses the same popover.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
 The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
-Translation is not offered.
+On a Silo server with subtitle translation turned on, the Subtitles popover also has Translate Subtitles under Find on OpenSubtitles.
+It opens a sheet with the language (Translate to, which starts as the Subtitles language setting, or Vivid's language) and the text tracks that can be translated; tapping a track starts the translation and closes the sheet and the popover.
+The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
+Playback carries on meanwhile, and the lines use the same subtitle style, position and delay as any other text subtitle.
+If the server turns the request down or the translation fails, a notice says why and the subtitle that was showing comes back.
+Apple TV has the same entry as a menu in the Subtitles pane and the Subtitles shortcut menu, with a Language submenu above the tracks.
+Emby and Jellyfin sessions, downloads and an AirPlay hand-off don't have it; see [Silo](../cores/silo.md) for how it works.
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
