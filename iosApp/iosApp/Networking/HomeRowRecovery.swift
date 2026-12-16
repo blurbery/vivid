@@ -6,8 +6,8 @@ import os
 /// Home then keeps what it shows and tries again, as it always has. A row
 /// Home has never shown is left empty, so one library the server can't list
 /// doesn't keep the rest of Home from loading. Failures that aren't about
-/// one row (no connection, a cancelled load, a changed or ended sign-in)
-/// always fail Home, and so does every row failing.
+/// one row (no connection, a timeout, rate limiting, a cancelled load, a
+/// changed or ended sign-in) always fail Home, and so does every row failing.
 enum HomeRowRecovery {
     /// A row whose request failed.
     struct Failure {
@@ -48,7 +48,9 @@ enum HomeRowRecovery {
         guard let http = error as? HTTPError else { return false }
         switch http {
         case .requestIdentityChanged, .serverUrlNotConfigured, .invalidURL, .network: return true
-        case .http(let status, _): return status == 401
+        // A refused session, a request the server gave up waiting for, and
+        // rate limiting aren't about the row that happened to meet them.
+        case .http(let status, _): return [401, 408, 429].contains(status)
         case .invalidResponse, .encodingFailed, .decodingFailed: return false
         }
     }

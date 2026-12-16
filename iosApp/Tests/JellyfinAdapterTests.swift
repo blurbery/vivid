@@ -946,12 +946,12 @@ final class JellyfinAdapterTests: XCTestCase {
         }
     }
 
-    private func homeRows(_ adapter: JellyfinAdapter) async throws -> [(id: String, titles: [String])] {
+    private func homeRows(_ adapter: JellyfinAdapter) async throws -> [(id: String, titles: [String], count: Int?)] {
         let home = try await adapter.home()
         let sections = try XCTUnwrap(home["sections"] as? [[String: Any]])
         return sections.map { section in
             let items = section["items"] as? [[String: Any]] ?? []
-            return (section["id"] as? String ?? "", items.compactMap { $0["title"] as? String })
+            return (section["id"] as? String ?? "", items.compactMap { $0["title"] as? String }, section["totalCount"] as? Int)
         }
     }
 
@@ -967,6 +967,8 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["continue_watching", "next_up", "latestmedia_library1", "latestmedia_library2"])
         XCTAssertEqual(rows[2].titles, ["Example"])
         XCTAssertEqual(rows[3].titles, [], "The rejected row stays empty and the rest of Home loads")
+        XCTAssertNil(rows[3].count, "A row that failed has an unknown count; zero would read as an empty library")
+        XCTAssertEqual(rows[0].count, 0, "A row that loaded with nothing in it is empty for sure")
 
         failing = false
         rows = try await homeRows(adapter)
@@ -1008,6 +1010,16 @@ final class JellyfinAdapterTests: XCTestCase {
             _ = try await homeAdapter(latest: loaded, playback: { (401, [:]) }).home(shown: none)
             XCTFail("An ended sign-in must fail Home")
         } catch JellyfinError.signInRequired { }
+        for status in [408, 429] {
+            do {
+                _ = try await homeAdapter(latest: { library in
+                    library == "library2" ? (status, [:]) : try loaded(library)
+                }).home(shown: none)
+                XCTFail("HTTP \(status) isn't about one row and must fail Home")
+            } catch HTTPError.http(let failed, _) {
+                XCTAssertEqual(failed, status)
+            }
+        }
         HomeRowMemory.shared.removeAll()
     }
 

@@ -634,7 +634,12 @@ struct JellyfinAdapter {
         }
 
         return ["sections": rows.map { row in
-            guard case .success(let catalog) = row.result else { return section(row.id, row.title, [:]) }
+            guard case .success(let catalog) = row.result else {
+                // A row that failed has an unknown count, not zero.
+                var failed = section(row.id, row.title, [:])
+                failed.removeValue(forKey: "totalCount")
+                return failed
+            }
             let loaded = section(row.id, row.title, catalog)
             if let items = loaded["items"] as? [Any], !items.isEmpty {
                 HomeRowMemory.shared.remember(id: row.id, sectionType: row.id, scope: memoryScope)

@@ -228,6 +228,8 @@ final class EmbyAdapterTests: XCTestCase {
             (HTTPError.requestIdentityChanged, "a changed account"),
             (EmbyError.signInRequired, "an ended sign-in"),
             (HTTPError.http(statusCode: 401, body: nil), "a refused session"),
+            (HTTPError.http(statusCode: 408, body: nil), "a request the server timed out"),
+            (HTTPError.http(statusCode: 429, body: nil), "rate limiting"),
         ]
         for (failure, name) in notAboutARow {
             do {
