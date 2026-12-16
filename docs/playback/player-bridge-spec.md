@@ -472,6 +472,8 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 | `ao-avfoundation-max-lookahead` `4`, `ao-avfoundation-compressed-anchor-start` `yes`, `ao-avfoundation-compressed-start-grace` `1`, `ao-avfoundation-compressed-first-start-grace` `0.25`, `ao-avfoundation-compressed-anchor-resume` `yes`, `ao-avfoundation-compressed-buffer` `1.25` | tvOS with an AirPlay route only |
 | `vid` | `no` for audio-only loads |
 | `http-header-fields` | set with `mpv_set_option` and `MPV_FORMAT_NODE` as a string array |
+| `network-timeout` | `30` |
+| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7`, the values mpv's file reader sets itself, so that server HLS gets them too; not set on Silo's direct path (`LoadOptions.reconnectsDroppedConnections` false) |
 | `vividstream` protocol | registered with `mpv_stream_cb_add_ro` when the managed reader applies |
 
 The first group is applied as a fixed, ordered list, but its order must not matter, because these options are independent.

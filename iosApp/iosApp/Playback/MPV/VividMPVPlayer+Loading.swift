@@ -146,6 +146,7 @@ extension VividMPVPlayer {
         #endif
         instance.matchContentEnabled = options.matchContentEnabled
         instance.headers = options.httpHeaders
+        instance.reconnectsDroppedConnections = options.reconnectsDroppedConnections
         instance.registersManagedStreams = options.managedHTTPReader && VividManagedStreamProtocol.isEnabled
             && VividManagedStreamSource.isEligible(url)
         instance.startPosition = max(0, startPosition)

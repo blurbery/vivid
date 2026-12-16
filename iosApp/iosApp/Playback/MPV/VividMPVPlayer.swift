@@ -267,6 +267,7 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 /// `managedStreamsRegistered` is written inside `initialize`, on main.
 final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var headers: [String: String] = [:]
+    var reconnectsDroppedConnections = true
     var registersManagedStreams = false
     private(set) var managedStreamsRegistered = false
     var startPosition: Double = 0
@@ -368,7 +369,44 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         #endif
         if audioOnly { checkError(mpv_set_option_string(mpv, "vid", "no")) }
         VividMPVHeaders.apply(headers, to: mpv)
+        for option in VividMPVNetwork.options(reconnects: reconnectsDroppedConnections) {
+            checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
+        }
         if registersManagedStreams { managedStreamsRegistered = VividManagedStreamProtocol.register(on: mpv) }
+    }
+}
+
+/// How Lucid's own HTTP reader rides out a dropped connection: Emby,
+/// Jellyfin, plain HTTP and server HLS. Silo's managed reader
+/// (`vividstream://`) and downloads don't use it.
+enum VividMPVNetwork {
+    /// How long a connect or a read may stall before it counts as failed.
+    /// mpv's own default is a minute, which left a connection that died
+    /// silently, such as Wi-Fi handing over to cellular, frozen for that
+    /// long. It stays well above the few seconds a server transcode can
+    /// take to start a segment.
+    static let timeoutSeconds = 30
+    /// The longest wait between FFmpeg's reconnect attempts. It retries
+    /// straight away and then after 1, 3 and 7 seconds, about 11 seconds
+    /// in all, before the stream ends early and the player reopens it.
+    static let reconnectDelayMaxSeconds = 7
+
+    /// `reconnect` resumes a response of known length at the first byte not
+    /// yet read, with a ranged request. mpv's file reader already sets these
+    /// two values for every file it opens; FFmpeg's HLS demuxer opens server
+    /// HLS itself without them, and `stream-lavf-o` reaches it, so this
+    /// brings the playlist and its kept-alive segment connections in line.
+    /// FFmpeg never applies it to a piped stream (`reconnect_streamed` stays
+    /// off), because that would restart it from its first byte. Connect
+    /// failures and HTTP errors aren't retried here
+    /// (`reconnect_on_network_error` and `reconnect_on_http_error` stay off),
+    /// so a source that can't be opened still fails at once.
+    static func options(reconnects: Bool) -> [(name: String, value: String)] {
+        var options = [(name: "network-timeout", value: String(timeoutSeconds))]
+        if reconnects {
+            options.append((name: "stream-lavf-o", value: "reconnect=1,reconnect_delay_max=\(reconnectDelayMaxSeconds)"))
+        }
+        return options
     }
 }
 

@@ -90,11 +90,36 @@ The retained source remains available for rewinding from terminal Next Up, and a
 Fresh and provisional loads keep ownership of their failures.
 Premature EOF during a load is retained until that owner settles, scoped to the same episode and discarded on a new seek or load.
 A rejected recovery presents the existing Retry surface.
-Emby and offline failures retain their existing Retry behaviour.
+Offline failures retain their existing Retry behaviour.
+An Emby, Jellyfin or other stream opened straight from a URL that ends early is opened again first, as described under [Dropped connections](#dropped-connections).
 
 Focused handler tests cover these boundaries with instrumented recovery calls.
 They do not simulate real HTTP/HLS outages, server restarts or native output.
 The EOF confirmation window is bounded; an error arriving after completion or a truncated source reporting a plausible near-end duration remains ambiguous.
+
+### Dropped connections
+
+Lucid's own HTTP reader serves Emby, Jellyfin, plain HTTP and server HLS; Silo's managed reader and downloads don't use it.
+For network sources it gives a connect or read 30 seconds to stall before it counts as failed (`network-timeout`), instead of mpv's default of a minute, so a connection that dies silently, as on a hand-over from Wi-Fi to cellular, is noticed sooner.
+FFmpeg reconnects a response of known length that drops mid-read at the first byte not yet read, straight away and then after 1, 3 and 7 seconds (`reconnect=1,reconnect_delay_max=7`).
+mpv's file reader already sets that for every file it opens, so direct play always had it; FFmpeg's HLS demuxer opens server HLS without mpv's file defaults, and `VividMPVNetwork` adds the same values through `stream-lavf-o`, which reaches the playlist and its kept-alive segment connections.
+A piped stream is never reconnected that way, because it would restart from its first byte, and a source that can't be opened still fails at once.
+Silo's direct path keeps the timeout but not the added option, so it reconnects exactly as before and a lost path still goes straight to a replan.
+
+When the reader gives up, mpv ends the stream early; it never reports a lost connection as a typed error.
+An Emby, Jellyfin or other URL stream is then opened again with the same URL, headers and server session at the playback position, with the tracks that were playing (`PlayerViewModel+StreamReopen.swift`).
+A direct-play file resumes with a ranged request, and a server transcode's HLS playlist is reached segment by segment, as a seek does; the server is asked for nothing.
+While the device has no network path at all, the reopen waits up to 30 seconds for one, so a brief Wi-Fi drop or a hand-over to cellular resumes instead of failing.
+One reopen runs at a time, and another needs 30 seconds of steady playback since the last, so a long film recovers each separate drop while a stream that fails again straight away ends at Retry rather than looping.
+A reopen that doesn't play within 12 seconds of opening ends at Retry with the original failure.
+A typed connection error, which no source reports today, takes the same reopen with its own allowance (`transientRecoveryBudget`), which also comes back after 30 seconds of steady playback rather than once per load.
+
+A Silo plan that ends early reopens its route as before, and server HLS now does too.
+It used to go straight to a replan, which could step down to a lower route, because of an exclusion left from when AVPlayer played server HLS; Lucid now reads HLS itself and reaches the position again segment by segment.
+A reopen that fails still takes the replan.
+
+Automated tests cover these decisions with a stand-in for the engine (`DirectStreamReopenTests`, `StreamRecoveryOptionsTests` and the playback-end tests), and `LucidReconnectTests` plays a file through Lucid from a loopback server that drops the connection three times, which Lucid resumes each time.
+The reconnect for server HLS, the 30-second timeout, a real Wi-Fi drop, a cellular hand-over and a server restart haven't been checked on a device or against a live Emby or Jellyfin server.
 
 ## Apple TV presentation
 

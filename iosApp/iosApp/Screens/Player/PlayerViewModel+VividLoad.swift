@@ -63,6 +63,10 @@ extension PlayerViewModel {
             await self?.refreshDirectSourceHeaders(epoch: loadEpoch, generation: expectedStreamLoadGeneration)
         }
         activeVividLoadEpoch = loadEpoch
+        // Kept so a dropped connection can open the same stream again.
+        directStreamReopenSource = prepared.protocolV3 == nil && !streamRequest.url.isFileURL
+            ? DirectStreamReopenSource(epoch: loadEpoch, prepared: prepared, streamRequest: streamRequest)
+            : nil
         establishedVividLoadEpoch = nil
         lastVividAudioTrackSwitchFailure = nil
         committedProtocolV3LoadEpoch = nil
@@ -173,7 +177,7 @@ extension PlayerViewModel {
 
     /// The engine spec for a prepared session: a Silo plan, a download's
     /// local file, or an Emby or Jellyfin URL played directly.
-    private func makeVividLoadSpec(
+    func makeVividLoadSpec(
         prepared: PreparedPlayback,
         streamRequest: StreamRequest,
         resumeSourcePosition: Double?
@@ -232,7 +236,8 @@ extension PlayerViewModel {
         return try VividLoadSpec(
             directURL: streamRequest.url,
             headers: streamRequest.headers,
-            startPosition: prepared.session.position,
+            // A reopen after a dropped connection starts where playback was.
+            startPosition: resumeSourcePosition ?? prepared.session.position,
             audioOnly: prepared.selectedVersion.codecVideo == nil,
             nativeAudioStreamIndex: prepared.nativeAudioStreamIndex,
             nativeHLS: prepared.nativeHLS,

@@ -269,7 +269,9 @@ struct VividLoadSpec {
     /// True when `sourceURL` is the loopback gateway of Silo's direct path.
     /// The address is local but the bytes come from the server, so nothing
     /// may treat this load as one on the viewer's own network.
-    var usesDirectTransport = false
+    var usesDirectTransport = false {
+        didSet { options.reconnectsDroppedConnections = !usesDirectTransport }
+    }
 
     /// Whether a load plays the stored file. For an Emby or Jellyfin stream
     /// both things the app did must agree: it didn't ask for a transcode

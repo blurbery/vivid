@@ -361,6 +361,11 @@ struct LoadOptions: Equatable, Sendable {
     /// The source is one ranged HTTPS file that Vivid may read for Lucid, so
     /// refreshed credentials reach the live stream.
     var managedHTTPReader = false
+    /// Adds `VividMPVNetwork`'s reconnect, which brings server HLS in line
+    /// with the reconnect mpv already gives files. Off for Silo's direct
+    /// path, which keeps mpv's defaults, so a lost path still goes straight
+    /// to a replan as before.
+    var reconnectsDroppedConnections = true
 }
 
 /// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.

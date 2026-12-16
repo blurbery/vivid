@@ -302,7 +302,9 @@ Vivid holds at most 64 MiB ahead of Lucid: at that point it ends the request and
 It used to suspend the request instead, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
 Plain HTTP servers, Emby, Jellyfin, server HLS and downloads keep Lucid's own reader.
-If a stream still ends early, the same-route reopen remains as a fallback.
+For network sources that reader gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`).
+mpv's file reader already reconnects a dropped file at the first byte not yet read; Vivid adds the same reconnect for server HLS (`stream-lavf-o` `reconnect=1,reconnect_delay_max=7`), except on Silo's direct path.
+If a stream still ends early, it's opened again at the playback position: the same route for a Silo plan, server HLS included, and the same stream for Emby, Jellyfin and other URL streams; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Setting the `vivid.experiment.managedStreamReader` user default to false returns these streams to Lucid's reader.
 
 Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files and redirects against a scripted origin.

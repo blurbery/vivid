@@ -10,6 +10,8 @@ import OSLog
 ///    bearer, a dropped connection and a stream that stopped early. A source
 ///    that can't seek back to the position (Silo's progressive remux) is
 ///    re-anchored there instead, since reopening it starts at its origin.
+///    An Emby, Jellyfin or other URL stream that drops its connection
+///    reopens the same stream instead (`+StreamReopen`).
 /// 2. **Replan.** Ask Silo for a different route
 ///    (`attemptProtocolV3Replan`). Track, quality, output route and seek
 ///    re-anchor changes travel the same way. A reopen that doesn't recover
@@ -407,7 +409,7 @@ extension PlayerViewModel {
 
     /// Puts the player into its loading state for a recovery load and moves
     /// to a new stream generation.
-    private func showRecoveryLoading() {
+    func showRecoveryLoading() {
         isLoading = true
         isBuffering = false
         isLoadingSubtitles = false
@@ -536,7 +538,7 @@ extension PlayerViewModel {
     /// Gives the reopened source up to 12 seconds to show it plays: ready,
     /// and moving (or settled, if paused). An engine failure that arrives
     /// first is thrown instead.
-    private func waitForRecoveredPlayback(generation: UInt64, afterConnectionDrop: Bool) async throws {
+    func waitForRecoveredPlayback(generation: UInt64, afterConnectionDrop: Bool) async throws {
         let engine = vividPlaybackController.engine
         let giveUpAt = ProcessInfo.processInfo.systemUptime + 12
         var readiness = VividAuthenticationRecoveryReadiness()
