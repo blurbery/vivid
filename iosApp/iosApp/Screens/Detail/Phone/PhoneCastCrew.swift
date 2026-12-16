@@ -10,12 +10,14 @@ struct MobileCastCrewSection: View {
     /// False where nobody can be opened, as on a request page: the cards
     /// are then plain pictures with names, not buttons.
     var opensPeople = true
+    /// The section's heading. Search's People row uses the same cards.
+    var title = Text("Cast & Crew")
 
     @State private var preferences = UICustomizationPreferences.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            MobileSectionHeader(title: Text("Cast & Crew"))
+            MobileSectionHeader(title: title)
                 .padding(.horizontal, 16)
             rail
         }

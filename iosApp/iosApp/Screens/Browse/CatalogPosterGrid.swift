@@ -48,16 +48,20 @@ struct CatalogGrid: View {
         LazyVGrid(columns: columns, spacing: 12) {
             ForEach(Array(items.enumerated()), id: \.element.contentId) { index, item in
                 MediaCard(
-                    title: item.title,
+                    // An episode (an Emby or Jellyfin playlist) shows its
+                    // series and episode line.
+                    title: item.posterTitle,
                     posterUrl: item.posterUrl ?? "",
                     thumbhash: item.posterThumbhash,
                     year: item.year,
                     yearCaption: item.posterYearCaption,
+                    subtitle: EpisodeCardCaption.statusCardLine(for: item),
                     userState: item.userState,
                     // Unused: a card with a content id opens detail itself.
                     action: {},
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
+                    episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } }
                 )
                 .frame(maxWidth: .infinity)

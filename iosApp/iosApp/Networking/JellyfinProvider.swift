@@ -73,11 +73,16 @@ final class JellyfinPeopleStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         var people = load(partition)
-        guard people[routeID] != nativeID else { return }
-        people[routeID] = nativeID
         var recent = order[partition, default: []]
         recent.removeAll { $0 == routeID }
         recent.append(routeID)
+        // A hit still counts as recent, so a person a search or cast list
+        // just returned isn't the next one dropped at the cap.
+        guard people[routeID] != nativeID else {
+            order[partition] = recent
+            return
+        }
+        people[routeID] = nativeID
         if people.count > limit {
             // Entries loaded from disk count as oldest, so the cap drops those first.
             let recentSet = Set(recent)

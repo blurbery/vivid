@@ -35,6 +35,8 @@ struct MobileSearchPage: View {
                             switch route {
                             case .requestDetail(let type, let id): RequestDetailView(mediaType: type, tmdbId: id)
                             case .myRequests: MyRequestsView()
+                            // From Search's People row.
+                            case .personDetail(let personId): PersonDetailView(personId: personId)
                             default: EmptyView()
                             }
                         }

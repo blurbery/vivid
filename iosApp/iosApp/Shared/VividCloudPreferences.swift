@@ -272,8 +272,8 @@ final class VividCloudPreferences {
     static let watchlistsChanged = Notification.Name("vivid.cloud.watchlistsChanged")
 
     /// The titles the active Emby or Jellyfin user took off their watchlist,
-    /// on any device, while the removal is still kept. MDBList and Simkl
-    /// leave such a title alone when they have no record of it yet, where
+    /// on any device, while the removal is still kept. MDBList, Simkl and
+    /// Trakt leave such a title alone when they have no record of it yet, where
     /// they would otherwise add it back from their own list.
     func removedProviderWatchlistIDs() -> Set<String> {
         guard let account = Self.matchingActiveAccount else { return [] }
@@ -284,7 +284,7 @@ final class VividCloudPreferences {
         return removed
     }
 
-    /// MDBList and Simkl compare the watchlist with what they last saw. On
+    /// MDBList, Simkl and Trakt compare the watchlist with what they last saw. On
     /// Emby and Jellyfin they first take in what other devices changed, so a
     /// title removed elsewhere isn't read as still wanted and sent back.
     func refreshProviderWatchlists() async {
@@ -374,9 +374,10 @@ final class VividCloudPreferences {
             guard keychain.delete(key) else { throw ServerRegistryError.persistenceFailed }
         }
         for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
-        // Simkl's sign-in is per device and never in the vault, so it's removed here.
+        // Simkl's and Trakt's sign-ins are per device and never in the vault, so they're removed here.
         if !profile.isEmpty {
             SimklSyncStore.forget(scope: Self.pluginScope(server: account.serverID, user: account.userID, profile: profile))
+            TraktSyncStore.forget(scope: Self.pluginScope(server: account.serverID, user: account.userID, profile: profile))
         }
         if !profile.isEmpty { StudiosNetworksStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }

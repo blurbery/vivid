@@ -7,16 +7,32 @@ import Observation
 struct UpcomingEpisode: Identifiable, Hashable, Sendable {
     /// Where the series came from, most personal first.
     enum Source: Int, Codable, Comparable, Hashable, Sendable {
-        case continueWatching, watchlist
+        /// `caughtUp` is a show the profile has watched every available
+        /// episode of. It reads as Continue Watching, but carries over and
+        /// counts on its own when its read fails. Its raw value skips 2,
+        /// which files saved by earlier builds used for watch history.
+        case continueWatching = 0, watchlist = 1, caughtUp = 3
 
         var label: String {
             switch self {
-            case .continueWatching: String(localized: "Continue Watching")
+            case .continueWatching, .caughtUp: String(localized: "Continue Watching")
             case .watchlist: String(localized: "Watchlist")
             }
         }
 
-        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+        /// Continue Watching, then caught-up shows, then the Watchlist.
+        private var rank: Int {
+            switch self {
+            case .continueWatching: 0
+            case .caughtUp: 1
+            case .watchlist: 2
+            }
+        }
+
+        /// Continue Watching and caught-up shows share its 40 places.
+        var isWatching: Bool { self != .watchlist }
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rank < rhs.rank }
     }
 
     let seriesContentId: String
@@ -113,6 +129,16 @@ final class CalendarStore {
     }
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
     var isLoadingTrending: Bool { trendingLoad?.context == context }
+    /// False after a server or profile switch until the next load, while
+    /// `upcoming` still holds the previous profile's episodes. An empty list
+    /// only counts once a load for this context has finished, since the
+    /// saved file is dropped after a time-zone or language change and an
+    /// empty list then means "not looked up yet", not "nothing coming".
+    var upcomingIsCurrent: Bool {
+        loadedContext == context && (fetchedContext == context || !upcoming.isEmpty)
+    }
+    /// The context the last finished Upcoming load was for.
+    @ObservationIgnored private var fetchedContext: String?
     private(set) var upcomingFailed = false
     private(set) var trendingSeriesFailed = false
     private(set) var trendingMoviesFailed = false
@@ -137,7 +163,10 @@ final class CalendarStore {
     @ObservationIgnored private var trendingLoadedAt: Date?
     private let session = URLSession(configuration: .ephemeral)
 
-    private var context: String { TVTMDbStore.shared.contextKey }
+    /// The server, profile, TMDb revision and language, plus the time zone:
+    /// days are saved as local midnights, so a list built in another zone
+    /// starts again, as the saved file already does.
+    private var context: String { TVTMDbStore.shared.contextKey + "|" + TimeZone.current.identifier }
 
     /// Picks up a server or profile switch: drops the old lists and any load
     /// still on its way, and shows what's saved for the new profile.
@@ -231,6 +260,7 @@ final class CalendarStore {
             }
             upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
         }
+        fetchedContext = context
         // Keeps the file small: a series that's gone and due would be looked
         // up again anyway.
         let current = Set(candidates.map(\.contentId))
@@ -288,15 +318,23 @@ final class CalendarStore {
             sources[id, default: []].insert(source)
         }
 
+        // Read together: the Watchlist, then Continue Watching and Next Up,
+        // and the watch history for caught-up shows.
+        async let watchlist = try? VividAPI.shared.catalog(query: [
+            "source": "watchlist", "type": "series", "offset": "0", "limit": "200", "include_total": "false",
+        ], as: CatalogPage.self)
+        async let caughtUpRead = recentlyWatchedSeries()
+
         // Continue Watching and Next Up. Emby and Jellyfin are asked here,
         // so a show whose new season just arrived is found however far down
         // Next Up it is. Silo's come from Home's cache when it has one, and a
         // miss goes through Home's own fetch, which fills that cache for the
         // next visit and joins a fetch already running.
         var failed: Set<UpcomingEpisode.Source> = []
+        var watching: [String] = []
         if MediaServerProvider.active.usesNativeUser {
             if let series = try? await nativeWatchingSeries() {
-                for id in series { add(id, .continueWatching) }
+                watching = series
             } else {
                 failed.insert(.continueWatching)
             }
@@ -306,21 +344,184 @@ final class CalendarStore {
             if home == nil { failed.insert(.continueWatching) }
             for section in home?.sections ?? [] where ["continue_watching", "next_up"].contains(section.sectionType) {
                 for item in section.items {
-                    add(VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, .continueWatching)
+                    if let id = VividMediaType.isSeries(item.type) ? item.contentId : item.seriesId, !id.isEmpty {
+                        watching.append(id)
+                    }
                 }
             }
         }
 
-        async let watchlist = try? VividAPI.shared.catalog(query: [
-            "source": "watchlist", "type": "series", "offset": "0", "limit": "200", "include_total": "false",
-        ], as: CatalogPage.self)
+        // Shows the profile is caught up on: watched in the last
+        // `caughtUpDays` but out of Next Up because no episode is left to
+        // watch. A failed read keeps last visit's caught-up shows only.
+        let caughtUp = await caughtUpRead
+        if caughtUp == nil { failed.insert(.caughtUp) }
+        let shared = watchingShare(watching: watching, caughtUp: caughtUp ?? [])
+        for id in shared.watching { add(id, .continueWatching) }
+        for id in shared.caughtUp { add(id, .caughtUp) }
+
         if let watchlist = await watchlist {
             for item in watchlist.items { add(item.contentId, .watchlist) }
         } else {
             failed.insert(.watchlist)
         }
-        guard failed.count < 2 else { throw URLError(.cannotLoadFromNetwork) }
+        // Caught-up shows are extra, so their read failing alone never fails
+        // the whole list.
+        guard failed.subtracting([.caughtUp]).count < 2 else { throw URLError(.cannotLoadFromNetwork) }
         return (ranked(order.map { Candidate(contentId: $0, sources: sources[$0]!) }), failed)
+    }
+
+    /// How far back a watched show counts as one the profile is following.
+    nonisolated static let caughtUpDays = 60
+    /// Places within Continue Watching's 40 kept for caught-up shows, so a
+    /// long Next Up doesn't leave none.
+    nonisolated static let caughtUpShare = 15
+
+    /// Continue Watching and Next Up, then caught-up shows not already in
+    /// them, within `maxWatchingSeries`, with up to `caughtUpShare` places
+    /// kept for caught-up shows.
+    nonisolated static func watchingShare(watching: [String], caughtUp: [String]) -> (watching: [String], caughtUp: [String]) {
+        var seen = Set<String>()
+        let watching = watching.filter { seen.insert($0).inserted }
+        let fresh = caughtUp.filter { seen.insert($0).inserted }
+        let kept = Array(watching.prefix(maxWatchingSeries - min(caughtUpShare, fresh.count)))
+        return (kept, Array(fresh.prefix(maxWatchingSeries - kept.count)))
+    }
+
+    /// A series and when the profile last watched it.
+    struct RecentWatch: Hashable, Sendable {
+        let seriesId: String
+        let watchedAt: Date
+    }
+
+    /// The series watched in the last `days`, most recent first, once each.
+    nonisolated static func caughtUpSeries(_ watches: [RecentWatch], now: Date, days: Int = caughtUpDays) -> [String] {
+        let since = now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
+        var seen = Set<String>()
+        return watches.filter { $0.watchedAt >= since }.sorted { $0.watchedAt > $1.watchedAt }.compactMap {
+            seen.insert($0.seriesId).inserted ? $0.seriesId : nil
+        }
+    }
+
+    /// Emby's or Jellyfin's played episodes, as each one's series and when
+    /// it was last played.
+    nonisolated static func nativeRecentWatches(_ data: Data) -> [RecentWatch] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["Items"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard let series = row["SeriesId"] as? String, !series.isEmpty,
+                  let played = (row["UserData"] as? [String: Any])?["LastPlayedDate"] as? String,
+                  let date = serverDate(played) else { return nil }
+            return RecentWatch(seriesId: series, watchedAt: date)
+        }
+    }
+
+    /// Silo's `/api/v2/history` cards: an episode's watch is shown as its
+    /// series' card, with the watch's time.
+    nonisolated static func siloRecentWatches(_ data: Data) -> [RecentWatch] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["items"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { row in
+            guard VividMediaType.isSeries(row["type"] as? String ?? ""),
+                  let series = row["content_id"] as? String, !series.isEmpty,
+                  let watched = (row["watch"] as? [String: Any])?["watched_at"] as? String,
+                  let date = serverDate(watched) else { return nil }
+            return RecentWatch(seriesId: series, watchedAt: date)
+        }
+    }
+
+    nonisolated(unsafe) private static let fractionalDates: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let wholeDates = ISO8601DateFormatter()
+
+    /// ISO 8601 with or without a fraction, including Jellyfin's seven
+    /// fractional digits. The formatters are shared; they're thread-safe.
+    nonisolated static func serverDate(_ text: String) -> Date? {
+        if let date = fractionalDates.date(from: text) ?? wholeDates.date(from: text) { return date }
+        // Trim a longer fraction to milliseconds.
+        guard let dot = text.firstIndex(of: "."),
+              let end = text[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) else { return nil }
+        let digits = text[text.index(after: dot)..<end].prefix(3)
+        return fractionalDates.date(from: String(text[..<dot]) + "." + digits + String(text[end...]))
+    }
+
+    /// Pages of watch history read at most, until the oldest row is past
+    /// `caughtUpDays`.
+    nonisolated static let historyPages = 4
+
+    /// Recently watched series from the server's watch history, or nil when
+    /// it can't be read. An optional read: nothing here signs anyone out.
+    /// History is newest first, so it's read a page at a time until a page
+    /// reaches past `caughtUpDays`, ends, or `historyPages` is reached.
+    private static func recentlyWatchedSeries() async -> [String]? {
+        let now = Date()
+        let since = now.addingTimeInterval(-Double(caughtUpDays) * 24 * 60 * 60)
+        var watches: [RecentWatch] = []
+        switch MediaServerProvider.active {
+        case .jellyfin, .emby:
+            let pageSize = 200
+            var query = [
+                "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
+                "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": String(pageSize),
+                "EnableUserData": "true", "EnableImages": "false", "EnableTotalRecordCount": "false",
+            ]
+            for page in 0..<historyPages {
+                query["StartIndex"] = String(page * pageSize)
+                let data: Data?
+                if MediaServerProvider.active == .jellyfin {
+                    guard let connection = try? await JellyfinConnection.current(), let user = connection.userID else { return nil }
+                    data = await connection.optionalData("/Items", query: query.merging(["UserId": user]) { _, new in new })
+                } else {
+                    guard let connection = try? await EmbyConnection.current(), let user = connection.userID else { return nil }
+                    data = await connection.optionalData("/Users/\(user)/Items", query: query)
+                }
+                guard let data else { return page == 0 ? nil : caughtUpSeries(watches, now: now) }
+                let rows = nativeRecentWatches(data)
+                watches += rows
+                guard nativeRowCount(data) == pageSize, let oldest = rows.map(\.watchedAt).min(), oldest >= since else { break }
+            }
+        case .silo:
+            var cursor: String?
+            for page in 0..<historyPages {
+                var query = ["limit": "200"]
+                if let cursor { query["cursor"] = cursor }
+                let response: OptionalSiloV2Response?
+                do {
+                    response = try await HTTPClient.shared.optionalSiloV2Request(
+                        method: "GET", path: "/api/v2/history", query: query, quietStatuses: [401, 403, 404]
+                    )
+                } catch HTTPError.http(statusCode: let status, body: _) where [403, 404].contains(status) {
+                    // A server without the v2 history list, or one that
+                    // keeps it to itself, has no caught-up shows to add.
+                    return page == 0 ? [] : caughtUpSeries(watches, now: now)
+                } catch {
+                    return page == 0 ? nil : caughtUpSeries(watches, now: now)
+                }
+                // A Silo server without v2 at all has none either.
+                guard let response else { return page == 0 ? [] : caughtUpSeries(watches, now: now) }
+                let rows = siloRecentWatches(response.data)
+                watches += rows
+                cursor = siloNextCursor(response.data)
+                // A page can be short or empty while more follow.
+                guard cursor != nil, rows.map(\.watchedAt).min().map({ $0 >= since }) ?? true else { break }
+            }
+        }
+        return caughtUpSeries(watches, now: now)
+    }
+
+    /// How many rows an Emby or Jellyfin page held, read or not.
+    nonisolated static func nativeRowCount(_ data: Data) -> Int {
+        ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["Items"] as? [Any])?.count ?? 0
+    }
+
+    /// The cursor for Silo's next history page, if there is one.
+    nonisolated static func siloNextCursor(_ data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cursor = (object["page"] as? [String: Any])?["next_cursor"] as? String, !cursor.isEmpty else { return nil }
+        return cursor
     }
 
     /// An in-progress or next episode on Emby or Jellyfin.
@@ -408,11 +609,20 @@ final class CalendarStore {
 
     /// Most personal source first, keeping each source's own order, up to
     /// `maxSeries`.
+    /// Also keeps Continue Watching and caught-up shows to their 40, carried
+    /// over ones included, so the Watchlist always has its room.
     nonisolated private static func ranked(_ candidates: [Candidate]) -> [Candidate] {
         let sorted = candidates.enumerated().sorted {
             $0.element.source == $1.element.source ? $0.offset < $1.offset : $0.element.source < $1.element.source
         }
-        return Array(sorted.map(\.element).prefix(maxSeries))
+        var watching = 0
+        let capped = sorted.map(\.element).filter { candidate in
+            guard candidate.source.isWatching else { return true }
+            watching += 1
+            // One also on the Watchlist stays, as a Watchlist show.
+            return watching <= maxWatchingSeries || candidate.sources.contains(.watchlist)
+        }
+        return Array(capped.prefix(maxSeries))
     }
 
     /// The profile's series, with every series the last list had in a source

@@ -3,14 +3,14 @@
 </p>
 <p align="center"><strong>Vivid</strong></p>
 <h1 align="center">Plugins</h1>
-<p align="center">Set up TMDb, MDBList, Simkl and OpenSubtitles, and see what each one adds.</p>
+<p align="center">Set up TMDb, MDBList, Simkl, Trakt and OpenSubtitles, and see what each one adds.</p>
 <p align="center"><a href="../README.md">Home</a> · <a href="README.md">Documentation</a> · <a href="../CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/blurbery/vivid/releases">Releases</a></p>
 
 ---
 
 Vivid works fine without plugins.
 TMDb is built in.
-MDBList and OpenSubtitles are optional connections to a free service, using your own personal key, and Simkl signs in with your Simkl account.
+MDBList and OpenSubtitles are optional connections to a free service, using your own personal key, and Simkl and Trakt sign in with your account on each service.
 Each adds something on top of your media server.
 This guide walks through setting each one up and what you get once it's connected.
 
@@ -22,6 +22,7 @@ This guide walks through setting each one up and what you get once it's connecte
     <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home, movie collection rows and the logo on a requestable title's page</td><td>Nothing. It's built in</td></tr>
     <tr><td><a href="#mdblist"><strong>MDBList</strong></a></td><td>Finished movies and episodes sent to MDBList, and your watchlist kept in sync both ways</td><td>A free MDBList account and API key</td></tr>
     <tr><td><a href="#simkl"><strong>Simkl</strong></a></td><td>Finished movies and episodes sent to Simkl, and your watchlist kept in step with Simkl's Plan to Watch</td><td>A free Simkl account, signed in on each device</td></tr>
+    <tr><td><a href="#trakt"><strong>Trakt</strong></a></td><td>Finished movies and episodes sent to Trakt, and your watchlist kept in step with Trakt's watchlist</td><td>A free Trakt account, signed in on each device</td></tr>
     <tr><td><a href="#opensubtitles"><strong>OpenSubtitles</strong></a></td><td>Subtitles searched and downloaded from a movie or episode page, or while you watch</td><td>A free OpenSubtitles.com account and API key</td></tr>
   </tbody>
 </table>
@@ -37,7 +38,8 @@ To find the plugins:
 - **iPhone and iPad:** open the tab bar by tapping the current page's symbol, tap your profile picture to open Settings, then choose **Plugins**.
 - **Apple TV:** select your profile picture in the top bar to open Settings, then choose **Plugins**.
 
-TMDb and OpenSubtitles come first, then MDBList and Simkl under **Watchlists**.
+TMDb and OpenSubtitles come first, then MDBList, Simkl and Trakt under **Watchlists**.
+Trakt only appears in Vivid builds that include Vivid's Trakt app registration.
 
 <table width="100%">
   <thead>
@@ -54,7 +56,7 @@ TMDb and OpenSubtitles come first, then MDBList and Simkl under **Watchlists**.
 > [!TIP]
 > Keys are saved in Keychain and sync through Vivid's encrypted iCloud vault to your other iPhone, iPad and Apple TV for the same server account and profile.
 > Set a plugin up on your iPhone or iPad and it comes through to Apple TV once it syncs, so you don't need to type a long key with the remote.
-> Simkl is the exception: it signs in on each device with a short code, so there's no key to type.
+> Simkl and Trakt are the exceptions: they sign in on each device with a short code, so there's no key to type.
 
 ## TMDb
 
@@ -133,7 +135,7 @@ From there you can:
   All in Your Library also has every title your server tags with that network or studio, even one with no TMDb ID or year.
 - More Like This comes from your server and works without TMDb.
 - Collection names and the Calendar's Trending titles and overviews come back in Vivid's language when TMDb has a translation, and in English when it doesn't. Studios & Networks stays in English.
-  MDBList, Simkl and OpenSubtitles pages and messages follow Vivid's language too.
+  MDBList, Simkl, Trakt and OpenSubtitles pages and messages follow Vivid's language too.
   See [Localisation](localisation.md).
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 
@@ -315,6 +317,120 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   Both can send the same watch.
   Simkl ignores a watch it already has, so you won't see it twice.
 
+## Trakt
+
+Trakt keeps track of the movies and shows you watch, and keeps a watchlist.
+Vivid sends your finished movies and episodes to Trakt and keeps Trakt's watchlist in step with your Vivid watchlist.
+
+> [!NOTE]
+> Trakt appears in **Settings > Plugins** only in Vivid builds that include Vivid's Trakt app registration.
+> Builds without it, such as one you build yourself without your own registration, don't show Trakt at all.
+
+### Set it up
+
+1. Create a free account at [trakt.tv](https://trakt.tv) if you don't have one.
+2. In Vivid, open **Settings > Plugins > Trakt** and choose **Sign in with Trakt**.
+3. Approve Vivid on Trakt:
+   - **iPhone and iPad:** Vivid shows your code.
+     Choose **Open Trakt** to open Trakt's activation page in your browser and enter the code, or go to [trakt.tv/activate](https://trakt.tv/activate) on another device and enter it there.
+     Sign in, allow Vivid, then come back to Vivid.
+   - **Apple TV:** scan the QR code with your phone, or go to [trakt.tv/activate](https://trakt.tv/activate) on any device, and enter the code shown.
+4. Status shows **Connected** with a green dot, and the first sync starts straight away.
+
+> [!NOTE]
+> Trakt signs in on each device separately.
+> Trakt replaces a sign-in's renewal key every time it's used, so one sign-in shared between devices would keep cutting the others off.
+> The sign-in stays in that device's Keychain and isn't synced through iCloud, so sign in on your iPhone, iPad and Apple TV one at a time.
+> Each one only takes a code.
+
+Vivid never sees your Trakt password.
+The code stops working after the time Trakt gives it, usually 10 minutes.
+
+### What you get
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Feature</th><th align="left" width="10000">How it works</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Watched history</strong></td><td>When you finish a movie or episode, or mark one as watched, Vivid sends it to Trakt once your server has saved it, with the time you finished. Downloads you watch offline are sent once your server catches up. Episodes are sent with the show's IDs and their season and episode numbers, numbered the way your server numbers them.</td></tr>
+    <tr><td><strong>Watchlist sync</strong></td><td>Movies and series you add to or remove from your Vivid watchlist change on your Trakt watchlist too, and titles you add to your Trakt watchlist come to your Vivid watchlist when they're on the server you're using. The first sync combines both lists, except titles you removed from Vivid's watchlist on Emby or Jellyfin, which are left alone. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites, and it also syncs between your devices through iCloud.</td></tr>
+    <tr><td><strong>Once you start watching</strong></td><td>Trakt takes a title off its watchlist by itself once you watch it, and Vivid keeps it on your watchlist. Removing a title from your Trakt watchlist takes it off your Vivid watchlist only while your server shows none of it watched.</td></tr>
+    <tr><td><strong>Background sync</strong></td><td>Vivid checks Trakt when you open it (once 15 minutes have passed since the last check), a minute or two after you finish something or change your watchlist, and about once an hour while it stays open. <strong>Sync now</strong> runs a check straight away, unless one started in the last minute, and the Trakt page shows its progress. Most checks only ask Trakt whether your watchlist has changed. If a check fails, the next automatic one waits, 5 minutes at first and longer each time up to 2 hours, even if you open Vivid again. <strong>Sync now</strong> doesn't wait, except while Trakt is refusing Vivid's requests or your Trakt account is locked.</td></tr>
+  </tbody>
+</table>
+
+This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
+
+### What it doesn't do
+
+- It doesn't bring history from Trakt into Vivid or your server.
+  Watched status and resume points still come from your server.
+- It doesn't send what you watched before connecting.
+  Only what you finish after that is sent.
+- Marking a whole season or series as watched isn't sent.
+  The individual episodes you finish are.
+- Marking something unwatched doesn't remove it from Trakt.
+- Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
+- Disconnecting keeps your history and watchlist on Trakt.
+
+### If something goes wrong
+
+- **"The Trakt code expired.
+  Sign in again to get a new one."**
+  Choose **Sign in with Trakt** again.
+- **"Vivid wasn't approved on Trakt.
+  Sign in again to try once more."**
+  Vivid was declined on Trakt's approval page.
+  Choose **Sign in with Trakt** again and allow it.
+- **"Your Trakt sign-in has ended.
+  Sign in again to keep syncing."**
+  Vivid was removed from Trakt's Connected Apps, or Trakt ended the sign-in.
+  Sign in again.
+  Vivid carries on from where it was for the same Trakt account.
+- **"Sync finished.
+  Your Trakt watchlist is full, so some titles weren't added.
+  Make room on Trakt or upgrade your Trakt account."**
+  Free Trakt accounts can only keep a limited number of titles on their watchlist.
+  Vivid tries those titles again a day later, or straight away when you choose **Sync now**, so once there's room they're added.
+- **"Your Trakt account has reached a list limit.
+  Make room on Trakt or upgrade your Trakt account."**
+  Trakt turned down a change because of the same limit.
+  Vivid waits a day before its next automatic check; **Sync now** tries straight away.
+- **"Your Trakt account is locked or deactivated.
+  Check it on trakt.tv."**
+  Sign in on trakt.tv to see why.
+  Vivid waits six hours before trying again, and **Sync now** waits too.
+- **"Trakt is refusing requests from Vivid.
+  Sync will try again later."**
+  Vivid waits six hours before trying again, and **Sync now** waits too.
+- **"Trakt is unavailable.
+  Sync will try again later."**
+  Vivid couldn't reach Trakt, or Trakt had a problem.
+  Vivid waits before checking again, 5 minutes at first and longer each time it fails in a row, up to 2 hours, even if you open it again.
+  Choose **Sync now** to try straight away.
+- **"Trakt is busy.
+  Sync will try again shortly."**
+  Trakt asked Vivid to slow down.
+  It checks again in 5 minutes, or later if Trakt asks for longer.
+- **"Sync finished.
+  Trakt didn't confirm … watched items.
+  Check them on Trakt."**
+  Trakt may have recorded those watches but didn't confirm them: it counted fewer than Vivid sent, or the connection broke after they were sent.
+  Trakt keeps every play it's sent, so Vivid doesn't send them again in case they'd show up twice.
+- **"Sync finished. … watched items could not be matched or confirmed and will be retried."**
+  Vivid matches by TMDb, IMDb or TVDB ID, so titles your server hasn't identified, or that Trakt can't find, stay unmatched.
+  They're tried a few more times, then left.
+- **An episode is missing on Trakt, or shows up as a different episode.**
+  Trakt can number a show's seasons and episodes differently from your server, most often for anime.
+  Vivid sends your server's numbers, so those episodes may not match.
+- **A watchlist title from Trakt doesn't appear in Vivid.**
+  Vivid only adds it when it finds the same title on your server by name and ID.
+  If your server names it differently, it stays unmatched and is tried again the next day.
+- **You also use a Trakt plugin on Emby or Jellyfin.**
+  Both can send the same watch, and Trakt keeps every play it's sent, so you may see it twice.
+  Turn off watched-history sending in one of them.
+
 ## OpenSubtitles
 
 OpenSubtitles lets you search for and download subtitles when your server doesn't have the one you want.
@@ -399,4 +515,4 @@ Screenshots are from iPhone and Apple TV. iPad looks much the same as iPhone.
 [Server Connections](server-connections.md#plugins-on-iphone-ipad-and-apple-tv) covers how plugin keys sync, what's stored on each device and current verification limits.
 Seerr requests aren't a plugin: they have their own **Settings → Seerr** page, covered in [Server Connections](server-connections.md#optional-seerr-requests-on-apple-tv-iphone-and-ipad).
 That page also opens [My Requests](server-connections.md#my-requests), which lists what you've requested through Seerr or a Silo server's own requests and lets you cancel a request that is still pending.
-The in-app Privacy Policy under **Settings → About** explains what TMDb, MDBList, Simkl and OpenSubtitles receive.
+The in-app Privacy Policy under **Settings → About** explains what TMDb, MDBList, Simkl, Trakt and OpenSubtitles receive.

@@ -2241,6 +2241,130 @@
         }
       }
     },
+    "%@, playlist" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Playlist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, lista de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, playlist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@、プレイリスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，播放列表"
+          }
+        }
+      }
+    },
+    "%@, playlist, %lld items" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, Playlist, %2$lld Eintrag"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, Playlist, %2$lld Einträge"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, playlist, %2$lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, playlist, %2$lld items"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, lista de reproducción, %2$lld elemento"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, lista de reproducción, %2$lld elementos"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, playlist, %2$lld élément"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$@, playlist, %2$lld éléments"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@、プレイリスト、%2$lld項目"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，播放列表，%2$lld 个项目"
+          }
+        }
+      }
+    },
     "%@, series, %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4799,6 +4923,96 @@
         }
       }
     },
+    "%lld new episodes" : {
+      "comment" : "New Episode Alerts: several episodes of a series out at once",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld neue Folge"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld neue Folgen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new episode"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new episodes"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld episodio nuevo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld episodios nuevos"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nouvel épisode"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nouveaux épisodes"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソード%lld本"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 集新剧集"
+          }
+        }
+      }
+    },
     "%lld new episodes are downloading" : {
       "comment" : "Notification when monitoring queues new episodes of several series",
       "extractionState" : "manual",
@@ -4975,6 +5189,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在下载 %2$@ 的 %1$lld 个新分集"
+          }
+        }
+      }
+    },
+    "%lld new episodes of Season %@" : {
+      "comment" : "New Episode Alerts: several episodes of one season out at once",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld neue Folge von Staffel %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld neue Folgen von Staffel %2$@"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld new episode of Season %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld new episodes of Season %2$@"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld episodio nuevo de la temporada %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld episodios nuevos de la temporada %2$@"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld nouvel épisode de la saison %2$@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld nouveaux épisodes de la saison %2$@"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーズン%2$@の新しいエピソード%1$lld本"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %2$@ 季的 %1$lld 集新剧集"
           }
         }
       }
@@ -7790,6 +8094,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 App 切换器中关闭 Vivid 并重新打开后，新的选择才会生效。"
+          }
+        }
+      }
+    },
+    "A new episode is out." : {
+      "comment" : "New Episode Alerts: body of an alert for a profile with a PIN, without the series or episode name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue Folge ist da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay un episodio nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nouvel épisode est disponible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソードが公開されました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新剧集已上线。"
           }
         }
       }
@@ -11248,6 +11588,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Simkl 上批准 Vivid。如果 Simkl 要求输入代码，请输入："
+          }
+        }
+      }
+    },
+    "Approve Vivid on Trakt. When Trakt asks for a code, enter:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube Vivid auf Trakt. Wenn Trakt nach einem Code fragt, gib Folgendes ein:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprueba Vivid en Trakt. Cuando Trakt pida un código, introduce:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez Vivid sur Trakt. Quand Trakt demande un code, saisissez :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TraktでVividを承認してください。コードを求められたら、次を入力します："
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Trakt 上批准 Vivid。Trakt 要求输入代码时，请输入："
           }
         }
       }
@@ -19184,6 +19559,41 @@
         }
       }
     },
+    "Connect your Trakt account." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde dein Trakt-Konto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta tu cuenta de Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez votre compte Trakt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktアカウントを接続します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接你的 Trakt 账户。"
+          }
+        }
+      }
+    },
     "Connected" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26703,6 +27113,41 @@
         }
       }
     },
+    "Each device signs in to Trakt separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Gerät meldet sich separat bei Trakt an. Die Anmeldung bleibt im Schlüsselbund dieses Geräts für das passende Serverkonto und Profil und wird nicht über iCloud synchronisiert. Beim Synchronisieren werden Medienkennungen, Ansehdaten und Merklistenänderungen geteilt, niemals Server-Anmeldedaten. Beim Trennen bleiben dein Trakt-Verlauf und deine Merkliste erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada dispositivo inicia sesión en Trakt por separado. El inicio de sesión se queda en el llavero de este dispositivo para la cuenta del servidor y el perfil correspondientes, y no se sincroniza con iCloud. La sincronización comparte identificadores de contenido, fechas de visualización y cambios en la lista de seguimiento, nunca los datos de acceso al servidor. Al desconectar se conservan tu historial y tu lista de seguimiento de Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque appareil se connecte à Trakt séparément. La connexion reste dans le trousseau de cet appareil pour le compte serveur et le profil correspondants, et n’est pas synchronisée via iCloud. La synchronisation partage des identifiants de médias, des dates de visionnage et les modifications de la liste de suivi, jamais les identifiants de connexion au serveur. La déconnexion conserve votre historique et votre liste de suivi Trakt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktへのサインインはデバイスごとに行います。サインイン情報は、該当するサーバアカウントとプロフィール用にこのデバイスのキーチェーンに保存され、iCloudでは同期されません。同期では、メディアの識別子、視聴日、ウォッチリストの変更を共有し、サーバのログイン情報は共有しません。接続を解除しても、Traktの履歴とウォッチリストは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每台设备需分别登录 Trakt。登录信息保存在此设备的钥匙串中，对应相应的服务器账户和个人资料，不会通过 iCloud 同步。同步会共享媒体标识符、观看日期和待看列表的更改，绝不会共享服务器登录信息。断开连接后，你在 Trakt 上的历史记录和待看列表会保留。"
+          }
+        }
+      }
+    },
     "Each episode downloads its own file in this version. Episodes without one use the server's usual file." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30590,6 +31035,41 @@
         }
       }
     },
+    "Get a notification on this device when a new episode from Calendar’s Upcoming comes out, for this profile only. Alerts cover the next two weeks and update each time you open Vivid." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erhalte auf diesem Gerät eine Mitteilung, wenn eine neue Folge aus „Demnächst“ im Kalender erscheint, nur für dieses Profil. Die Hinweise decken die nächsten zwei Wochen ab und werden bei jedem Öffnen von Vivid aktualisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recibe una notificación en este dispositivo cuando salga un episodio nuevo de Próximamente en el Calendario, solo para este perfil. Los avisos cubren las próximas dos semanas y se actualizan cada vez que abres Vivid."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevez une notification sur cet appareil quand un nouvel épisode des À venir du Calendrier sort, pour ce profil uniquement. Les alertes couvrent les deux prochaines semaines et se mettent à jour à chaque ouverture de Vivid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カレンダーの「近日公開」にある新しいエピソードが公開されたら、このデバイスに通知します（このプロフィールのみ）。通知は今後2週間分で、Vividを開くたびに更新されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当日历“即将播出”中的新剧集上线时，在此设备上收到通知，仅限此个人资料。提醒涵盖未来两周，每次打开 Vivid 时都会更新。"
+          }
+        }
+      }
+    },
     "Get your API key" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31873,7 +32353,7 @@
       }
     },
     "History" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -35356,6 +35836,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在载入播放选项"
+          }
+        }
+      }
+    },
+    "Loading playlists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlists werden geladen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargando listas de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement des playlists"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリストを読み込み中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在载入播放列表"
           }
         }
       }
@@ -40038,6 +40553,41 @@
         }
       }
     },
+    "New Episode Alerts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinweise zu neuen Folgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisos de episodios nuevos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes de nouveaux épisodes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新エピソードの通知"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新剧集提醒"
+          }
+        }
+      }
+    },
     "New Episodes Only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40174,6 +40724,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新一季即将推出"
+          }
+        }
+      }
+    },
+    "New episode" : {
+      "comment" : "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Folge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodio nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvel épisode"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソード"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新剧集"
+          }
+        }
+      }
+    },
+    "New episode: %@" : {
+      "comment" : "New Episode Alerts: the episode code and name, e.g. New episode: S1 · E2 · Pilot",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Folge: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodio nuevo: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvel épisode : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソード：%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新剧集：%@"
           }
         }
       }
@@ -41587,6 +42209,111 @@
         }
       }
     },
+    "No playlists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Playlists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay listas de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune playlist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリストがありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有播放列表"
+          }
+        }
+      }
+    },
+    "No playlists match these filters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Playlists entsprechen diesen Filtern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguna lista de reproducción coincide con estos filtros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune playlist ne correspond à ces filtres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフィルタに一致するプレイリストはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有符合这些筛选条件的播放列表"
+          }
+        }
+      }
+    },
+    "No playlists yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Playlists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay listas de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune playlist pour l’instant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだプレイリストがありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有播放列表"
+          }
+        }
+      }
+    },
     "No preference" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42289,7 +43016,7 @@
       }
     },
     "No watch history" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -43201,6 +43928,41 @@
         }
       }
     },
+    "Notifications are off for Vivid. Turn them on in the Settings app to get New Episode Alerts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen sind für Vivid ausgeschaltet. Schalte sie in der App „Einstellungen“ ein, um Hinweise zu neuen Folgen zu erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones de Vivid están desactivadas. Actívalas en la app Ajustes para recibir avisos de episodios nuevos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications sont désactivées pour Vivid. Activez-les dans l’app Réglages pour recevoir les alertes de nouveaux épisodes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vividの通知はオフです。新エピソードの通知を受け取るには、設定アプリでオンにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 的通知已关闭。请在“设置”App 中开启，以接收新剧集提醒。"
+          }
+        }
+      }
+    },
     "Now viewing" : {
       "comment" : "Spoken status of the episode whose page is open",
       "extractionState" : "manual",
@@ -43852,6 +44614,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开源许可证"
+          }
+        }
+      }
+    },
+    "Open Trakt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Trakt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Trakt"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktを開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Trakt"
           }
         }
       }
@@ -45754,6 +46551,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待处理"
+          }
+        }
+      }
+    },
+    "People" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人物"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人物"
           }
         }
       }
@@ -47909,6 +48741,147 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 秒后播放下一集"
+          }
+        }
+      }
+    },
+    "Playlist" : {
+      "comment" : "Card type read out for an Emby or Jellyfin playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放列表"
+          }
+        }
+      }
+    },
+    "Playlist is empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Playlist ist leer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lista de reproducción está vacía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La playlist est vide"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリストは空です"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放列表为空"
+          }
+        }
+      }
+    },
+    "Playlists" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlists"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放列表"
+          }
+        }
+      }
+    },
+    "Playlists created on the server will appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem Server erstellte Playlists werden hier angezeigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las listas de reproducción creadas en el servidor aparecerán aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les playlists créées sur le serveur apparaîtront ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバで作成したプレイリストがここに表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在服务器上创建的播放列表会显示在这里。"
           }
         }
       }
@@ -50650,6 +51623,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在读取你的 Simkl 资料库"
+          }
+        }
+      }
+    },
+    "Reading your Trakt watchlist" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Trakt-Merkliste wird gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyendo tu lista de seguimiento de Trakt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture de votre liste de suivi Trakt"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktのウォッチリストを読み込み中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取你的 Trakt 待看列表"
           }
         }
       }
@@ -57813,6 +58821,41 @@
         }
       }
     },
+    "Send completed watches to Trakt and keep its watchlist in step with yours. Watchlist matches include titles on your active server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sende fertig angesehene Titel an Trakt und halte die Merkliste dort mit deiner synchron. Merklisten-Treffer umfassen Titel auf deinem aktiven Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía a Trakt lo que termines de ver y mantén su lista de seguimiento al día con la tuya. Las coincidencias de la lista incluyen títulos de tu servidor activo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyez vos visionnages terminés à Trakt et gardez sa liste de suivi alignée sur la vôtre. Les correspondances de la liste de suivi incluent les titres de votre serveur actif."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見終わった作品をTraktに送信し、Traktのウォッチリストをあなたのものと同期します。ウォッチリストの照合には、使用中のサーバ上の作品が含まれます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将看完的内容发送到 Trakt，并让其待看列表与你的保持一致。待看列表匹配包括你当前服务器上的作品。"
+          }
+        }
+      }
+    },
     "Send to Vivid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60990,6 +62033,41 @@
         }
       }
     },
+    "Sign in to Trakt to sync." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich bei Trakt an, um zu synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en Trakt para sincronizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à Trakt pour synchroniser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期するにはTraktにサインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Trakt 以同步。"
+          }
+        }
+      }
+    },
     "Sign in to a server and choose a profile to use Collections." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -61235,6 +62313,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 Simkl 登录"
+          }
+        }
+      }
+    },
+    "Sign in with Trakt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Trakt anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión con Trakt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec Trakt"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktでサインイン"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Trakt 登录"
           }
         }
       }
@@ -66099,6 +67212,130 @@
         }
       }
     },
+    "Sync finished. Trakt didn’t confirm %lld watched items. Check them on Trakt." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisierung abgeschlossen. Trakt hat %lld angesehenen Titel nicht bestätigt. Prüfe ihn auf Trakt."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisierung abgeschlossen. Trakt hat %lld angesehene Titel nicht bestätigt. Prüfe sie auf Trakt."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sync finished. Trakt didn’t confirm %lld watched item. Check it on Trakt."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sync finished. Trakt didn’t confirm %lld watched items. Check them on Trakt."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sincronización terminada. Trakt no confirmó %lld título visto. Revísalo en Trakt."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sincronización terminada. Trakt no confirmó %lld títulos vistos. Revísalos en Trakt."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisation terminée. Trakt n’a pas confirmé %lld titre regardé. Vérifiez-le sur Trakt."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Synchronisation terminée. Trakt n’a pas confirmé %lld titres regardés. Vérifiez-les sur Trakt."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期が完了しました。Traktで視聴済み%lld件が確認されませんでした。Traktで確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步已完成。Trakt 未确认 %lld 个已观看项目。请在 Trakt 上查看。"
+          }
+        }
+      }
+    },
+    "Sync finished. Your Trakt watchlist is full, so some titles weren’t added. Make room on Trakt or upgrade your Trakt account." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisierung abgeschlossen. Deine Trakt-Merkliste ist voll, daher wurden einige Titel nicht hinzugefügt. Schaffe Platz auf Trakt oder upgrade dein Trakt-Konto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronización terminada. Tu lista de seguimiento de Trakt está llena, así que algunos títulos no se añadieron. Haz espacio en Trakt o mejora tu cuenta de Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisation terminée. Votre liste de suivi Trakt est pleine, certains titres n’ont donc pas été ajoutés. Libérez de la place sur Trakt ou passez à un compte Trakt supérieur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期が完了しました。Traktのウォッチリストがいっぱいのため、一部の作品は追加されませんでした。Traktで空きを作るか、Traktアカウントをアップグレードしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步已完成。你的 Trakt 待看列表已满，因此部分作品未能添加。请在 Trakt 上腾出空间或升级你的 Trakt 账户。"
+          }
+        }
+      }
+    },
     "Sync interrupted. It will try again later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67683,6 +68920,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Simkl 代码已过期。请重新登录以获取新代码。"
+          }
+        }
+      }
+    },
+    "The Trakt code expired. Sign in again to get a new one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Trakt-Code ist abgelaufen. Melde dich erneut an, um einen neuen zu erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código de Trakt ha caducado. Vuelve a iniciar sesión para obtener uno nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code Trakt a expiré. Reconnectez-vous pour en obtenir un nouveau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktのコードの有効期限が切れました。もう一度サインインして新しいコードを取得してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt 代码已过期。请重新登录以获取新代码。"
           }
         }
       }
@@ -71100,6 +72372,41 @@
         }
       }
     },
+    "This playlist does not have any items yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist enthält noch keine Einträge."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta lista de reproducción aún no tiene elementos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette playlist ne contient encore aucun élément."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストにはまだ項目がありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此播放列表还没有任何项目。"
+          }
+        }
+      }
+    },
     "This profile isn’t available" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -72016,6 +73323,41 @@
         }
       }
     },
+    "Titles you watch will appear here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titel, die du ansiehst, werden hier angezeigt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los títulos que veas aparecerán aquí"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les titres que vous regardez apparaîtront ici"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴した作品がここに表示されます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你观看的作品会显示在这里"
+          }
+        }
+      }
+    },
     "To" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -72648,6 +73990,41 @@
         }
       }
     },
+    "Track what you watch and sync your watchlist." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verfolge, was du ansiehst, und synchronisiere deine Merkliste."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra lo que ves y sincroniza tu lista de seguimiento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivez ce que vous regardez et synchronisez votre liste de suivi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴履歴を記録し、ウォッチリストを同期します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录你观看的内容并同步待看列表。"
+          }
+        }
+      }
+    },
     "Tracks" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -73064,6 +74441,216 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预告片、字幕、观看历史和待播清单。"
+          }
+        }
+      }
+    },
+    "Trakt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt"
+          }
+        }
+      }
+    },
+    "Trakt is busy. Sync will try again shortly." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt ist ausgelastet. Die Synchronisierung wird es gleich erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt está ocupado. La sincronización volverá a intentarlo en breve."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt est occupé. La synchronisation réessaiera sous peu."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktは混み合っています。まもなく同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt 繁忙。同步稍后将重试。"
+          }
+        }
+      }
+    },
+    "Trakt is refusing requests from Vivid. Sync will try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt lehnt Anfragen von Vivid ab. Die Synchronisierung wird es später erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt está rechazando las solicitudes de Vivid. La sincronización volverá a intentarlo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt refuse les requêtes de Vivid. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TraktがVividからのリクエストを拒否しています。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt 正在拒绝来自 Vivid 的请求。同步稍后将重试。"
+          }
+        }
+      }
+    },
+    "Trakt is unavailable. Sync will try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt ist nicht verfügbar. Die Synchronisierung wird es später erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt no está disponible. La sincronización volverá a intentarlo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt est indisponible. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktを利用できません。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt 不可用。同步稍后将重试。"
+          }
+        }
+      }
+    },
+    "Trakt isn’t available in this version of Vivid." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt ist in dieser Version von Vivid nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt no está disponible en esta versión de Vivid."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt n’est pas disponible dans cette version de Vivid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンのVividではTraktを利用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的 Vivid 不支持 Trakt。"
+          }
+        }
+      }
+    },
+    "Trakt returned an unreadable response. Sync will try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt hat eine unlesbare Antwort gesendet. Die Synchronisierung wird es später erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt devolvió una respuesta ilegible. La sincronización volverá a intentarlo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt a renvoyé une réponse illisible. La synchronisation réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktから読み取れない応答が返されました。後で同期を再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trakt 返回了无法读取的响应。同步稍后将重试。"
           }
         }
       }
@@ -76692,6 +78279,41 @@
         }
       }
     },
+    "Vivid connects once you approve it on Trakt." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid verbindet sich, sobald du es auf Trakt erlaubst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid se conecta en cuanto lo apruebes en Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid se connecte dès que vous l’autorisez sur Trakt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TraktでVividを承認すると接続されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在 Trakt 上批准后，Vivid 即会连接。"
+          }
+        }
+      }
+    },
     "Vivid couldn't play this. Try again, or go back and choose another version or quality." : {
       "comment" : "Playback failure message",
       "extractionState" : "manual",
@@ -77044,6 +78666,41 @@
         }
       }
     },
+    "Vivid couldn’t save the Trakt sign-in securely." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid konnte die Trakt-Anmeldung nicht sicher speichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid no pudo guardar de forma segura el inicio de sesión de Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid n’a pas pu enregistrer la connexion Trakt de façon sécurisée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VividはTraktのサインイン情報を安全に保存できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 无法安全地保存 Trakt 登录信息。"
+          }
+        }
+      }
+    },
     "Vivid follows this Apple TV’s language unless you choose one." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77225,6 +78882,41 @@
     },
     "Vivid uses whichever address answers and keeps using it while it works. The list is shared with your other Vivid devices through iCloud." : {
       "extractionState" : "manual"
+    },
+    "Vivid wasn’t approved on Trakt. Sign in again to try once more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid wurde auf Trakt nicht erlaubt. Melde dich erneut an, um es noch einmal zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid no se aprobó en Trakt. Vuelve a iniciar sesión para intentarlo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid n’a pas été autorisé sur Trakt. Reconnectez-vous pour réessayer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TraktでVividが承認されませんでした。もう一度サインインしてやり直してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 未在 Trakt 上获得批准。请重新登录再试一次。"
+          }
+        }
+      }
     },
     "Vivid will use %@ the next time it opens. Close Vivid in the app switcher, then open it again." : {
       "extractionState" : "manual",
@@ -79795,6 +81487,111 @@
         }
       }
     },
+    "Your Trakt account has reached a list limit. Make room on Trakt or upgrade your Trakt account." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Trakt-Konto hat ein Listenlimit erreicht. Schaffe Platz auf Trakt oder upgrade dein Trakt-Konto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu cuenta de Trakt ha alcanzado un límite de listas. Haz espacio en Trakt o mejora tu cuenta de Trakt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte Trakt a atteint une limite de liste. Libérez de la place sur Trakt ou passez à un compte Trakt supérieur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktアカウントがリストの上限に達しました。Traktで空きを作るか、Traktアカウントをアップグレードしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Trakt 账户已达到列表上限。请在 Trakt 上腾出空间或升级你的 Trakt 账户。"
+          }
+        }
+      }
+    },
+    "Your Trakt account is locked or deactivated. Check it on trakt.tv." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Trakt-Konto ist gesperrt oder deaktiviert. Prüfe es auf trakt.tv."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu cuenta de Trakt está bloqueada o desactivada. Revísala en trakt.tv."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte Trakt est verrouillé ou désactivé. Vérifiez-le sur trakt.tv."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktアカウントがロックまたは無効化されています。trakt.tvで確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Trakt 账户已被锁定或停用。请在 trakt.tv 上查看。"
+          }
+        }
+      }
+    },
+    "Your Trakt sign-in has ended. Sign in again to keep syncing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Trakt-Anmeldung ist abgelaufen. Melde dich erneut an, um weiter zu synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu sesión de Trakt ha terminado. Vuelve a iniciar sesión para seguir sincronizando."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre connexion Trakt a pris fin. Reconnectez-vous pour continuer la synchronisation."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traktのサインインが終了しました。同期を続けるにはもう一度サインインしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Trakt 登录已失效。请重新登录以继续同步。"
+          }
+        }
+      }
+    },
     "Your collections are empty" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -80078,6 +81875,41 @@
         }
       }
     },
+    "Your playlists will appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Playlists werden hier angezeigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus listas de reproducción aparecerán aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos playlists apparaîtront ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリストがここに表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的播放列表会显示在这里。"
+          }
+        }
+      }
+    },
     "Your request for %@ will be withdrawn." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -80218,6 +82050,41 @@
         }
       }
     },
+    "Your server progress is saved. Trakt will try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Fortschritt auf dem Server ist gespeichert. Trakt wird es später erneut versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu progreso en el servidor está guardado. Trakt lo volverá a intentar más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre progression sur le serveur est enregistrée. Trakt réessaiera plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバでの進行状況は保存されています。Traktは後で再試行します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在服务器上的进度已保存。Trakt 稍后将重试。"
+          }
+        }
+      }
+    },
     "Your server ran into a problem" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -80354,6 +82221,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你在此服务器上的用户名。"
+          }
+        }
+      }
+    },
+    "Your watch history is empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Verlauf ist leer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu historial está vacío"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre historique est vide"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴履歴はありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的观看历史为空"
           }
         }
       }

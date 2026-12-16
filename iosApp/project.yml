@@ -145,6 +145,9 @@ targets:
       - path: Tests/ImageDataCoalescingTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      - path: Tests/WatchHistoryPlaylistsTests.swift
+      - path: Tests/TraktClientTests.swift
+      - path: Tests/PersonSearchTests.swift
       - path: Tests/MyRequestsTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift

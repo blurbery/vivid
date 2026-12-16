@@ -4,7 +4,8 @@ import SwiftUI
 extension TVMainTabView {
     /// For You's Collections: every movie, series and mixed library's
     /// collections and, on Silo, the profile's own, in User Collections and
-    /// Collections sections.
+    /// Collections sections. With `showsPlaylists` it's Library's Playlists
+    /// instead: Emby and Jellyfin's video playlists, with the same cards.
     struct TVLibraryCollectionsView: View {
         let libraries: [Library]
         let filter: PersonalListFilter
@@ -12,6 +13,7 @@ extension TVMainTabView {
         let letter: String?
         /// The bar, a sub-tab, A–Z or Filter holds focus.
         let isFocusUp: Bool
+        var showsPlaylists = false
 
         @State private var shelves: [Shelf] = []
         @State private var isLoading = true
@@ -28,7 +30,12 @@ extension TVMainTabView {
 
         /// Reloads when the libraries change or Retry is chosen, cancelling any load still running.
         private var loadKey: String {
-            libraries.map { "\($0.id)" }.joined(separator: ",") + "#\(retryCount)"
+            libraries.map { "\($0.id)" }.joined(separator: ",") + "#\(retryCount)" + (showsPlaylists ? "#playlists" : "")
+        }
+
+        /// Playlists only have A–Z.
+        private var choices: PersonalListFilter.Choices {
+            showsPlaylists ? [] : .collections
         }
 
         private static let columns = VividTheme.Skyline.posterGridColumns
@@ -135,9 +142,19 @@ extension TVMainTabView {
         }
 
         private var emptyContent: some View {
-            let filterActive = filter.limited(to: .collections).isActive || letter != nil
-            let title: LocalizedStringKey = filterActive ? "No collections match these filters" : "No collections yet"
-            let subtitle: LocalizedStringKey? = filterActive ? nil : "Collections created on the server will appear here."
+            let filterActive = filter.limited(to: choices).isActive || letter != nil
+            let title: LocalizedStringKey = if showsPlaylists {
+                filterActive ? "No playlists match these filters" : "No playlists yet"
+            } else {
+                filterActive ? "No collections match these filters" : "No collections yet"
+            }
+            let subtitle: LocalizedStringKey? = if filterActive {
+                nil
+            } else if showsPlaylists {
+                "Playlists created on the server will appear here."
+            } else {
+                "Collections created on the server will appear here."
+            }
             return ZStack {
                 if isLoading {
                     Color.clear
@@ -156,7 +173,7 @@ extension TVMainTabView {
             .focusable()
             .focusEffectDisabled()
             .focused($emptyFocused)
-            .accessibilityLabel(isLoading ? Text("Loading collections") : Text(title))
+            .accessibilityLabel(isLoading ? (showsPlaylists ? Text("Loading playlists") : Text("Loading collections")) : Text(title))
             .task {
                 // Judged once, as focus stood when the empty content appeared.
                 let focusWasUp = isFocusUp
@@ -180,7 +197,7 @@ extension TVMainTabView {
 
         private var displayedShelves: [Shelf] {
             let usesNativeUser = MediaServerProvider.active.usesNativeUser
-            let active = filter.limited(to: .collections)
+            let active = filter.limited(to: choices)
             let profileID = ServerRegistry.shared.activeProfileId
             return shelves.compactMap { shelf in
                 var entries = shelf.entries
@@ -240,6 +257,10 @@ extension TVMainTabView {
         private func load() async {
             isLoading = true
             error = nil
+            if showsPlaylists {
+                await loadPlaylists()
+                return
+            }
             let provider = MediaServerProvider.active
             if provider.usesNativeUser {
                 Task { await HomeCollectionsStore.shared.loadIfNeeded() }
@@ -301,6 +322,37 @@ extension TVMainTabView {
             guard !Task.isCancelled else { return }
             if shelves.isEmpty, let firstFailure { error = ErrorState(firstFailure) }
             isLoading = false
+        }
+
+        /// Emby and Jellyfin's video playlists, in one shelf. Silo has none.
+        private func loadPlaylists() async {
+            guard MediaServerProvider.active.supportsPlaylists else {
+                shelves = []
+                isLoading = false
+                return
+            }
+            if let cached = ResponseCache.shared.get(CacheKey.playlists, as: [LibraryCollection].self) {
+                shelves = Self.playlistShelves(cached)
+                isLoading = false
+            }
+            do {
+                let playlists = try await VividAPI.shared.playlists()
+                guard !Task.isCancelled else { return }
+                ResponseCache.shared.set(playlists, for: CacheKey.playlists)
+                shelves = Self.playlistShelves(playlists)
+            } catch {
+                guard !Task.isCancelled else { return }
+                if shelves.isEmpty { self.error = ErrorState(error) }
+            }
+            isLoading = false
+        }
+
+        private static func playlistShelves(_ playlists: [LibraryCollection]) -> [Shelf] {
+            let entries = playlists.map { playlist in
+                Entry(key: "\(LibraryCollectionKind.playlist.rawValue):\(playlist.id)", libraryId: 0, collection: playlist)
+            }
+            guard !entries.isEmpty else { return [] }
+            return [Shelf(kind: .playlist, name: String(localized: "Playlists"), entries: entries.sorted(by: byName))]
         }
 
         /// Libraries in order, first copy of each collection wins, then the
@@ -455,7 +507,12 @@ private struct CollectionPosterCard: View {
     }
 
     private var accessibilityText: Text {
-        count > 0
+        if collection.kind == .playlist {
+            return count > 0
+                ? Text("\(collection.name), playlist, \(count) items")
+                : Text("\(collection.name), playlist")
+        }
+        return count > 0
             ? Text("\(collection.name), collection, \(count) items")
             : Text("\(collection.name), collection")
     }

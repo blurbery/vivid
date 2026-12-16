@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One collection's titles, 60 at a time. Silo's first page is cached so a
-/// return visit paints straight away.
+/// return visit paints straight away. An Emby or Jellyfin playlist opens
+/// here too (`kind` `.playlist`), with its titles in the playlist's order.
 struct LibraryCollectionDetailView: View {
     let libraryId: Int
     let collectionId: String
@@ -70,6 +71,12 @@ struct LibraryCollectionDetailView: View {
             ErrorView(state: error, onRetry: { Task { await load(reset: true) } })
         } else if isLoading {
             Color.clear
+        } else if kind == .playlist {
+            EmptyStateView(
+                icon: "square.stack.3d.up.fill",
+                title: "Playlist is empty",
+                subtitle: "This playlist does not have any items yet."
+            )
         } else {
             EmptyStateView(
                 icon: "square.stack.3d.up.fill",
@@ -107,6 +114,12 @@ struct LibraryCollectionDetailView: View {
         return String(localized: "\(items.count) items")
     }
 
+    /// `page` without titles already shown or repeated within it, in order.
+    nonisolated static func withoutRepeats(_ page: [BrowseItem], after shown: [BrowseItem]) -> [BrowseItem] {
+        var seen = Set(shown.map(\.contentId))
+        return page.filter { seen.insert($0.contentId).inserted }
+    }
+
     private func open(_ item: BrowseItem) {
         router.navigate(to: Route.itemDetail(browseItem: item))
     }
@@ -116,7 +129,7 @@ struct LibraryCollectionDetailView: View {
         Task { await load(reset: false) }
     }
 
-    private func load(reset: Bool) async {
+    private func load(reset: Bool, repeatPages: Int = 0) async {
         guard !isLoading else { return }
         let itemsKey = CacheKey.collectionItems(collectionId)
         var paintedPage: CatalogResponse?
@@ -145,7 +158,9 @@ struct LibraryCollectionDetailView: View {
         defer { isLoading = false }
         do {
             let page: CatalogResponse
-            if kind == .userCollections {
+            if kind == .playlist {
+                page = try await VividAPI.shared.playlistItems(playlistId: collectionId, offset: nextOffset, limit: pageSize)
+            } else if kind == .userCollections {
                 page = try await VividAPI.shared.userCollectionItems(
                     collectionId: collectionId, offset: nextOffset, limit: pageSize, snapshot: snapshot
                 )
@@ -155,16 +170,25 @@ struct LibraryCollectionDetailView: View {
                     offset: nextOffset, limit: pageSize, snapshot: snapshot
                 )
             }
+            // Cards are told apart by content ID, and a playlist can hold the
+            // same title twice, so a repeat keeps only its first place.
+            let fresh = Self.withoutRepeats(page.items, after: reset ? [] : items)
             if reset {
-                items = page.items
+                items = fresh
                 ResponseCache.shared.set(page, for: itemsKey)
             } else {
-                items += page.items
+                items += fresh
             }
             total = page.totalExact == false ? nil : page.total
             hasMore = page.hasMore ?? false
             nextOffset += page.items.count
             if snapshot == nil { snapshot = page.snapshot }
+            // A page that was all repeats adds no card to scroll to, so the
+            // next one is fetched straight away, while paging still moves on.
+            if fresh.isEmpty, !page.items.isEmpty, hasMore, repeatPages < 10, !Task.isCancelled {
+                isLoading = false
+                await load(reset: false, repeatPages: repeatPages + 1)
+            }
         } catch {
             if items.isEmpty {
                 self.error = ErrorState(error)
@@ -217,6 +241,7 @@ private func collectionTypeName(_ type: String?) -> String? {
     case "smart": return String(localized: "Smart")
     case "collection": return String(localized: "Collection")
     case "movies": return String(localized: "Movies")
+    case "playlist": return String(localized: "Playlist", comment: "Card type read out for an Emby or Jellyfin playlist")
     default: return type.capitalized
     }
 }

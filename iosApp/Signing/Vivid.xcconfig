@@ -8,4 +8,10 @@ VIVID_IOS_ENTITLEMENTS = Vivid.entitlements
 PRODUCT_BUNDLE_IDENTIFIER = $(VIVID_IOS_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS = $(VIVID_IOS_ENTITLEMENTS)
 
+// Trakt app registration. Trakt's device sign-in needs a client secret, so
+// neither value is committed: both stay empty here, which hides the Trakt
+// plugin. Set both in the ignored Local.xcconfig to build with Trakt.
+VIVID_TRAKT_CLIENT_ID =
+VIVID_TRAKT_CLIENT_SECRET =
+
 #include? "Local.xcconfig"

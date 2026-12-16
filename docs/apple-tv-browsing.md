@@ -10,7 +10,7 @@
 
 Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
-The Library tab holds every library with Watchlist, Favourites and Collections, and each library opens on its own page.
+The Library tab holds every library with Watchlist, Favourites, Collections, History and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 
 ## Home and discovery spotlight
 
@@ -360,7 +360,7 @@ A library the server has no image for shows a collage of its own posters instead
 The four are a random pick from the library's 40 most recently added titles, made once per library each time the app starts, from one small catalogue request.
 A request that fails is made again the next time the card appears; one that succeeds is not repeated, even when it found no posters.
 Until the posters arrive, and when none of those 40 titles has one, the card shows the library's symbol on a plain tile.
-Below the row are the Watchlist, Favourites and Collections sub-tabs the For You tab used to hold.
+Below the row are the Watchlist, Favourites and Collections sub-tabs the For You tab used to hold, followed by History and, on Emby and Jellyfin, Playlists.
 Selecting a library pushes a page with the library's name, the same native Sort, Filter and A–Z menus and the poster grid the Movies and Series pages had, now seven columns across, without the old category dropdowns or mixed Recommended/Browse landing page.
 A mixed library such as Sports is one card, and its page shows movies and series together; it used to appear under both Movies and Series, filtered by type.
 Movie and series libraries still ask the server for their own type; classification depends on the server's metadata.
@@ -394,14 +394,22 @@ Up and Down between this control row and the grid use native focus, so Siri Remo
 A pushed library page has no top menu above it, so it needs no boundary handler, and Menu goes back to Library.
 An earlier version disabled the grid and sub-tabs while the row had focus and moved focus manually on clicks, which left swipes stuck on the row.
 
-Below its library row, Library has Watchlist, Favourites and Collections sub-tabs, with no Sort control.
-Each sub-tab has an independent native A–Z menu; choosing All restores the unfiltered list.
+Below its library row, Library has Watchlist, Favourites, Collections, History and, on Emby and Jellyfin, Playlists sub-tabs, with no Sort control.
+Each sub-tab except History has an independent native A–Z menu; choosing All restores the unfiltered list.
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
+History is the same seven-across poster grid of what the profile watched, most recent first, loaded 70 at a time like Watchlist and Favourites.
+It has a Filter menu with only Show (All, Movies or Series) and no A–Z menu, because a letter would sort it by title instead of by when it was watched.
+On Silo a watched episode shows as its series; on Emby and Jellyfin History lists the episode, with its series' poster and title and an "S1 E2 · Title" line in the year's place, opening the episode's page, and Show's Series keeps the episodes.
+Empty, it says "Your watch history is empty", or "No titles match these filters" with a filter on.
+Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
+Selecting one opens the collection page with the playlist's titles in its own order.
+Empty, it says "No playlists yet", or "No playlists match these filters" with a letter chosen.
+Silo has no video playlists, so it has no Playlists sub-tab, and an Apple TV left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
 Entering Library lands on the library row, on the library that last had focus or else the first; coming back from a library page leaves focus where the navigation stack restores it.
-Up from the sub-tabs, Filter or A–Z moves to the library row natively, and Up from the library row hands off to the top menu.
+Up from the sub-tabs, Filter or A–Z (whichever the sub-tab has) moves to the library row natively, and Up from the library row hands off to the top menu.
 With no libraries to show, entry lands on the current sub-tab and Up from the sub-tab row hands off to the top menu instead.
 Up and Down between the sub-tab row and the posters use native focus, landing on the poster below and returning to the current sub-tab; only Up to the top menu is a boundary handler.
 The sub-tabs and the Sort, Filter and A–Z pills, here and on Calendar, library pages and Studios & Networks, share one height and the top bar's dark glass with its outline; focus is the bar's white outline rather than a white fill.
@@ -423,6 +431,9 @@ Its posters are 220 by 330 points in the rails and seven across in a day's relea
 The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it shows that day's releases with Show all to go back.
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
+Above the grid, under the Top Results, Movies and Series tabs, a [People row](server-connections.md#people) shows the cast and crew whose names match, on the Cast & Crew rail's portrait cards under the same heading style, and choosing one opens their person page.
+The row is its own focus section, meant so that Down from the tabs lands on its first person, Down again reaches the grid, and Up goes back the same way (see [Apple TV Focus](apple-tv-focus.md)).
+Search leaves the row out when nobody matches.
 Below the grid, other saved profiles with matches each get a row headed by their picture, name and server nickname (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Available to request results, from Silo's own requests or Seerr, use the same seven columns.
 Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.

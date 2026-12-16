@@ -45,16 +45,36 @@ final class NotificationDeepLinkCoordinator {
 /// download or series to report on.
 @MainActor
 enum LocalNotificationAuthorization {
-    private static var isRequesting = false
+    /// The request in progress, which a second caller waits for rather than
+    /// reading the answer before the person has given it.
+    private static var request: Task<Void, Never>?
 
     static func requestIfNeeded() async {
-        guard !isRequesting else { return }
-        isRequesting = true
-        defer { isRequesting = false }
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .notDetermined else { return }
-        _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        if let request {
+            await request.value
+            return
+        }
+        let task = Task {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            guard settings.authorizationStatus == .notDetermined else { return }
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        }
+        request = task
+        await task.value
+        request = nil
+    }
+
+    /// Asks when nobody has been asked yet, then returns the answer, for a
+    /// setting that only works with notifications allowed.
+    static func requestStatus() async -> UNAuthorizationStatus {
+        await requestIfNeeded()
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    /// Whether notifications Vivid schedules are shown.
+    nonisolated static func allowsAlerts(_ status: UNAuthorizationStatus) -> Bool {
+        [.authorized, .provisional, .ephemeral].contains(status)
     }
 }
 

@@ -14,6 +14,7 @@ extension SettingsView {
         @State private var collections = HomeCollectionsStore.shared
         @State private var tmdb = TVTMDbStore.shared
         @State private var cards = TVHomeCardPreferences.shared
+        @State private var episodeAlerts = EpisodeAirNotifications.shared
         @State private var registry = ServerRegistry.shared
         @State private var librarySpotlight = LibrarySpotlightPreferences.shared
 
@@ -60,6 +61,7 @@ extension SettingsView {
                 Section {
                     NavigationLink("Customise Tab Bar") { TabBarEditor() }
                 } header: { PhoneSettingsSectionHeader("Tab Bar") }
+                calendarSection
                 Section {
                     NavigationLink("Downloads") { DownloadsSettingsView() }
                 } header: { PhoneSettingsSectionHeader("Downloads") }
@@ -133,6 +135,23 @@ extension SettingsView {
                            isOn: Binding(get: { sections.combineJellyfinNextUp }, set: { sections.setCombineJellyfinNextUp($0) }))
                 }
             } header: { PhoneSettingsSectionHeader("Home Screen") }
+        }
+
+        private var calendarSection: some View {
+            Section {
+                Toggle("New Episode Alerts", isOn: Binding(get: { episodeAlerts.isOn }, set: { isOn in
+                    Task { await episodeAlerts.setEnabled(isOn) }
+                }))
+            } header: {
+                PhoneSettingsSectionHeader("Calendar")
+            } footer: {
+                if episodeAlerts.notificationsDenied {
+                    Text("Notifications are off for Vivid. Turn them on in the Settings app to get New Episode Alerts.")
+                } else {
+                    Text("Get a notification on this device when a new episode from Calendar’s Upcoming comes out, for this profile only. Alerts cover the next two weeks and update each time you open Vivid.")
+                }
+            }
+            .task { await episodeAlerts.refreshAuthorization() }
         }
 
         private var languageSelection: Binding<VividAppLanguage> {

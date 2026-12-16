@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings > Plugins: TMDb and OpenSubtitles, then the watchlist trackers.
-/// Simkl is listed only when this build has its app registration.
+/// Simkl and Trakt are listed only when this build has their app registrations.
 struct PluginsSettingsView: View {
     var body: some View {
         #if os(tvOS)
@@ -24,6 +24,11 @@ struct PluginsSettingsView: View {
                         TVSettingsRowLabel(title: "Simkl", detail: "Track what you watch and sync Plan to Watch.")
                     }.buttonStyle(TVSettingsPaneRowStyle())
                 }
+                if TraktApp.isAvailable {
+                    NavigationLink { TraktSettingsView() } label: {
+                        TVSettingsRowLabel(title: "Trakt", detail: "Track what you watch and sync your watchlist.")
+                    }.buttonStyle(TVSettingsPaneRowStyle())
+                }
             }
         }
         #else
@@ -38,6 +43,9 @@ struct PluginsSettingsView: View {
                 NavigationLink("MDBList") { MDBListSettingsView() }
                 if SimklApp.isAvailable {
                     NavigationLink("Simkl") { SimklSettingsView() }
+                }
+                if TraktApp.isAvailable {
+                    NavigationLink("Trakt") { TraktSettingsView() }
                 }
             } header: { PhoneSettingsSectionHeader("Watchlists") }
         }.settingsListChrome().navigationTitle("")

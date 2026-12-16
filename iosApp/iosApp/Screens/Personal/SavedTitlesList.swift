@@ -1,20 +1,37 @@
 #if os(iOS)
 import SwiftUI
 
-/// For You's Watchlist or Favourites list. Without a filter it shows the
-/// first 100 titles (cached between visits); with one it loads every title
-/// the filter keeps.
+/// For You's Watchlist, Favourites or History list. Without a filter it
+/// shows the first 100 titles (cached between visits); with one, Watchlist
+/// and Favourites load every title the filter keeps and History its 100
+/// most recent.
 struct SavedTitlesList: View {
     enum Kind {
         case watchlist
         case favourites
+        /// What the profile watched, most recent first. On Emby and Jellyfin
+        /// it lists movies and episodes; Silo shows an episode's series.
+        case history
 
         /// The catalogue source `PersonalListLoader` pages through.
-        var source: String { self == .watchlist ? "watchlist" : "favorites" }
-        var cacheKey: String { self == .watchlist ? CacheKey.watchlist : CacheKey.favorites }
+        var source: String {
+            switch self {
+            case .watchlist: "watchlist"
+            case .favourites: "favorites"
+            case .history: "history"
+            }
+        }
+
+        var cacheKey: String {
+            switch self {
+            case .watchlist: CacheKey.watchlist
+            case .favourites: CacheKey.favorites
+            case .history: CacheKey.history
+            }
+        }
     }
 
-    /// What reloads the list. Favourites reloads on any filter change; the
+    /// What reloads the list. Favourites and History reload on any filter change; the
     /// Watchlist also reloads when a tracker plugin changes it on the server.
     private struct ReloadKey: Hashable {
         var filter: PersonalListFilter?
@@ -34,6 +51,9 @@ struct SavedTitlesList: View {
     @State private var loadGeneration = 0
     /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
     @State private var cloudRevision = 0
+    /// Bumped when playback saves progress, so History shows what was just
+    /// watched.
+    @State private var historyRevision = 0
     @Environment(\.forYouPageTabs) private var pageTabs
 
     var body: some View {
@@ -53,6 +73,9 @@ struct SavedTitlesList: View {
         .vividBackground()
         .refreshable { await load() }
         .task(id: reloadKey) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { _ in
+            if kind == .history { historyRevision += 1 }
+        }
         .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
             cloudRevision += 1
         }
@@ -66,10 +89,12 @@ struct SavedTitlesList: View {
         switch kind {
         case .favourites:
             ReloadKey(filter: filter)
+        case .history:
+            ReloadKey(filter: filter, syncRevision: historyRevision)
         case .watchlist:
             ReloadKey(
                 filterKey: filter.cacheKey,
-                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision + cloudRevision
+                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision + TraktSyncStore.shared.watchlistRevision + cloudRevision
             )
         }
     }
@@ -87,6 +112,12 @@ struct SavedTitlesList: View {
                 icon: "bookmark",
                 title: "Watchlist is empty",
                 subtitle: "Tap the bookmark icon on any item to add it here"
+            )
+        } else if kind == .history {
+            EmptyStateView(
+                icon: "clock.arrow.circlepath",
+                title: "No watch history",
+                subtitle: "Titles you watch will appear here"
             )
         } else {
             EmptyStateView(
@@ -113,7 +144,9 @@ struct SavedTitlesList: View {
             error = nil
             if items.isEmpty { isLoading = true }
             do {
-                let loaded = try await PersonalListLoader.loadAll(source: kind.source, filter: filter)
+                let loaded = try await kind == .history
+                    ? PersonalListLoader.recentHistory(filter: filter)
+                    : PersonalListLoader.loadAll(source: kind.source, filter: filter)
                 guard isCurrent() else { return }
                 items = loaded
             } catch {
@@ -131,10 +164,13 @@ struct SavedTitlesList: View {
         error = nil
         do {
             let response: CatalogResponse
-            if kind == .watchlist {
+            switch kind {
+            case .watchlist:
                 response = try await VividAPI.shared.watchlist(offset: 0, limit: 100)
-            } else {
+            case .favourites:
                 response = try await VividAPI.shared.favorites(offset: 0, limit: 100)
+            case .history:
+                response = try await VividAPI.shared.history(offset: 0, limit: 100)
             }
             guard isCurrent() else { return }
             ResponseCache.shared.set(response, for: kind.cacheKey)
@@ -147,6 +183,8 @@ struct SavedTitlesList: View {
 
     /// A card's context menu took the title off this list.
     private func removeIfNoLongerSaved(_ contentId: String, _ state: MediaItemUserState) {
+        // A favourite or watchlist change doesn't take a title out of History.
+        guard kind != .history else { return }
         let stillSaved = kind == .watchlist ? state.inWatchlist : state.isFavorite
         guard !stillSaved else { return }
         withAnimation {
@@ -155,7 +193,9 @@ struct SavedTitlesList: View {
     }
 }
 
-/// The poster grid For You's lists share, sized like Home's posters.
+/// The poster grid For You's lists share, sized like Home's posters. An
+/// episode (Emby and Jellyfin's History) shows its series' title and its
+/// episode line, and opens the episode.
 private struct SavedTitlesGrid: View {
     let items: [BrowseItem]
     let onRemovedState: (String, MediaItemUserState) -> Void
@@ -176,17 +216,19 @@ private struct SavedTitlesGrid: View {
         ) {
             ForEach(items) { item in
                 MediaCard(
-                    title: item.title,
+                    title: item.posterTitle,
                     posterUrl: item.posterUrl ?? "",
                     thumbhash: item.posterThumbhash,
                     year: item.year,
                     yearCaption: item.posterYearCaption,
+                    subtitle: EpisodeCardCaption.statusCardLine(for: item),
                     userState: item.userState,
                     overlayData: OverlayData.from(item),
                     usesHomeCaption: true,
                     action: { router.navigate(to: .itemDetail(contentId: item.contentId)) },
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
+                    episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onUserStateChanged: { onRemovedState(item.contentId, $0) }
                 )
                 .frame(maxWidth: .infinity)

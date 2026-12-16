@@ -100,7 +100,7 @@ Decide which focus model the control should use, then remove the other one.
 ## Current tab and Settings ownership
 
 Home, Library and Calendar are direct root tabs.
-Library has a row of library cards above its Watchlist, Favourites and Collections sub-tabs, and Calendar exposes Upcoming and Trending.
+Library has a row of library cards above its Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
@@ -128,6 +128,9 @@ The rocking angle is read from the clock on every frame and the card's view stru
 A [Siri search](apple-tv-browsing.md#siri-search) opens Search with one navigation-path assignment that replaces every pushed screen, not a pop followed by a push, so the root's pop-to-root focus handling never runs for a screen that isn't shown.
 It marks the bar as the owner after Back, as the bar's Search button does.
 Focus inside Search stays with the native search field and grid, and the hand-off pins no focus target.
+Between the tabs and the grid, the [People row](server-connections.md#people) is the Cast & Crew rail itself, a horizontal focus section whose first person is its default focus, meant so that Down from the tabs lands there and Down again reaches the grid.
+It appears only once its people arrive, beside the titles, and when they arrive after the grid it pushes the grid down; it never takes focus as it appears, so focus stays where it is.
+Moving focus through it hasn't been checked on the simulator or a device yet.
 Below the grid, each [other saved profile's row](server-connections.md#other-saved-profiles) has its header button in its own full-width focus section and its posters in another, meant so that Down from any column of the grid reaches the first header and Down again enters its posters.
 The rows set no default focus, so one arriving after the grid shouldn't take focus.
 The rows have been seen on the Apple TV simulator, but moving focus through them hasn't been checked on a device yet.
@@ -147,7 +150,7 @@ Each More Like This or collection rail poster takes its own colour, once focus h
 That hand-over ends a second after focus leaves the poster.
 A poster's look-up is shared while it runs and its colour remembered, up to 400 posters before the memory is cleared; one that finds nothing is tried again the next time focus rests on the poster.
 `TVFocusRing` reads the button's focus from the environment and builds its stroke only while focused, so a focus move re-evaluates two small views and only the focused card observes the Adaptive ring colour or looks one up.
-Search, Calendar, a person's page and the Spotlight draw no ring.
+Search, Calendar, a person's page and the Spotlight draw no ring, except the cast photos in Search's People row, which are the Cast & Crew rail's cards and keep its ring.
 Resume progress is inside the artwork button so it moves with the native effect.
 Trailer and cast captions sit outside the native card button; its effect follows only the thumbnail or portrait poster.
 The Cast & Crew rail's group dividers are plain views with no focus target, so directional movement goes straight from one poster to the next and the first person in the first group stays the rail's default focus.
@@ -300,13 +303,15 @@ Do not restore the removed centred sort/filter panels or their directional inter
 Load filter facets before enabling the menu.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
-Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
-Emby and Jellyfin Collections have no Filter, so A–Z stands alone there.
+Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites, History and Silo Collections.
+Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there.
+History has no A–Z, so its Filter stands alone; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.
-Choosing a Collections letter only narrows the loaded grid, like its filter.
+Choosing a Collections or Playlists letter only narrows the loaded grid, like its filter.
 The sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass, and their focus is the bar's white outline rather than a white fill.
 Changing a Collections filter only narrows the loaded grid; it does not reload collections or claim focus.
-All three sub-tabs share one scroll view, so the sub-tab row stays mounted and selecting Collections keeps focus on Collections.
+Every sub-tab shares one scroll view, so the sub-tab row stays mounted and selecting Collections or Playlists keeps focus on that sub-tab.
+Collections and Playlists use the same card grid, rebuilt when switching between them so neither shows the other's cards while it loads.
 When Collections had its own scroll view, selecting it rebuilt the row and dropped focus onto Watchlist.
 
 Settings opens on the selected category row; the profile rows above it are reached with Up and are ordinary focusable rows in one panel.

@@ -219,4 +219,75 @@ final class CalendarListTests: XCTestCase {
         XCTAssertEqual(list.map(\.seriesContentId), ["tv-library"])
         XCTAssertEqual(list.first?.source, .continueWatching)
     }
+
+    // MARK: Caught-up shows
+
+    func testCaughtUpShowsAreTheSeriesWatchedRecentlyNewestFirstOnce() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let day: TimeInterval = 24 * 60 * 60
+        let watches = [
+            CalendarStore.RecentWatch(seriesId: "old", watchedAt: now - 61 * day),
+            CalendarStore.RecentWatch(seriesId: "a", watchedAt: now - 2 * day),
+            CalendarStore.RecentWatch(seriesId: "b", watchedAt: now - 1 * day),
+            CalendarStore.RecentWatch(seriesId: "a", watchedAt: now - 10 * day),
+            CalendarStore.RecentWatch(seriesId: "edge", watchedAt: now - 60 * day),
+        ]
+        XCTAssertEqual(CalendarStore.caughtUpSeries(watches, now: now), ["b", "a", "edge"],
+                       "Watched in the last 60 days, newest first, each series once; older shows stay out")
+    }
+
+    func testCaughtUpShowsReadEmbyAndJellyfinPlayedEpisodes() throws {
+        let json = """
+        {"Items": [
+          {"Id": "e1", "SeriesId": "show-1", "UserData": {"LastPlayedDate": "2026-12-10T08:30:00.1234567Z"}},
+          {"Id": "e2", "SeriesId": "show-2", "UserData": {"LastPlayedDate": "2026-12-09T08:30:00Z"}},
+          {"Id": "m1", "UserData": {"LastPlayedDate": "2026-12-08T08:30:00Z"}},
+          {"Id": "e3", "SeriesId": "show-3", "UserData": {}}
+        ]}
+        """
+        let watches = CalendarStore.nativeRecentWatches(Data(json.utf8))
+        XCTAssertEqual(watches.map(\.seriesId), ["show-1", "show-2"], "A movie or an unplayed row is skipped")
+        XCTAssertEqual(watches.first?.watchedAt, CalendarStore.serverDate("2026-12-10T08:30:00.123Z"),
+                       "Jellyfin's seven fractional digits still parse")
+    }
+
+    func testCaughtUpShowsReadSiloHistoryCards() {
+        let json = """
+        {"items": [
+          {"content_id": "series:the-bear", "type": "series", "watch": {"watched_at": "2026-12-11T20:00:00.000Z"}},
+          {"content_id": "movie:heat-1995", "type": "movie", "watch": {"watched_at": "2026-12-11T19:00:00.000Z"}},
+          {"content_id": "series:severance", "type": "series", "watch": {}}
+        ], "page": {"next_cursor": null}}
+        """
+        let watches = CalendarStore.siloRecentWatches(Data(json.utf8))
+        XCTAssertEqual(watches.map(\.seriesId), ["series:the-bear"])
+    }
+
+    func testCaughtUpShowsKeepTheirShareOfContinueWatching() {
+        let watching = (1...60).map { "next-up-\($0)" }
+        let shared = CalendarStore.watchingShare(watching: watching, caughtUp: ["next-up-2", "caught-1", "caught-2"])
+        XCTAssertEqual(shared.caughtUp, ["caught-1", "caught-2"], "Already in Next Up counts once, as Continue Watching")
+        XCTAssertEqual(shared.watching.count + shared.caughtUp.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(shared.watching.first, "next-up-1")
+
+        let many = (1...30).map { "caught-\($0)" }
+        let busy = CalendarStore.watchingShare(watching: watching, caughtUp: many)
+        XCTAssertEqual(busy.caughtUp.count, CalendarStore.caughtUpShare, "A long Next Up still leaves caught-up shows their share")
+        XCTAssertEqual(busy.watching.count, CalendarStore.maxWatchingSeries - CalendarStore.caughtUpShare)
+
+        let quiet = CalendarStore.watchingShare(watching: ["a"], caughtUp: many)
+        XCTAssertEqual(quiet.caughtUp.count, many.count, "With room to spare, every caught-up show fits")
+    }
+
+    func testCarriedOverShowsNeverPushTheWatchlistOut() {
+        typealias C = CalendarStore.Candidate
+        let current = (1...40).map { C(contentId: "now-\($0)", source: .continueWatching) }
+            + (1...30).map { C(contentId: "list-\($0)", source: .watchlist) }
+        let previous = (1...25).map { C(contentId: "caught-\($0)", source: .caughtUp) }
+        let merged = CalendarStore.candidates(current, carryingOver: previous, from: [.caughtUp])
+        let watching = merged.filter { $0.source != .watchlist }
+        XCTAssertEqual(watching.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(merged.filter { $0.source == .watchlist }.count, CalendarStore.maxSeries - CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(UpcomingEpisode.Source.caughtUp.label, UpcomingEpisode.Source.continueWatching.label)
+    }
 }

@@ -66,6 +66,10 @@
 	<string>Vivid uses your local network to connect to your media servers.</string>
 	<key>VividBuildChannel</key>
 	<string>$(VIVID_BUILD_CHANNEL)</string>
+	<key>VividTraktClientID</key>
+	<string>$(VIVID_TRAKT_CLIENT_ID)</string>
+	<key>VividTraktClientSecret</key>
+	<string>$(VIVID_TRAKT_CLIENT_SECRET)</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

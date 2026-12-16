@@ -19,6 +19,7 @@ A detail with trailers and extras (`extras=1`) stays with the JSON route too.
 `JellyfinPlayback.swift` owns playback negotiation and reporting.
 `JellyfinProvider+ThemeSongs.swift` finds and opens theme songs, using the reply and container rules in `EmbyProvider+ThemeSongs.swift`.
 `JellyfinProvider+Extras.swift` reads a movie's or series' local trailers and special features, with its own rules rather than Emby's.
+`JellyfinProvider+Playlists.swift` answers Library's Playlists.
 `JellyfinDownloads.swift` and `JellyfinLocalPreferences.swift` keep download records and client preferences separate from other providers.
 Shared Vivid code selects the provider and presents its results.
 Silo and Emby wire implementations remain unchanged.
@@ -76,6 +77,8 @@ The core follows the [official Jellyfin API specification](https://api.jellyfin.
 | Quick Connect | `GET /QuickConnect/Enabled`, `POST /QuickConnect/Initiate`, `GET /QuickConnect/Connect`, `POST /Users/AuthenticateWithQuickConnect` |
 | Libraries | `GET /UserViews` |
 | Browse, search, favourites and history lists | `GET /Items` with native filters |
+| Library's Playlists | `GET /Items` with `IncludeItemTypes=Playlist`, `Recursive=true` and `UserId`; `GET /Playlists/{id}/Items` |
+| Search's People row | `GET /Persons` with `SearchTerm`, `UserId` and `Limit=20` (see [People](../server-connections.md#people)) |
 | Item details | `GET /Items/{id}` |
 | Home rows | `GET /UserItems/Resume`, `/Shows/NextUp`, `/Items/Latest` |
 | Seasons / episodes | `GET /Shows/{id}/Seasons`, `/Shows/{id}/Episodes` |
@@ -196,7 +199,13 @@ TV Shows libraries sort by Date Last Episode Added with `SortBy=DateLastContentA
 Jellyfin has no sort by the newest episode's air date, so Date Last Episode Released isn't offered on Jellyfin.
 A collection lists its titles without a sort of Vivid's own, so Jellyfin uses the collection's display order (release date unless it was changed on the server).
 Both are covered by provider tests and follow Jellyfin's server source; neither has been checked against a live server with grouping turned on.
-Cast and crew route IDs map to native person IDs in one bounded dictionary per server and user, capped at 4,000 people.
+Library's History asks `GET /Items` recursively with `Filters=IsPlayed`, `SortBy=DatePlayed` and `SortOrder=Descending`, for movies and episodes (`IncludeItemTypes=Movie,Episode`), because Jellyfin keeps a watched date for each episode.
+The Show filter's Movies sends `Movie` and Series sends `Episode`.
+An episode there shows its series' poster, title and an "S1 E2 · Title" line, and opens the episode.
+Library's Playlists lists the user's playlists A to Z with their primary image and `ChildCount`, and keeps a playlist whose `MediaType` is Video or missing, so audio, photo, book and mixed (Unknown) playlists are left out.
+Opening one asks `GET /Playlists/{id}/Items` with `UserId`, `StartIndex`, `Limit` and the browse fields, with no sort, so its titles keep the playlist's order, 60 at a time.
+History and Playlists are covered by request tests only and haven't been checked against a live Jellyfin server.
+Cast and crew route IDs, and those of people found by Search, map to native person IDs in one bounded dictionary per server and user, capped at 4,000 people.
 Older per-person defaults keys move into it on first use.
 Native library-ID mappings are reused for five minutes, partitioned by server, Jellyfin user and login epoch.
 Watched state, favourites and pagination remain in browse responses.

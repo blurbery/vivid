@@ -345,8 +345,22 @@ actor VividAPI {
     }
 
     func history(offset: Int, limit: Int) async throws -> CatalogResponse {
-        try await http.get("/api/v1/history", query: await withImageSize(page(offset, limit)))
+        let path = MediaServerProvider.active.usesNativeUser ? Self.nativeHistoryPath : "/api/v1/history"
+        return try await http.get(path, query: await withImageSize(page(offset, limit)))
     }
+
+    /// Library's History with the catalogue's filters. Emby and Jellyfin
+    /// answer it on their own route, which lists episodes with their series
+    /// and numbers; Silo through the catalogue.
+    func historyCatalog(query: [String: String]) async throws -> CatalogResponse {
+        let query = query.merging(["source": "history"]) { _, new in new }
+        guard MediaServerProvider.active.usesNativeUser else { return try await catalog(query: query) }
+        return try await http.get(Self.nativeHistoryPath, query: await withImageSize(query))
+    }
+
+    /// Emby's and Jellyfin's History route, kept apart from the catalogue's
+    /// other sources.
+    nonisolated static let nativeHistoryPath = "/api/v1/watch-history"
 
     /// The server answers 204 for a favourite and 404 otherwise.
     func isFavorite(contentId: String) async throws -> Bool {
@@ -365,7 +379,7 @@ actor VividAPI {
         }
     }
 
-    /// Also tells MDBList and Simkl sync, for the account that made the change.
+    /// Also tells MDBList, Simkl and Trakt sync, for the account that made the change.
     func toggleWatchlist(contentId: String, isInWatchlist: Bool) async throws {
         #if os(iOS) || os(tvOS)
         let auth = await tokenStore.captureOrdinaryRequestAuth()
@@ -378,6 +392,7 @@ actor VividAPI {
         #if os(iOS) || os(tvOS)
         await MDBListSyncStore.shared.watchlistChanged(expected: auth)
         await SimklSyncStore.shared.watchlistChanged(expected: auth)
+        await TraktSyncStore.shared.watchlistChanged(expected: auth)
         #endif
     }
 
@@ -385,7 +400,7 @@ actor VividAPI {
     /// server works out the episodes. The request is pinned to the account
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
-    /// goes on to MDBList and Simkl.
+    /// goes on to MDBList, Simkl and Trakt.
     func setWatched(contentId: String, played: Bool, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
@@ -410,6 +425,7 @@ actor VividAPI {
         if played {
             await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
             await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+            await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
         }
         #endif
         #if os(iOS)

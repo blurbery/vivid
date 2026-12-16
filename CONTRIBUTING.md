@@ -52,6 +52,7 @@ xcodebuild build -project Vivid.xcodeproj -scheme VividTV \
 ```
 
 For physical devices, use the ignored `iosApp/Signing/Local.xcconfig` override described in [the signing sample](iosApp/Signing/Local.xcconfig.sample).
+The same file can set the client ID and secret of your own Trakt API app; without them, the Trakt plugin stays hidden.
 Keep credentials and personal signing details out of Git.
 Use `blurbery` and its GitHub noreply address for maintainer commits.
 Public reports should identify the relevant hardware, OS and revision without personal names, private device labels, server addresses, account identifiers or local upload times.

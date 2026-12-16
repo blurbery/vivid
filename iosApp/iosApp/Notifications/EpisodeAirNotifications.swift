@@ -1,0 +1,592 @@
+#if os(iOS)
+import CryptoKit
+import Foundation
+import Observation
+import UserNotifications
+
+/// The server and viewing profile that New Episode Alerts belong to. Each
+/// one has its own switch, and only the active one's alerts are ever
+/// scheduled.
+struct EpisodeAirScope: Hashable, Sendable {
+    let serverID: String
+    let profileID: String
+
+    /// The key `MobileProfilePreferenceKeys.key("vivid.calendar.newEpisodeAlerts")`
+    /// gives for this server and profile. It stays on this device, because
+    /// notification permission is per device.
+    var preferenceKey: String {
+        "vivid.calendar.newEpisodeAlerts.profile." + Data("\(serverID)|\(profileID)".utf8).base64EncodedString()
+    }
+
+    /// The episodes this profile's alerts have announced, and when, kept on
+    /// this device.
+    var announcedKey: String { "vivid.calendar.newEpisodeAlerts.announced." + identifierComponent }
+
+    /// A short hash, so request identifiers name the profile without its IDs.
+    var identifierComponent: String { EpisodeAirNotifications.shortHash("\(serverID)|\(profileID)") }
+}
+
+/// One planned local notification: a series' episode, or every episode of
+/// it that comes out at the same moment.
+struct EpisodeAirAlert: Hashable, Sendable {
+    let identifier: String
+    let title: String
+    let body: String
+    let threadIdentifier: String
+    let fireDate: Date
+    /// A `vivid://item/<series>` link to the series page.
+    let link: String
+    /// The numbered episodes it announces, so one already announced isn't
+    /// announced again when its time changes.
+    var episodeKeys: [String] = []
+    /// False for 9:00 on a day-only date, which stays 9:00 local wherever
+    /// the device is.
+    var isExactTime = true
+
+    /// Saved with the request, so a pending one whose text changed is replaced.
+    var fingerprint: String { [title, body, link].joined(separator: "\n") }
+}
+
+/// A request already pending, as the diff needs it.
+struct EpisodeAirPending: Hashable, Sendable {
+    let identifier: String
+    let fingerprint: String?
+}
+
+/// What a reschedule changes: our stale requests to remove, and new or
+/// changed ones to add. Adding replaces a pending request with the same ID.
+struct EpisodeAirDiff: Equatable, Sendable {
+    var remove: [String]
+    var add: [EpisodeAirAlert]
+}
+
+/// The parts of `UNUserNotificationCenter` New Episode Alerts use, so tests
+/// can use a fake.
+protocol EpisodeAirNotificationScheduling: Sendable {
+    func pendingRequests() async -> [EpisodeAirPending]
+    func add(_ alert: EpisodeAirAlert) async
+    func removePendingRequests(withIdentifiers identifiers: [String]) async
+    /// Clears our alerts already shown for any other profile, whose links
+    /// would open a series this profile can't find.
+    func removeDeliveredRequests(outside scopeComponent: String?) async
+    /// The episodes our alerts already shown announced, with when.
+    func deliveredEpisodeKeys() async -> [String: Date]
+    func authorizationStatus() async -> UNAuthorizationStatus
+    /// Asks for permission when nobody has been asked yet.
+    func requestAuthorization() async -> UNAuthorizationStatus
+}
+
+struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
+    func pendingRequests() async -> [EpisodeAirPending] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests().map {
+            EpisodeAirPending(
+                identifier: $0.identifier,
+                fingerprint: $0.content.userInfo[EpisodeAirNotifications.fingerprintKey] as? String
+            )
+        }
+    }
+
+    func add(_ alert: EpisodeAirAlert) async {
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.body
+        content.sound = .default
+        content.threadIdentifier = alert.threadIdentifier
+        content.userInfo = [
+            NotificationDeepLinkCoordinator.urlUserInfoKey: alert.link,
+            EpisodeAirNotifications.fingerprintKey: alert.fingerprint,
+            EpisodeAirNotifications.episodesKey: alert.episodeKeys,
+        ]
+        // An exact time keeps its time zone, so it fires at that moment
+        // wherever the device is; a day-only alert stays 9:00 local.
+        var units: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        if alert.isExactTime { units.insert(.timeZone) }
+        let parts = Calendar.current.dateComponents(units, from: alert.fireDate)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: alert.identifier, content: content, trigger: trigger)
+        )
+    }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) async {
+        guard !identifiers.isEmpty else { return }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func deliveredEpisodeKeys() async -> [String: Date] {
+        var keys: [String: Date] = [:]
+        for notification in await UNUserNotificationCenter.current().deliveredNotifications()
+        where notification.request.identifier.hasPrefix(EpisodeAirNotifications.identifierPrefix) {
+            for key in notification.request.content.userInfo[EpisodeAirNotifications.episodesKey] as? [String] ?? [] {
+                keys[key] = notification.date
+            }
+        }
+        return keys
+    }
+
+    func removeDeliveredRequests(outside scopeComponent: String?) async {
+        let delivered = await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
+        let stale = EpisodeAirNotifications.identifiers(delivered, outside: scopeComponent)
+        guard !stale.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: stale)
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    func requestAuthorization() async -> UNAuthorizationStatus {
+        await LocalNotificationAuthorization.requestStatus()
+    }
+}
+
+/// Settings > General > Calendar > New Episode Alerts, on iPhone and iPad.
+///
+/// Turns the Calendar's Upcoming list into local notifications for the
+/// active server and profile: an episode with a TVmaze time fires then, and
+/// one with only a day fires at 9:00 that morning. Several episodes of a
+/// series at the same moment, such as a season drop, become one alert.
+/// Only the next 14 days are scheduled, at most 20 alerts, leaving room in
+/// iOS's 64 pending requests for downloads.
+///
+/// Every change reschedules by diffing the pending requests whose IDs start
+/// with `identifierPrefix`, so nothing is duplicated and requests that
+/// aren't ours are never touched. Signing out, switching server or profile
+/// and turning the switch off all remove our requests, and the next profile
+/// gets its own if its switch is on. There's no background refresh: the list
+/// is brought up to date when Vivid opens or comes back to the foreground.
+@Observable @MainActor
+final class EpisodeAirNotifications {
+    static let shared: EpisodeAirNotifications = {
+        let alerts = EpisodeAirNotifications(
+            center: SystemEpisodeAirNotificationCenter(),
+            defaults: .standard,
+            scope: { EpisodeAirNotifications.activeScope() },
+            episodes: { CalendarStore.shared.upcomingIsCurrent ? CalendarStore.shared.upcoming : nil },
+            refreshCalendar: { await CalendarStore.shared.loadUpcoming() },
+            now: { Date() },
+            isPrivate: { EpisodeAirNotifications.activeProfileHasPIN() }
+        )
+        alerts.observeCalendar()
+        return alerts
+    }()
+
+    /// Starts every request ID New Episode Alerts schedule. Downloads use
+    /// their own IDs.
+    nonisolated static let identifierPrefix = "vivid.episodeAir."
+    nonisolated static let fingerprintKey = "vivid_episode_air"
+    nonisolated static let episodesKey = "vivid_episode_air_episodes"
+    nonisolated static let windowDays = 14
+    nonisolated static let limit = 20
+    /// When an episode with only a day fires, local time.
+    nonisolated static let morningHour = 9
+    /// Coming back to Vivid more often than this doesn't read the profile's
+    /// series again.
+    nonisolated static let refreshInterval: TimeInterval = 30 * 60
+
+    /// The switch for the active profile.
+    private(set) var isEnabled = false
+    private(set) var authorization: UNAuthorizationStatus = .notDetermined
+
+    /// What the switch shows: off when notifications are off for Vivid.
+    var isOn: Bool { isEnabled && authorization != .denied }
+    var notificationsDenied: Bool { authorization == .denied }
+
+    @ObservationIgnored private let center: any EpisodeAirNotificationScheduling
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let currentScope: @MainActor () -> EpisodeAirScope?
+    /// `nil` while the Calendar still holds another profile's list.
+    @ObservationIgnored private let currentEpisodes: @MainActor () -> [UpcomingEpisode]?
+    @ObservationIgnored private let refreshCalendar: @MainActor () async -> Void
+    @ObservationIgnored private let now: @MainActor () -> Date
+    /// The profile has a PIN, so alerts don't name what it watches.
+    @ObservationIgnored private let isPrivate: @MainActor () -> Bool
+    @ObservationIgnored private var isSignedIn = false
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var lastRefresh: (scope: EpisodeAirScope, at: Date)?
+    /// Counts switch changes, so a newer one wins over an older one still
+    /// waiting on the permission answer.
+    @ObservationIgnored private var switchChanges = 0
+    /// The profile the last reschedule was for.
+    @ObservationIgnored private var lastAppliedScope: EpisodeAirScope?
+    /// The profile signed in last, so a server switch that lands on the
+    /// profile picker still removes the old server's alerts.
+    @ObservationIgnored private var lastSignedInScope: EpisodeAirScope?
+
+    init(
+        center: any EpisodeAirNotificationScheduling,
+        defaults: UserDefaults,
+        scope: @escaping @MainActor () -> EpisodeAirScope?,
+        episodes: @escaping @MainActor () -> [UpcomingEpisode]?,
+        refreshCalendar: @escaping @MainActor () async -> Void,
+        now: @escaping @MainActor () -> Date,
+        isPrivate: @escaping @MainActor () -> Bool = { false }
+    ) {
+        self.center = center
+        self.defaults = defaults
+        self.currentScope = scope
+        self.currentEpisodes = episodes
+        self.refreshCalendar = refreshCalendar
+        self.now = now
+        self.isPrivate = isPrivate
+    }
+
+    /// A profile with a PIN, Vivid's own on the saved account or a Silo
+    /// profile PIN, keeps what it watches off the Lock Screen.
+    private static func activeProfileHasPIN() -> Bool {
+        if CurrentProfileStore.shared.profile?.hasPin == true { return true }
+        let store = TVSavedAccountStore.shared
+        guard let account = store.activeAccount else { return false }
+        return store.hasPIN(account.id) || account.pinEnabled == true || account.profile?.hasPin == true
+            || store.savedSession(for: account)?.profile?.hasPin == true
+    }
+
+    private static func activeScope() -> EpisodeAirScope? {
+        guard let server = ServerRegistry.shared.activeServerId, !server.isEmpty,
+              let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }
+        return EpisodeAirScope(serverID: server, profileID: profile)
+    }
+
+    private var scope: EpisodeAirScope? { isSignedIn ? currentScope() : nil }
+
+    // MARK: Session
+
+    /// Sign-in, sign-out, or a server or profile switch: removes the last
+    /// profile's alerts and schedules this one's when its switch is on.
+    func sessionChanged(isAuthenticated: Bool) async {
+        isSignedIn = isAuthenticated
+        if isAuthenticated, let scope = currentScope() { lastSignedInScope = scope }
+        lastRefresh = nil
+        reloadPreference()
+        await center.removeDeliveredRequests(outside: scope?.identifierComponent)
+        await reschedule().value
+        await refreshCalendarIfDue()
+    }
+
+    /// The profile picker is up. The return lock on the same server keeps
+    /// the alerts; another server's picker removes the old server's.
+    func profilePickerShown(serverID: String?) async {
+        guard let last = lastSignedInScope, last.serverID != serverID else { return }
+        await sessionChanged(isAuthenticated: false)
+    }
+
+    /// Vivid came to the foreground: picks up a permission change made in
+    /// the Settings app and brings the Calendar up to date.
+    func appBecameActive() async {
+        // Before the first sign-in check, `sessionChanged` does this.
+        guard isSignedIn else { return }
+        reloadPreference()
+        await reschedule().value
+        await refreshCalendarIfDue()
+    }
+
+    /// Settings shows whether notifications are off for Vivid.
+    func refreshAuthorization() async {
+        authorization = await center.authorizationStatus()
+    }
+
+    func setEnabled(_ enabled: Bool) async {
+        guard let scope else { return }
+        switchChanges += 1
+        let change = switchChanges
+        guard enabled else {
+            defaults.removeObject(forKey: scope.preferenceKey)
+            isEnabled = false
+            await reschedule().value
+            return
+        }
+        // On while iOS asks, so the switch doesn't jump back first.
+        isEnabled = true
+        let status = await center.requestAuthorization()
+        authorization = status
+        // Another profile, or the switch turned off again, while iOS asked.
+        guard self.scope == scope, switchChanges == change else {
+            reloadPreference()
+            return
+        }
+        let allowed = LocalNotificationAuthorization.allowsAlerts(status)
+        if allowed {
+            defaults.set(true, forKey: scope.preferenceKey)
+        } else {
+            defaults.removeObject(forKey: scope.preferenceKey)
+        }
+        isEnabled = allowed
+        lastRefresh = nil
+        await reschedule().value
+        await refreshCalendarIfDue()
+    }
+
+    /// Forgets a deleted profile's switch.
+    nonisolated static func removePreference(serverID: String, profileID: String) {
+        let scope = EpisodeAirScope(serverID: serverID, profileID: profileID)
+        UserDefaults.standard.removeObject(forKey: scope.preferenceKey)
+        UserDefaults.standard.removeObject(forKey: scope.announcedKey)
+    }
+
+    private func announcedRecord(_ scope: EpisodeAirScope) -> [String: Date] {
+        (defaults.dictionary(forKey: scope.announcedKey) as? [String: Double] ?? [:]).mapValues(Date.init(timeIntervalSince1970:))
+    }
+
+    private func saveAnnouncedRecord(_ record: [String: Date], scope: EpisodeAirScope) {
+        if record.isEmpty {
+            defaults.removeObject(forKey: scope.announcedKey)
+        } else {
+            defaults.set(record.mapValues(\.timeIntervalSince1970), forKey: scope.announcedKey)
+        }
+    }
+
+    /// Announced episodes are kept for 30 days; ones not yet announced are
+    /// replaced by what's scheduled now, so a removed alert isn't counted.
+    nonisolated static func announced(_ record: [String: Date], planned: [EpisodeAirAlert], now: Date) -> [String: Date] {
+        var kept = record.filter { $0.value <= now && now.timeIntervalSince($0.value) < 30 * 24 * 60 * 60 }
+        for alert in planned {
+            for key in alert.episodeKeys { kept[key] = alert.fireDate }
+        }
+        return kept
+    }
+
+    private func reloadPreference() {
+        isEnabled = scope.map { defaults.bool(forKey: $0.preferenceKey) } ?? false
+    }
+
+    private func refreshCalendarIfDue() async {
+        guard isEnabled, LocalNotificationAuthorization.allowsAlerts(authorization), let scope else { return }
+        // A Calendar still holding another context's list (a cold launch, or
+        // its TMDb context moved) is brought up to date at once.
+        if let lastRefresh, lastRefresh.scope == scope, now().timeIntervalSince(lastRefresh.at) < Self.refreshInterval,
+           currentEpisodes() != nil {
+            return
+        }
+        lastRefresh = (scope, now())
+        await refreshCalendar()
+        await reschedule().value
+    }
+
+    // MARK: Scheduling
+
+    /// Runs after any reschedule already on its way, so two never interleave.
+    @discardableResult
+    func reschedule() -> Task<Void, Never> {
+        let previous = work
+        let task = Task { [weak self] in
+            await previous?.value
+            await self?.apply()
+        }
+        work = task
+        return task
+    }
+
+    private func apply() async {
+        let status = await center.authorizationStatus()
+        authorization = status
+        let pending = await center.pendingRequests()
+        let diff: EpisodeAirDiff
+        if let scope, defaults.bool(forKey: scope.preferenceKey), LocalNotificationAuthorization.allowsAlerts(status) {
+            if let episodes = currentEpisodes() {
+                let now = now()
+                let record = announcedRecord(scope)
+                // Shown alerts, and scheduled ones whose time has passed, even
+                // if they were swiped away.
+                let announced = record.filter { $0.value <= now }
+                    .merging(await center.deliveredEpisodeKeys()) { _, delivered in delivered }
+                let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced,
+                                        isPrivate: isPrivate())
+                saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
+                diff = Self.diff(planned: planned, pending: pending)
+            } else {
+                // The Calendar hasn't loaded this profile's list yet, which
+                // doesn't mean nothing is coming: keep this profile's alerts
+                // and remove only other profiles'.
+                diff = EpisodeAirDiff(remove: Self.identifiers(pending.map(\.identifier), outside: scope.identifierComponent), add: [])
+            }
+        } else {
+            if let scope { saveAnnouncedRecord(Self.announced(announcedRecord(scope), planned: [], now: now()), scope: scope) }
+            diff = Self.diff(planned: [], pending: pending)
+        }
+        // Leaving a profile removes its alerts, so its record forgets the
+        // ones that won't fire now.
+        if let previous = lastAppliedScope, previous != scope {
+            saveAnnouncedRecord(Self.announced(announcedRecord(previous), planned: [], now: now()), scope: previous)
+        }
+        lastAppliedScope = scope
+        await center.removePendingRequests(withIdentifiers: diff.remove)
+        for alert in diff.add { await center.add(alert) }
+    }
+
+    /// Reschedules whenever the Calendar's list changes, such as after a
+    /// visit or a refresh.
+    private func observeCalendar() {
+        withObservationTracking {
+            _ = CalendarStore.shared.upcoming
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                if let self, self.isSignedIn, self.isEnabled { self.reschedule() }
+                self?.observeCalendar()
+            }
+        }
+    }
+
+    // MARK: Planning
+
+    /// The alerts for `episodes`: those firing after `now` and within
+    /// `windowDays`, one per series and moment, soonest first, at most
+    /// `limit`.
+    nonisolated static func plan(
+        _ episodes: [UpcomingEpisode], scope: EpisodeAirScope, now: Date, calendar: Calendar,
+        windowDays: Int = EpisodeAirNotifications.windowDays, limit: Int = EpisodeAirNotifications.limit,
+        announced: [String: Date] = [:], isPrivate: Bool = false
+    ) -> [EpisodeAirAlert] {
+        guard limit > 0, let end = calendar.date(byAdding: .day, value: windowDays, to: now) else { return [] }
+        struct Moment: Hashable {
+            let seriesContentId: String
+            let fireDate: Date
+        }
+        var groups: [Moment: [UpcomingEpisode]] = [:]
+        var seen = Set<String>()
+        for episode in episodes where seen.insert(episode.id).inserted {
+            guard let fireDate = fireDate(for: episode, calendar: calendar), fireDate > now, fireDate <= end else { continue }
+            // An episode an alert already announced around then, such as a
+            // 9:00 alert before TVmaze gave its time, or the same alert seen
+            // from another time zone, isn't announced again. One postponed
+            // by days is.
+            if let key = episodeKey(episode), let at = announced[key], abs(fireDate.timeIntervalSince(at)) < announcedSpan { continue }
+            groups[Moment(seriesContentId: episode.seriesContentId, fireDate: fireDate), default: []].append(episode)
+        }
+        let moments = groups.keys.sorted { lhs, rhs in
+            if lhs.fireDate != rhs.fireDate { return lhs.fireDate < rhs.fireDate }
+            let lhsTitle = groups[lhs]?.first?.seriesTitle ?? "", rhsTitle = groups[rhs]?.first?.seriesTitle ?? ""
+            if lhsTitle != rhsTitle { return lhsTitle.localizedStandardCompare(rhsTitle) == .orderedAscending }
+            return lhs.seriesContentId < rhs.seriesContentId
+        }
+        return moments.prefix(limit).compactMap { moment in
+            guard let episodes = groups[moment] else { return nil }
+            return alert(for: episodes, seriesContentId: moment.seriesContentId, fireDate: moment.fireDate, scope: scope,
+                         isPrivate: isPrivate)
+        }
+    }
+
+    /// The exact time when there is one, otherwise 9:00 on the day.
+    nonisolated static func fireDate(for episode: UpcomingEpisode, calendar: Calendar) -> Date? {
+        if let airsAt = episode.airsAt { return airsAt }
+        return calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: episode.day)
+    }
+
+    /// A numbered episode, the same whatever day or time it's listed at.
+    nonisolated static func episodeKey(_ episode: UpcomingEpisode) -> String? {
+        guard let season = episode.season, let number = episode.number else { return nil }
+        return "\(shortHash(episode.seriesContentId)):\(season):\(number)"
+    }
+
+    /// How near an earlier announcement an episode's new time counts as the
+    /// same airing: a changed time on the day, or a time-zone change.
+    nonisolated static let announcedSpan: TimeInterval = 36 * 60 * 60
+
+    /// The same series, profile and moment always give the same ID.
+    nonisolated static func identifier(scope: EpisodeAirScope, seriesContentId: String, fireDate: Date) -> String {
+        identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId)).\(Int(fireDate.timeIntervalSince1970))"
+    }
+
+    nonisolated private static func alert(
+        for episodes: [UpcomingEpisode], seriesContentId: String, fireDate: Date, scope: EpisodeAirScope,
+        isPrivate: Bool
+    ) -> EpisodeAirAlert {
+        let ordered = episodes.sorted {
+            ($0.season ?? .max, $0.number ?? .max) < ($1.season ?? .max, $1.number ?? .max)
+        }
+        return EpisodeAirAlert(
+            identifier: identifier(scope: scope, seriesContentId: seriesContentId, fireDate: fireDate),
+            // A profile with a PIN gets a plain alert: no series or episode
+            // names on the Lock Screen. It still opens the series once the
+            // profile is unlocked.
+            title: isPrivate ? String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name") : ordered.first?.seriesTitle ?? "",
+            body: isPrivate ? privateBody(count: ordered.count) : body(for: ordered),
+            threadIdentifier: identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId))",
+            fireDate: fireDate,
+            link: link(seriesContentId: seriesContentId),
+            episodeKeys: ordered.compactMap(episodeKey),
+            isExactTime: ordered.contains { $0.airsAt != nil }
+        )
+    }
+
+    nonisolated static func privateBody(count: Int) -> String {
+        guard count > 1 else {
+            return String(localized: "A new episode is out.", comment: "New Episode Alerts: body of an alert for a profile with a PIN, without the series or episode name")
+        }
+        return String(localized: "\(count) new episodes", comment: "New Episode Alerts: several episodes of a series out at once")
+    }
+
+    nonisolated static func body(for episodes: [UpcomingEpisode]) -> String {
+        guard episodes.count == 1, let episode = episodes.first else {
+            let seasons = Set(episodes.map(\.season))
+            if seasons.count == 1, let season = seasons.first ?? nil {
+                return String(localized: "\(episodes.count) new episodes of Season \(String(season))",
+                              comment: "New Episode Alerts: several episodes of one season out at once")
+            }
+            return String(localized: "\(episodes.count) new episodes",
+                          comment: "New Episode Alerts: several episodes of a series out at once")
+        }
+        let line = episode.episodeLine
+        guard !line.isEmpty else {
+            return String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name")
+        }
+        return String(localized: "New episode: \(line)",
+                      comment: "New Episode Alerts: the episode code and name, e.g. New episode: S1 · E2 · Pilot")
+    }
+
+    /// `vivid://item/<series>`, with the ID escaped to stay one path segment.
+    nonisolated static func link(seriesContentId: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        let segment = seriesContentId.addingPercentEncoding(withAllowedCharacters: allowed) ?? seriesContentId
+        return "vivid://item/\(segment)"
+    }
+
+    /// Removes our requests that aren't planned, and adds planned ones that
+    /// are missing or whose text changed. Requests without our prefix stay.
+    nonisolated static func diff(planned: [EpisodeAirAlert], pending: [EpisodeAirPending]) -> EpisodeAirDiff {
+        let ours = pending.filter { $0.identifier.hasPrefix(identifierPrefix) }
+        let plannedIDs = Set(planned.map(\.identifier))
+        let fingerprints = Dictionary(ours.map { ($0.identifier, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
+        return EpisodeAirDiff(
+            remove: ours.map(\.identifier).filter { !plannedIDs.contains($0) }.sorted(),
+            add: planned.filter { alert in
+                guard let existing = fingerprints[alert.identifier] else { return true }
+                return existing != alert.fingerprint
+            }
+        )
+    }
+
+    /// Our IDs that belong to another profile than `scopeComponent`, or all
+    /// of ours when there's none.
+    nonisolated static func identifiers(_ identifiers: [String], outside scopeComponent: String?) -> [String] {
+        identifiers.filter { identifier in
+            guard identifier.hasPrefix(identifierPrefix) else { return false }
+            guard let scopeComponent else { return true }
+            return !identifier.hasPrefix(identifierPrefix + scopeComponent + ".")
+        }.sorted()
+    }
+
+    nonisolated static func shortHash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension AppRootModel {
+    /// Reschedules New Episode Alerts for whoever is signed in now. Nothing
+    /// changes while the launch check is still deciding, so a cold launch
+    /// doesn't remove alerts only to add them back, or while the profile
+    /// picker is up (the return lock, or a launch that asks): the account is
+    /// still signed in, and choosing another profile reschedules then.
+    func episodeAlertsSessionChanged() {
+        let state = router.authState
+        guard state != .loading else { return }
+        guard state != .needsProfile else {
+            let server = ServerRegistry.shared.activeServerId
+            Task { await EpisodeAirNotifications.shared.profilePickerShown(serverID: server) }
+            return
+        }
+        Task { await EpisodeAirNotifications.shared.sessionChanged(isAuthenticated: state == .authenticated) }
+    }
+}
+#endif

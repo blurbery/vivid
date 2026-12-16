@@ -22,6 +22,23 @@ extension BrowseItem {
     var posterYearCaption: String? {
         seriesYearCaption(type: type, year: year, showStatus: showStatus, endDate: endDate ?? lastAirDate)
     }
+
+    /// Only Emby and Jellyfin's History and playlists put episodes in a
+    /// poster grid.
+    var isEpisode: Bool { type.lowercased() == "episode" }
+
+    /// A poster card's title: an episode shows its series' title, as Home's
+    /// episode cards do.
+    var posterTitle: String {
+        guard isEpisode, let series = EpisodeCardCaption.ownTitle(seriesTitle) else { return title }
+        return series
+    }
+
+    /// A poster card's second line: an episode's "S3 E7 · Title" in the
+    /// year's place.
+    var posterCaption: String? {
+        isEpisode ? EpisodeCardCaption.statusCardLine(for: self) : posterYearCaption
+    }
 }
 
 /// What VoiceOver reads for a poster card.
@@ -102,16 +119,47 @@ enum EpisodeCardCaption {
     /// neither a number nor a title.
     static func statusCardLine(for item: SectionItem) -> String? {
         guard isEpisode(item) else { return nil }
+        return statusLine(season: item.seasonNumber, episode: item.episodeNumber, title: episodeTitle(for: item))
+    }
+
+    /// The same line for an episode in a poster grid (Emby and Jellyfin's
+    /// History and playlists), under its series' title.
+    static func statusCardLine(for item: BrowseItem) -> String? {
+        guard item.isEpisode else { return nil }
+        return statusLine(season: item.seasonNumber, episode: item.episodeNumber, title: episodeTitle(for: item))
+    }
+
+    private static func statusLine(season: Int?, episode: Int?, title: String?) -> String? {
         var code: [String] = []
-        if let season = item.seasonNumber {
+        if let season {
             code.append(String(localized: "S\(String(season))", comment: "Season number in an episode code, e.g. S1"))
         }
-        if let episode = item.episodeNumber {
+        if let episode {
             code.append(String(localized: "E\(String(episode))", comment: "Episode number in an episode code, e.g. E2"))
         }
         let codeText = code.joined(separator: " ")
-        let parts = [codeText.isEmpty ? nil : codeText, episodeTitle(for: item)].compactMap { $0 }
+        let parts = [codeText.isEmpty ? nil : codeText, title].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// A poster-grid episode's own title, unless it only repeats the series
+    /// title.
+    static func episodeTitle(for item: BrowseItem) -> String? {
+        guard item.isEpisode, let title = ownTitle(item.title) else { return nil }
+        if let series = ownTitle(item.seriesTitle), series.caseInsensitiveCompare(title) == .orderedSame {
+            return nil
+        }
+        return title
+    }
+
+    static func accessibilityLabel(for item: BrowseItem) -> String? {
+        guard item.isEpisode else { return nil }
+        var parts: [String] = []
+        if let season = item.seasonNumber, let episode = item.episodeNumber {
+            parts.append(spokenPosition(season: season, episode: episode))
+        }
+        if let title = episodeTitle(for: item) { parts.append(title) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     static func line(for item: SectionItem) -> String? {

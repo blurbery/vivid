@@ -34,6 +34,10 @@ extension EmbyAdapter {
         if let library = route.capture("library/*/sections") {
             return try await home(library: library)
         }
+        // Library's History, in `EmbyProvider+Playlists.swift`.
+        if method == "GET", path == VividAPI.nativeHistoryPath {
+            return try await history(query)
+        }
         switch path {
         case "/api/v1/user/libraries", "/api/v1/libraries":
             return try await libraries()
@@ -62,6 +66,10 @@ extension EmbyAdapter {
                 "GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": Self.fileFields]
             )
             return ["files": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0) }]
+        }
+        // Search's People row, in `EmbyProvider+People.swift`.
+        if path == "/api/v1/people", method == "GET" {
+            return try await searchPeople(query)
         }
         if let id = route.capture("people/*"), method == "GET" {
             return try await person(id)
@@ -105,6 +113,13 @@ extension EmbyAdapter {
         }
         if let id = route.capture("collections/*/items"), method == "GET" {
             return try await collectionItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "200")
+        }
+        // Library's Playlists, in `EmbyProvider+Playlists.swift`.
+        if path == "/api/v1/playlists", method == "GET" {
+            return try await playlists()
+        }
+        if let id = route.capture("playlists/*/items"), method == "GET" {
+            return try await playlistItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "60")
         }
         if route.parts.count >= 3, route.parts[2] == "downloads" {
             return try await EmbyDownloads.shared.route(connection: connection, method: method, path: route.parts, body: payload)
