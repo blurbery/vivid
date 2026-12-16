@@ -619,7 +619,8 @@ private struct LoginPreparationSigningOutView: View {
                 .foregroundStyle(Color.auroraInkSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
+        // The theme backdrop, as on the loading logo and the pages around it.
+        .background(VividAppBackdrop())
         .preferredColorScheme(.dark)
     }
 

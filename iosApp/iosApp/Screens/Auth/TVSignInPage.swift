@@ -40,7 +40,7 @@ struct TVLoginView: View {
                 card
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 108)
+            .padding(.horizontal, 96)
             .padding(.top, 64)
             .padding(.bottom, 64)
         }
@@ -76,9 +76,9 @@ struct TVLoginView: View {
             }
             bottomRow
         }
-        .padding(48)
+        .padding(46)
         .frame(maxWidth: 780, alignment: .leading)
-        .auroraGlass(cornerRadius: 30)
+        .auroraGlass(cornerRadius: 28)
         .animation(.easeInOut(duration: 0.2), value: form.message)
         .animation(.easeInOut(duration: 0.2), value: codeSignIn.phase)
         .focusSection()
@@ -334,7 +334,7 @@ private struct TVIconButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: VividTheme.cornerRadius)
             configuration.label
                 .frame(width: 56, height: 56)
-                .foregroundStyle(isFocused ? Color.vividBackground : Color.white.opacity(0.7))
+                .foregroundStyle(isFocused ? Color.vividBackground : Color.auroraInkSecondary)
                 .background {
                     shape
                         .fill(isFocused ? Color.vividOnSurface : Color.vividSurfaceVariant)

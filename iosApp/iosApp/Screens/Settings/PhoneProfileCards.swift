@@ -110,20 +110,36 @@ struct PhoneSavedAccountPINSheet: View {
     @State private var store = TVSavedAccountStore.shared
     @State private var pin = ""
     @State private var pinError: String?
+    @FocusState private var focusedField: Field?
     @Environment(AppRouter.self) private var router
+
+    private enum Field: Hashable {
+        case pin
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                SecureField("PIN", text: $pin)
-                    .keyboardType(.numberPad)
-                if let pinError {
-                    Text(pinError).foregroundStyle(.red)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    AuroraTextField(
+                        label: "PIN",
+                        text: $pin,
+                        focus: $focusedField,
+                        equals: .pin,
+                        isSecure: true,
+                        keyboard: .number
+                    )
+                    if let pinError {
+                        AuroraErrorLabel(pinError)
+                    }
+                    Button("Unlock") { unlock() }
+                        .buttonStyle(AuroraPrimaryButtonStyle())
                 }
-                Button("Unlock") { unlock() }
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .padding(24)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
+            .scrollBounceBehavior(.basedOnSize)
             .navigationTitle(account.displayName)
             .toolbar {
                 VividSheetCloseItem {

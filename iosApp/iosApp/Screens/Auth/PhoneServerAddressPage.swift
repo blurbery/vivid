@@ -35,6 +35,8 @@ struct ServerSetupView: View {
         }
         // Back, or anything else that takes the page away, stops the search.
         .onDisappear { form.cancel() }
+        // On the Duo, Back stands in the side strip as on every other page.
+        .duoStripBackButton()
     }
 
     private var heading: some View {

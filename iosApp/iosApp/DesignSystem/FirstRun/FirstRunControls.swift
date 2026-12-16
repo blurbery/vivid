@@ -338,9 +338,11 @@ struct AuroraErrorLabel: View {
 // MARK: - Screen
 
 /// The scaffold of a first-run screen on iPhone and iPad: a centred column
-/// on black that scrolls when the keyboard or a long form needs it.
+/// on the app's theme backdrop, the same one the loading logo draws, that
+/// scrolls when the keyboard or a long form needs it.
 struct AuroraScreen<Content: View>: View {
     private let content: () -> Content
+    @Environment(\.duoSideStrip) private var duoSideStrip
 
     init(variant: AuroraVariant, scrim: AuroraScrim = .soft, @ViewBuilder content: @escaping () -> Content) {
         self.content = content
@@ -348,8 +350,7 @@ struct AuroraScreen<Content: View>: View {
 
     var body: some View {
         ZStack {
-            Color.black
-                .ignoresSafeArea()
+            VividAppBackdrop()
             GeometryReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
@@ -357,6 +358,10 @@ struct AuroraScreen<Content: View>: View {
                     }
                     .frame(maxWidth: 480)
                     .frame(maxWidth: .infinity)
+                    // On the Duo's inner screen the column is centred on the
+                    // whole screen, not beside the side strip, as the app's
+                    // other centred content is.
+                    .duoCentredOnScreen(duoSideStrip)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 32)
                     .frame(minHeight: proxy.size.height)

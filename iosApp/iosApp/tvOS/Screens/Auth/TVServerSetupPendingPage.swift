@@ -36,6 +36,10 @@ struct TVServerNeedsSetupView: View {
             .padding(.top, 64)
             .padding(.bottom, 64)
         }
+        .overlay(alignment: .bottom) {
+            VividCopyrightFooter()
+                .padding(.bottom, 40)
+        }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.2), value: message)
         .onDisappear(perform: cancelCheck)

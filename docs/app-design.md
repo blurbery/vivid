@@ -60,7 +60,7 @@ Renaming code symbols is separate implementation work.
   An explicit shared palette avoids differences between transparent system hosting backgrounds.
   The backdrop has no animation, image loading or live blur.
   Apple TV's Theme Mode is separate from the theme and fades between colours under any of the three themes: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
-  The choice uses a stable app-defaults key that survives in-place app updates, independently of server and profile, so the loading logo, handoff, the saved-profile picker, sign-in, Settings and browsing pages use it before login.
+  The choice uses a stable app-defaults key that survives in-place app updates, independently of server and profile, so the loading logo, handoff, the saved-profile picker, first-run setup (the server choice, address and Silo setup pages, and Restore from iCloud on Apple TV; on iPhone and iPad it's a glass sheet), sign-in, Settings and browsing pages use it before login.
   Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages are independent of Themes and retain their original artwork-colour and glass surfaces under Graphite, Black and Native.
   On Apple TV the group is called Appearance: its first row, Base Theme, is this choice, and its second, Theme Mode, offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight).
   Both rows carry a one-line description, and Theme Mode's description changes with the chosen mode.
@@ -805,6 +805,9 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   On the cover and in landscape that's in the strip: centred on the status icons' line 48 points in from the screen's edge, 4 points under the band iOS keeps for the icons, so its centre is 199 points down on the cover and 149 in landscape.
   On the inner screen in portrait it's the top leading corner, centred 44 points in and 48 points down, level with the status icons in the opposite corner.
   This covers detail and actor pages, Search, Settings, Settings pages and pages opened from the tabs.
+  First-run setup's address page and Add Server's choice, address and sign-in pages use it too; Silo's setup page and the first-run sign-in page have no Back, as on other iPhones.
+  The signed-out pages and the pages shown while a sign-in finishes (Silo's profile choice and the failure page) sit outside the tab shell, so they measure the strip themselves.
+  Their centred column is centred on the whole screen on the inner screen, keeping the strip's width clear on the far side, and stays beside the strip on the cover.
   The positions were measured against Apple's Settings and a plain navigation bar in the simulator on iOS 27.2.
   On pages inside a navigation stack the button is added to the navigation controller's view, above the navigation bar, while its page is the one on screen.
   Drawn in the page it sat under the bar, and a bar that reached down over it took its taps: My Requests' large title did in portrait.

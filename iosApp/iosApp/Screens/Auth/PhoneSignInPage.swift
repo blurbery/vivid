@@ -32,7 +32,7 @@ struct LoginView: View {
             heading
             card
         }
-        .navigationBarBackButtonHidden(adding == nil)
+        .modifier(SignInBackButton(isHidden: adding == nil))
         .onAppear { form.hasLeftPage = false }
         .onDisappear {
             codeSignIn.cancel()
@@ -57,11 +57,11 @@ struct LoginView: View {
                 .foregroundStyle(Color.auroraInk)
             if let host = SignInForm.hostLabel(for: serverURL) {
                 Label(host, systemImage: "server.rack")
-                    .font(.system(size: 13, weight: .regular, design: .monospaced))
+                    .font(.vividCaption.monospaced())
                     .foregroundStyle(Color.auroraInkSecondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.07)))
+                    .background(Capsule().fill(Color.vividChromeRestingFill))
                     .overlay(Capsule().stroke(Color.vividOutline, lineWidth: 1))
             }
             Text("Sign in to start watching.")
@@ -181,7 +181,7 @@ struct LoginView: View {
         .frame(maxWidth: .infinity)
         if let code = codeSignIn.code {
             Text(verbatim: code)
-                .font(.system(size: 40, weight: .semibold, design: .monospaced))
+                .font(.vividPIN)
                 .tracking(8)
                 .foregroundStyle(Color.auroraInk)
                 .frame(maxWidth: .infinity)
@@ -236,6 +236,24 @@ struct LoginView: View {
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
         form.startCodeSignIn(service, with: codeSignIn, adding: adding, router: router)
+    }
+}
+
+/// First-run sign-in has no way back. Add Server's goes back to the
+/// address, and on the Duo that button stands in the side strip, as on the
+/// app's other pages. `isDuo` never changes, so the branch never swaps the
+/// page's identity.
+private struct SignInBackButton: ViewModifier {
+    let isHidden: Bool
+
+    func body(content: Content) -> some View {
+        if PhoneDuo.isDuo {
+            content
+                .duoStripBackButton()
+                .environment(\.duoStripBackHidden, isHidden)
+        } else {
+            content.navigationBarBackButtonHidden(isHidden)
+        }
     }
 }
 #endif
