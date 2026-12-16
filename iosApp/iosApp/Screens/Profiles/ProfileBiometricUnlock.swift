@@ -64,7 +64,9 @@ struct ProfileBiometricUnlock: Sendable {
         return vault.save(pin, for: accountID) ? .valid : .unreadable
     }
 
-    func disable(for accountID: String) {
+    /// False when the kept PIN couldn't be removed, so this is still on.
+    @discardableResult
+    func disable(for accountID: String) -> Bool {
         vault.delete(for: accountID)
     }
 

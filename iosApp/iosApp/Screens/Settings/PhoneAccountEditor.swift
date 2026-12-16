@@ -144,9 +144,10 @@ extension PhoneSavedProfilesScreen {
             .sheet(isPresented: $confirmsBiometricPIN) {
                 if let account { biometricPINSheet(account) }
             }
-            .task(id: accountID) {
-                biometricUnlockOn = accountID.map { store.biometricUnlockKind(for: $0) != nil } ?? false
-            }
+            .task(id: accountID) { readBiometricUnlock() }
+            // The switch shows what is really kept: a PIN changed on another
+            // device, or a Keychain change that failed, moves it too.
+            .onChange(of: store.biometricUnlockRevision) { readBiometricUnlock() }
         }
 
         @ViewBuilder
@@ -338,7 +339,6 @@ extension PhoneSavedProfilesScreen {
                     Button("Remove PIN") {
                         if store.removePIN(id) {
                             message = String(localized: "PIN removed")
-                            biometricUnlockOn = false
                         } else {
                             message = String(localized: "Couldn’t remove the PIN.")
                         }
@@ -351,7 +351,6 @@ extension PhoneSavedProfilesScreen {
                             confirmsBiometricPIN = true
                         } else {
                             store.disableBiometricUnlock(id)
-                            biometricUnlockOn = false
                         }
                     }))
                 }
@@ -364,6 +363,10 @@ extension PhoneSavedProfilesScreen {
             }
         }
 
+        private func readBiometricUnlock() {
+            biometricUnlockOn = accountID.map { store.biometricUnlockKind(for: $0) != nil } ?? false
+        }
+
         /// Asks for the profile's PIN before Face ID or Touch ID may stand
         /// in for it, on the same pad that unlocks the profile.
         private func biometricPINSheet(_ account: TVSavedAccount) -> some View {
@@ -373,7 +376,6 @@ extension PhoneSavedProfilesScreen {
                     store.error = nil
                     return .rejected(reason)
                 }
-                biometricUnlockOn = true
                 confirmsBiometricPIN = false
                 return .accepted
             }

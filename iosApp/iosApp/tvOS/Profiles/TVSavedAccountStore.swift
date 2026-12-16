@@ -183,6 +183,10 @@ final class TVSavedAccountStore {
         SHA256.hash(data: Data((salt + pin).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Changes whenever a PIN kept for Face ID or Touch ID may have been
+    /// saved or removed, so Settings reads the switch again.
+    private(set) var biometricUnlockRevision = 0
+
     /// Whether a PIN record from iCloud holds another PIN than the one here.
     /// Records also count wrong tries, so only the PIN's own fields compare.
     nonisolated static func pinChanged(from current: String?, to incoming: String?) -> Bool {
@@ -218,6 +222,7 @@ final class TVSavedAccountStore {
         if let index = accountIndex(accountID) { accounts[index].pinEnabled = true }
         #if os(iOS)
         biometricUnlock.pinChanged(for: accountID, to: pin)
+        biometricUnlockRevision += 1
         #endif
         commitChange(to: accountID)
         return true
@@ -228,6 +233,7 @@ final class TVSavedAccountStore {
         if let index = accountIndex(id) { accounts[index].pinEnabled = false }
         #if os(iOS)
         biometricUnlock.disable(for: id)
+        biometricUnlockRevision += 1
         #endif
         commitChange(to: id)
         return true
@@ -286,11 +292,16 @@ final class TVSavedAccountStore {
     /// correctly. A wrong PIN counts towards the block like any other.
     func enableBiometricUnlock(_ id: String, pin: String) -> Bool {
         guard canChangePIN(of: id) else { return false }
+        defer { biometricUnlockRevision += 1 }
         return biometricUnlock.enable(for: id, pin: pin) { checkPIN(id, pin: $0) } == .valid
     }
 
-    func disableBiometricUnlock(_ id: String) {
-        biometricUnlock.disable(for: id)
+    /// Turns it off. False when the kept PIN couldn't be removed, in which
+    /// case it is still on.
+    @discardableResult
+    func disableBiometricUnlock(_ id: String) -> Bool {
+        defer { biometricUnlockRevision += 1 }
+        return biometricUnlock.disable(for: id)
     }
 
     /// Asks for Face ID or Touch ID and opens the profile for `select` when
@@ -301,7 +312,10 @@ final class TVSavedAccountStore {
         // The kept PIN no longer matched and was removed. The pad says so
         // itself, so the check's "Incorrect PIN" isn't left for the page
         // behind it to show.
-        if result == .turnedOff { error = nil }
+        if result == .turnedOff {
+            error = nil
+            biometricUnlockRevision += 1
+        }
         return result
     }
     #endif
@@ -1182,6 +1196,7 @@ final class TVSavedAccountStore {
         // unlock here: the PIN kept for it no longer opens the profile.
         if Self.pinChanged(from: keychain.get(pinKey(localID)), to: envelope.pinRecord) {
             biometricUnlock.disable(for: localID)
+            biometricUnlockRevision += 1
         }
         #endif
         if let pin = envelope.pinRecord {

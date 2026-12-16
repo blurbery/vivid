@@ -395,11 +395,14 @@ These controls manage saved Vivid connections, not accounts on the media server.
 
 ### PIN entry
 
-Every PIN is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+Setting or changing a Vivid PIN in Settings still uses its own fields.
 The pad checks the PIN once the fourth digit is in and takes no input, Cancel or Menu press until the answer arrives.
 A refused PIN shakes the dots, clears them and says why under them, with the error haptic on iPhone and iPad and a VoiceOver announcement; the pad stays open for another try.
 Reduce Motion drops the shake and keeps the rest.
 That covers a wrong Vivid PIN, its thirty-second delay, a Silo PIN the server refuses and a server that answers a PIN with "too many attempts".
+A PIN typed for one Silo profile is never tried on another: if the server now gives a different profile to enter, the pad asks for that one by name.
+A sheet holding the pad can't be swiped away while a PIN, or Face ID, is being checked.
 Any other failure while a Silo PIN is checked, such as an unreachable server or an expired sign-in, still leaves the pad for the recovery page or the message on the profile's page.
 
 ### Face ID and Touch ID

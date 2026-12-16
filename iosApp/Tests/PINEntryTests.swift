@@ -274,3 +274,25 @@ final class ProfileBiometricUnlockTests: XCTestCase {
     }
 }
 #endif
+
+/// CodeRabbit's findings on the first version: a typed PIN belongs to the
+/// profile its pad named, and a limit that isn't about the PIN leaves the pad.
+final class PINPadOwnershipTests: XCTestCase {
+    private func profile(_ id: String) -> UserProfile {
+        UserProfile(id: id, name: id, avatarEmoji: nil, hasPin: true, isChild: false)
+    }
+
+    func testAPINIsOnlyTriedOnTheProfileItsPadNamed() {
+        XCTAssertEqual(TVLoginPreparation.pinToSubmit("1234", typedFor: profile("a"), target: profile("a")), "1234")
+        // The server now gives another profile: it is asked for by name.
+        XCTAssertNil(TVLoginPreparation.pinToSubmit("1234", typedFor: profile("a"), target: profile("b")))
+        XCTAssertNil(TVLoginPreparation.pinToSubmit(nil, typedFor: profile("a"), target: profile("a")))
+        XCTAssertEqual(TVLoginPreparation.pinToSubmit("1234", typedFor: nil, target: profile("a")), "1234")
+    }
+
+    func testALimitOnTheSignInBeforeThePINCheckLeavesThePad() {
+        XCTAssertTrue(SiloHouseholdSearch.staysOnPINPad(checkingPIN: true, padIsShowing: true))
+        XCTAssertFalse(SiloHouseholdSearch.staysOnPINPad(checkingPIN: false, padIsShowing: true))
+        XCTAssertFalse(SiloHouseholdSearch.staysOnPINPad(checkingPIN: true, padIsShowing: false))
+    }
+}

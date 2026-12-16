@@ -103,6 +103,9 @@ struct PINEntryView: View {
             }
         }
         .sensoryFeedback(.error, trigger: model.rejections)
+        // A sheet can't be swiped away while its PIN, or Face ID, is being
+        // checked: the answer would arrive with nothing left to show it.
+        .interactiveDismissDisabled(model.isChecking)
         .task {
             guard let biometric else { return }
             await model.check(biometric.unlock)
@@ -140,15 +143,17 @@ struct PINEntryView: View {
                 .modifier(PINShake(shakes: CGFloat(model.rejections), travel: Self.shakeTravel))
                 .animation(reduceMotion ? nil : .linear(duration: 0.4), value: model.rejections)
             ZStack {
-                if let message = model.message {
+                // The last refusal stays while the next PIN is typed, and
+                // gives way to the spinner once that PIN is being checked.
+                if model.isChecking {
+                    ProgressView()
+                } else if let message = model.message {
                     Text(message)
                         .font(Self.statusFont)
                         .foregroundStyle(Color.vividOnSurface)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
-                } else if model.isChecking {
-                    ProgressView()
                 }
             }
             .frame(maxWidth: .infinity, minHeight: Self.statusHeight)

@@ -72,6 +72,8 @@ final class SiloHouseholdSearch {
         addingID = profile.id
         message = nil
         defer { addingID = nil }
+        // Only the PIN check's own answer belongs on the pad.
+        var checkingPIN = false
         do {
             let session: (accessToken: String, refreshToken: String)
             if let approved, approved.profileID == profile.id {
@@ -85,6 +87,7 @@ final class SiloHouseholdSearch {
             if let pin {
                 guard let server = ServerRegistry.shared.entry(with: account.serverID) else { throw HTTPError.serverUrlNotConfigured }
                 let route = ServerRegistry.shared.route(for: server)
+                checkingPIN = true
                 do {
                     profileToken = try await HTTPClient.shared.verifyProfilePIN(
                         serverURL: route, accessToken: session.accessToken, profileID: profile.id, pin: pin
@@ -120,8 +123,10 @@ final class SiloHouseholdSearch {
             discardApproved(account)
             if case HTTPError.http(let status, _) = error, status == 429 {
                 let wait = String(localized: "Too many attempts. Wait a minute, then try again.")
-                // Said on the pad while it is up.
-                if pinProfile != nil { return wait }
+                // Said on the pad when the PIN check itself was limited.
+                // A limit on the sign-in before it closes the pad.
+                if Self.staysOnPINPad(checkingPIN: checkingPIN, padIsShowing: pinProfile != nil) { return wait }
+                pinProfile = nil
                 message = wait
             } else {
                 pinProfile = nil
@@ -129,6 +134,12 @@ final class SiloHouseholdSearch {
             }
         }
         return nil
+    }
+
+    /// A "too many attempts" answer stays on the pad only when it answered
+    /// the PIN check and the pad is up.
+    nonisolated static func staysOnPINPad(checkingPIN: Bool, padIsShowing: Bool) -> Bool {
+        checkingPIN && padIsShowing
     }
 
     func cancelPIN(for account: TVSavedAccount) {

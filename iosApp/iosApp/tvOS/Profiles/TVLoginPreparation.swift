@@ -213,6 +213,7 @@ final class TVLoginPreparation {
                     pinProfile = nil
                     return
                 }
+                let pin = Self.pinToSubmit(pin, typedFor: pinProfile, target: target)
                 if target.hasPin, pin == nil {
                     pinProfile = target
                     return
@@ -251,6 +252,15 @@ final class TVLoginPreparation {
     /// same answers with no pad showing, opens the failure page.
     static func staysOnPINPad(_ failure: LoginPreparationFailure, checkedPIN: Bool, padIsShowing: Bool) -> Bool {
         checkedPIN && padIsShowing && failure.pinPadMessage != nil
+    }
+
+    /// The PIN to check against the profile about to be entered. A PIN
+    /// typed on a pad that named another profile is dropped, so the profile
+    /// the server now gives is asked for by name, never tried with it.
+    nonisolated static func pinToSubmit(_ pin: String?, typedFor shown: UserProfile?, target: UserProfile) -> String? {
+        guard let pin else { return nil }
+        if let shown, shown.id != target.id { return nil }
+        return pin
     }
 
     /// Checks a PIN typed on the pad and enters its profile. The pad stays
