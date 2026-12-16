@@ -44,8 +44,8 @@ enum HomeWidgetTimeline {
     /// How long a timeline lasts without the app asking for a reload.
     static let refreshInterval: TimeInterval = 6 * 60 * 60
 
-    /// The cards shown at most, enough for a medium widget.
-    static let maxCards = 4
+    /// The cards a widget pages through at most.
+    static let maxCards = 6
 
     /// The rule the snapshot fails right now, or nil when it may be shown.
     /// `viewer` is what the App Group defaults say, read in one go.
@@ -137,6 +137,27 @@ enum HomeWidgetTimeline {
             entries.append(Entry(date: deadline, content: .hidden(.refused(.awayLock))))
         }
         return Plan(entries: entries, refreshAt: refreshAt)
+    }
+
+    /// Where a Home Screen widget is in its cards, and the cards its left
+    /// and right sides page to.
+    struct Page: Equatable, Sendable {
+        let index: Int
+        let count: Int
+        /// Nil when there's only one card. Paging wraps around at both ends.
+        let previousID: String?
+        let nextID: String?
+    }
+
+    /// The page showing the card `selected` names, or the first card when
+    /// it's nil or no longer in the list. Nil when there are no cards.
+    static func page(of ids: [String], selected: String?) -> Page? {
+        guard !ids.isEmpty else { return nil }
+        let index = selected.flatMap { ids.firstIndex(of: $0) } ?? 0
+        guard ids.count > 1 else { return Page(index: index, count: 1, previousID: nil, nextID: nil) }
+        return Page(index: index, count: ids.count,
+                    previousID: ids[(index - 1 + ids.count) % ids.count],
+                    nextID: ids[(index + 1) % ids.count])
     }
 
     /// The episodes airing on the day of `date` or later, soonest first.

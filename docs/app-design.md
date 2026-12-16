@@ -721,12 +721,24 @@ The same application sources were subsequently uploaded as iPhone/iPad TestFligh
 blurbery approved the widget design on 16 December 2026: Home-style backdrop cards.
 Two widgets, Continue Watching and Upcoming, live in the Downloads Live Activity's extension (`iosApp/DownloadsActivity/HomeWidgets.swift`).
 They use Vivid's black background and the text scale from `VividColours.swift`.
-Their resume bar is drawn in the extension to match the look of Home's rail `ResumeProgressBar`: a white capsule over a 35% white track with a soft shadow, 3 points tall and inset 6 points from the artwork's sides and bottom, rather than the square-ended status-row bar of Home's episode cards.
+Their resume bar is drawn in the extension to match the look of Home's rail `ResumeProgressBar`: a white capsule over a 35% white track with a soft shadow, 3 points tall, rather than the square-ended status-row bar of Home's episode cards.
+
+On the Home Screen each widget shows one card at a time, its artwork filling the widget under the heading, with the title, its second line and the resume bar at the bottom over a dark fade.
+With more than one card, centred dots under the caption say which card is shown, and the widget pages: a tap on its left or right third shows the previous or next card (a faint chevron marks each side, raised on the small widget to clear its two-line title), wrapping around at both ends, and a tap in the middle opens the card shown.
+With one card there are no dots or chevrons and a tap anywhere opens it.
+Paging runs in the extension through an App Intent (`HomeWidgetPageIntent`) and doesn't open Vivid.
+The intent only saves the card; WidgetKit then reloads both sizes of that widget, so it asks for no reload of its own.
+The artwork, caption, resume bar and dots change in one step (`.transition(.identity)` under the card's ID, and `.contentTransition(.identity)` on the text).
+With iOS's default fade and text blur, a second tap during the change left the tapped widget on the earlier card with a half-blurred title.
+Each widget kind remembers its card in `selection.json` beside the snapshot, so two widgets of the same kind page together.
+The file also holds the card that led the list at the time: when another card leads it (something newer to continue, or a day's episodes gone), or the remembered card has left the list, the widget goes back to the first card.
+A widget pages through at most six cards.
+The small widget wraps a long second line onto two lines rather than cutting off the episode; text stops growing at the xx-Large text size so the caption always fits.
 
 | Size | Continue Watching | Upcoming |
 | --- | --- | --- |
-| Small | One 16:9 card: artwork with the resume bar, the title and its second line | One card, with when it airs and its episode as the second line |
-| Medium | A "Continue Watching" heading over two cards side by side | An "Upcoming" heading over two cards |
+| Small | One card filling the widget: artwork, the title and its second line, and the resume bar | One card, with when it airs and its episode as the second line |
+| Medium | The same, wider, with a larger title | The same, wider |
 | Lock Screen rectangular | The title, its episode or year, and a progress bar | The series, then when it airs and its episode |
 | Lock Screen inline | The title and its episode or year | The series, when it airs and its episode |
 | Lock Screen circular | A progress ring around a play symbol | Not offered |
@@ -738,7 +750,7 @@ A card in Continue Watching resumes a movie or episode and opens anything else; 
 When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each Home Screen widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason.
 Upcoming shows the same placeholder until the Calendar's Upcoming list has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
 On the Lock Screen, hidden or empty rows show "Vivid" inline, a play symbol in the circle, and the widget's name over "Open Vivid" in the rectangle.
-While the device is locked, the cards' titles, details, progress and artwork are redacted as iOS draws private widget content.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted as iOS draws private widget content; the paging chevrons stay visible.
 
 Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.

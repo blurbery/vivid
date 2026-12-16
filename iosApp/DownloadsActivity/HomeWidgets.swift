@@ -5,17 +5,21 @@ import WidgetKit
 
 // The Continue Watching and Upcoming widgets for the Home Screen and the Lock
 // Screen. The app saves what they show (`HomeWidgetSnapshot`) in the App
-// Group; this extension only reads it and checks the privacy rules again
-// (`HomeWidgetTimeline`), so it needs no network access or credentials.
+// Group; this extension reads it and checks the privacy rules again
+// (`HomeWidgetTimeline`), so it needs no network access or credentials. The
+// one file it writes is `selection.json`, the card each Home Screen widget
+// was paged to (`HomeWidgetPageIntent`).
 
 /// One moment of a widget's timeline, with the artwork files it draws.
 struct HomeWidgetEntry: TimelineEntry, Sendable {
     let date: Date
     let content: HomeWidgetTimeline.Content
     let artwork: [String: URL]
+    /// The card the Home Screen widget was last paged to.
+    let selection: HomeWidgetStore.Selection?
 
     static func preview(_ kind: HomeWidgetKind) -> HomeWidgetEntry {
-        HomeWidgetEntry(date: Date(), content: .hidden(.noSnapshot), artwork: [:])
+        HomeWidgetEntry(date: Date(), content: .hidden(.noSnapshot), artwork: [:], selection: nil)
     }
 }
 
@@ -47,8 +51,10 @@ struct HomeWidgetProvider: TimelineProvider {
         for name in snapshot?.artworkFiles ?? [] {
             if let url = store.artworkURL(named: name) { artwork[name] = url }
         }
+        let selection = store.selection(for: kind)
         let entries = plan.entries.map { entry in
-            HomeWidgetEntry(date: entry.date, content: entry.content, artwork: entry.content.isHidden ? [:] : artwork)
+            HomeWidgetEntry(date: entry.date, content: entry.content, artwork: entry.content.isHidden ? [:] : artwork,
+                            selection: entry.content.isHidden ? nil : selection)
         }
         return (entries, plan.refreshAt)
     }
@@ -165,53 +171,110 @@ private struct HomeWidgetView: View {
             circular(cards.first)
         case .accessoryRectangular:
             rectangular(cards.first)
-        case .systemMedium:
-            if cards.isEmpty { placeholder } else { medium(Array(cards.prefix(2))) }
         default:
-            if let first = cards.first { small(first) } else { placeholder }
+            let ids = cards.map(\.id)
+            if let page = HomeWidgetTimeline.page(of: ids, selected: entry.selection?.cardID(in: ids)) {
+                pager(cards[page.index], page: page, firstID: ids[0])
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            } else {
+                placeholder
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            }
         }
     }
 
     // MARK: Home Screen
 
-    private func small(_ card: CardModel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CardArtwork(url: card.artwork, progress: card.progress)
-            CardCaption(card: card, nameLines: 2)
-            Spacer(minLength: 0)
+    /// One card filling the widget. With more than one card, tapping the
+    /// left or right third pages to the previous or next card, wrapping
+    /// around, and the middle opens the card shown.
+    private func pager(_ card: CardModel, page: HomeWidgetTimeline.Page, firstID: String) -> some View {
+        let isSmall = family == .systemSmall
+        let pages = page.count > 1
+        return ZStack {
+            // The card changes in one step, here and in the caption below.
+            // Left to itself, iOS fades the artwork and blurs the old title
+            // into the new one, and a second tap during that leaves the
+            // widget on the earlier card with its title half blurred.
+            CardBackdrop(url: card.artwork)
+                .id(card.id)
+                .transition(.identity)
+            VStack(alignment: .leading, spacing: 0) {
+                heading
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WidgetPalette.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .shadow(color: .black.opacity(0.6), radius: 2, x: 0, y: 1)
+                Spacer(minLength: 4)
+                // With tap zones, the middle one reads the card to VoiceOver.
+                Group {
+                    CardCaption(card: card, nameLines: isSmall ? 2 : 1, isLarge: !isSmall)
+                        .accessibilityHidden(pages)
+                    if let progress = card.progress {
+                        ResumeBar(value: progress)
+                            .padding(.top, 6)
+                    }
+                    if pages {
+                        PageDots(index: page.index, count: page.count)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 7)
+                    }
+                }
+                .id(card.id)
+                .transition(.identity)
+                // The progress and the number of cards are hidden with the
+                // title while the device is locked.
+                .privacySensitive()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            // Clear of the chevrons at the widget's edges.
+            .padding(.horizontal, isSmall ? 14 : 18)
+            .padding(.top, isSmall ? 12 : 14)
+            .padding(.bottom, pages ? 10 : (isSmall ? 12 : 14))
+            if let previousID = page.previousID, let nextID = page.nextID {
+                tapZones(card: card, previousID: previousID, nextID: nextID, firstID: firstID)
+            }
         }
-        .padding(12)
+        // The whole widget with one card, and any tap the zones don't take.
         .widgetURL(card.link ?? HomeWidgetLink.app)
     }
 
-    private func medium(_ cards: [CardModel]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            heading
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(WidgetPalette.textSecondary)
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(cards) { card in
-                    Link(destination: card.link ?? HomeWidgetLink.app) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            CardArtwork(url: card.artwork, progress: card.progress)
-                            CardCaption(card: card, nameLines: 1)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if cards.count == 1 { Color.clear.frame(maxWidth: .infinity) }
+    /// Three equal zones side by side: previous, open, next.
+    private func tapZones(card: CardModel, previousID: String, nextID: String, firstID: String) -> some View {
+        HStack(spacing: 0) {
+            Button(intent: HomeWidgetPageIntent(kind: kind, cardID: previousID, firstID: firstID)) {
+                PageZone(symbol: "chevron.compact.left", alignment: .leading, lift: chevronLift)
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Previous", comment: "A widget's left side, read by VoiceOver: shows the previous card"))
+            Link(destination: card.link ?? HomeWidgetLink.app) {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .privacySensitive()
+            .accessibilityLabel(Text(verbatim: card.name))
+            .accessibilityValue(Text(verbatim: card.detail ?? ""))
+            Button(intent: HomeWidgetPageIntent(kind: kind, cardID: nextID, firstID: firstID)) {
+                PageZone(symbol: "chevron.compact.right", alignment: .trailing, lift: chevronLift)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Next", comment: "A widget's right side, read by VoiceOver: shows the next card"))
         }
-        .padding(14)
-        .widgetURL(HomeWidgetLink.app)
     }
+
+    /// How far the chevrons sit above the middle. The small widget's
+    /// two-line title starts at mid-height, so they move up out of its way.
+    private var chevronLift: CGFloat { family == .systemSmall ? 18 : 0 }
 
     private var placeholder: some View {
         VStack(alignment: .leading, spacing: 6) {
             heading
-                .font(.caption.weight(.semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(WidgetPalette.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Image(systemName: kind == .continueWatching ? "play.rectangle" : "calendar")
                 .font(.title2)
@@ -223,7 +286,8 @@ private struct HomeWidgetView: View {
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(14)
+        .padding(.horizontal, family == .systemSmall ? 14 : 18)
+        .padding(.vertical, family == .systemSmall ? 12 : 14)
         .widgetURL(HomeWidgetLink.app)
     }
 
@@ -312,15 +376,13 @@ private struct HomeWidgetView: View {
     }
 }
 
-/// A card's 16:9 artwork with Home's resume bar along its bottom edge.
-private struct CardArtwork: View {
+/// A card's artwork filling the widget, darkened towards the bottom so the
+/// caption stays readable.
+private struct CardBackdrop: View {
     let url: URL?
-    let progress: Double?
 
     var body: some View {
-        Color.clear
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .background(WidgetPalette.surface)
+        WidgetPalette.surface
             .overlay {
                 if let url, let image = UIImage(contentsOfFile: url.path) {
                     Image(uiImage: image)
@@ -328,12 +390,59 @@ private struct CardArtwork: View {
                         .scaledToFill()
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let progress { ResumeBar(value: progress) }
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.5), location: 0),
+                        .init(color: .black.opacity(0.08), location: 0.3),
+                        .init(color: .black.opacity(0.08), location: 0.42),
+                        .init(color: .black.opacity(0.6), location: 0.72),
+                        .init(color: .black.opacity(0.9), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipped()
             .privacySensitive()
             .accessibilityHidden(true)
+    }
+}
+
+/// One side of a paging widget: a tap target the full height of the widget,
+/// with a faint chevron at its outer edge.
+private struct PageZone: View {
+    let symbol: String
+    let alignment: Alignment
+    let lift: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.6))
+            .shadow(color: .black.opacity(0.6), radius: 2, x: 0, y: 1)
+            .padding(.horizontal, 4)
+            .padding(.bottom, lift * 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Which card of how many, as small dots.
+private struct PageDots: View {
+    let index: Int
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<count, id: \.self) { dot in
+                Circle()
+                    .fill(Color.white.opacity(dot == index ? 1 : 0.4))
+                    .frame(width: 5, height: 5)
+            }
+        }
+        .shadow(color: .black.opacity(0.5), radius: 1.5, x: 0, y: 1)
+        .accessibilityElement()
+        .accessibilityLabel(Text("\(index + 1) of \(count)", comment: "A paging widget: which card is shown, of how many"))
     }
 }
 
@@ -351,8 +460,6 @@ private struct ResumeBar: View {
             .clipShape(Capsule())
         }
         .frame(height: 3)
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
         .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
     }
 }
@@ -360,20 +467,28 @@ private struct ResumeBar: View {
 private struct CardCaption: View {
     let card: CardModel
     let nameLines: Int
+    var isLarge = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: card.name)
-                .font(.caption.weight(.semibold))
+                .contentTransition(.identity)
+                .font((isLarge ? Font.subheadline : Font.caption).weight(.semibold))
                 .foregroundStyle(WidgetPalette.textPrimary)
                 .lineLimit(nameLines)
+                .minimumScaleFactor(0.85)
             if let detail = card.detail {
                 Text(verbatim: detail)
-                    .font(.caption2)
+                    .contentTransition(.identity)
+                    .font(isLarge ? .caption : .caption2)
                     .foregroundStyle(WidgetPalette.textSecondary)
-                    .lineLimit(1)
+                    // The small widget wraps a long air time rather than
+                    // cutting off the episode after it.
+                    .lineLimit(isLarge ? 1 : 2)
+                    .minimumScaleFactor(0.8)
             }
         }
+        .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
         .privacySensitive()
     }
 }

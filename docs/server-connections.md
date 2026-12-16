@@ -260,6 +260,7 @@ Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhon
 
 The widgets never contact the server and have no credentials.
 Vivid saves what they show in the App Group container (`Library/Application Support/HomeWidgets`): the titles, episode numbers, progress and air dates of the first few Continue Watching, Next Up and Upcoming entries, their item IDs, and their artwork, fetched by Vivid and saved as small JPEGs with hashed file names.
+The extension writes one file there itself, `selection.json`: for each Home Screen widget, the item ID of the card it was paged to and of the card that led its list at the time, saved only while a snapshot exists and deleted with it.
 The snapshot names the server, saved profile, profile and sign-in it belongs to only as SHA-256 hashes, because an Emby or Jellyfin server ID carries the server's address, and holds no token, server address, image link or user name.
 Vivid checks the rules in full, including the PINs kept in the Keychain, before it saves the snapshot.
 It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, a launch setting that asks every time, or a server's removal.
@@ -268,8 +269,8 @@ A Keychain that can't answer yet, as before the first unlock after a restart, le
 The widget extension checks again everything the App Group defaults say each time WidgetKit asks it for a timeline.
 With a time-away lock, the rows stay until the lock would ask who's watching, then the timeline switches to the placeholder; while Vivid is on screen, the timeline asks again within one lock period in case the reload Vivid requests as it leaves is refused.
 Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
-While the device is locked, the cards' titles, details, progress and artwork are redacted, and they appear once it's unlocked.
-Tapping a card opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
+Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 
 The Upcoming widget shows the Calendar's Upcoming list.

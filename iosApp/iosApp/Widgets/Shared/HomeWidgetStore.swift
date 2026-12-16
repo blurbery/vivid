@@ -4,7 +4,7 @@ import Foundation
 /// The widget snapshot's files in the App Group container:
 /// `Library/Application Support/HomeWidgets/snapshot.json` and an `artwork`
 /// folder of downscaled JPEGs. The app writes and clears them; the extension
-/// only reads.
+/// only reads, apart from `selection.json`, which card each widget shows.
 ///
 /// Files are protected until the first unlock after a restart, because
 /// widgets draw on the Lock Screen, and are left out of backups.
@@ -47,6 +47,55 @@ struct HomeWidgetStore: Sendable {
         guard let name, Self.isPlainFileName(name), let artworkFolder else { return nil }
         let url = artworkFolder.appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    // MARK: The card each widget shows
+
+    private var selectionURL: URL? { folder?.appendingPathComponent("selection.json") }
+
+    /// The card a Home Screen widget was paged to, and the card that led its
+    /// list at the time.
+    struct Selection: Codable, Equatable, Sendable {
+        let id: String
+        let first: String
+
+        /// The card to show from `ids`, or nil for the first one: when
+        /// another card leads the list now, the list has moved on (something
+        /// newer to continue, or a day's episodes gone), so the widget starts
+        /// from the top again.
+        func cardID(in ids: [String]) -> String? {
+            ids.first == first ? id : nil
+        }
+    }
+
+    /// The card a Home Screen widget was last paged to, or nil for its
+    /// first card.
+    func selection(for kind: HomeWidgetKind) -> Selection? {
+        savedSelections()[kind.rawValue]
+    }
+
+    /// Saves which card a widget shows. The extension writes this when a side
+    /// of the widget is tapped. It's only saved beside a snapshot, so it never
+    /// outlives the rows it points into, and `clear()` removes it with them.
+    @discardableResult
+    func saveSelection(_ selection: Selection, for kind: HomeWidgetKind) -> Bool {
+        guard hasSnapshot, let selectionURL else { return false }
+        var saved = savedSelections()
+        saved[kind.rawValue] = selection
+        guard let data = try? JSONEncoder().encode(saved) else { return false }
+        do {
+            try data.write(to: selectionURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func savedSelections() -> [String: Selection] {
+        guard let selectionURL, let data = try? Data(contentsOf: selectionURL),
+              let saved = try? JSONDecoder().decode([String: Selection].self, from: data)
+        else { return [:] }
+        return saved
     }
 
     // MARK: Writing (the app only)
@@ -94,9 +143,11 @@ struct HomeWidgetStore: Sendable {
             try manager.removeItem(at: folder)
             return true
         } catch {
-            // Leave no readable rows behind even if the folder stays, but
-            // report that artwork may remain so the caller tries again.
+            // Leave no readable rows or selection behind even if the folder
+            // stays, but report that artwork may remain so the caller tries
+            // again.
             if let snapshotURL { try? manager.removeItem(at: snapshotURL) }
+            if let selectionURL { try? manager.removeItem(at: selectionURL) }
             return false
         }
     }
