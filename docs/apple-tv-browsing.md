@@ -355,6 +355,7 @@ Home's spotlight, Library's row of libraries and Calendar's sub-tabs sit just un
 On Home the gap between the notch and the spotlight is about 30 points, and the gaps between the spotlight and Studios & Networks and below Studios & Networks are 30 points.
 
 Library opens on a row of library cards: every movie, series and mixed library, each once, as landscape cards the size of Home's Continue Watching cards.
+The row has a Libraries heading above it, set like a Home row's title (36 points, semibold, at the row's leading edge) and read by VoiceOver as a heading; it shows only while the row does.
 Each card shows the library's own image, with the library's name underneath as the server gives it, with nothing shortened.
 A library the server has no image for shows a collage of its own posters instead: four tall strips standing side by side, leaning 12 degrees so the joins run diagonally across the card.
 The four are a random pick from the library's 40 most recently added titles, made once per library each time the app starts, from one small catalogue request.

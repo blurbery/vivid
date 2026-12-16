@@ -116,7 +116,6 @@ extension TVMainTabView {
                     content
                 }
                 .contentMargins(.top, 28, for: .scrollContent)
-                .scrollTargetBehavior(LibraryHeadingRest(reach: libraries.isEmpty ? 0 : Self.libraryHeadingReach))
                 .scrollClipDisabled()
                 .scrollIndicators(tab.isCatalogueList ? .automatic : .hidden)
                 .modifier(TVPersonalScrollAppearance())
@@ -156,11 +155,6 @@ extension TVMainTabView {
                 .padding(.horizontal, VividTheme.safePadding)
                 .accessibilityAddTraits(.isHeader)
         }
-
-        /// How far down the page the first library card starts: the heading,
-        /// its gap and the row's own padding.
-        private static let libraryHeadingReach = TVHomeRowGeometry.headingHeight
-            + TVHomeRowGeometry.headingSpacing + TVHomeRowGeometry.cardPadding
 
         // MARK: Sub-tabs
 
@@ -400,23 +394,6 @@ extension TVMainTabView {
                 guard isCurrent() else { return }
                 self.error = ErrorState(error)
             }
-        }
-    }
-
-    /// Rests the Library page at its top when a scroll would end with the
-    /// library row's heading partly off the top, as one that only brings a
-    /// library card into view does. It only moves where a scroll ends; the
-    /// scroll itself stays the focus engine's.
-    struct LibraryHeadingRest: ScrollTargetBehavior {
-        /// How far down the page the first library card starts.
-        let reach: CGFloat
-
-        func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-            target.rect.origin.y = Self.restingOffset(for: target.rect.minY, reach: reach)
-        }
-
-        static func restingOffset(for offset: CGFloat, reach: CGFloat) -> CGFloat {
-            offset > 0 && offset <= reach ? 0 : offset
         }
     }
 }

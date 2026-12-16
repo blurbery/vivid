@@ -211,6 +211,7 @@ Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
 
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
+The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
 When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.

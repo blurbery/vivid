@@ -273,19 +273,6 @@ final class LibraryPlaylistsTests: XCTestCase {
         XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList), [.watchlist, .favourites])
         XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList).map(\.source), ["watchlist", "favorites"])
     }
-
-    /// A scroll that would leave the library row's heading partly off the
-    /// top rests at the top; any other scroll ends where it was going.
-    func testAppleTVLibraryPageRestsAtTheTopWhileItsHeadingWouldBeCut() {
-        typealias Rest = TVMainTabView.LibraryHeadingRest
-        XCTAssertEqual(Rest.restingOffset(for: 0, reach: 87), 0)
-        XCTAssertEqual(Rest.restingOffset(for: 40, reach: 87), 0)
-        XCTAssertEqual(Rest.restingOffset(for: 87, reach: 87), 0)
-        XCTAssertEqual(Rest.restingOffset(for: 88, reach: 87), 88, "The sub-tabs and the grid scroll as before")
-        XCTAssertEqual(Rest.restingOffset(for: 900, reach: 87), 900)
-        XCTAssertEqual(Rest.restingOffset(for: -28, reach: 87), -28, "A page already above its top is left alone")
-        XCTAssertEqual(Rest.restingOffset(for: 40, reach: 0), 40, "Without libraries there is no heading to keep")
-    }
     #endif
 
     // MARK: - Helpers

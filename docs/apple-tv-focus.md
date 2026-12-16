@@ -114,6 +114,7 @@ Entering Library lands on the library row: the library card that last had focus,
 With no libraries to show, it lands on the current sub-tab.
 Each entry request lands once, and coming back from a pushed library page leaves focus where the navigation stack restores it, with no focus claim of Vivid's own.
 Up from the library row hands off to the top menu.
+The row's Libraries heading takes no focus, and moving up to the row from the sub-tabs brings the page back to its top natively, heading included.
 Up from the sub-tab row (the sub-tabs, Filter or A–Z) moves to the library row natively; only without libraries does it hand off to the top menu.
 
 Holding Select on a library card opens the arrange grid as a full-screen cover: every library at once, each rocking.
