@@ -61,6 +61,17 @@ class PlayerViewModel {
     /// milestone, not while the stream is still opening.
     @ObservationIgnored
     var nextUpPrefetchPending = false
+    /// Finds the downloaded episode after the one playing offline. Tests
+    /// replace it so no download store is read.
+    @ObservationIgnored
+    var offlineNextUpLookup: @MainActor (OfflineNextUp.Current) -> DownloadRecord? = { current in
+        DownloadManager.shared.offlineNextUp(after: current)
+    }
+    /// Whether a downloaded item was finished on this device.
+    @ObservationIgnored
+    var offlineWatchedLookup: @MainActor (String) -> Bool = { contentId in
+        DownloadManager.shared.savedProgress(for: contentId)?.completed == true
+    }
     /// A track change the viewer made while a replan was already running.
     /// Sent once that replan settles, so the selection the UI already shows
     /// is applied by the server. The position is read when it's sent, since
@@ -1113,7 +1124,12 @@ class PlayerViewModel {
                     position: finalOfflinePosition,
                     markCompleted: endedNaturally
                 )
+                // After the final write, so a watched download it held back
+                // from deletion is judged on its final state.
+                self.releaseOfflinePlaybackHold()
             }
+        } else {
+            releaseOfflinePlaybackHold()
         }
 
         // The real position is reported. Watched state is sent separately
@@ -1204,6 +1220,9 @@ class PlayerViewModel {
             // A player that missed cleanup() mustn't keep the direct
             // connection's engine alive; closing twice is harmless.
             SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
+            // Nor its hold on a download, which monitoring would then never
+            // delete. Releasing twice is harmless.
+            DownloadManager.shared.releasePlaybackHold(owner: ObjectIdentifier(self))
             playbackStatsRefreshTask?.cancel()
             transientRecoveryBudget.cancel()
             removeSystemObservers()

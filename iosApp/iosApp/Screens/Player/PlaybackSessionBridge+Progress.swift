@@ -108,6 +108,10 @@ extension PlaybackSessionBridge {
                         "POST", "/Users/\(EmbyConnection.id(userID))/PlayedItems/\(EmbyConnection.id(contentId))"
                     )
                 }
+                #if os(iOS)
+                // Series monitoring keeps the next unwatched episodes.
+                await DownloadManager.shared.noteWatchedStateChanged()
+                #endif
                 await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
@@ -134,6 +138,10 @@ extension PlaybackSessionBridge {
                 if (item["UserData"] as? [String: Any])?["Played"] as? Bool != true {
                     _ = try await connection.request("POST", "/UserPlayedItems/\(JellyfinConnection.id(contentId))")
                 }
+                #if os(iOS)
+                // Series monitoring keeps the next unwatched episodes.
+                await DownloadManager.shared.noteWatchedStateChanged()
+                #endif
                 await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {

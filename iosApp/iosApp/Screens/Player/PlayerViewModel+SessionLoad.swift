@@ -91,6 +91,15 @@ extension PlayerViewModel {
         #if os(tvOS)
         PosterImageCache.trimDecodedMemory()
         #endif
+        // A download being left (Next Up moving to the next downloaded
+        // episode, or a reload) saves its position to the offline queue now,
+        // as a stream reports it to its session below. A download has no
+        // session, and its context is cleared before the task runs.
+        if let outgoing = offlinePlaybackContext, let progressPosition, progressPosition.isFinite,
+           progressPosition >= 0 {
+            recordOfflineProgress(context: outgoing, position: progressPosition,
+                                  markCompleted: completedPlaybackContentId != nil)
+        }
         isNextUpTransitioning = origin == .autoplay && showNextUpScreen
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let priorProgressEligible = progressIsEligible
@@ -119,6 +128,14 @@ extension PlayerViewModel {
         }
         lastLoadRequest = request
         offlinePlaybackContext = nil
+        // The download about to open is held from now, not once it's
+        // prepared, so monitoring can't delete it in between. A load that
+        // fails keeps it held, as its Retry plays the same download.
+        if let downloadId = request.offlineDownloadId {
+            holdOfflinePlayback(downloadId: downloadId)
+        } else {
+            releaseOfflinePlaybackHold()
+        }
         contentIdsNeedingDetailRefresh.insert(request.contentId)
         hasReachedEndOfFile = false
         // Retire the outgoing epoch now. The engine is only disposed several
@@ -412,17 +429,18 @@ extension PlayerViewModel {
         activePreparedProtocolV3 = prepared.protocolV3
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
-        // Artwork and Next Up are catalogue fetches. A download has already
-        // published its own poster and has no server to find a next episode on.
+        // Artwork is a catalogue fetch. A download has already published its
+        // own poster.
         if request.offlineDownloadId == nil {
             pushNowPlayingArtwork(contentId: prepared.watchDetail.contentId)
-            // Next Up and On Deck wait for the first picture. During a Next Up
-            // hand-off the panel still describes the item being loaded, and
-            // fetching its successor now would move the Play Now target again;
-            // an ordinary load waits too, because On Deck reads the whole Home
-            // payload plus up to a dozen items, which competes with startup.
-            nextUpPrefetchPending = !isNextUpTransitioning
         }
+        // Next Up and On Deck wait for the first picture. During a Next Up
+        // hand-off the panel still describes the item being loaded, and
+        // fetching its successor now would move the Play Now target again;
+        // an ordinary load waits too, because On Deck reads the whole Home
+        // payload plus up to a dozen items, which competes with startup. A
+        // download looks only on the device, for the next downloaded episode.
+        nextUpPrefetchPending = !isNextUpTransitioning
         qualityOptions = Self.playbackQualityOptions(for: prepared)
         activeQualityId = prepared.activeQualityId
         activeBandwidthCap = prepared.bandwidthCap

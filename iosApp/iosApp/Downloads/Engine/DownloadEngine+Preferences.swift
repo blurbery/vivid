@@ -11,6 +11,7 @@ final class DownloadSettings {
         static let wifiOnly = "downloads.wifiOnly"
         static let deleteWatched = "downloads.defaultDeleteWatched"
         static let limitGB = "downloads.defaultMaxStorageGB"
+        static let keepUnwatched = "downloads.defaultKeepUnwatched"
         static let order = "downloads.sortOption"
         static let keepWatched = "downloads.keepWatchedDownloads"
     }
@@ -19,6 +20,8 @@ final class DownloadSettings {
     var monitoringDeletesWatchedByDefault: Bool { didSet { store(monitoringDeletesWatchedByDefault, Key.deleteWatched) } }
     /// Gigabytes of 1,073,741,824 bytes; 0 means unlimited.
     var monitoringLimitGBByDefault: Int { didSet { store(monitoringLimitGBByDefault, Key.limitGB) } }
+    /// Unwatched episodes an Emby or Jellyfin monitoring rule keeps; 3 at first.
+    var monitoringKeepUnwatchedByDefault: Int { didSet { store(monitoringKeepUnwatchedByDefault, Key.keepUnwatched) } }
     var listOrder: DownloadListOrder { didSet { store(listOrder.rawValue, Key.order) } }
     var keepsWatchedDownloads: Bool { didSet { store(keepsWatchedDownloads, Key.keepWatched) } }
 
@@ -33,14 +36,24 @@ final class DownloadSettings {
             Key.wifiOnly: true,
             Key.deleteWatched: false,
             Key.limitGB: 0,
+            Key.keepUnwatched: Self.defaultKeepUnwatched,
             Key.order: DownloadListOrder.biggestFirst.rawValue,
             Key.keepWatched: false,
         ])
         wifiOnlyTransfers = defaults.bool(forKey: Key.wifiOnly)
         monitoringDeletesWatchedByDefault = defaults.bool(forKey: Key.deleteWatched)
         monitoringLimitGBByDefault = defaults.integer(forKey: Key.limitGB)
+        monitoringKeepUnwatchedByDefault = Self.keepCount(defaults.object(forKey: Key.keepUnwatched))
         listOrder = DownloadListOrder(rawValue: defaults.string(forKey: Key.order) ?? "") ?? .biggestFirst
         keepsWatchedDownloads = defaults.bool(forKey: Key.keepWatched)
+    }
+
+    static let defaultKeepUnwatched = 3
+
+    /// A saved keep count, or the default when it's missing or below one.
+    private static func keepCount(_ value: Any?) -> Int {
+        guard let count = value as? Int, count >= 1 else { return defaultKeepUnwatched }
+        return count
     }
 
     /// Loads the preferences of the player settings' current profile scope.
@@ -60,6 +73,7 @@ final class DownloadSettings {
         wifiOnlyTransfers = defaults.object(forKey: key(Key.wifiOnly)) as? Bool ?? true
         monitoringDeletesWatchedByDefault = defaults.bool(forKey: key(Key.deleteWatched))
         monitoringLimitGBByDefault = defaults.integer(forKey: key(Key.limitGB))
+        monitoringKeepUnwatchedByDefault = Self.keepCount(defaults.object(forKey: key(Key.keepUnwatched)))
         listOrder = DownloadListOrder(rawValue: defaults.string(forKey: key(Key.order)) ?? "") ?? .biggestFirst
         keepsWatchedDownloads = defaults.bool(forKey: key(Key.keepWatched))
     }

@@ -11,15 +11,22 @@ extension DownloadManager {
         downloadsEnabled && capability?.bulkQuality == true && offeredQualities.count > 1
     }
 
-    var allowsMonitoring: Bool { downloadsEnabled && capability?.seriesMonitoring == true }
+    /// Silo when its server offers subscriptions; Emby and Jellyfin always,
+    /// since their monitoring runs on the device.
+    var allowsMonitoring: Bool { downloadsEnabled && (monitorsOnDevice || capability?.seriesMonitoring == true) }
 
     /// The capability's presets this app knows, in the capability's order.
     var offeredQualities: [DownloadFormat] {
         (capability?.qualityPresets ?? []).compactMap(DownloadFormat.init(rawValue:))
     }
 
+    /// The server's modes this app knows on Silo, never the device rule. Emby
+    /// and Jellyfin offer only the device rule.
     var offeredMonitoringRules: [MonitoringRule] {
-        (capability?.monitoringModes ?? []).compactMap(MonitoringRule.init(rawValue:))
+        if monitorsOnDevice { return [.nextUnwatched] }
+        return (capability?.monitoringModes ?? []).compactMap(MonitoringRule.init(rawValue:)).filter {
+            $0 != .nextUnwatched
+        }
     }
 
     /// The server's own height for a preset when it gives one, else the ladder's.

@@ -2,7 +2,9 @@
 import SwiftUI
 
 extension DownloadScreens {
-    /// Create or edit a series' auto-download rules.
+    /// Create or edit a series' auto-download rules. On Emby and Jellyfin,
+    /// whose rules run on the device, the Episodes picker chooses how many
+    /// unwatched episodes to keep instead of Silo's rules.
     struct MonitoringSheet: View {
         let seriesId: String
         let seriesTitle: String
@@ -12,6 +14,7 @@ extension DownloadScreens {
         @State private var chosenSeasons: Set<Int> = []
         @State private var deletesWatched = DownloadSettings.shared.monitoringDeletesWatchedByDefault
         @State private var limitGB = DownloadSettings.shared.monitoringLimitGBByDefault
+        @State private var keepUnwatched = DownloadSettings.shared.monitoringKeepUnwatchedByDefault
         @State private var isSaving = false
         @State private var saveError: String?
         @Environment(\.dismiss) private var dismiss
@@ -25,12 +28,20 @@ extension DownloadScreens {
             NavigationStack {
                 Form {
                     Section {
-                        Picker("Episodes", selection: $rule) {
-                            ForEach(rules, id: \.self) { rule in
-                                Text(verbatim: rule.title).tag(rule)
+                        if keepsUnwatched {
+                            Picker("Episodes", selection: $keepUnwatched) {
+                                ForEach(keepChoices, id: \.self) { count in
+                                    Text("Next \(count) Unwatched").tag(count)
+                                }
+                            }
+                        } else {
+                            Picker("Episodes", selection: $rule) {
+                                ForEach(rules, id: \.self) { rule in
+                                    Text(verbatim: rule.title).tag(rule)
+                                }
                             }
                         }
-                        if rule == .chosenSeasons {
+                        if !keepsUnwatched, rule == .chosenSeasons {
                             ForEach(seasons) { season in
                                 Toggle("Season \(String(season.seasonNumber))", isOn: seasonBinding(season.seasonNumber))
                                     .tint(Color.vividAccent)
@@ -82,7 +93,14 @@ extension DownloadScreens {
 
         private var rules: [MonitoringRule] {
             let offered = manager.offeredMonitoringRules
-            return offered.isEmpty ? MonitoringRule.allCases : offered
+            return offered.isEmpty ? MonitoringRule.serverRules : offered
+        }
+
+        /// Emby and Jellyfin keep a number of unwatched episodes.
+        private var keepsUnwatched: Bool { manager.monitorsOnDevice }
+
+        private var keepChoices: [Int] {
+            DownloadEngine.DeviceMonitoring.keepChoices(including: keepUnwatched)
         }
 
         /// The usual limits, plus the current one when it isn't among them.
@@ -91,7 +109,7 @@ extension DownloadScreens {
         }
 
         private var canSave: Bool {
-            !isSaving && !(rule == .chosenSeasons && chosenSeasons.isEmpty)
+            !isSaving && (keepsUnwatched || !(rule == .chosenSeasons && chosenSeasons.isEmpty))
         }
 
         private var errorShown: Binding<Bool> {
@@ -119,12 +137,15 @@ extension DownloadScreens {
             chosenSeasons = Set(existing.seasonNumbers ?? [])
             deletesWatched = existing.deleteWatched
             limitGB = Int(existing.maxStorageBytes / Self.bytesPerGB)
+            if let keep = existing.keepUnwatched { keepUnwatched = keep }
         }
 
         private func save() {
             isSaving = true
             let bytes = Int64(limitGB) * Self.bytesPerGB
+            let rule = keepsUnwatched ? MonitoringRule.nextUnwatched : rule
             let numbers = rule == .chosenSeasons ? chosenSeasons.sorted() : nil
+            let keep = keepsUnwatched ? keepUnwatched : nil
             let subscription = existing
             Task { @MainActor in
                 do {
@@ -135,7 +156,8 @@ extension DownloadScreens {
                             seasonNumbers: numbers,
                             deleteWatched: deletesWatched,
                             maxStorageBytes: bytes,
-                            active: true
+                            active: true,
+                            keepUnwatched: keep
                         )
                     } else {
                         try await manager.startMonitoring(
@@ -144,7 +166,8 @@ extension DownloadScreens {
                             rule: rule,
                             seasonNumbers: numbers,
                             deleteWatched: deletesWatched,
-                            maxStorageBytes: bytes
+                            maxStorageBytes: bytes,
+                            keepUnwatched: keep
                         )
                     }
                     dismiss()

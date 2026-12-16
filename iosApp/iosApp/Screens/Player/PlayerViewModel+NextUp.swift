@@ -19,6 +19,23 @@ extension PlayerViewModel {
         nextUpAutoplayCancelled = false
         nextUpPromptDismissed = false
         cancelNextUpCountdown()
+
+        // A download plays on to the next downloaded episode, found on the
+        // device with no request, so it needs no lookup task, no catalogue
+        // artwork and no network.
+        if offlinePlaybackContext != nil {
+            nextUpArtworkTask?.cancel()
+            nextUpArtworkTask = nil
+            nextUpTitleArtwork = nil
+            nextUpEpisode = offlineNextUpCandidate(for: detail)
+            if showNextUpScreen {
+                startNextUpCountdownIfNeeded()
+            } else {
+                updateNextUpPresentation(for: currentTime)
+            }
+            return
+        }
+
         loadNextUpTitleArtwork(for: detail)
 
         // Shuffle already knows what plays next, so there's nothing to look
@@ -107,6 +124,11 @@ extension PlayerViewModel {
         nextUpOnDeckTask?.cancel()
         nextUpOnDeckTask = nil
         nextUpOnDeckItems = []
+        // On Deck is the server's Home, which a download never reads.
+        guard offlinePlaybackContext == nil else {
+            isLoadingNextUpOnDeck = false
+            return
+        }
         isLoadingNextUpOnDeck = true
 
         nextUpOnDeckTask = Task { @MainActor [weak self] in
@@ -125,6 +147,45 @@ extension PlayerViewModel {
                 self.nextUpOnDeckItems = []
                 self.isLoadingNextUpOnDeck = false
             }
+        }
+    }
+
+    // MARK: - Offline
+
+    /// The download about to play next was finished on this device. Tests
+    /// replace `offlineWatchedLookup` so no download store is read.
+    func offlineNextEpisodeWasWatched(_ contentId: String) -> Bool {
+        offlineWatchedLookup(contentId)
+    }
+
+    /// The downloaded episode after the current one, or nil when it's the
+    /// last one on the device or the manifest lacks its numbers.
+    func offlineNextUpCandidate(for detail: WatchDetail) -> PlayerNextUpEpisode? {
+        guard let offline = offlinePlaybackContext,
+              detail.type == "episode",
+              let seriesId = detail.seriesId,
+              let seasonNumber = detail.seasonNumber,
+              let episodeNumber = detail.episodeNumber else { return nil }
+        let current = OfflineNextUp.Current(
+            leafId: offline.mediaItemId, seriesId: seriesId,
+            seasonNumber: seasonNumber, episodeNumber: episodeNumber
+        )
+        guard let record = offlineNextUpLookup(current) else { return nil }
+        return PlayerNextUpEpisode(download: record, seriesId: seriesId, seriesTitle: detail.seriesTitle)
+    }
+
+    /// Looks for the next download again, because the one found at the first
+    /// picture may have been deleted, or its file lost, since. Changes Next
+    /// Up only when the answer differs, and stops a countdown with nothing
+    /// left to play.
+    func revalidateOfflineNextUp() {
+        guard offlinePlaybackContext != nil, !isNextUpTransitioning,
+              let detail = currentWatchDetail else { return }
+        let fresh = offlineNextUpCandidate(for: detail)
+        guard fresh != nextUpEpisode else { return }
+        nextUpEpisode = fresh
+        if fresh == nil {
+            cancelNextUpCountdown()
         }
     }
 
@@ -334,6 +395,10 @@ extension PlayerViewModel {
     /// postroll after it. A prompt that was already counting down when the
     /// episode ended plays on straight away.
     func beginNextUpPostroll(videoEnded: Bool, source: NextUpPresentationSource = .automatic) {
+        revalidateOfflineNextUp()
+        // The next download went since the first picture: before the end
+        // there's nothing left to show, so the episode plays on.
+        if offlinePlaybackContext != nil, !videoEnded, !showNextUpScreen, !canShowNextUpScreen { return }
         #if DEBUG
         testRecorder?.record(.postroll(videoEnded: videoEnded))
         #endif
@@ -519,6 +584,7 @@ extension PlayerViewModel {
     }
 
     func playNextEpisodeNow() {
+        revalidateOfflineNextUp()
         let contentId: String
         switch PlayerNextUpPlaybackAction.resolve(
             candidateId: nextUpEpisode?.contentId,
@@ -540,6 +606,15 @@ extension PlayerViewModel {
         case .load(let id):
             contentId = id
         }
+        // Offline, the next episode is another download and never a stream:
+        // a candidate without one is left alone.
+        let offlineDownloadId: String?
+        if offlinePlaybackContext != nil {
+            guard let downloadId = nextUpEpisode?.offlineDownloadId else { return }
+            offlineDownloadId = downloadId
+        } else {
+            offlineDownloadId = nil
+        }
         // End of Episode was about the episode being left. Autoplay can't
         // get here while it's on, so this is the viewer pressing Play Now.
         sleepTimer.itemEnded()
@@ -549,15 +624,23 @@ extension PlayerViewModel {
             preferredAudioTrackIndex: nil,
             preferredSubtitleTrackIndex: nil,
             preferredSidecarSubtitleTrackId: nil,
-            // A shuffled episode plays from its start, wherever it was left.
-            startFromBeginning: shuffleQueue != nil
+            // A shuffled episode plays from its start, wherever it was left,
+            // and so does a download already watched here, which would
+            // otherwise resume in its credits and open Next Up again.
+            startFromBeginning: offlineDownloadId == nil
+                ? shuffleQueue != nil
+                : offlineNextEpisodeWasWatched(contentId),
+            offlineDownloadId: offlineDownloadId
         )
-        request.preferredQualityOverride = ApplePlaybackQuality.nextEpisodeQualityOverride(
-            activeQualityId: activeQualityId
-        )
-        // Keep the cap this episode actually ran with instead of reading one
-        // from the tier table. Ignored when nothing carries over.
-        request.carriedBandwidthCap = activeBandwidthCap
+        // A download plays its own file, so no quality carries over to it.
+        if offlineDownloadId == nil {
+            request.preferredQualityOverride = ApplePlaybackQuality.nextEpisodeQualityOverride(
+                activeQualityId: activeQualityId
+            )
+            // Keep the cap this episode actually ran with instead of reading
+            // one from the tier table. Ignored when nothing carries over.
+            request.carriedBandwidthCap = activeBandwidthCap
+        }
         // The presenter's artwork hints describe the item it opened, so the
         // next episode fetches its own.
         applyArtworkURLHints(posterURL: nil, backdropURL: nil)

@@ -153,7 +153,8 @@ struct WaitingDownload: Codable, Hashable, Sendable, Identifiable {
 
 // MARK: - Mirrors and progress
 
-/// The saved copy of one series monitoring subscription.
+/// The saved copy of one series monitoring subscription: Silo's, mirrored
+/// from the server, or an Emby or Jellyfin rule that only exists here.
 struct MonitoredSeries: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let seriesId: String
@@ -164,6 +165,18 @@ struct MonitoredSeries: Codable, Identifiable, Hashable, Sendable {
     var deleteWatched: Bool
     var maxStorageBytes: Int64
     var active: Bool
+    /// How many unwatched episodes the device rule keeps downloaded. Nil on
+    /// Silo's subscriptions.
+    var keepUnwatched: Int? = nil
+
+    /// The rule as the Downloads tab names it.
+    var ruleTitle: String {
+        if mode == MonitoringRule.nextUnwatched.rawValue, let keepUnwatched {
+            return String(localized: "Next \(keepUnwatched) Unwatched Episodes",
+                          comment: "A series monitoring rule, for example Next 3 Unwatched Episodes")
+        }
+        return MonitoringRule(rawValue: mode)?.title ?? mode
+    }
 }
 
 /// The local watch progress of one media item.

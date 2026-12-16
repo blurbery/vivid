@@ -159,9 +159,19 @@ extension DownloadManager {
     // Each request goes under the scope's own sign-in and profile. The
     // server's answer is saved to that scope even after a switch, so a
     // subscription the server made can still be listed and stopped there.
+    // Emby and Jellyfin have no subscriptions on the server: their rules are
+    // kept and run on the device (`DownloadEngine.DeviceMonitoring`).
 
     func startMonitoring(seriesId: String, seriesTitle: String?, rule: MonitoringRule, seasonNumbers: [Int]?,
-                         deleteWatched: Bool, maxStorageBytes: Int64) async throws {
+                         deleteWatched: Bool, maxStorageBytes: Int64, keepUnwatched: Int? = nil) async throws {
+        if monitorsOnDevice {
+            try await startDeviceMonitoring(
+                seriesId: seriesId, seriesTitle: seriesTitle,
+                keepUnwatched: keepUnwatched ?? DownloadSettings.defaultKeepUnwatched,
+                deleteWatched: deleteWatched, maxStorageBytes: maxStorageBytes
+            )
+            return
+        }
         guard let scope = currentScope, let identity = await scopeIdentity() else {
             throw HTTPError.requestIdentityChanged
         }
@@ -180,7 +190,14 @@ extension DownloadManager {
     }
 
     func changeMonitoring(id: String, rule: MonitoringRule?, seasonNumbers: [Int]?, deleteWatched: Bool?,
-                          maxStorageBytes: Int64?, active: Bool?) async throws {
+                          maxStorageBytes: Int64?, active: Bool?, keepUnwatched: Int? = nil) async throws {
+        if monitorsOnDevice {
+            try await changeDeviceMonitoring(
+                id: id, keepUnwatched: keepUnwatched, deleteWatched: deleteWatched,
+                maxStorageBytes: maxStorageBytes, active: active
+            )
+            return
+        }
         guard let scope = currentScope, let identity = await scopeIdentity() else {
             throw HTTPError.requestIdentityChanged
         }
@@ -203,6 +220,7 @@ extension DownloadManager {
     /// stays.
     @discardableResult
     func stopMonitoring(id: String) async -> Bool {
+        if monitorsOnDevice { return await stopDeviceMonitoring(id: id) }
         guard let scope = currentScope, let identity = await scopeIdentity() else { return false }
         do {
             try await VividAPI.shared.deleteSubscription(id: id, auth: identity)
@@ -229,10 +247,11 @@ extension DownloadManager {
     /// the background refresh.
     func syncMonitoringAndProgress() async {
         guard downloadsEnabled else { return }
+        let monitorsOnDevice = self.monitorsOnDevice
         var registered = 0
         var known: Set<String> = []
         let generation = self.generation
-        if !file.subscriptions.isEmpty, let identity = await scopeIdentity() {
+        if !monitorsOnDevice, !file.subscriptions.isEmpty, let identity = await scopeIdentity() {
             known = Set(file.records.keys)
             registered = (try? await VividAPI.shared.syncSubscriptions(auth: identity)) ?? 0
         }
@@ -251,13 +270,23 @@ extension DownloadManager {
             }
         }
         #endif
-        enforceRetention()
+        // Read again: the scope may have changed during the awaits above.
+        if self.monitorsOnDevice {
+            // After the progress pull, so the watched state is current.
+            await runDeviceMonitoring(refreshesState: false, announces: true)
+        } else {
+            enforceRetention()
+        }
     }
 
     /// Deletes watched episodes of series whose subscription asks for it,
-    /// active or not. The server never deletes files on the device.
+    /// active or not. The server never deletes files on the device. Emby and
+    /// Jellyfin rules have their own retention, which spares a download a
+    /// player has open (`enforceDeviceRetention`).
     func enforceRetention() {
-        let series = Set(file.subscriptions.filter(\.deleteWatched).map(\.seriesId))
+        let series = Set(file.subscriptions.filter {
+            $0.deleteWatched && !DownloadEngine.DeviceMonitoring.isDeviceRule($0)
+        }.map(\.seriesId))
         guard !series.isEmpty else { return }
         let watched = file.records.values.filter { record in
             guard record.localStatus == .completed, let seriesId = record.seriesId else { return false }

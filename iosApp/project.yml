@@ -149,6 +149,10 @@ targets:
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
       - path: Tests/TVLibraryGridRefreshTests.swift
+      # Offline Next Up and Emby and Jellyfin series monitoring are shared
+      # code the Apple TV app compiles too.
+      - path: Tests/OfflineNextUpTests.swift
+      - path: Tests/DeviceMonitoringTests.swift
       # Server preview sheets drive the Apple TV scrub still too.
       - path: Tests/ScrubPreviewSheetsTests.swift
       - path: Tests/EmbyScrubPreviewsTests.swift

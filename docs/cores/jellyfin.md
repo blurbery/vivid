@@ -245,9 +245,10 @@ A stop whose answer never arrived, or whose acknowledgement wasn't saved before 
 A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 The stop report's request shape is covered by a provider test; it hasn't been checked against a live Jellyfin server.
-Series monitoring isn't available, so Settings > Downloads hides Series Monitoring Defaults on Jellyfin and nothing is deleted automatically.
+Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Jellyfin keeps no download records for Vivid to subscribe to.
+Settings > Downloads shows Series Monitoring Defaults on Jellyfin, with Episodes to Keep, and only a series monitoring rule with Delete watched episodes on deletes anything automatically.
 This is covered by provider and merge tests in the iOS simulator and hasn't been checked against a live Jellyfin server.
-Emby Sync jobs, automatic series downloads and server administration are not implemented.
+Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
 Optional MDBList and Simkl sync reconciles watchlists and exports newly confirmed watches; eligible shared preferences sync through Vivid’s private iCloud vault.
