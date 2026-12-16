@@ -572,7 +572,7 @@ Effects by property name, whichever observation delivered the change:
 | --- | --- |
 | `container-fps` | When the value is a `Double`: stored, and a cached display apply is scheduled (section 8.6). |
 | `current-tracks/video/dolby-vision-level`, `current-tracks/video/dolby-vision-profile` | When the value is an `Int64`: stored, and an apply is scheduled. |
-| `deinterlace-active` | When the value is a `Bool`: stored, and an apply is scheduled. |
+| `deinterlace-active` | When the value is a `Bool`: stored as true if it is true or the flag is already true, so once true it stays true until the next start of file (patch specification 14.1); an apply is scheduled. |
 | `height`, `width` | When the value is a `Double`: stored as the size. For any non-nil value: an apply is scheduled. |
 | `pause` | When the value is a `Bool`: a pause observation (section 6.12). |
 | `video-params/colormatrix`, `video-params/gamma`, `video-params/primaries` | When the value is a `String`: stored, and an apply is scheduled. |
@@ -1050,7 +1050,8 @@ Rotation produces one snap per layout pass, never an animated stretch.
 | `tone-mapping`, `target-peak`, `target-trc`, `target-prim`, `hdr-compute-peak` | The video output passes decoded pixels through with colour tags and does not tone map. HDR is handled by the display (tvOS) or EDR (iOS). |
 | `gpu-api`, `gpu-context` | Not used by this video output. |
 | `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override` | See section 7.2. |
-| `deinterlace`, `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
+| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video, `auto` otherwise (section 6.15, patch specification 14.1). |
+| `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
 | `avfoundation-queue-lead-ms` | Video output default. |
 | `avfoundation-presentation` on iOS | The default `media` is what Picture in Picture needs. |
 | `force-window` | Not set. |
@@ -1090,7 +1091,7 @@ State (under the cache guard): the hold flag (initially held); a source epoch (`
 
 Transitions:
 
-- **Start of file** (`MPV_EVENT_START_FILE`), before anything else for that event: take the source-transition exclusion, then the cache guard; reset the measured cadence to 0; advance the epoch; set "early snapshot wanted"; set held.
+- **Start of file** (`MPV_EVENT_START_FILE`), before anything else for that event: take the source-transition exclusion, then the cache guard; reset the measured cadence to 0 and the deinterlace flag to false; advance the epoch; set "early snapshot wanted"; set held.
   Release the cache guard, then the exclusion.
 - **End of file** (`MPV_EVENT_END_FILE`), before the `end-file` dispatch: the same, except "early snapshot wanted" is cleared and the cadence is left alone.
 - **Playback restart**: the snapshot in section 8.4 releases the hold.
@@ -1135,7 +1136,8 @@ On each `MPV_EVENT_VIDEO_RECONFIG`, on the event queue:
    If it reports applied (which includes "already applied"), call the delegate's `onEvent` directly with the name `display-criteria-prepared` and nil data, still inside the exclusion, bypassing ordered delivery.
    Release the exclusion.
 
-The early write does not touch the caches and does not release the hold, so partial observer updates cannot clear or change the mode before the restart snapshot reconciles the final cadence.
+When it clears "early snapshot wanted" (step 4), a true `deinterlace-active` read also sets the cached deinterlace flag, which then stays true for the file (patch specification 14.1); a false read leaves it alone.
+Otherwise the early write does not touch the caches, and it does not release the hold, so partial observer updates cannot clear or change the mode before the restart snapshot reconciles the final cadence.
 The adapter uses the event only as a trace mark.
 
 ### 8.6 Cached apply (coalesced)
@@ -1922,7 +1924,8 @@ Vivid-authored (`8268108`), the overridable hooks:
   func preloadedAudioTrackID(tracks: [[String: Any]]) -> Int64? { nil }
 ```
 
-Vivid-authored (`8268108`), during context set-up, after the internal observers:
+Vivid-authored (`8268108`), during context set-up, after the internal observers.
+Superseded since the deinterlace mode (patch specification 14.1): the hook is now registered for every core, and only the audio choice depends on `selectsAudioWhilePreloading` (sections 6.2 and 6.15). The original is kept for the record:
 
 ```swift
       if selectsAudioWhilePreloading {
@@ -1936,7 +1939,7 @@ Vivid-authored (`8268108`), hook events:
     case MPV_EVENT_HOOK:
       guard let hook = event.data?.assumingMemoryBound(to: mpv_event_hook.self).pointee else { break }
       // [not quoted: when the hook's decoded name is on_preloaded:]
-        selectAudioWhilePreloading()
+        selectAudioWhilePreloading()   // now applyPreloadedFileOptions(), section 6.15
       // [not quoted: end of that test]
       // mpv waits for every hook to be continued, so always continue.
       // [not quoted: continue the hook by its id on the live handle]
