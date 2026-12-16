@@ -234,6 +234,72 @@ extension PlayerViewModel {
             && bufferedAheadSeconds < 1
     }
 
+    // MARK: - Device heat
+
+    /// Asks for a 1080p transcode when the device is hot (`.serious` or
+    /// worse) and a larger picture is being decoded on the processor, which
+    /// is the work heating it. Once per item, and only for a stream with a
+    /// lower quality to go to; `PlaybackHeatPolicy` has the rule. The file
+    /// stays the one playing, as in a buffering fallback, and the 1080p
+    /// choice carries to the next episode like any other capped quality.
+    /// Called on the progress tick, so it answers within ten seconds.
+    func respondToDeviceHeat() {
+        let reading = heatReading()
+        guard reading.isHot else { return }
+        let contentId = currentWatchDetail?.contentId
+        let engine = vividEngine
+        let playback = PlaybackHeatPolicy.Playback(
+            videoDecoder: engine.activeVideoDecoder,
+            videoWidth: Int(engine.sourceVideoWidth),
+            videoHeight: Int(engine.sourceVideoHeight),
+            canChangeQuality: canChangeQualityForHeat,
+            remainingSeconds: duration.isFinite && duration > 0 ? duration - currentTime : nil,
+            alreadyAsked: contentId != nil && heatTranscodeContentId == contentId
+        )
+        guard contentId != nil, PlaybackHeatPolicy.action(reading: reading, playback: playback) == .requestTranscode else {
+            return
+        }
+        heatTranscodeContentId = contentId
+        Self.logger.warning(
+            "Device is hot (\(reading.thermalToken, privacy: .public)); asking for a 1080p transcode of a software-decoded \(playback.videoWidth)x\(playback.videoHeight) picture"
+        )
+        #if os(iOS) || os(tvOS)
+        DiagTrace.breadcrumb(
+            .essential,
+            level: .warning,
+            category: .playback,
+            tag: "Player",
+            message: "device heat asked for a transcode",
+            attrs: [
+                "thermal_state": .string(reading.thermalToken),
+                "low_power": .bool(reading.isLowPowerModeEnabled),
+                "video_width": .int(playback.videoWidth),
+                "video_height": .int(playback.videoHeight),
+                "play_method": .string(activeRouteLabel),
+                "quality": .string(PlaybackHeatPolicy.transcodeQualityId),
+            ]
+        )
+        #endif
+        performQualitySwitch(PlaybackHeatPolicy.transcodeQualityId, isFallback: true)
+        // The viewer didn't ask for this, so a change refused on the spot
+        // isn't left in the quality menu as theirs to try again.
+        if !isQualitySwitching { qualitySwitchError = nil }
+    }
+
+    /// A stream that has shown its picture, with a lower quality to go to
+    /// and nothing else in flight. A download, an AirPlay receiver's own
+    /// stream and audio-only playback have no transcode to ask for.
+    private var canChangeQualityForHeat: Bool {
+        !isDisposed && isPlaying
+            && !vividPlaybackController.isAirPlayHandOffEngaged
+            && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch
+            && !isAudioOnlyVividLoad && lastLoadRequest?.offlineDownloadId == nil
+            && qualityOptions.contains(where: { !$0.isAuto && !$0.isOriginal })
+            && !isLoading && !isScrubbing && seekTargetTime == nil && !isQualitySwitching
+            && protocolV3ReplanTask == nil && error == nil
+            && !hasReachedEndOfFile && !showNextUpScreen
+    }
+
     /// Silo asks the server for a replan at the new quality. Emby, Jellyfin
     /// and direct play reload the same file and tracks at the current
     /// position.

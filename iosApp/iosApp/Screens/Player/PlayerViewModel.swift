@@ -234,6 +234,11 @@ class PlayerViewModel {
     var playbackFallbackMode: PlaybackFallbackMode?
     var playbackFallbackGate = PlaybackFallbackGate()
     var qualityFallbackTask: Task<Void, Never>?
+    /// The device's heat and power state. Tests replace it.
+    @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
+    /// The item a transcode was asked for because the device was hot, so
+    /// it's asked once per item (see `respondToDeviceHeat`).
+    @ObservationIgnored var heatTranscodeContentId: String?
     /// Runs while a plan on Silo's direct path is buffering; see
     /// `updateDirectStallWatch`.
     @ObservationIgnored

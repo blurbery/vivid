@@ -430,6 +430,7 @@ extension PlayerViewModel {
     /// is waiting for the end of the episode.
     func startNextUpCountdownIfNeeded() {
         cancelNextUpCountdown()
+        prepareNextEpisodeStart()
         guard showNextUpScreen,
               !isNextUpTransitioning,
               settings.autoPlayNextEpisode,
@@ -620,6 +621,20 @@ extension PlayerViewModel {
         // End of Episode was about the episode being left. Autoplay can't
         // get here while it's on, so this is the viewer pressing Play Now.
         sleepTimer.itemEnded()
+        let request = nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: offlineDownloadId)
+        // The presenter's artwork hints describe the item it opened, so the
+        // next episode fetches its own.
+        applyArtworkURLHints(posterURL: nil, backdropURL: nil)
+        beginFreshLoad(
+            request: request,
+            progressPosition: completionProgressPositionForCurrentItem(),
+            finalizeCurrentSession: true,
+            origin: .autoplay
+        )
+    }
+
+    /// The load that plays `contentId` after the current item.
+    func nextEpisodeLoadRequest(contentId: String, offlineDownloadId: String?) -> LoadRequest {
         var request = LoadRequest(
             contentId: contentId,
             preferredFileId: nil,
@@ -643,14 +658,42 @@ extension PlayerViewModel {
             // one from the tier table. Ignored when nothing carries over.
             request.carriedBandwidthCap = activeBandwidthCap
         }
-        // The presenter's artwork hints describe the item it opened, so the
-        // next episode fetches its own.
-        applyArtworkURLHints(posterURL: nil, backdropURL: nil)
-        beginFreshLoad(
-            request: request,
-            progressPosition: completionProgressPositionForCurrentItem(),
-            finalizeCurrentSession: true,
-            origin: .autoplay
+        return request
+    }
+
+    // MARK: - Preparing the next start
+
+    /// Works out the next episode's start while Next Up shows, so Play Now
+    /// and the end of the countdown don't wait for it. The request is the
+    /// one `playNextEpisodeNow` then sends; the bridge keeps the answer and
+    /// drops it if the episode, a choice, the sign-in or the network has
+    /// changed by then. Asking again for the same start does nothing.
+    ///
+    /// Nothing is started on the server (see `PlaybackStartPreparation`). A
+    /// download plays from the device and has nothing to prepare.
+    func prepareNextEpisodeStart() {
+        guard showNextUpScreen, !isNextUpTransitioning, offlinePlaybackContext == nil,
+              case .load(let contentId) = PlayerNextUpPlaybackAction.resolve(
+                  candidateId: nextUpEpisode?.contentId,
+                  currentId: lastLoadRequest?.contentId
+              ) else { return }
+        let start = sessionStartRequest(
+            for: nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: nil),
+            // As `playNextEpisodeNow` starts it: at the episode's own resume
+            // point.
+            resumePosition: nil,
+            allowNearEndResume: false
         )
+        #if DEBUG
+        if let testRecorder {
+            testRecorder.recordPreparedNextStart(start)
+            return
+        }
+        #endif
+        // With the server out of reach the start would only fail quietly.
+        guard ConnectionMonitor.shared.isServerReachable else { return }
+        Task { [sessionBridge] in
+            await sessionBridge.prepareStart(start)
+        }
     }
 }

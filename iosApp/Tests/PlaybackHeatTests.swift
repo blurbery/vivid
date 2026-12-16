@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
+import Foundation
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// What playback does about a hot device and Low Power Mode.
+@MainActor
+final class PlaybackHeatTests: XCTestCase {
+    private func reading(_ state: ProcessInfo.ThermalState, lowPower: Bool = false) -> PlaybackHeatReading {
+        PlaybackHeatReading(thermalState: state, isLowPowerModeEnabled: lowPower)
+    }
+
+    /// A 4K picture decoded on the processor, mid-item, free to change quality.
+    private func playback(
+        decoder: String? = "Lucid (no)", width: Int = 3_840, height: Int = 2_160,
+        canChangeQuality: Bool = true, remaining: Double? = 1_800, alreadyAsked: Bool = false
+    ) -> PlaybackHeatPolicy.Playback {
+        PlaybackHeatPolicy.Playback(videoDecoder: decoder, videoWidth: width, videoHeight: height,
+                                    canChangeQuality: canChangeQuality, remainingSeconds: remaining,
+                                    alreadyAsked: alreadyAsked)
+    }
+
+    // MARK: - The reading
+
+    func testOnlySeriousAndCriticalCountAsHot() {
+        XCTAssertFalse(reading(.nominal).isHot)
+        XCTAssertFalse(reading(.fair).isHot)
+        XCTAssertTrue(reading(.serious).isHot)
+        XCTAssertTrue(reading(.critical).isHot)
+        XCTAssertEqual(reading(.serious).thermalToken, "serious")
+    }
+
+    func testHeatAndLowPowerModeHoldBackgroundWork() {
+        XCTAssertNil(reading(.nominal).backgroundWorkHold)
+        XCTAssertNil(reading(.fair).backgroundWorkHold)
+        XCTAssertEqual(reading(.fair, lowPower: true).backgroundWorkHold, "lowPower")
+        XCTAssertEqual(reading(.serious).backgroundWorkHold, "thermal")
+        XCTAssertEqual(reading(.critical, lowPower: true).backgroundWorkHold, "thermal")
+    }
+
+    // MARK: - The transcode
+
+    func testAHotDeviceAsksForATranscodeOfASoftwareDecodedLargePicture() {
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: reading(.serious), playback: playback()), .requestTranscode)
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: reading(.critical), playback: playback()), .requestTranscode)
+        // Wider than 1080p counts even when it's no taller (a 2.39:1 4K film).
+        XCTAssertEqual(
+            PlaybackHeatPolicy.action(reading: reading(.serious), playback: playback(width: 3_840, height: 1_080)),
+            .requestTranscode)
+        XCTAssertEqual(PlaybackHeatPolicy.transcodeQualityId, "vivid-1080p")
+    }
+
+    func testACoolDeviceAndLowPowerModeLeaveThePictureAlone() {
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: reading(.nominal), playback: playback()), .none)
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: reading(.fair), playback: playback()), .none)
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: reading(.fair, lowPower: true), playback: playback()), .none)
+    }
+
+    func testAHotDeviceLeavesEverythingElseAlone() {
+        let hot = reading(.critical)
+        let untouched: [(String, PlaybackHeatPolicy.Playback)] = [
+            ("hardware decoding", playback(decoder: "Lucid (videotoolbox)")),
+            ("hardware decoding, copied back", playback(decoder: "hevc (videotoolbox-copy)")),
+            ("decoder not known yet", playback(decoder: nil)),
+            ("1080p in software", playback(width: 1_920, height: 1_080)),
+            ("720p in software", playback(width: 1_280, height: 720)),
+            ("no picture size yet", playback(width: 0, height: 0)),
+            ("no quality to change to", playback(canChangeQuality: false)),
+            ("nearly over", playback(remaining: PlaybackHeatPolicy.minimumRemainingSeconds - 1)),
+            ("already asked for this item", playback(alreadyAsked: true)),
+        ]
+        for (label, playback) in untouched {
+            XCTAssertEqual(PlaybackHeatPolicy.action(reading: hot, playback: playback), .none, label)
+        }
+        // An item whose length isn't known isn't taken to be nearly over.
+        XCTAssertEqual(PlaybackHeatPolicy.action(reading: hot, playback: playback(remaining: nil)), .requestTranscode)
+    }
+
+    func testSoftwareDecodingIsReadFromTheEnginesDecoderName() {
+        XCTAssertNil(PlaybackHeatPolicy.decodesInSoftware(videoDecoder: nil))
+        XCTAssertEqual(PlaybackHeatPolicy.decodesInSoftware(videoDecoder: "Lucid (no)"), true)
+        XCTAssertEqual(PlaybackHeatPolicy.decodesInSoftware(videoDecoder: "Lucid (VideoToolbox)"), false)
+    }
+
+    // MARK: - The scrub stills
+
+    func testTheStillServiceIsToldWhyHeatHoldsIt() {
+        var snapshot = KeyframeStillService.PlayerSnapshot()
+        XCTAssertNil(KeyframeStillService.playerState(from: snapshot).heatHold)
+        snapshot.heat = reading(.serious)
+        XCTAssertEqual(KeyframeStillService.playerState(from: snapshot).heatHold, "thermal")
+        snapshot.heat = reading(.nominal, lowPower: true)
+        XCTAssertEqual(KeyframeStillService.playerState(from: snapshot).heatHold, "lowPower")
+    }
+
+    // MARK: - The player
+
+    func testACoolPlayerAsksForNothing() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.heatReading = { PlaybackHeatReading(thermalState: .fair, isLowPowerModeEnabled: true) }
+
+        model.respondToDeviceHeat()
+
+        XCTAssertNil(model.heatTranscodeContentId)
+        XCTAssertFalse(model.isQualitySwitching)
+    }
+
+    func testAHotPlayerLeavesAPictureItIsNotDecodingInSoftware() throws {
+        // The fixture has opened no media, so the engine names no decoder.
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.heatReading = { PlaybackHeatReading(thermalState: .critical) }
+        let loads = model.freshLoadGeneration
+
+        model.respondToDeviceHeat()
+
+        XCTAssertNil(model.heatTranscodeContentId)
+        XCTAssertFalse(model.isQualitySwitching)
+        XCTAssertEqual(model.freshLoadGeneration, loads)
+    }
+}

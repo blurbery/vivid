@@ -20,27 +20,107 @@ extension PlaybackSessionBridge {
         carriedBandwidthCap: CarriedBandwidthCap? = nil,
         serverBurnInSubtitleIndex: Int? = nil
     ) async throws -> PreparedPlayback {
+        try await startSession(StartRequest(
+            contentId: contentId,
+            preferredFileId: preferredFileId,
+            preferredAudioTrackIndex: preferredAudioTrackIndex,
+            viewingAudioLanguage: viewingAudioLanguage,
+            preferredSubtitleTrackIndex: preferredSubtitleTrackIndex,
+            preferredProtocolV3SubtitleIndex: preferredProtocolV3SubtitleIndex,
+            initialSubtitlePreferences: initialSubtitlePreferences,
+            startFromBeginning: startFromBeginning,
+            resumePosition: resumePosition,
+            allowNearEndResume: allowNearEndResume,
+            prefersLastUsedVersion: prefersLastUsedVersion,
+            preferredQualityOverride: preferredQualityOverride,
+            carriedBandwidthCap: carriedBandwidthCap,
+            serverBurnInSubtitleIndex: serverBurnInSubtitleIndex
+        ))
+    }
+
+    /// Starts the session `request` asks for and makes it the current one.
+    /// A start prepared ahead for the same episode (`prepareStart`) is used
+    /// when it still applies; either way this start takes it, so it never
+    /// outlives the start it was made for.
+    func startSession(_ request: StartRequest) async throws -> PreparedPlayback {
         // A newer start or a stop replaces this token, which is how a
         // Jellyfin start still in progress finds out it has lost.
         let attempt = UUID()
         jellyfinStartAttempt = attempt
-        logger.info("Fetching watch detail for \(contentId, privacy: .public)")
+        let began = ProcessInfo.processInfo.systemUptime
+        let prepared = await takePreparedStart(for: request.contentId)
+        let resolved = try await resolveStart(request, prepared: prepared, attempt: attempt)
+        notePreparedStartUse(resolved.preparedUse, since: began)
 
-        let detail: WatchDetail
-        var embyMetadata: EmbyPlayback.Metadata?
-        var jellyfinMetadata: JellyfinPlayback.Metadata?
-        switch MediaServerProvider.active {
-        case .silo:
-            detail = try await VividAPI.shared.watchDetail(contentId: contentId)
-        case .emby:
-            let loaded = try await EmbyPlayback.loadMetadata(contentID: contentId)
-            embyMetadata = loaded
-            detail = loaded.detail
-        case .jellyfin:
-            let loaded = try await JellyfinPlayback.loadMetadata(contentID: contentId)
-            jellyfinMetadata = loaded
-            detail = loaded.detail
+        switch resolved.route {
+        case .server(let metadata, let negotiated):
+            switch (metadata, negotiated.playback) {
+            case (.jellyfin(let jellyfinMetadata), .jellyfin(let playback)):
+                try await adoptJellyfinPlayback(
+                    playback, prepared: negotiated.prepared, metadata: jellyfinMetadata, attempt: attempt)
+            case (.emby, .emby(let playback)):
+                embyPlayback = playback
+                adoptSession(negotiated.prepared.session)
+            default:
+                // `resolveStart` only pairs a server's metadata with its own
+                // playback.
+                throw CancellationError()
+            }
+            return negotiated.prepared
+        case .silo(let plan):
+            // Silo only plays through Protocol V3: `/api/v1/playback/start`
+            // turns down every other `protocol_version`, so there's no older
+            // path to fall back on. The audio is the viewer's pick or the
+            // Settings language chosen above, never the server's remembered one.
+            return try await startProtocolV3(
+                watchDetail: plan.detail,
+                selectedVersion: plan.version,
+                profileId: plan.profileId,
+                qualityPreference: plan.quality,
+                bandwidthCapKbps: plan.bitrateKbps,
+                startPosition: plan.startPosition,
+                audioTrackIndex: plan.audioOrdinal,
+                subtitleTrackIndex: plan.subtitleIndex,
+                subtitleCombinedIndex: plan.subtitleCombinedIndex
+            )
         }
+    }
+
+    /// Works a start out as far as it goes without changing anything, here
+    /// or on the server: the item, the file, the tracks and, for Emby and
+    /// Jellyfin, the PlaybackInfo answer. Silo's session is allocated by its
+    /// start request, so that is left to `startSession`.
+    ///
+    /// `prepared` is what an earlier call worked out for the same episode.
+    /// Its metadata is used as it is; its PlaybackInfo answer only when
+    /// this request would negotiate the same thing. `attempt` is the start
+    /// this belongs to, nil when it's only being prepared.
+    func resolveStart(
+        _ request: StartRequest,
+        prepared: PreparedStart?,
+        attempt: UUID?
+    ) async throws -> ResolvedStart {
+        let contentId = request.contentId
+        let metadata: StartMetadata
+        if let prepared {
+            metadata = prepared.metadata
+        } else {
+            logger.info("Fetching watch detail for \(contentId, privacy: .public)")
+            switch MediaServerProvider.active {
+            case .silo:
+                metadata = .silo(try await VividAPI.shared.watchDetail(contentId: contentId))
+            case .emby:
+                metadata = .emby(try await EmbyPlayback.loadMetadata(contentID: contentId))
+            case .jellyfin:
+                metadata = .jellyfin(try await JellyfinPlayback.loadMetadata(contentID: contentId))
+            }
+        }
+        let detail = metadata.detail
+        let preferredFileId = request.preferredFileId
+        let preferredAudioTrackIndex = request.preferredAudioTrackIndex
+        let prefersLastUsedVersion = request.prefersLastUsedVersion
+        let preferredQualityOverride = request.preferredQualityOverride
+        let initialSubtitlePreferences = request.initialSubtitlePreferences
         logger.info("Got \(detail.versions.count) versions, type=\(detail.type, privacy: .public)")
         if detail.versions.isEmpty {
             throw APIError.httpError(statusCode: 404)
@@ -63,7 +143,7 @@ extension PlaybackSessionBridge {
         // fresh choice in the player takes its cap from the chosen tier.
         let bitrateCap = AppleQualityAxes.resolvedBitrateCap(
             qualityOverride: preferredQualityOverride,
-            carriedCap: carriedBandwidthCap,
+            carriedCap: request.carriedBandwidthCap,
             fallbackBitrateKbps: settings.maxBitrateKbps
         )
         let version = initialVersion(
@@ -77,7 +157,7 @@ extension PlaybackSessionBridge {
         // viewing, else Settings > Playback > Audio Language.
         let audioTracks = version.audioTracks ?? []
         let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
-            viewing: viewingAudioLanguage,
+            viewing: request.viewingAudioLanguage,
             settings: settings.audioLanguage,
             tracks: audioTracks
         )
@@ -97,8 +177,8 @@ extension PlaybackSessionBridge {
         let subtitlePrefs = initialSubtitlePreferences
         let subtitles = Self.initialProtocolV3SubtitleIntent(
             version: version,
-            explicitFFmpegIndex: preferredSubtitleTrackIndex,
-            explicitCombinedIndex: preferredProtocolV3SubtitleIndex,
+            explicitFFmpegIndex: request.preferredSubtitleTrackIndex,
+            explicitCombinedIndex: request.preferredProtocolV3SubtitleIndex,
             preferredLanguage: subtitlePrefs?.preferredLanguage,
             additionalPreferredLanguages: subtitlePrefs?.additionalPreferredLanguages ?? [],
             mode: subtitlePrefs == nil ? .off : subtitlePrefs?.mode,
@@ -110,12 +190,12 @@ extension PlaybackSessionBridge {
             currentAudioLanguage: startingAudioLanguage
         )
         let startAt = resolvedStartPosition(
-            startFromBeginning: startFromBeginning,
-            explicitResumePosition: Self.usableResumePosition(resumePosition),
+            startFromBeginning: request.startFromBeginning,
+            explicitResumePosition: Self.usableResumePosition(request.resumePosition),
             storedResumePosition: Self.usableResumePosition(detail.userData?.positionSeconds),
             watchDetail: detail,
             selectedVersion: version,
-            allowNearEndResume: allowNearEndResume
+            allowNearEndResume: request.allowNearEndResume
         )
         logger.info(
             "Selected version fileId=\(version.fileId, privacy: .public) resolution=\(version.resolution ?? "unknown", privacy: .public) codec=\(version.codecVideo ?? "unknown", privacy: .public) bitrate=\(version.bitrate ?? 0)"
@@ -140,45 +220,55 @@ extension PlaybackSessionBridge {
         }
         // Emby and Jellyfin only: the server draws a chosen bitmap subtitle
         // into a transcode. Silo's plan and subtitle intent don't use it.
-        let burnIn = ServerSubtitleBurnIn.bitmapStreamIndex(serverBurnInSubtitleIndex, in: version)
+        let burnIn = ServerSubtitleBurnIn.bitmapStreamIndex(request.serverBurnInSubtitleIndex, in: version)
 
-        if let jellyfinMetadata {
-            try validateJellyfinStart(attempt)
+        let decision = PlaybackStartPreparation.DecisionKey(
+            fileId: version.fileId, startPosition: startAt ?? 0, audioOrdinal: audioOrdinal,
+            subtitleIndex: subtitles.ffmpegStreamIndex, burnInSubtitleIndex: burnIn,
+            quality: planningQuality, bitrateKbps: bitrateCap
+        )
+        // The PlaybackInfo answer prepared for the same choices stands in for
+        // asking again. A different choice only costs the answer: the
+        // metadata above is still the prepared one.
+        var preparedUse = prepared == nil ? PreparedStartUse.none : .metadata(decisionChange: nil)
+        if let prepared, let negotiated = prepared.negotiated {
+            if let change = PlaybackStartPreparation.decisionChange(prepared: negotiated.key, wanted: decision) {
+                preparedUse = .metadata(decisionChange: change)
+            } else {
+                return ResolvedStart(route: .server(metadata, negotiated), preparedUse: .decision)
+            }
+        }
+
+        switch metadata {
+        case .jellyfin(let jellyfinMetadata):
+            if let attempt { try validateJellyfinStart(attempt) }
             let (prepared, playback) = try await JellyfinPlayback.prepare(
                 metadata: jellyfinMetadata, detail: detail, version: version,
                 start: startAt ?? 0, audioOrdinal: audioOrdinal,
                 subtitleIndex: subtitles.ffmpegStreamIndex, bitrateKbps: bitrateCap,
                 quality: planningQuality, burnInSubtitleIndex: burnIn
             )
-            try await adoptJellyfinPlayback(playback, prepared: prepared, metadata: jellyfinMetadata, attempt: attempt)
-            return prepared
-        }
-        if let embyMetadata {
+            let negotiated = NegotiatedStart(key: decision, prepared: prepared, playback: .jellyfin(playback))
+            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse)
+        case .emby(let embyMetadata):
             let (prepared, playback) = try await EmbyPlayback.prepare(
                 metadata: embyMetadata, detail: detail, version: version,
                 start: startAt ?? 0, audioOrdinal: audioOrdinal,
                 subtitleIndex: subtitles.ffmpegStreamIndex, bitrateKbps: bitrateCap,
                 quality: planningQuality, burnInSubtitleIndex: burnIn
             )
-            embyPlayback = playback
-            adoptSession(prepared.session)
-            return prepared
+            let negotiated = NegotiatedStart(key: decision, prepared: prepared, playback: .emby(playback))
+            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse)
+        case .silo:
+            return ResolvedStart(
+                route: .silo(SiloStartPlan(
+                    detail: detail, version: version, profileId: profileId, quality: planningQuality,
+                    bitrateKbps: bitrateCap, startPosition: startAt, audioOrdinal: audioOrdinal,
+                    subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex
+                )),
+                preparedUse: preparedUse
+            )
         }
-        // Silo only plays through Protocol V3: `/api/v1/playback/start`
-        // turns down every other `protocol_version`, so there's no older
-        // path to fall back on. The audio is the viewer's pick or the
-        // Settings language chosen above, never the server's remembered one.
-        return try await startProtocolV3(
-            watchDetail: detail,
-            selectedVersion: version,
-            profileId: profileId,
-            qualityPreference: planningQuality,
-            bandwidthCapKbps: bitrateCap,
-            startPosition: startAt,
-            audioTrackIndex: audioOrdinal,
-            subtitleTrackIndex: subtitles.ffmpegStreamIndex,
-            subtitleCombinedIndex: subtitles.combinedIndex
-        )
     }
 
     /// The position if it's finite and not negative, otherwise nil.

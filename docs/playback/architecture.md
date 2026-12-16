@@ -96,6 +96,38 @@ Focused handler tests cover these boundaries with instrumented recovery calls.
 They do not simulate real HTTP/HLS outages, server restarts or native output.
 The EOF confirmation window is bounded; an error arriving after completion or a truncated source reporting a plausible near-end duration remains ambiguous.
 
+### Preparing the next episode
+
+While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+[PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
+Only work that starts nothing on the server is prepared.
+For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer: PlaybackInfo opens no stream (`AutoOpenLiveStream` is false), a transcode only starts when its address is first read, and no play session is reported until the episode starts.
+For Silo it is the watch detail alone, because `/api/v1/playback/start` allocates a server session that counts as playing; that request still goes out only when the episode starts.
+A download plays from the device and prepares nothing.
+
+The request prepared is built by the same function the start uses, so it is the start `playNextEpisodeNow` then sends.
+The next `startSession` takes what was prepared, used or not, so it never outlives the start it was made for.
+It is used only for the same episode, provider, profile and server address, with no change of network since (`ConnectionMonitor.pathGeneration` steps on a move between kinds of network, and on going offline and coming back), while the sign-in it was loaded with is still the active one, and within five minutes.
+The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
+Anything that doesn't match is dropped and the start asks from cold, exactly as it did before.
+A preparation still running when the episode starts is waited for rather than repeated, and cancelling the start cancels it.
+
+A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.
+Each load's `PlaybackTrialTrace` carries a `session_resolved` event with the time the session took to resolve and how much of it was prepared (`none`, `metadata` or `decision`), which is how a prepared start is compared with a cold one in device logs.
+No load-to-first-frame benchmark has been recorded for it yet.
+
+### Device heat and Low Power Mode
+
+[PlaybackHeat](../../iosApp/iosApp/Screens/Player/PlaybackHeat.swift) reads `ProcessInfo.thermalState` and `isLowPowerModeEnabled`, and only acts in two places.
+At `.serious` or `.critical`, a picture larger than 1920 × 1080 that the engine reports it is decoding on the processor is swapped for a 1080p server transcode of the same file, through the same reload a quality change makes.
+It is asked once per item, only for a stream with a lower quality to go to that has shown its picture, with nothing else in flight and at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
+The check runs on the player's ten-second progress tick, and the request is recorded as an essential diagnostics event with the thermal state and the picture's size.
+The 1080p choice then carries to the next episode like any other capped quality, until the viewer picks another or starts a new viewing.
+Which codecs a device decodes in software at all is settled before the stream is chosen, in `AppleDecodeCapabilities`; this only reads what the engine is doing now.
+Low Power Mode never changes the picture.
+Both a hot device and Low Power Mode hold the [keyframe stills](#tracks-subtitles-and-previews) back, as software decoding does, and they return by themselves once it clears.
+No device has been heated to check this; the rules are covered by `PlaybackHeatTests`.
+
 ## Apple TV presentation
 
 The tvOS Next Up preview is 960 × 540 points, keeping its 16:9 ratio and the existing metadata and action positions.
@@ -358,7 +390,7 @@ While the target is moving fast that wider window is looked at once more about h
 The viewer's target always goes first, one read at a time; a read already running finishes and is shown if it is still inside that window.
 Scrub reads wait too while the player is unsettled: while it is buffering, loading, replanning, recovering, changing quality, in error or at the end of the file, no file is opened and nothing is read, and a target is answered only from stills already held, then read once playback has settled if it is still the target.
 Seeking alone doesn't hold a scrub read up, because scrubbing itself reports it.
-A read or an open that is already running is stopped at once, not left to finish, when the load changes, the picture is handed to AirPlay or Picture in Picture, the app stops being active, the player turns to software decoding or playback becomes unsettled in any of those ways; the gates are looked at four times a second while a read is out and on every scrub request, and a read stopped this way is not counted as a failure.
+A read or an open that is already running is stopped at once, not left to finish, when the load changes, the picture is handed to AirPlay or Picture in Picture, the app stops being active, the player turns to software decoding, the device gets hot (thermal state `.serious` or worse) or enters Low Power Mode, or playback becomes unsettled in any of those ways; the gates are looked at four times a second while a read is out and on every scrub request, and a read stopped this way is not counted as a failure.
 Between scrubs it reads ahead only while playback is settled (not seeking either), the app is active and the network path is neither expensive (mobile data) nor constrained, starting once the player reports at least 30 seconds buffered ahead and stopping when that falls below 20: first one keyframe for each 10 seconds within two minutes either side of the playhead, nearest first, then one every five minutes across the title and the points halfway between, at most one every two seconds.
 Read-ahead stops at a byte budget for the title: 1% of the file up to 60 MB, or 2% for a local file or a server at a private or link-local address.
 The budget counts the bytes the byte source actually fetched, which over HTTP is at least a 256 KiB block for each uncached read, not the smaller number handed to the demuxer, and the stills near the playhead may take at most half of it, so the points across the title are always reached.
