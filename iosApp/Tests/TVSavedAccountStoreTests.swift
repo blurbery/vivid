@@ -307,8 +307,9 @@ final class TVSavedAccountStoreTests: XCTestCase {
             return store.showsSelector
         }
 
-        XCTAssertTrue(try asksAfter(minutes: 16, [plain, another], activeID: plain.id))
-        XCTAssertFalse(try asksAfter(minutes: 14, [plain, another], activeID: plain.id))
+        // Exactly 15 minutes away asks again; just under doesn't.
+        XCTAssertTrue(try asksAfter(minutes: 15, [plain, another], activeID: plain.id))
+        XCTAssertFalse(try asksAfter(minutes: 14.5, [plain, another], activeID: plain.id))
         XCTAssertFalse(try asksAfter(minutes: nil, [plain, another], activeID: plain.id), "never left")
         XCTAssertFalse(try asksAfter(minutes: 16, [plain], activeID: plain.id), "one plain profile")
         XCTAssertTrue(try asksAfter(minutes: 16, [pinned], activeID: pinned.id), "the active profile has a PIN")
@@ -1057,9 +1058,12 @@ final class TVSavedAccountStoreTests: XCTestCase {
         let rig = try makeRig()
         let store = try makeStoreWithRestorableProfile(rig)
         let profile = try XCTUnwrap(store.activeAccount)
+        var flagDuringRestore: Bool?
+        rig.fakes.whileRestoring = { flagDuringRestore = store.isRestoringCloudSession }
 
         let restored = await store.restoreActiveCloudSessionIfNeeded()
 
+        XCTAssertEqual(flagDuringRestore, true, "first launch reads this while the restore runs")
         XCTAssertTrue(restored)
         XCTAssertEqual(rig.fakes.restored.count, 1)
         XCTAssertEqual(rig.fakes.restored.first?.accessToken, "access-viewer")
@@ -1115,9 +1119,12 @@ final class TVSavedAccountStoreTests: XCTestCase {
         let rig = try makeRig()
         let store = try makeStoreWithRestorableProfile(rig)
         rig.fakes.restoreFails = true
+        var flagDuringRestore: Bool?
+        rig.fakes.whileRestoring = { flagDuringRestore = store.isRestoringCloudSession }
 
         let restored = await store.restoreActiveCloudSessionIfNeeded()
 
+        XCTAssertEqual(flagDuringRestore, true)
         XCTAssertFalse(restored)
         XCTAssertFalse(store.isRestoringCloudSession)
     }
@@ -1329,6 +1336,9 @@ private final class SavedAccountStoreFakes {
     var signOutCount = 0
     var restoreFails = false
     var restored: [(accessToken: String, serverID: String, accountID: String)] = []
+    /// Runs inside the restore, so a test can see the store's state while
+    /// the session is being restored.
+    var whileRestoring: (@MainActor () -> Void)?
     var launchBehaviorResets = 0
     var signedInAfterDeletion: Set<String> = []
     var explicitAuthentications: [TVSavedAccount] = []
@@ -1362,6 +1372,7 @@ private final class SavedAccountStoreFakes {
                 return true
             },
             restoreSession: { session, serverID, accountID in
+                self.whileRestoring?()
                 if self.restoreFails { throw SavedAccountStoreTestFailure() }
                 self.restored.append((session.accessToken, serverID, accountID))
             },

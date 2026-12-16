@@ -112,14 +112,18 @@ final class SearchPageModelTests: XCTestCase {
     func testTypingSendsOnlyTheLastQueryAfterTheWait() async throws {
         let catalogue = SearchTestCatalogue()
         let model = makeModel(catalogue)
+        let clock = ContinuousClock()
 
         model.query = firstQuery
         model.queryDidChange()
         model.query = secondQuery
+        let typed = clock.now
         model.queryDidChange()
         XCTAssertEqual(catalogue.requests.count, 0, "nothing is sent while the person is still typing")
 
         await waitUntil { catalogue.requests.count == 1 }
+        // The wait is 300 ms; a little slack for the clock reads.
+        XCTAssertGreaterThanOrEqual(clock.now - typed, .milliseconds(280), "the query waits before it's sent")
         catalogue.answer(0, with: try Self.page(["typed"]))
         await waitUntil { !model.isSearching }
         // Long enough for the first query's wait to have ended too.
