@@ -320,7 +320,8 @@ Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB b
 On a device a report of 0 means the process is already over its limit, so the split drops to that floor; the Simulator reports 0 because it has no limit, so there the device's split always applies.
 A reload of the same title in the same playback session (the same stream URL, so the same item and version, on a device of the same memory class) reuses the first load's split instead of measuring again, because the previous load's cache may not be freed yet and would make the rest of the title run with a smaller back buffer.
 This holds whatever triggers the reload: a reconnect, audio recovery or a header refresh.
-A new title or version, the end of the playback session, or a memory warning during the title makes the next load measure afresh.
+A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
+A failed load keeps the split, so a retry of the same title gets it too.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
 mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
 The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.

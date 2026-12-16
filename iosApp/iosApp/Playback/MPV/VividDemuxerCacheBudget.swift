@@ -113,12 +113,6 @@ struct VividDemuxerCacheBudget: Equatable, Sendable {
         #endif
     }
 
-    /// The budget for this device, given the memory it has left.
-    static func current(availableMemory: UInt64?) -> VividDemuxerCacheBudget {
-        make(platform: .current, physicalMemory: ProcessInfo.processInfo.physicalMemory,
-             availableMemory: availableMemory)
-    }
-
     /// The split chosen for one title, kept so a reload of the same title in
     /// the same playback session reuses it.
     struct Memo: Equatable, Sendable {

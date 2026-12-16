@@ -190,9 +190,16 @@ final class DemuxerCacheBudgetTests: XCTestCase {
         #if targetEnvironment(simulator)
         XCTAssertNil(available)
         #endif
-        XCTAssertEqual(VividDemuxerCacheBudget.current(availableMemory: nil),
-                       VividDemuxerCacheBudget.target(platform: .current,
-                                                      physicalMemory: ProcessInfo.processInfo.physicalMemory))
+        let url = URL(fileURLWithPath: "/tmp/film.mkv")
+        let choice = VividDemuxerCacheBudget.forLoad(source: url, previous: nil, platform: .current,
+                                                     physicalMemory: ProcessInfo.processInfo.physicalMemory,
+                                                     availableMemory: VividDemuxerCacheBudget.availableMemory)
+        XCTAssertEqual(choice.memo.budget, VividDemuxerCacheBudget.make(
+            platform: .current, physicalMemory: ProcessInfo.processInfo.physicalMemory, availableMemory: available))
+        #if targetEnvironment(simulator)
+        XCTAssertEqual(choice.memo.budget, VividDemuxerCacheBudget.target(
+            platform: .current, physicalMemory: ProcessInfo.processInfo.physicalMemory))
+        #endif
     }
 
     // MARK: - Through Lucid
