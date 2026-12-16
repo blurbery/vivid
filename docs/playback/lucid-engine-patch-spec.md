@@ -190,7 +190,7 @@ Do not look at the current engine or its patches to settle it.
 | `volume` | the initial volume × 100 | |
 | `sid`, `secondary-sid` | `no` | always |
 | `cache` | `yes` | always |
-| `demuxer-max-bytes`, `demuxer-max-back-bytes` | the device's split from `VividDemuxerCacheBudget`, from 192 and 80 MiB to 256 MiB each, shrunk at load to a third of `os_proc_available_memory` and never below 64 MiB ahead and 16 MiB behind | always; a memory warning lowers `demuxer-max-back-bytes` to 16 MiB and sets `demuxer-donate-buffer=no`, once per load (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)) |
+| `demuxer-max-bytes`, `demuxer-max-back-bytes` | the device's split from `VividDemuxerCacheBudget`, from 192 and 80 MiB to 256 MiB each, shrunk at load on a device when it exceeds a third of `os_proc_available_memory` (the Simulator has no limit and keeps the split), never below 64 MiB ahead and 16 MiB behind | always; a memory warning lowers `demuxer-max-back-bytes` to 16 MiB and sets `demuxer-donate-buffer=no`, once per load (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)) |
 | `cache-secs` | `60` | tvOS only |
 | `alang` | the preferred audio languages, comma-separated | |
 | `config`, `load-scripts`, `input-default-bindings`, `input-vo-keyboard`, `terminal` | `no` | always; an engine built with `-Dcplugins=disabled` (and without Lua and JavaScript) has no `load-scripts` option, and the app ignores only that refusal |
