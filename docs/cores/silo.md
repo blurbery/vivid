@@ -162,13 +162,16 @@ The language starts as the Subtitles language setting, or Vivid's language when 
 Vivid sends one `POST /api/v2/subtitles/ai/translate` with the file, the track's combined index, both languages, the playback session's ID and the playhead, so Silo translates from where the viewer is watching and sends the lines over that session's realtime channel (`subtitle_translation_started`, `subtitle_translation_cues`, `subtitle_translation_completed` and `subtitle_translation_failed`).
 The lines fill a live track that Vivid's subtitle overlay draws like a subtitle file's, with the viewer's styling, position and delay; playback isn't paused, and the track's row reads "Translating… 42%" until Silo finishes.
 Silo then stores the subtitle and names it in the completed event, and that stored subtitle takes the live track's place as an ordinary row, which reloads and later sessions list too.
+While the live track is showing, Vivid fetches the stored file first and switches once it has loaded, so the lines don't blank in between; a viewer who has picked another subtitle or Off keeps that choice, and the live track just goes.
+If the stored subtitle doesn't get a row in this session, or its file can't be fetched, a live track with lines stays as it is, and an empty one is removed after 20 seconds, with a notice that the subtitle will be listed next time when it has no row.
 Silo sends lines only to the session that asked, so Vivid also asks for the job's state every five seconds (`GET /api/v2/subtitles/ai/jobs/{id}`), which gives its progress and how it ended.
 When Silo joins the request onto a job another session already started (`live_delivery_attached` is false), this session gets no lines: the row shows the job's progress, and the subtitle appears when the stored one arrives.
 The same goes for a dropped channel, and after a replacement load the live track keeps the lines it has until the stored subtitle arrives.
 A job read that fails (offline, a timeout, a restarting server) is asked again without ending anything.
 Only Silo no longer having the job ends it: a live track with lines stays as it is and stops showing progress, and an empty one is removed with the failure notice and the earlier subtitle put back.
 The job works forward from where it started and then wraps round to the beginning, so a seek to a part Silo hasn't reached shows no lines until it gets there.
-A request Silo turns down (the account's translation limit, translation turned off or not set up) or a job that fails puts back the subtitle that was showing and says why in a notice.
+A request Silo turns down (the account's translation limit, translation turned off or not set up) or a job that fails removes the live track and says why in a notice.
+If the live track was still showing, the subtitle that showed before it comes back, found by its stored ID or stream index when a reload has moved its row; another subtitle, or Off, picked since then is left alone.
 Picking another subtitle, or Off, leaves the job running on the server, and its subtitle is still stored and offered when it's done.
 In a Prism session each device translates for itself: nothing is paused and nothing is sent to the group.
 Translate Subtitles isn't offered for a download or during an AirPlay hand-off, and Picture in Picture shows the stored subtitle but not the live track.

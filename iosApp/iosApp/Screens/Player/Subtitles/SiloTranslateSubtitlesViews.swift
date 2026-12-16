@@ -89,10 +89,12 @@ struct SiloTranslateSubtitlesMenu: View {
         }
     }
 
-    /// A track's name with its attributes, such as "Japanese · SDH".
+    /// A track's name with its title, when it has one that says more, and
+    /// its attributes, such as "Japanese · Commentary · SDH".
     private static func label(_ row: PlayerTrack) -> String {
         let pills = row.attributePillLabels(includeLanguage: row.normalizedLanguageCode == nil)
-        return ([row.languageFirstPrimaryLabel] + pills).joined(separator: " · ")
+        let detail = row.languageFirstDetailLabel.map { [$0] } ?? []
+        return ([row.languageFirstPrimaryLabel] + detail + pills).joined(separator: " · ")
     }
 }
 #endif

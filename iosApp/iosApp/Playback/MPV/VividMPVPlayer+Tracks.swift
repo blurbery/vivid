@@ -206,6 +206,11 @@ extension VividMPVPlayer {
         }
     }
 
+    /// Whether an external track's text has arrived.
+    func hasLoadedExternalSubtitle(id: Int) -> Bool {
+        externalCues[id] != nil || nativeExternalFiles[id] != nil
+    }
+
     /// Adds a track whose cues arrive while it plays (a live translation):
     /// nothing is fetched, and `setLiveSubtitleCues` fills it in. The
     /// overlay draws it like a text file's cues. It has no file for Lucid,

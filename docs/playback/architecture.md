@@ -287,7 +287,8 @@ The Translate Subtitles menu asks Silo to translate one of the plan's text track
 They go into a live track: an external track the engine adapter holds with no file behind it (`addLiveSubtitleTrack`), whose cues are replaced as lines arrive (`setLiveSubtitleCues`) and drawn by Vivid's overlay like a text file's, on the movie's timeline.
 Lines are only ever added to the end, in arrival order, so the offsets of cues already on screen don't move.
 The live track's row ID (`SiloSubtitleTranslation.liveTrackID`) sits outside the sidecar ID space, so it's never carried to a server as a subtitle index: a replacement load asks for no subtitle and puts the live track back itself.
-When Silo stores the finished subtitle, the player selects that stored row and removes the live track; [Silo](../cores/silo.md) describes the requests, the fallbacks and what isn't covered.
+When Silo stores the finished subtitle, the player removes the live track, and if the live track was still showing it first fetches the stored file and then selects that stored row; another subtitle, or Off, picked meanwhile is kept.
+[Silo](../cores/silo.md) describes the requests, the fallbacks and what isn't covered.
 Lucid Engine uses the media core’s renderer for embedded subtitles and Vivid’s overlay for external text subtitles.
 Picture in Picture shows only the engine's pictures, so on iOS a chosen external text file is also handed to the engine as an unselected copy in a temporary file, selected only while Picture in Picture runs and removed when the load ends.
 Primary and secondary selection, delay and styling remain scoped to the active playback session.

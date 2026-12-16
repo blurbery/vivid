@@ -260,6 +260,11 @@ enum SiloSubtitleTranslation {
         /// The subtitle showing before the translation took over, put back
         /// if it fails.
         let previousSubtitleID: Int64?
+        /// What that subtitle is when its row can move: the stored subtitle
+        /// it names, or the stream in the file it stands for. A reload can
+        /// list either at another row ID.
+        let previousStoredSubtitleID: Int?
+        let previousStreamIndex: Int?
         /// Nil until Silo answers the request.
         private(set) var jobID: Int64?
         /// The translated lines so far, in arrival order, as the cues the
@@ -281,10 +286,13 @@ enum SiloSubtitleTranslation {
         /// Events that arrived before Silo answered the request.
         private var early: [Event] = []
 
-        init(fileID: Int, targetLanguage: String, previousSubtitleID: Int64?) {
+        init(fileID: Int, targetLanguage: String, previousSubtitleID: Int64?,
+             previousStoredSubtitleID: Int? = nil, previousStreamIndex: Int? = nil) {
             self.fileID = fileID
             self.targetLanguage = targetLanguage
             self.previousSubtitleID = previousSubtitleID
+            self.previousStoredSubtitleID = previousStoredSubtitleID
+            self.previousStreamIndex = previousStreamIndex
         }
 
         /// Progress as a whole percentage, or nil while it isn't known.
@@ -318,7 +326,14 @@ enum SiloSubtitleTranslation {
                 if early.count < 64 { early.append(event) }
                 return .none
             }
-            guard event.jobID == jobID, !isFinishing else { return .none }
+            guard event.jobID == jobID else { return .none }
+            if isFinishing {
+                // The job's own state can say it finished before the event
+                // does, and only the event names the stored subtitle's row.
+                guard case .completed(_, let storedSubtitleID, let track) = event, track != nil else { return .none }
+                if self.storedSubtitleID == nil { self.storedSubtitleID = storedSubtitleID }
+                return .completed(storedSubtitleID: self.storedSubtitleID, track: track)
+            }
             switch event {
             case .started(_, let total, _, _):
                 self.total = total

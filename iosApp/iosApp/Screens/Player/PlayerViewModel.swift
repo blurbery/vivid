@@ -863,6 +863,8 @@ class PlayerViewModel {
     @ObservationIgnored var siloTranslationStatusTask: Task<Void, Never>?
     /// The request and the job checks of the current translation.
     @ObservationIgnored var siloTranslationTask: Task<Void, Never>?
+    /// The wait for a finished translation's stored subtitle to load.
+    @ObservationIgnored var siloTranslationHandoffTask: Task<Void, Never>?
     /// Counts translations started and ended, so a late answer for an
     /// earlier one is dropped.
     @ObservationIgnored var siloTranslationGeneration: UInt64 = 0

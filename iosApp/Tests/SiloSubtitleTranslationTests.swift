@@ -207,6 +207,13 @@ final class SiloSubtitleTranslationTests: XCTestCase {
         XCTAssertTrue(session.isFinishing)
         XCTAssertEqual(session.storedSubtitleID, 15)
         XCTAssertEqual(session.apply(.failed(jobID: 7, message: "late")), .none, "nothing follows the end")
+        // The event can arrive after the job said it finished, and only the
+        // event names the stored subtitle's row, so it still goes through.
+        let stored = item(6, source: "downloaded", language: "en")
+        XCTAssertEqual(session.apply(.completed(jobID: 7, storedSubtitleID: 15, track: stored)),
+                       .completed(storedSubtitleID: 15, track: stored))
+        XCTAssertEqual(session.apply(.completed(jobID: 7, storedSubtitleID: 15, track: nil)), .none)
+        XCTAssertEqual(session.apply(.completed(jobID: 8, storedSubtitleID: 99, track: stored)), .none, "another job's")
 
         // Silo no longer has the job: the row stops counting and nothing
         // more is applied, but the lines it has stay.
@@ -237,6 +244,8 @@ final class SiloSubtitleTranslationTests: XCTestCase {
         XCTAssertTrue(track.isExternal)
         XCTAssertFalse(track.isNativelyRenderedSubtitle, "the overlay draws it, with the viewer's styling")
 
+        XCTAssertTrue(controller.hasLoadedExternalSubtitle(appTrackID: id), "a live track has nothing to fetch")
+        XCTAssertFalse(controller.hasLoadedExternalSubtitle(appTrackID: 12), "a track that was never added")
         controller.selectSubtitleTrack(id: id)
         XCTAssertTrue(controller.engine.subtitleCues.isEmpty)
         var session = try session()

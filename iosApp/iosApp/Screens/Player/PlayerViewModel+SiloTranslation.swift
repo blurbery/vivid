@@ -83,13 +83,26 @@ extension PlayerViewModel {
         guard let plan = activePreparedProtocolV3?.plan, let sessionID = activePlaybackSessionId,
               siloTranslationSources.contains(source) else { return }
         let language = siloTranslationTargetLanguage
-        // The subtitle to go back to if this fails: never a live track.
-        let previous = viewerSubtitleId == SiloSubtitleTranslation.liveTrackID
-            ? siloTranslation?.previousSubtitleID
-            : viewerSubtitleId
+        // The subtitle to go back to if this fails: never a live track. A
+        // stored subtitle and one of the file's own streams are also kept by
+        // what they are, because a reload can list them at another row.
+        var session: SiloSubtitleTranslation.Session
+        if viewerSubtitleId == SiloSubtitleTranslation.liveTrackID, let running = siloTranslation {
+            session = SiloSubtitleTranslation.Session(
+                fileID: plan.effectiveMediaFileId, targetLanguage: language,
+                previousSubtitleID: running.previousSubtitleID,
+                previousStoredSubtitleID: running.previousStoredSubtitleID,
+                previousStreamIndex: running.previousStreamIndex)
+        } else {
+            let previous = viewerSubtitleId
+            session = SiloSubtitleTranslation.Session(
+                fileID: plan.effectiveMediaFileId, targetLanguage: language, previousSubtitleID: previous,
+                previousStoredSubtitleID: previous.flatMap { lazySubtitleSidecars[$0] }
+                    .flatMap { ServerSubtitleSidecars.storedSubtitleID(in: $0.url) },
+                previousStreamIndex: previous.flatMap { siloEmbeddedSubtitleStreams[$0] })
+        }
         endSiloTranslation()
-        siloTranslation = SiloSubtitleTranslation.Session(
-            fileID: plan.effectiveMediaFileId, targetLanguage: language, previousSubtitleID: previous)
+        siloTranslation = session
         mountSiloTranslationTrack()
         if let row = subtitleTracks.first(where: { $0.trackId == SiloSubtitleTranslation.liveTrackID }) {
             selectSubtitle(row)
@@ -222,8 +235,11 @@ extension PlayerViewModel {
         guard !Task.isCancelled, siloTranslationGeneration == generation,
               let session = siloTranslation, session.isFinishing, session.cues.isEmpty else { return }
         let wasShowing = selectedSubtitleId == SiloSubtitleTranslation.liveTrackID
+        let isListed = siloTranslationStoredRow(of: session) != nil
         endSiloTranslation()
-        if wasShowing { restoreSubtitle(session.previousSubtitleID) }
+        if wasShowing { restorePreviousSubtitle(of: session) }
+        // A listed subtitle that couldn't be fetched is there to pick again.
+        guard !isListed else { return }
         showNotice(
             title: String(localized: "Subtitles translated"),
             message: String(localized: "The translated subtitle will be listed the next time this plays."),
@@ -237,15 +253,57 @@ extension PlayerViewModel {
     /// Moves from the live track to the subtitle Silo stored, once that
     /// subtitle has a row. Runs when Silo finishes and again whenever a
     /// stored subtitle is offered, by an event or a new plan.
+    ///
+    /// While the live track is showing, the stored subtitle's file is
+    /// fetched first and the switch waits for it, so the lines on screen
+    /// don't blank while it loads. If it can't be fetched the live track
+    /// stays. A viewer who picked another subtitle, or Off, keeps that
+    /// choice: the live track just goes.
     func adoptSiloTranslationResult() {
-        guard let session = siloTranslation, session.isFinishing, let storedID = session.storedSubtitleID,
-              let trackID = ServerSubtitleSidecars.sidecarTrackID(storedSubtitleID: storedID, in: lazySubtitleSidecars),
-              let row = subtitleTracks.first(where: { $0.trackId == trackID }) else { return }
-        let wasShowing = session.showsLiveTrack && selectedSubtitleId == SiloSubtitleTranslation.liveTrackID
-        // The stored subtitle goes on before the live track goes, so the
-        // engine never falls back to no subtitle in between.
-        if wasShowing { selectSubtitle(row) }
-        endSiloTranslation()
+        guard let session = siloTranslation, session.isFinishing,
+              let row = siloTranslationStoredRow(of: session) else { return }
+        guard session.showsLiveTrack, selectedSubtitleId == SiloSubtitleTranslation.liveTrackID else {
+            endSiloTranslation()
+            return
+        }
+        let trackID = row.trackId
+        if vividPlaybackController.hasLoadedExternalSubtitle(appTrackID: trackID) {
+            selectSubtitle(row)
+            endSiloTranslation()
+            return
+        }
+        guard siloTranslationHandoffTask == nil, let sidecar = lazySubtitleSidecars[trackID] else { return }
+        vividPlaybackController.addExternalSubtitleTrack(sidecar, appTrackID: trackID)
+        adoptVividInventory()
+        let generation = siloTranslationGeneration
+        siloTranslationHandoffTask = Task { @MainActor [weak self] in
+            for _ in 0..<Self.siloTranslationHandoffChecks {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled, siloTranslationGeneration == generation else { return }
+                // A file that failed is forgotten, and offered again.
+                guard vividPlaybackController.containsSubtitle(appTrackID: trackID) else { break }
+                if vividPlaybackController.hasLoadedExternalSubtitle(appTrackID: trackID) {
+                    siloTranslationHandoffTask = nil
+                    adoptSiloTranslationResult()
+                    return
+                }
+            }
+            guard let self, !Task.isCancelled, siloTranslationGeneration == generation else { return }
+            siloTranslationHandoffTask = nil
+        }
+    }
+
+    /// How many times, 200 ms apart, the stored subtitle's file is checked
+    /// for before the live track is left in place.
+    private static let siloTranslationHandoffChecks = 100
+
+    /// The row of the stored subtitle a finished translation named, once
+    /// this load lists it.
+    private func siloTranslationStoredRow(of session: SiloSubtitleTranslation.Session) -> PlayerTrack? {
+        guard let storedID = session.storedSubtitleID,
+              let trackID = ServerSubtitleSidecars.sidecarTrackID(storedSubtitleID: storedID, in: lazySubtitleSidecars)
+        else { return nil }
+        return subtitleTracks.first { $0.trackId == trackID }
     }
 
     private func failSiloTranslation(startFailure: SiloSubtitleTranslation.StartFailure) {
@@ -261,13 +319,14 @@ extension PlayerViewModel {
         }
     }
 
-    /// Ends a failed translation: the live track goes, the subtitle that was
-    /// showing before it comes back, and a notice says why.
+    /// Ends a failed translation: the live track goes and a notice says why.
+    /// If the live track was still showing, the subtitle that showed before
+    /// it comes back; another pick the viewer made since is left alone.
     private func failSiloTranslation(message: String) {
         guard let session = siloTranslation else { return }
         let wasShowing = selectedSubtitleId == SiloSubtitleTranslation.liveTrackID
         endSiloTranslation()
-        if wasShowing { restoreSubtitle(session.previousSubtitleID) }
+        if wasShowing { restorePreviousSubtitle(of: session) }
         showNotice(
             title: String(localized: "Couldn’t translate subtitles"),
             message: message,
@@ -277,10 +336,21 @@ extension PlayerViewModel {
     }
 
     /// Puts back the subtitle that showed before a translation, when this
-    /// load still lists it.
-    private func restoreSubtitle(_ trackID: Int64?) {
-        guard let trackID, let row = subtitleTracks.first(where: { $0.trackId == trackID }),
-              isServerBurnInRow(trackID) || isSelectableSubtitle(row) else { return }
+    /// load still lists it. A stored subtitle is found by its stored ID and
+    /// one of the file's own streams by its stream index, since a reload
+    /// can list either at another row; anything else by its row.
+    private func restorePreviousSubtitle(of session: SiloSubtitleTranslation.Session) {
+        var row: PlayerTrack?
+        if let storedID = session.previousStoredSubtitleID {
+            let trackID = ServerSubtitleSidecars.sidecarTrackID(storedSubtitleID: storedID, in: lazySubtitleSidecars)
+            row = subtitleTracks.first { $0.trackId == trackID }
+        } else if let streamIndex = session.previousStreamIndex {
+            row = siloEmbeddedSubtitleRow(streamIndex: streamIndex)
+                ?? subtitleTracks.first { !$0.isExternal && !SubtitleTrackIdSpace.isSidecar($0.trackId) && $0.ffIndex == streamIndex }
+        } else if let trackID = session.previousSubtitleID {
+            row = subtitleTracks.first { $0.trackId == trackID }
+        }
+        guard let row, isServerBurnInRow(row.trackId) || isSelectableSubtitle(row) else { return }
         selectSubtitle(row)
     }
 
@@ -291,6 +361,8 @@ extension PlayerViewModel {
         siloTranslationGeneration &+= 1
         siloTranslationTask?.cancel()
         siloTranslationTask = nil
+        siloTranslationHandoffTask?.cancel()
+        siloTranslationHandoffTask = nil
         guard siloTranslation != nil else { return }
         siloTranslation = nil
         guard updatingTracks else { return }

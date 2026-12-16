@@ -114,7 +114,7 @@ On a Silo server with subtitle translation turned on, the Subtitles popover also
 It opens a sheet with the language (Translate to, which starts as the Subtitles language setting, or Vivid's language) and the text tracks that can be translated; tapping a track starts the translation and closes the sheet and the popover.
 The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
 Playback carries on meanwhile, and the lines use the same subtitle style, position and delay as any other text subtitle.
-If the server turns the request down or the translation fails, a notice says why and the subtitle that was showing comes back.
+If the server turns the request down or the translation fails, a notice says why, and the subtitle that was showing before comes back unless you've picked another one, or Off, since.
 Apple TV has the same entry as a menu in the Subtitles pane and the Subtitles shortcut menu, with a Language submenu above the tracks.
 Emby and Jellyfin sessions, downloads and an AirPlay hand-off don't have it; see [Silo](../cores/silo.md) for how it works.
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.

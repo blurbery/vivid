@@ -675,6 +675,13 @@ final class VividPlaybackController {
         return appTrackID
     }
 
+    /// Whether an external subtitle's text has arrived: its cues, or the
+    /// file Lucid draws. False for one still being fetched, or not added.
+    func hasLoadedExternalSubtitle(appTrackID: Int64) -> Bool {
+        guard let engineID = engineSubtitleIDs[appTrackID] else { return false }
+        return engine.hasLoadedExternalSubtitle(id: engineID)
+    }
+
     /// Registers a track whose cues arrive while it plays (a live
     /// translation) under `appTrackID`, at most once per load. Its cues are
     /// on the movie's timeline, like a subtitle file's.
