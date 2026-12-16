@@ -3907,7 +3907,7 @@ Where this section differs from an earlier one, this section wins.
 
 ### 14.1 Deinterlacing
 
-Vivid's adapter sets mpv's `deinterlace` option to `auto` when it creates the player, and in mpv's `on_preloaded` hook, before any decoder exists, sets it again for each file from the file's `track-list`: `no` when a video track (not cover art) is HEVC, `auto` otherwise.
+Vivid's adapter sets mpv's `deinterlace` option to `auto` when it creates the player, and in mpv's `on_preloaded` hook, before any decoder exists, sets it again for each file from the file's `track-list`: `no` when a video track (not cover art) is HEVC, `auto` otherwise, and `auto` when the track list can't be read, so no file inherits the previous file's mode.
 The hook now runs for every file; the audio choice it already made (6.15) still happens only for a core that asks for it.
 
 - With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced, with FFmpeg's `bwdif` in `send_field` mode, so interlaced video plays at its field rate (50 or 59.94 frames a second for 25 or 29.97 frame sources).

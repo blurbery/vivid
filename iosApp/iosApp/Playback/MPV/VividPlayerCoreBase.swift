@@ -622,13 +622,16 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
     /// decoder exists: the file's deinterlace mode, and the planned audio
     /// track when this core chooses it there.
     private func applyPreloadedFileOptions() {
-        guard let tracks = fetchMaps("track-list"), let handle = handleForEventQueue() else { return }
-        checkError(mpv_set_property_string(handle, "deinterlace", Self.deinterlaceMode(forTracks: tracks)),
+        guard let handle = handleForEventQueue() else { return }
+        let tracks = fetchMaps("track-list")
+        // Always set, so a file never inherits the previous file's mode; when
+        // the tracks can't be read, that's `auto`, the option's own value.
+        checkError(mpv_set_property_string(handle, "deinterlace", Self.deinterlaceMode(forTracks: tracks ?? [])),
                    option: "deinterlace")
         livenessLock.lock()
         let selectsAudio = liveness.selectsAudioWhilePreloading
         livenessLock.unlock()
-        if selectsAudio { selectAudioWhilePreloading(tracks: tracks, handle: handle) }
+        if selectsAudio, let tracks { selectAudioWhilePreloading(tracks: tracks, handle: handle) }
     }
 
     /// Before mpv's default track pick, an `aid` set here is the selection mpv
