@@ -306,7 +306,8 @@ These checks did not submit watched-progress changes.
 - Fifty-four deterministic lifecycle checks execute the complete production start, stop and progress methods with instrumented server/settings boundaries.
   They cover overlapping starts, cancellation, pending-start invalidation, progress ordering, validation failure and completion after a failed stop.
   Removing either production start/stop invalidation caused a runtime test failure.
-  These checks do not exercise the media engine or real network timing.
+  The harness includes both start overloads, resolution and the production request/route types; it bypasses the preparation cache and diagnostic timing.
+  These checks do not exercise prepared-cache reuse, the media engine or real network timing.
 - The [full iOS simulator test suite and tvOS simulator build](https://github.com/blurbery/vivid/actions/runs/35497384531) passed for application revision `04910755d2f6c0f22ff2b8976ba6b7eb58b074fe`, including the final review fixes.
   Focused playback end/recovery, early-display, auth-refresh and native-profile checks also passed.
 - The signed iPhone Debug build was installed in place on iPhone 16 Pro Max, with app/extension versions, signing, provisioning and the patched media-library marker verified.

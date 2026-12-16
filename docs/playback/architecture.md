@@ -621,7 +621,7 @@ A download plays from the device and prepares nothing.
 
 The request prepared is built by the same function the start uses, so it is the start `playNextEpisodeNow` then sends.
 The next `startSession` takes what was prepared, used or not, so it never outlives the start it was made for, and closing the player drops it.
-It is used only for the same episode, provider, profile and server address, with no change of network since (`ConnectionMonitor.pathGeneration` steps on a move between kinds of network, and on going offline and coming back), while the sign-in it was loaded with is still the active one, and within five minutes.
+It is used only for the same episode, provider, profile and server address, with no change between network kinds or going offline and back since (`ConnectionMonitor.pathGeneration` detects those changes, but cannot distinguish a move between two Wi-Fi networks), while the sign-in it was loaded with is still the active one, and within five minutes.
 The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
 A prepared start that fails any of the first checks (episode, server, network, sign-in or age) is dropped whole, and the start asks from cold exactly as it did before.
 The prepared metadata includes the episode's resume point as it was when Next Up opened, so a position another device saves for that episode during those minutes isn't picked up by this start; the server still has it.
