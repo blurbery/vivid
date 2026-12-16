@@ -928,7 +928,8 @@ The title is found on the active server with its own catalogue and item-detail r
 Silo answers these routes itself, and its search results carry no provider IDs, which is why the details are read.
 Emby and Jellyfin answer them through `EmbyAdapter` and `JellyfinAdapter`, each with its own endpoints and authentication; see the [Emby](cores/emby.md#prism) and [Jellyfin](cores/jellyfin.md#prism) guides.
 The lookup lives in [PrismServerLookup](../iosApp/iosApp/Playback/Prism/PrismServerLookup.swift) and the matching rules in [PrismContentResolver](../iosApp/iosApp/Playback/Prism/PrismContentResolver.swift).
-A signed-out device, or one with Who's Watching or a profile PIN in front of the library, looks nothing up and says why instead.
+A signed-out device, or one with Who's Watching or a profile PIN in front of the library, looks nothing up; the join waits, with a banner saying what's needed, and goes ahead once a profile is chosen or the viewer signs in.
+A Silo session the server ends during a long Prism pause (its paused timeout) is replaced with a fresh one at the group's position when the group plays.
 The other saved profiles aren't searched.
 
 ## Adding a provider

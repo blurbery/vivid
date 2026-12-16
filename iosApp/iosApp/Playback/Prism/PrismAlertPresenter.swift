@@ -18,6 +18,14 @@ struct PrismAlertPresenter: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        alerting(content)
+            // A join waiting for Who's Watching or sign-in says so without
+            // covering them.
+            .overlay(alignment: .top) { PrismPendingJoinBanner() }
+    }
+
+    @ViewBuilder
+    private func alerting(_ content: Content) -> some View {
         #if os(tvOS)
         content.tvSystemAlert(
             prism.alert?.title ?? LocalizedStringResource("Prism"),
@@ -54,4 +62,35 @@ struct PrismAlertPresenter: ViewModifier {
         return [.cancel("OK") { prism.dismissAlert() }]
     }
     #endif
+}
+
+/// The short banner shown while a Prism join waits for the viewer to choose
+/// a profile or sign in. It takes no touches or focus, so Who's Watching and
+/// sign-in work exactly as they do without it.
+struct PrismPendingJoinBanner: View {
+    private var pending: PrismPendingJoin? { PrismCenter.shared.pendingJoin }
+
+    var body: some View {
+        if let pending {
+            Label {
+                Text(pending.message)
+            } icon: {
+                Image(systemName: "shareplay")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .vividGlass(in: Capsule())
+            .padding(.top, 12)
+            .padding(.horizontal, 24)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityIdentifier("prism.pendingJoin.banner")
+            .transition(.opacity)
+        }
+    }
 }

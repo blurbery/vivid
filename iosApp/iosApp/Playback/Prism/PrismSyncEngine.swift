@@ -17,6 +17,10 @@ struct PrismPlayerSnapshot: Equatable, Sendable {
     /// such as while an AirPlay receiver has the title. Drift is then only
     /// corrected by seeking.
     var canNudgeRate: Bool
+    /// True when the player has stopped on an error it can recover from by
+    /// loading the title again, such as a server session that ended while
+    /// the group was paused (Silo ends one after its paused timeout).
+    var needsRenewal: Bool = false
 
     static let idle = PrismPlayerSnapshot(
         title: nil, position: 0, isPlaying: false, isReady: false,
@@ -41,6 +45,8 @@ enum PrismPlayerCommand: Equatable, Sendable {
     case pause
     case seek(to: Double)
     case setRate(Double)
+    /// Load the title again with a fresh server session, at this position.
+    case renew(at: Double)
 }
 
 /// What the engine asks its host to do.
@@ -102,6 +108,11 @@ struct PrismSyncEngine: Sendable {
         /// How far a better clock estimate must move a relayed state's
         /// anchor, in seconds, before the corrected state is passed on.
         var relayCorrectionThreshold: Double = 0.25
+        /// The first wait before renewing a player stopped on an error, in
+        /// seconds; each further try waits twice as long.
+        var renewalBackoff: Double = 5
+        /// Tries at renewing a player before it's left to the viewer's Retry.
+        var renewalAttempts = 3
         /// A seek within this of the group's position is no change. It
         /// matches `ignoredDrift`, so any seek a receiver would act on is sent.
         var seekNoChangeTolerance: Double = 0.4
@@ -139,6 +150,8 @@ struct PrismSyncEngine: Sendable {
     /// that takes seconds to seek (a transcode, a slow server) isn't sought
     /// over and over.
     private var correctiveSeeks = 0
+    private var renewalsTried = 0
+    private var nextRenewalAt: Double = -.infinity
     private var lastTick: Double?
     private var highestCounter: UInt64 = 0
     private var settleUntil: Double = -.infinity
@@ -410,11 +423,24 @@ struct PrismSyncEngine: Sendable {
         // The player shows the group's title, so a later move away from it
         // (and back) may ask for a load again.
         requestedTitle = nil
+        if snapshot.needsRenewal {
+            // Stopped on an error (a server session that ended during a long
+            // pause, say): when the group plays, the player gets a fresh
+            // session at the group's position instead of waiting on Retry.
+            hasPendingApply = true
+            guard group.isPlaying, renewalsTried < configuration.renewalAttempts, now >= nextRenewalAt else { return [] }
+            nextRenewalAt = now + configuration.renewalBackoff * pow(2, Double(renewalsTried))
+            renewalsTried += 1
+            return [.apply(.renew(at: group.position(atSenderTime: now)))]
+        }
         guard snapshot.isReady else {
             hasPendingApply = true
             return []
         }
         hasPendingApply = false
+        // Playing again: a later error gets its full set of tries.
+        renewalsTried = 0
+        nextRenewalAt = -.infinity
         var effects: [PrismEffect] = []
         if isNudging || abs(snapshot.rate - group.rate) >= 0.01 {
             nudgeRate = nil
@@ -453,7 +479,9 @@ struct PrismSyncEngine: Sendable {
             effects.append(contentsOf: seedIfDue(snapshot: snapshot, now: now))
             return effects
         }
-        if hasPendingApply {
+        // Pending, or stopped on an error while the group plays on: either
+        // way the group's state is applied (renewing the player first).
+        if hasPendingApply || snapshot.needsRenewal {
             effects.append(contentsOf: reconcile(snapshot: snapshot, now: now))
             return effects
         }

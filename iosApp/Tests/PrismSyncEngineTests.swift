@@ -1817,4 +1817,61 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertTrue(effects.isEmpty)
         XCTAssertEqual(c.groupState?.anchorTime, 1_000)
     }
+
+    // MARK: Renewing a player stopped on an error
+
+    private func stopped(position: Double = 300) -> PrismPlayerSnapshot {
+        var player = snapshot(position: position, playing: false, ready: false)
+        player.needsRenewal = true
+        return player
+    }
+
+    /// A Silo session that ended during a long pause leaves the player on
+    /// Retry. When the group plays, it gets a fresh session at the group's
+    /// position instead of sitting there.
+    func testAStoppedPlayerIsRenewedAtTheGroupPositionWhenTheGroupPlays() {
+        let paused = state(counter: 1, origin: "A", playing: false, position: 300, anchor: 100)
+        var engine = joinedEngine(group: paused, now: 100)
+
+        // Paused group: the player stays on Retry and nothing is asked.
+        XCTAssertTrue(commands(engine.tick(snapshot: stopped(), now: 1_000)).isEmpty)
+
+        // The group plays.
+        let resumed = state(counter: 2, origin: "A", position: 300, anchor: 1_200)
+        let effects = engine.handle(message(resumed), from: "A", snapshot: stopped(), now: 1_200)
+        XCTAssertEqual(commands(effects), [.renew(at: 300)])
+        XCTAssertTrue(engine.hasPendingApply, "The group's state applies once the new session is ready")
+
+        // Ready again: the usual apply follows.
+        let ready = engine.tick(snapshot: snapshot(position: 300, playing: false), now: 1_204)
+        XCTAssertEqual(commands(ready), [.seek(to: 304), .play])
+    }
+
+    /// Renewals that keep failing back off and stop after three, leaving
+    /// the viewer's own Retry.
+    func testRenewalsBackOffAndStopAfterThreeTries() {
+        let playing = state(counter: 1, origin: "A", position: 0, anchor: 100)
+        var engine = joinedEngine(group: playing, now: 100)
+        var renewedAt: [Double] = []
+        for second in stride(from: 101.0, through: 200, by: 1) {
+            if commands(engine.tick(snapshot: stopped(), now: second)).contains(where: {
+                if case .renew = $0 { return true } else { return false }
+            }) {
+                renewedAt.append(second)
+            }
+        }
+        XCTAssertEqual(renewedAt, [101, 106, 116])
+    }
+
+    /// Once a renewal works, a later error gets its full set of tries.
+    func testRenewalTriesResetOncePlaybackIsBack() {
+        let playing = state(counter: 1, origin: "A", position: 0, anchor: 100)
+        var engine = joinedEngine(group: playing, now: 100)
+        XCTAssertFalse(commands(engine.tick(snapshot: stopped(), now: 101)).isEmpty)
+        // Back and ready.
+        _ = engine.tick(snapshot: snapshot(position: 2, playing: true), now: 102)
+        // Fails again a while later: renewed straight away.
+        let again = engine.tick(snapshot: stopped(), now: 103)
+        XCTAssertEqual(commands(again), [.renew(at: 3)])
+    }
 }

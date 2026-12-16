@@ -100,4 +100,59 @@ final class PrismPlayerIntegrationTests: XCTestCase {
         XCTAssertNil(PrismCenter.shared.coordinator)
         XCTAssertEqual(model.currentTime, 600)
     }
+
+    // MARK: Renewal after a server-ended session
+
+    func testAPlayerStoppedOnAnErrorAsksForRenewal() throws {
+        let fixture = try PlayerPolishFixture.make(in: self)
+        let model = fixture.model
+        XCTAssertFalse(model.prismNeedsRenewal)
+        XCTAssertFalse(model.prismSnapshot.needsRenewal)
+
+        model.isLoading = false
+        model.error = "Playback session ended by the server."
+        XCTAssertTrue(model.prismNeedsRenewal)
+        XCTAssertTrue(model.prismSnapshot.needsRenewal)
+        XCTAssertFalse(model.prismSnapshot.isReady, "An errored player never takes seeks")
+    }
+
+    // MARK: Joining waits for the library
+
+    func testJoiningWaitsWhileVividStarts() {
+        XCTAssertEqual(readiness(authState: .loading), .starting)
+        XCTAssertEqual(readiness(accountsBusy: true), .starting)
+        XCTAssertNil(PrismPendingJoin(readiness: .starting), "No banner while starting")
+    }
+
+    func testWhoIsWatchingOrAPinHoldsTheJoinWithAProfileBanner() {
+        XCTAssertEqual(readiness(showsSelector: true), .locked)
+        XCTAssertEqual(readiness(requiresSelectionAfterBackground: true), .locked)
+        XCTAssertEqual(readiness(authState: .needsProfile), .locked)
+        XCTAssertEqual(readiness(hasProfile: false), .locked)
+        XCTAssertEqual(PrismPendingJoin(readiness: .locked), .chooseProfile)
+    }
+
+    func testSignedOutHoldsTheJoinWithASignInBanner() {
+        XCTAssertEqual(readiness(authState: .needsLogin), .signedOut)
+        XCTAssertEqual(readiness(authState: .needsServerSetup), .signedOut)
+        XCTAssertEqual(readiness(isLoggedIn: false), .signedOut)
+        XCTAssertEqual(PrismPendingJoin(readiness: .signedOut), .signIn)
+    }
+
+    func testAnUnlockedSignedInLibraryIsReady() {
+        XCTAssertEqual(readiness(), .ready)
+        XCTAssertNil(PrismPendingJoin(readiness: .ready))
+    }
+
+    private func readiness(
+        authState: AppRouter.AuthState? = .authenticated, accountsBusy: Bool = false,
+        showsSelector: Bool = false, requiresSelectionAfterBackground: Bool = false,
+        isLoggedIn: Bool = true, hasProfile: Bool = true
+    ) -> PrismLibraryReadiness {
+        PrismLibraryReadiness.evaluate(
+            authState: authState, accountsBusy: accountsBusy, showsSelector: showsSelector,
+            requiresSelectionAfterBackground: requiresSelectionAfterBackground,
+            isLoggedIn: isLoggedIn, hasProfile: hasProfile
+        )
+    }
 }

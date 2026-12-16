@@ -202,8 +202,11 @@ If it still differs by more than 20 seconds (a Theatrical cut against an Extende
 The row lists only the versions of the title the player is showing, so it is hidden while the group's next title loads.
 When the server lists no version durations, only the title's runtime in whole minutes, the warning allows a minute more.
 
-A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything, for up to 15 seconds.
-If the title isn't on the viewer's server, nobody is signed in, or Who's Watching or a profile PIN is in front of the library, Vivid says so instead of joining: as a notice when the player is open, so playback carries on untouched, and otherwise as an alert, with Try Again when the library is locked or the server couldn't be reached.
+A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.
+When Who's Watching or a profile PIN is in front of the library, or nobody is signed in, the join waits instead of failing: a short banner over the picker or sign-in says "Choose a profile to join Prism" or "Sign in to join Prism", and once a profile is chosen or the viewer signs in, Vivid finds the title and joins by itself.
+The banner takes no touches or focus, and a join still waiting after 15 minutes leaves the session quietly.
+If the library is locked again later in the session, the group's next title loads as soon as it's unlocked.
+If the title isn't on the viewer's server, or the server couldn't be reached, Vivid says so instead of joining: as a notice when the player is open, so playback carries on untouched, and otherwise as an alert, with Try Again when the server couldn't be reached.
 
 ### Keeping in step
 
@@ -230,6 +233,8 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Until it arrives they never offer their own position while others are in the session, so a slow join can't pull everyone back to the start.
   Their copy opens from the start rather than their own resume point until the group's position arrives.
 - When the group moves to another episode (Next Up, Play Now or autoplay on anyone's device) everyone else finds it on their own server and loads it in the open player.
+- A player stopped on its Retry screen, such as a Silo session the server ended during a long pause, is loaded again with a fresh session at the group's position when the group plays, instead of waiting for the viewer to press Retry.
+  Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
 - Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
 

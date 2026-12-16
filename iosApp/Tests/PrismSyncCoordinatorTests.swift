@@ -47,6 +47,9 @@ private extension PrismPlayerCommand {
         case .pause: .pause
         case .seek(let target): .seek(to: target)
         case .setRate(let rate): .rate(rate)
+        // A renewal is a fresh load; a player that echoed it would report
+        // its new position.
+        case .renew(let position): .seek(to: position)
         }
     }
 }
@@ -126,6 +129,9 @@ private final class PrismFakeTarget: PrismPlaybackTarget {
         case .pause: snapshot.isPlaying = false
         case .seek(let target): snapshot.position = target
         case .setRate(let rate): snapshot.rate = rate
+        case .renew(let position):
+            snapshot.position = position
+            snapshot.needsRenewal = false
         }
         onApply?(command)
     }

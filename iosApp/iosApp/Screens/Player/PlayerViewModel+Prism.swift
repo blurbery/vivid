@@ -34,8 +34,15 @@ extension PlayerViewModel: PrismPlaybackTarget {
             isBuffering: isBuffering || isLoading || seekTargetTime != nil || isQualitySwitching,
             // A held 2x is temporary and never the group's speed.
             rate: isHoldFastForwarding ? prismEffectivePlaybackSpeed : Double(vividPlaybackController.requestedRate),
-            canNudgeRate: prismCanNudgeRate
+            canNudgeRate: prismCanNudgeRate,
+            needsRenewal: prismNeedsRenewal
         )
+    }
+
+    /// Stopped on the Retry screen with something to load again: an error
+    /// such as a server session that ended while the group was paused.
+    var prismNeedsRenewal: Bool {
+        !isDisposed && error != nil && !isLoading && lastLoadRequest != nil
     }
 
     /// The loaded item has started and can take seeks, play and pause.
@@ -79,7 +86,27 @@ extension PlayerViewModel: PrismPlaybackTarget {
         case .setRate(let rate):
             guard rate.isFinite, rate > 0, !isHoldFastForwarding else { return }
             vividPlaybackController.setSpeed(rate)
+        case .renew(let position):
+            prismRenew(at: position)
         }
+    }
+
+    /// Loads the title again as a fresh session at the group's position, as
+    /// Retry would, so a player the server stopped (Silo ending a session
+    /// after its paused timeout, say) catches up when the group plays.
+    func prismRenew(at position: Double) {
+        guard prismNeedsRenewal, let last = lastLoadRequest, position.isFinite else { return }
+        var request = last
+        if hasStartedPlayback {
+            request = last.resumingInPlace()
+            request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
+        }
+        beginFreshLoad(
+            request: request,
+            progressPosition: currentTime,
+            resumePositionOverride: max(0, position),
+            allowNearEndResume: true
+        )
     }
 
     /// Reports something the viewer did. Does nothing without a session.

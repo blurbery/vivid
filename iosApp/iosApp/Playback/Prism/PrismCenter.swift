@@ -11,8 +11,6 @@ import UIKit
 struct PrismAlert: Identifiable, Equatable {
     enum Kind: Equatable {
         case notInLibrary(String)
-        case signedOut
-        case locked
         case serverError
     }
 
@@ -21,16 +19,14 @@ struct PrismAlert: Identifiable, Equatable {
 
     var canRetry: Bool {
         switch kind {
-        case .locked, .serverError: true
-        case .notInLibrary, .signedOut: false
+        case .serverError: true
+        case .notInLibrary: false
         }
     }
 
     var title: LocalizedStringResource {
         switch kind {
         case .notInLibrary: LocalizedStringResource("Not on Your Server", comment: "Prism alert title")
-        case .signedOut: LocalizedStringResource("Sign In to Watch with Prism", comment: "Prism alert title")
-        case .locked: LocalizedStringResource("Unlock Vivid to Join", comment: "Prism alert title")
         case .serverError: LocalizedStringResource("Couldn't Reach Your Server", comment: "Prism alert title")
         }
     }
@@ -41,16 +37,6 @@ struct PrismAlert: Identifiable, Equatable {
             LocalizedStringResource(
                 "\(name) isn't on the server you're signed in to, so Prism can't play it here.",
                 comment: "Prism alert message; the argument is a movie or episode name"
-            )
-        case .signedOut:
-            LocalizedStringResource(
-                "Prism plays from your own Silo, Emby or Jellyfin server. Sign in to one, then join again.",
-                comment: "Prism alert message"
-            )
-        case .locked:
-            LocalizedStringResource(
-                "Choose your profile or enter its PIN, then try again.",
-                comment: "Prism alert message"
             )
         case .serverError:
             LocalizedStringResource(
@@ -88,6 +74,9 @@ final class PrismCenter {
     /// The title as found on this server, with its versions.
     private(set) var resolution: PrismResolution?
     var alert: PrismAlert?
+    /// A join waiting for the library, for the banner over Who's Watching
+    /// or sign-in. Nil otherwise.
+    private(set) var pendingJoin: PrismPendingJoin?
 
     var isActive: Bool { phase == .active }
     var isBusy: Bool { phase == .starting || phase == .joining }
@@ -130,6 +119,7 @@ final class PrismCenter {
     /// earlier press can't act after the player closed or a newer press.
     @ObservationIgnored private var startAttempt = UUID()
     @ObservationIgnored private var sharingTask: Task<Void, Never>?
+    @ObservationIgnored private var lockWaitTask: Task<Void, Never>?
     #if os(iOS)
     @ObservationIgnored private weak var presentedAlert: UIAlertController?
     #endif
@@ -187,37 +177,11 @@ final class PrismCenter {
 
     private func joinIncoming(_ incoming: GroupSession<PrismActivity>) {
         let title = incoming.activity.title.sanitised()
-        // A session that launched Vivid arrives before the saved login has
-        // been read: wait for the first screen rather than call it signed out.
-        if router?.authState == .loading || TVSavedAccountStore.shared.busy {
-            phase = .joining
-            resolveTask?.cancel()
-            resolveTask = Task { @MainActor [weak self] in
-                for _ in 0..<60 {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard let self, !Task.isCancelled, self.session === incoming else { return }
-                    if self.router?.authState != .loading, !TVSavedAccountStore.shared.busy { break }
-                }
-                guard let self, !Task.isCancelled, self.session === incoming else { return }
-                if self.router?.authState == .loading || TVSavedAccountStore.shared.busy {
-                    // Still starting after 15 seconds: say so, with Try Again.
-                    self.phase = .idle
-                    self.report(PrismAlert(kind: .serverError)) { [weak self] in
-                        guard let self, self.session === incoming else { return }
-                        self.joinIncoming(incoming)
-                    }
-                    return
-                }
-                self.joinIncoming(incoming)
-            }
-            return
-        }
-        if let reason = libraryUnavailableReason() {
-            phase = .idle
-            report(PrismAlert(kind: reason == .locked ? .locked : .signedOut)) { [weak self] in
-                guard let self, self.session === incoming else { return }
-                self.joinIncoming(incoming)
-            }
+        // Not ready yet (still starting, Who's Watching or a PIN in front of
+        // the library, or nobody signed in): the join waits, and carries on
+        // by itself once the library can be used.
+        guard libraryReadiness() == .ready else {
+            waitForLibrary(then: incoming)
             return
         }
         phase = .joining
@@ -229,13 +193,10 @@ final class PrismCenter {
                 self.endSession(leaving: false)
                 return
             }
-            // Who's Watching or a PIN may have come up while looking.
-            if case .found = outcome, let reason = self.libraryUnavailableReason() {
-                self.phase = .idle
-                self.report(PrismAlert(kind: reason == .locked ? .locked : .signedOut)) { [weak self] in
-                    guard let self, self.session === incoming else { return }
-                    self.joinIncoming(incoming)
-                }
+            // Who's Watching or a PIN may have come up while looking: the
+            // join waits for it, then looks again.
+            if self.libraryReadiness() != .ready {
+                self.waitForLibrary(then: incoming)
                 return
             }
             switch outcome {
@@ -246,34 +207,62 @@ final class PrismCenter {
             case .notInLibrary:
                 self.endSession(leaving: true)
                 self.report(PrismAlert(kind: .notInLibrary(title.displayName)))
-            case .unavailable(let reason):
-                let kind: PrismAlert.Kind = switch reason {
-                case .signedOut: .signedOut
-                case .locked: .locked
-                case .serverError: .serverError
-                }
+            case .unavailable(.serverError):
                 self.phase = .idle
-                self.report(PrismAlert(kind: kind)) { [weak self] in
+                self.report(PrismAlert(kind: .serverError)) { [weak self] in
                     guard let self, self.session === incoming else { return }
                     self.joinIncoming(incoming)
                 }
+            case .unavailable:
+                self.waitForLibrary(then: incoming)
             }
         }
     }
 
-    /// Why the library can't be used now, if it can't: nobody signed in,
-    /// or Who's Watching (with or without a PIN) is in front of it.
-    private func libraryUnavailableReason() -> PrismUnavailableReason? {
-        let accounts = TVSavedAccountStore.shared
-        if accounts.showsSelector || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
-            return .locked
+    /// How long a join waits for the library before giving up.
+    static let libraryWaitLimit: Duration = .seconds(15 * 60)
+
+    /// Keeps a join pending until the library can be used, showing the
+    /// banner that says what's needed (choosing a profile, or signing in),
+    /// then joins. Nothing covers Who's Watching or sign-in meanwhile.
+    private func waitForLibrary(then incoming: GroupSession<PrismActivity>) {
+        phase = .joining
+        pendingJoin = PrismPendingJoin(readiness: libraryReadiness())
+        resolveTask?.cancel()
+        resolveTask = Task { @MainActor [weak self] in
+            let clock = ContinuousClock()
+            let deadline = clock.now + Self.libraryWaitLimit
+            while clock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled, self.session === incoming else { return }
+                if case .invalidated = incoming.state {
+                    self.endSession(leaving: false)
+                    return
+                }
+                let readiness = self.libraryReadiness()
+                self.pendingJoin = PrismPendingJoin(readiness: readiness)
+                if readiness == .ready {
+                    self.pendingJoin = nil
+                    self.joinIncoming(incoming)
+                    return
+                }
+            }
+            guard let self, !Task.isCancelled, self.session === incoming else { return }
+            // Nobody unlocked or signed in for a long while: leave quietly.
+            self.endSession(leaving: true)
         }
-        guard AuthService.shared.isLoggedIn else { return .signedOut }
-        guard AuthService.shared.hasProfile else { return .locked }
-        if let router, router.authState != .authenticated {
-            return router.authState == .needsProfile ? .locked : .signedOut
-        }
-        return nil
+    }
+
+    /// Whether the library can be used now, from the app's current state.
+    private func libraryReadiness() -> PrismLibraryReadiness {
+        PrismLibraryReadiness.evaluate(
+            authState: router?.authState,
+            accountsBusy: TVSavedAccountStore.shared.busy,
+            showsSelector: TVSavedAccountStore.shared.showsSelector,
+            requiresSelectionAfterBackground: ProfileLaunchPreferences.shared.requiresSelectionAfterBackground(),
+            isLoggedIn: AuthService.shared.isLoggedIn,
+            hasProfile: AuthService.shared.hasProfile
+        )
     }
 
     private func startCoordinator(on session: GroupSession<PrismActivity>, mayStartGroup: Bool) {
@@ -360,8 +349,12 @@ final class PrismCenter {
             deferredGroupTitle = true
             return
         }
-        // A locked library looks nothing up and changes nothing.
-        guard libraryUnavailableReason() == nil else { return }
+        // A locked library looks nothing up and changes nothing; once it is
+        // unlocked the group's title is asked for again.
+        guard libraryReadiness() == .ready else {
+            retryGroupTitleWhenReady()
+            return
+        }
         let generation = sessionGeneration
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
@@ -370,7 +363,11 @@ final class PrismCenter {
             // The group may have moved on (or back) while this looked, or the
             // library been locked: only a title still wanted is opened.
             guard let group = self.coordinator?.groupState, group.title.isSameContent(as: title),
-                  self.localTitlePendingContentId == nil, self.libraryUnavailableReason() == nil else { return }
+                  self.localTitlePendingContentId == nil else { return }
+            guard self.libraryReadiness() == .ready else {
+                self.retryGroupTitleWhenReady()
+                return
+            }
             switch outcome {
             case .found(let resolution):
                 self.titleRetriesLeft = Self.titleRetryLimit
@@ -400,6 +397,25 @@ final class PrismCenter {
                 guard !Task.isCancelled, self.session != nil else { return }
                 self.coordinator?.titleLoadDeferred()
                 self.coordinator?.tick()
+            }
+        }
+    }
+
+    /// After the library is unlocked again, asks the engine for the group's
+    /// title once more, so an episode change made while locked still lands.
+    private func retryGroupTitleWhenReady() {
+        guard lockWaitTask == nil else { return }
+        let generation = sessionGeneration
+        lockWaitTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, self.sessionGeneration == generation, self.session != nil else { return }
+                if self.libraryReadiness() == .ready {
+                    self.lockWaitTask = nil
+                    self.coordinator?.titleLoadDeferred()
+                    self.coordinator?.tick()
+                    return
+                }
             }
         }
     }
@@ -562,6 +578,9 @@ final class PrismCenter {
         startWatchdog = nil
         sharingTask?.cancel()
         sharingTask = nil
+        lockWaitTask?.cancel()
+        lockWaitTask = nil
+        pendingJoin = nil
         startAttempt = UUID()
         titleRetriesLeft = Self.titleRetryLimit
         sessionGeneration += 1

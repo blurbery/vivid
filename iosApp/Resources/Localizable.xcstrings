@@ -16214,6 +16214,42 @@
         }
       }
     },
+    "Choose a profile to join Prism" : {
+      "comment" : "Prism: banner over Who's Watching while a SharePlay join waits",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle ein Profil, um Prism beizutreten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un perfil para unirte a Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez un profil pour rejoindre Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismに参加するにはプロフィールを選んでください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个个人资料以加入 Prism"
+          }
+        }
+      }
+    },
     "Choose a server before selecting a profile." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17015,42 +17051,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择在主页上显示的行并调整其顺序。"
-          }
-        }
-      }
-    },
-    "Choose your profile or enter its PIN, then try again." : {
-      "comment" : "Prism alert message",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle dein Profil aus oder gib seine PIN ein und versuche es dann erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige tu perfil o introduce su PIN y vuelve a intentarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez votre profil ou saisissez son code PIN, puis réessayez."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロフィールを選ぶかPINを入力してから、もう一度お試しください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请选择你的个人资料或输入其 PIN 码，然后重试。"
           }
         }
       }
@@ -49191,42 +49191,6 @@
         }
       }
     },
-    "Prism plays from your own Silo, Emby or Jellyfin server. Sign in to one, then join again." : {
-      "comment" : "Prism alert message",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prism spielt von deinem eigenen Silo-, Emby- oder Jellyfin-Server ab. Melde dich bei einem an und tritt dann erneut bei."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prism reproduce desde tu propio servidor de Silo, Emby o Jellyfin. Inicia sesión en uno y vuelve a unirte."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prism lit depuis votre propre serveur Silo, Emby ou Jellyfin. Connectez-vous à l’un d’eux, puis rejoignez à nouveau."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prismは、あなた自身のSilo、Emby、Jellyfinサーバから再生します。いずれかにサインインしてから、もう一度参加してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prism 从你自己的 Silo、Emby 或 Jellyfin 服务器播放。请登录其中一个，然后重新加入。"
-          }
-        }
-      }
-    },
     "Prism · %lld watching" : {
       "comment" : "Prism: the chip shown during a SharePlay session; the number is how many people are watching",
       "extractionState" : "manual",
@@ -60409,42 +60373,6 @@
         }
       }
     },
-    "Sign In to Watch with Prism" : {
-      "comment" : "Prism alert title",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zum Schauen mit Prism anmelden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inicia sesión para ver con Prism"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connectez-vous pour regarder avec Prism"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prismで視聴するにはサインイン"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录以使用 Prism 观看"
-          }
-        }
-      }
-    },
     "Sign Out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60727,6 +60655,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登录其他服务器"
+          }
+        }
+      }
+    },
+    "Sign in to join Prism" : {
+      "comment" : "Prism: banner over sign-in while a SharePlay join waits",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich an, um Prism beizutreten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión para unirte a Prism"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous pour rejoindre Prism"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prismに参加するにはサインインしてください"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录以加入 Prism"
           }
         }
       }
@@ -73643,42 +73607,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解锁"
-          }
-        }
-      }
-    },
-    "Unlock Vivid to Join" : {
-      "comment" : "Prism alert title",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entsperre Vivid zum Beitreten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desbloquea Vivid para unirte"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déverrouillez Vivid pour rejoindre"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "参加するにはVividのロックを解除"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "解锁 Vivid 以加入"
           }
         }
       }
