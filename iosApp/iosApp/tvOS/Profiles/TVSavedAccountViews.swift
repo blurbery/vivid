@@ -664,47 +664,16 @@ struct TVSavedAccountPINPrompt: View {
     let onPIN: (String) -> Void
     @State private var pin = ""
     @State private var store = TVSavedAccountStore.shared
-    @FocusState private var focusedField: Field?
     @Environment(\.dismiss) private var dismiss
-
-    private enum Field: Hashable {
-        case pin
-    }
-
     var body: some View {
         VStack(spacing: 28) {
-            Text(account.displayName)
-                .font(.vividTitle)
-                .foregroundStyle(Color.auroraInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            AuroraInputField(
-                text: $pin,
-                placeholder: "Four-digit PIN",
-                focus: $focusedField,
-                equals: .pin,
-                isSecure: true,
-                contentType: nil,
-                keyboard: .numberPad
-            )
+            Text(account.displayName).font(.system(size: 42, weight: .bold))
+            SecureField("Four-digit PIN", text: $pin).frame(width: 480)
             Button("Unlock") { onPIN(pin); pin = "" }
-                .buttonStyle(AuroraPrimaryButtonStyle(isLoading: false))
-            if let error = store.error {
-                Label(error, systemImage: "exclamationmark.circle.fill")
-                    .font(.vividCaption)
-                    .foregroundStyle(Color.requestRose)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("Error: \(error)"))
-            }
+                .buttonStyle(TVSettingsPaneRowStyle()).frame(width: 480)
+            if let error = store.error { Text(error).font(.system(size: 22)) }
             Button("Cancel") { dismiss() }
-                .buttonStyle(AuroraGhostButtonStyle())
         }
-        .padding(46)
-        .frame(width: 600)
-        .auroraGlass(cornerRadius: 28)
-        .defaultFocus($focusedField, .pin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { TVAppBackdrop() }
         .onExitCommand { dismiss() }

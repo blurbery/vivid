@@ -49846,7 +49846,7 @@
       }
     },
     "Please select a media server to continue." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -63144,7 +63144,7 @@
       }
     },
     "Sign in to start watching." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -78513,7 +78513,7 @@
       }
     },
     "Use a different server" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -81618,7 +81618,7 @@
       }
     },
     "Welcome back" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
