@@ -210,4 +210,78 @@ extension PlaybackSessionBridge {
 
     /// Sent by the player when a direct plan buffers for too long.
     static let directStallClassification = "direct_path_stalled"
+
+    // MARK: - Diagnostics
+
+    /// What the replan breadcrumb says about a plan on the direct path: the
+    /// decision taken, and for a failure what it was classed as and what the
+    /// engine said about its path (`none` when the engine wasn't asked).
+    /// Empty for a plan on the regular path, so its breadcrumb is unchanged.
+    /// Every value is a fixed token.
+    static func directReplanDiagnostics(
+        decision: DirectReplanDecision,
+        failureClass: DirectFailureClass?,
+        evidence: SiloDirectPathEvidence?
+    ) -> [String: String] {
+        guard decision != .regular else { return [:] }
+        var attrs = ["direct_decision": decision.diagnosticsToken]
+        if let failureClass {
+            attrs["direct_failure_class"] = failureClass.diagnosticsToken
+            attrs["direct_evidence"] = evidence?.diagnosticsToken ?? "none"
+        }
+        return attrs
+    }
+
+    /// The engine's own failure code, read only from a message that is
+    /// exactly the adapter's `Lucid playback failed (<code>).`. Any other
+    /// message gives nil, so no free text or address can reach diagnostics.
+    static func engineFailureCode(fromMessage message: String) -> Int? {
+        let prefix = "Lucid playback failed ("
+        let suffix = ")."
+        guard message.hasPrefix(prefix), message.hasSuffix(suffix),
+              message.utf8.count > prefix.utf8.count + suffix.utf8.count else { return nil }
+        let digits = message.dropFirst(prefix.count).dropLast(suffix.count)
+        let magnitude = digits.first == "-" ? digits.dropFirst() : digits
+        // ASCII digits only: `Int` alone would also take a leading plus.
+        guard !magnitude.isEmpty, magnitude.count <= 9,
+              magnitude.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+        return Int(digits)
+    }
+}
+
+extension PlaybackSessionBridge.DirectFailureClass {
+    var diagnosticsToken: String {
+        switch self {
+        case .media: "media"
+        case .transport: "transport"
+        case .unknown: "unknown"
+        }
+    }
+}
+
+extension PlaybackSessionBridge.DirectReplanDecision {
+    /// A stable name for diagnostics. It doesn't follow the case names, so
+    /// renaming a case can't change what a report says.
+    var diagnosticsToken: String {
+        switch self {
+        case .regular: "regular"
+        case .keep: "keep"
+        case .keepAfterFailure: "keep_after_failure"
+        case .leave(countsAgainstPath: true): "leave_counted"
+        case .leave(countsAgainstPath: false): "leave_uncounted"
+        case .leaveInsteadOfReanchor: "leave_instead_of_reanchor"
+        case .dropForIntent: "drop_for_intent"
+        }
+    }
+}
+
+extension SiloDirectPathEvidence {
+    var diagnosticsToken: String {
+        switch self {
+        case .gone: "gone"
+        case .pathDown: "path_down"
+        case .transportFailed: "transport_failed"
+        case .healthy: "healthy"
+        }
+    }
 }

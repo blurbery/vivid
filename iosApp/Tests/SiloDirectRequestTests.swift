@@ -520,6 +520,72 @@ final class SiloDirectRequestTests: XCTestCase {
             classification: PlaybackSessionBridge.directPathUnavailableClassification), .engineStopped)
     }
 
+    // MARK: - Diagnostics
+
+    /// The replan breadcrumb's direct-path fields are fixed tokens, present
+    /// only for a plan on the direct path.
+    func testReplanDiagnosticsNameTheDirectDecision() {
+        typealias Bridge = PlaybackSessionBridge
+        let decisions: [(Bridge.DirectReplanDecision, String)] = [
+            (.regular, "regular"), (.keep, "keep"), (.keepAfterFailure, "keep_after_failure"),
+            (.leave(countsAgainstPath: true), "leave_counted"), (.leave(countsAgainstPath: false), "leave_uncounted"),
+            (.leaveInsteadOfReanchor, "leave_instead_of_reanchor"), (.dropForIntent, "drop_for_intent"),
+        ]
+        for (decision, token) in decisions { XCTAssertEqual(decision.diagnosticsToken, token) }
+        XCTAssertEqual(Set(decisions.map(\.1)).count, decisions.count)
+        XCTAssertEqual([Bridge.DirectFailureClass.media, .transport, .unknown].map(\.diagnosticsToken),
+                       ["media", "transport", "unknown"])
+        XCTAssertEqual([SiloDirectPathEvidence.gone, .pathDown, .transportFailed, .healthy].map(\.diagnosticsToken),
+                       ["gone", "path_down", "transport_failed", "healthy"])
+
+        // A regular plan's breadcrumb gains nothing.
+        XCTAssertEqual(Bridge.directReplanDiagnostics(decision: .regular, failureClass: .unknown, evidence: .healthy), [:])
+        // A failure says what it was classed as and what the engine said.
+        XCTAssertEqual(
+            Bridge.directReplanDiagnostics(decision: .keepAfterFailure, failureClass: .unknown, evidence: .healthy),
+            ["direct_decision": "keep_after_failure", "direct_failure_class": "unknown", "direct_evidence": "healthy"])
+        // The engine is only asked about a failure nothing classifies.
+        XCTAssertEqual(
+            Bridge.directReplanDiagnostics(decision: .leave(countsAgainstPath: true), failureClass: .transport, evidence: nil),
+            ["direct_decision": "leave_counted", "direct_failure_class": "transport", "direct_evidence": "none"])
+        // An intent or a seek has no failure to class.
+        XCTAssertEqual(Bridge.directReplanDiagnostics(decision: .keep, failureClass: nil, evidence: nil),
+                       ["direct_decision": "keep"])
+    }
+
+    /// Only the adapter's exact end-of-file failure message gives a code, so
+    /// no other text can reach diagnostics through it.
+    func testEngineFailureCodeIsReadOnlyFromTheExactMessage() {
+        let code = PlaybackSessionBridge.engineFailureCode(fromMessage:)
+        XCTAssertEqual(code("Lucid playback failed (-13)."), -13)
+        XCTAssertEqual(code("Lucid playback failed (0)."), 0)
+        XCTAssertEqual(code("Lucid playback failed (7)."), 7)
+
+        for message in [
+            "", "Lucid could not initialise.", "The media stream ended before playback started.",
+            "Lucid playback failed ().", "Lucid playback failed (-).", "Lucid playback failed (+13).",
+            "Lucid playback failed (--13).", "Lucid playback failed (1 3).", "Lucid playback failed (1.5).",
+            "Lucid playback failed (-13)", "Lucid playback failed (-13). ", " Lucid playback failed (-13).",
+            "lucid playback failed (-13).", "Lucid playback failed (-13).\n", "Lucid playback failed (12345678901).",
+            "Lucid playback failed (https://example.invalid/api/v2/stream?token=abc).",
+            "Lucid playback failed (-13). https://example.invalid/api/v2/stream?token=abc",
+            "https://example.invalid/stream Lucid playback failed (-13).",
+            "Lucid playback failed (-13) for https://example.invalid/stream (2).",
+        ] {
+            XCTAssertNil(code(message), message)
+        }
+    }
+
+    /// The new fields are registered for playback lines, or they would be
+    /// dropped from the line.
+    func testReplanDiagnosticsFieldsAreRegistered() {
+        let playback = DiagnosticsAttributeRegistry.keys[.playback]
+        for key in ["direct_decision", "direct_failure_class", "direct_evidence"] {
+            XCTAssertEqual(playback?[key].map { $0.accepts(.string("x")) }, true, key)
+        }
+        XCTAssertEqual(playback?["failure_code"].map { $0.accepts(.int(-13)) }, true)
+    }
+
     // MARK: - URLs through the gateway
 
     @MainActor
