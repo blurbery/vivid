@@ -162,7 +162,7 @@ The detail page's metadata pills and the Home spotlight's pills wrap onto more l
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
 In the iPad hero, Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" moves onto its own line with the full width instead of truncating beside the circles.
 Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
-Icons inside fixed circles or fixed-width columns, badges on artwork, avatars, logos, PIN keys, calendar day numbers, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
+Icons inside fixed circles or fixed-width columns, text inside fixed-size controls and columns (such as the player's skip and level labels and the rotated Cast and Crew divider), badges on artwork, avatars, logos, PIN keys, calendar day numbers, the sign-in page's server label and device code, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
 Text that uses an iOS text style, such as the Settings forms, keeps the system's full Dynamic Type range.
 
 ### Navigation and saved lists

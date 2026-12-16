@@ -46,8 +46,20 @@ final class VividDynamicTypeTests: XCTestCase {
     /// Tokens grow along the same curve as a literal of the same size, so
     /// text that matches with the default text size still matches when grown.
     func testTokensFollowTheNearestTextStyle() {
-        for style in [VividTextStyle.title, .headline, .subheadline, .body, .caption, .small, .pin] {
-            XCTAssertEqual(style.relativeTo, VividTextStyle.textStyle(nearest: style.size), "\(style.size) pt")
+        #if os(tvOS)
+        let expected: [(VividTextStyle, Font.TextStyle)] = [
+            (.title, .largeTitle), (.headline, .largeTitle), (.subheadline, .title), (.body, .title),
+            (.caption, .title2), (.small, .title3), (.pin, .largeTitle),
+        ]
+        #else
+        let expected: [(VividTextStyle, Font.TextStyle)] = [
+            (.title, .body), (.headline, .callout), (.subheadline, .subheadline), (.body, .subheadline),
+            (.caption, .caption), (.small, .caption2), (.pin, .largeTitle),
+        ]
+        #endif
+        for (style, textStyle) in expected {
+            XCTAssertEqual(style.relativeTo, textStyle, "\(style.size) pt")
+            XCTAssertEqual(VividTextStyle(size: style.size).relativeTo, textStyle, "\(style.size) pt literal")
         }
     }
 
