@@ -20015,6 +20015,42 @@
         }
       }
     },
+    "Continue with %@" : {
+      "comment" : "Button that carries on setting up the server as the type it turned out to be, such as Emby",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit %@ fortfahren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar con %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer avec %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@で続ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 %@ 继续"
+          }
+        }
+      }
+    },
     "Continuing Series" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33693,6 +33729,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "问题 ID：%@"
+          }
+        }
+      }
+    },
+    "It answered at this address, but not as %@." : {
+      "comment" : "Under 'This is an Emby server.': the server type that was picked, such as Jellyfin",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter dieser Adresse hat ein Server geantwortet, aber nicht als %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha respondido en esta dirección, pero no como %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un serveur a répondu à cette adresse, mais pas en tant que %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスで応答がありましたが、%@ではありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址有服务器响应，但不是 %@。"
           }
         }
       }
@@ -72158,6 +72230,114 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jellyfin 暂不支持此功能。"
+          }
+        }
+      }
+    },
+    "This is a Jellyfin server." : {
+      "comment" : "The server at the typed address turned out to be Jellyfin",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Jellyfin-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un servidor Jellyfin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il s’agit d’un serveur Jellyfin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはJellyfinサーバです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是一台 Jellyfin 服务器。"
+          }
+        }
+      }
+    },
+    "This is a Silo server." : {
+      "comment" : "The server at the typed address turned out to be Silo",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Silo-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un servidor Silo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il s’agit d’un serveur Silo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはSiloサーバです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是一台 Silo 服务器。"
+          }
+        }
+      }
+    },
+    "This is an Emby server." : {
+      "comment" : "The server at the typed address turned out to be Emby",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Emby-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un servidor Emby."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il s’agit d’un serveur Emby."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはEmbyサーバです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是一台 Emby 服务器。"
           }
         }
       }

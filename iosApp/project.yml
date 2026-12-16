@@ -159,6 +159,8 @@ targets:
       # code the Apple TV app compiles too.
       - path: Tests/OfflineNextUpTests.swift
       - path: Tests/DeviceMonitoringTests.swift
+      # Telling Silo, Emby and Jellyfin apart from a server's public reply.
+      - path: Tests/ServerTypeDetectionTests.swift
       # Server preview sheets drive the Apple TV scrub still too.
       - path: Tests/ScrubPreviewSheetsTests.swift
       - path: Tests/EmbyScrubPreviewsTests.swift
