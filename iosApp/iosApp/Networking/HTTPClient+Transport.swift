@@ -37,6 +37,7 @@ extension HTTPClient {
                 guard reportReachability, isDispatchOpen(at: dispatchRevision),
                       await TransientRequestRetry.shouldRetry(method: "GET", error: error) else { throw error }
                 try await Task.sleep(for: TransientRequestRetry.backoff())
+                try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
                 discoveryAskedTwice = true
                 usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
             }

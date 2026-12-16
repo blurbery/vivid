@@ -317,7 +317,7 @@ Requests made before sign-in or to another saved server, token refresh, artwork,
 
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
-A 403 shows "No access" with the usual Try Again and Go Back buttons; "Session expired" and Sign In Again are kept for a 401.
+A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
 
 ### Silo direct connections
 
