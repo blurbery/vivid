@@ -4,6 +4,8 @@ import Foundation
 /// is one and the Apple TV's language otherwise.
 struct ShelfStrings {
     let bundle: Bundle
+    /// Vivid's language with the Apple TV's region, for the times it writes out.
+    var locale: Locale = .current
 
     /// Works the language out afresh. The extension process outlives a change
     /// of language in the app, so every run has to ask again.
@@ -20,7 +22,15 @@ struct ShelfStrings {
         let bundle = match
             .flatMap { Bundle.main.path(forResource: $0, ofType: "lproj") }
             .flatMap(Bundle.init(path:))
-        return ShelfStrings(bundle: bundle ?? .main)
+        return ShelfStrings(bundle: bundle ?? .main, locale: locale(speaking: bundle == nil ? nil : match))
+    }
+
+    /// The Apple TV's region and formats, in `language` when one is given.
+    static func locale(speaking language: String?, region: Locale = .current) -> Locale {
+        guard let language else { return region }
+        var parts = Locale.Components(locale: region)
+        parts.languageComponents = Locale.Language.Components(identifier: language)
+        return Locale(components: parts)
     }
 
     /// The Apple TV's own language order. Read from the global domain because
@@ -59,6 +69,29 @@ struct ShelfStrings {
             localized: "\(seriesTitle) · S\(seasonText)E\(episodeText)",
             bundle: bundle,
             comment: "Top Shelf episode tile: series name, then season and episode numbers"
+        )
+    }
+
+    /// The line above a carousel title, saying why it's on the shelf: the
+    /// row it came from, and for something already started how long is left.
+    func context(for entry: ShelfEntry, inResume: Bool) -> String {
+        guard inResume else { return nextUp }
+        guard let time = time(entry.remainingSeconds) else { return continueWatching }
+        return String(
+            localized: "Continue Watching · \(time) left",
+            bundle: bundle,
+            comment: "Top Shelf carousel, above the title: the row name, then the time left to watch, such as 23 min"
+        )
+    }
+
+    /// Seconds as hours and minutes, such as "1 hr, 5 min", rounded up so a
+    /// title with seconds to go still reads "1 min". Nil for nothing left.
+    func time(_ seconds: Double?) -> String? {
+        guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+        // Capped at 100 days: a wild length from a server mustn't overflow.
+        let minutes = Int64((min(seconds, 8_640_000) / 60).rounded(.up))
+        return Duration.seconds(minutes * 60).formatted(
+            .units(allowed: [.hours, .minutes], width: .abbreviated).locale(locale)
         )
     }
 }

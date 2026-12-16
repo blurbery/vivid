@@ -45,6 +45,11 @@ struct SiloHomePayload: Decodable {
         let positionSeconds: Double?
         let durationSeconds: Double?
         let posterURL: String?
+        /// A film's background. On an episode it's the episode's still.
+        let backdropURL: String?
+        /// An episode's series background, when the row sends one.
+        let seriesBackdropURL: String?
+        let overview: String?
 
         private enum CodingKeys: String, CodingKey {
             case contentID = "content_id"
@@ -56,6 +61,9 @@ struct SiloHomePayload: Decodable {
             case positionSeconds = "position_seconds"
             case durationSeconds = "duration_seconds"
             case posterURL = "poster_url"
+            case backdropURL = "backdrop_url"
+            case seriesBackdropURL = "series_backdrop_url"
+            case overview
         }
 
         init(from decoder: Decoder) throws {
@@ -71,6 +79,9 @@ struct SiloHomePayload: Decodable {
             positionSeconds = container.optional(Double.self, .positionSeconds)
             durationSeconds = container.optional(Double.self, .durationSeconds)
             posterURL = container.optional(String.self, .posterURL)
+            backdropURL = container.optional(String.self, .backdropURL)
+            seriesBackdropURL = container.optional(String.self, .seriesBackdropURL)
+            overview = container.optional(String.self, .overview)
         }
     }
 
@@ -95,14 +106,20 @@ struct SiloHomePayload: Decodable {
     }
 }
 
-/// One catalogue item, of which only the poster is wanted.
+/// One catalogue item, of which only the artwork is wanted.
 struct SiloItemPayload: Decodable {
     let posterURL: String?
+    let backdropURL: String?
 
-    private enum CodingKeys: String, CodingKey { case posterURL = "poster_url" }
+    private enum CodingKeys: String, CodingKey {
+        case posterURL = "poster_url"
+        case backdropURL = "backdrop_url"
+    }
 
     init(from decoder: Decoder) throws {
-        posterURL = try decoder.container(keyedBy: CodingKeys.self).optional(String.self, .posterURL)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        posterURL = container.optional(String.self, .posterURL)
+        backdropURL = container.optional(String.self, .backdropURL)
     }
 }
 
