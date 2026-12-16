@@ -117,7 +117,7 @@ struct PINEntryView: View {
         VStack(spacing: 10) {
             avatar(size: avatarSize)
             Text("Enter PIN for \(profile.name)")
-                .font(.vividSubheadline)
+                .vividFont(.subheadline)
                 .foregroundStyle(Color.vividOnSurface)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

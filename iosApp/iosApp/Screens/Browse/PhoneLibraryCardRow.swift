@@ -53,6 +53,7 @@ struct PhoneLibraryCardRow: View {
     @State private var holdEnded = Date.distantPast
     @State private var homeCards = TVHomeCardPreferences.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let space = "vivid.libraryRow"
     /// A library card's width as a share of a Continue Watching card's.
@@ -76,9 +77,16 @@ struct PhoneLibraryCardRow: View {
 
     /// A full-size card with its name, which the row keeps as its height
     /// while it is zoomed out, so nothing below it moves.
-    private var fullCardHeight: CGFloat { fullWidth * 9 / 16 + 8 + Self.nameHeight }
+    private var fullCardHeight: CGFloat { fullWidth * 9 / 16 + 8 + nameHeight }
 
-    private static let nameHeight = UIFont.systemFont(ofSize: 13, weight: .semibold).lineHeight.rounded(.up)
+    private static let nameStyle = VividTextStyle(size: 13, weight: .semibold)
+
+    /// The library's name at the current text size: one line, or two once
+    /// the text has grown, when a long name wraps.
+    private var nameHeight: CGFloat {
+        let lines: CGFloat = VividTextStyle.textIsGrown(dynamicTypeSize) ? 2 : 1
+        return Self.nameStyle.lineHeight(for: dynamicTypeSize) * lines
+    }
 
     var body: some View {
         let width = cardWidth
@@ -160,9 +168,9 @@ struct PhoneLibraryCardRow: View {
         return VStack(alignment: .leading, spacing: 8) {
             artwork(library, width: width)
             Text(verbatim: library.name)
-                .font(.system(size: 13, weight: .semibold))
+                .vividFont(Self.nameStyle)
                 .foregroundStyle(Color.vividOnSurface)
-                .lineLimit(1)
+                .vividLineLimit(1, reservesGrownSpace: true)
                 .truncationMode(.tail)
                 .frame(width: width, alignment: .leading)
         }
@@ -190,7 +198,7 @@ struct PhoneLibraryCardRow: View {
             artwork(library, width: width)
                 .scaleEffect(reduceMotion ? 1 : 1.1)
                 .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
-                .position(x: finger.x, y: 6 + fullCardHeight / 2 - (8 + Self.nameHeight) / 2)
+                .position(x: finger.x, y: 6 + fullCardHeight / 2 - (8 + nameHeight) / 2)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .transition(.opacity)

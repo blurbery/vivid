@@ -139,11 +139,11 @@ struct ServerListView: View {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: entry.displayName)
-                        .font(.vividSubheadline)
+                        .vividFont(.subheadline)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
                     Text(verbatim: entry.url)
-                        .font(.vividCaption)
+                        .vividFont(.caption)
                         .foregroundStyle(Color.vividSecondaryText)
                         .lineLimit(1)
                 }

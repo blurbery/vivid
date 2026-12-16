@@ -288,13 +288,13 @@ struct MobilePlayerControls: View {
         VStack(alignment: .leading, spacing: 1) {
             if let eyebrow = titleEyebrow {
                 Text(eyebrow)
-                    .font(.system(size: 10, weight: .semibold))
+                    .vividFont(size: 10, weight: .semibold)
                     .tracking(0.8)
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
             }
             Text(heroTitle)
-                .font(.system(size: 13, weight: .semibold))
+                .vividFont(size: 13, weight: .semibold)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -437,12 +437,12 @@ struct MobilePlayerControls: View {
     private var sleepTimerChip: some View {
         HStack(spacing: 5) {
             Image(systemName: "moon.zzz.fill")
-                .font(.system(size: 10, weight: .semibold))
+                .vividFont(size: 10, weight: .semibold)
             // End of Episode has no clock to show.
             Text(viewModel.sleepTimer.stopsAtEndOfItem
                 ? SleepTimerText.label(.endOfEpisode)
                 : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
-                .font(.system(size: 11, weight: .bold))
+                .vividFont(size: 11, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -459,9 +459,9 @@ struct MobilePlayerControls: View {
     private var prismChip: some View {
         HStack(spacing: 5) {
             Image(systemName: "shareplay")
-                .font(.system(size: 10, weight: .semibold))
+                .vividFont(size: 10, weight: .semibold)
             Text(PrismText.watchingLabel(PrismCenter.shared.participantCount))
-                .font(.system(size: 11, weight: .bold))
+                .vividFont(size: 11, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -579,12 +579,12 @@ struct MobilePlayerControls: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             Text(PlayerTimeFormatter.formatHMS(viewModel.scrubPreviewTime))
-                .font(.system(size: 19, weight: .bold))
+                .vividFont(size: 19, weight: .bold)
                 .foregroundStyle(.white)
                 .monospacedDigit()
             if let chapter = chapterTitle(at: viewModel.scrubPreviewTime) {
                 Text(chapter)
-                    .font(.system(size: 11, weight: .semibold))
+                    .vividFont(size: 11, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
             }
@@ -654,7 +654,7 @@ struct MobilePlayerControls: View {
                                 .monospacedDigit()
                         }
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: VividTheme.topBarIconHitSize)
@@ -673,7 +673,7 @@ struct MobilePlayerControls: View {
                 viewModel.skipCredits()
             } label: {
                 Label("Skip Credits", systemImage: "forward.end.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: VividTheme.topBarIconHitSize)

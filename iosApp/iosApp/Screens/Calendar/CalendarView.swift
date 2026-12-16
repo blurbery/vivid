@@ -235,7 +235,7 @@ struct CalendarView: View {
             HStack(spacing: 4) {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button { page = item; chromeScrollState.reset() } label: {
-                        Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        Text(item.title).vividFont(size: 14, weight: .semibold).lineLimit(1)
                             .frame(maxWidth: .infinity).padding(.vertical, PhoneDuo.isDuo ? 0 : 12)
                             .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
                             .foregroundStyle(page == item ? Color.black : .white)
@@ -319,7 +319,7 @@ struct CalendarView: View {
             ForEach(days, id: \.day) { entry in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(dayTitle(entry.day))
-                        .font(.system(size: 12, weight: .semibold))
+                        .vividFont(size: 12, weight: .semibold)
                         .tracking(1)
                         .foregroundStyle(Color.vividSecondaryText)
                         .padding(.top, 4)
@@ -334,7 +334,7 @@ struct CalendarView: View {
             }
             // TVmaze's licence asks for credit with a link back.
             Text("Air times from [TVmaze](https://www.tvmaze.com), shown in your time zone.")
-                .font(.vividSmall)
+                .vividFont(.small)
                 .foregroundStyle(Color.vividSecondaryText)
                 .tint(Color.vividOnSurface)
                 .frame(maxWidth: .infinity)
@@ -357,7 +357,7 @@ struct CalendarView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Text(date.formatted(.dateTime.weekday(.abbreviated)))
-                                .font(.system(size: 12))
+                                .vividFont(size: 12)
                                 .foregroundStyle(Color.vividSecondaryText)
                             Text(date.formatted(.dateTime.day()))
                                 .font(.system(size: 17, weight: date == today ? .semibold : .regular))
@@ -396,7 +396,7 @@ struct CalendarView: View {
             ForEach(TrendingFilter.allCases, id: \.self) { filter in
                 Button { trendingFilter = filter } label: {
                     Text(filter.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .vividFont(size: 13, weight: .semibold)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .foregroundStyle(trendingFilter == filter ? Color.black : .white)
                         .background(trendingFilter == filter ? Color.white : Color.white.opacity(0.1), in: Capsule())
@@ -419,13 +419,13 @@ struct CalendarView: View {
         } else if let trendingDay {
             HStack {
                 Text(dayTitle(trendingDay))
-                    .font(.system(size: 12, weight: .semibold))
+                    .vividFont(size: 12, weight: .semibold)
                     .tracking(1)
                     .foregroundStyle(Color.vividSecondaryText)
                 Spacer()
                 Button { self.trendingDay = nil } label: {
                     Text("Show all")
-                        .font(.system(size: 13, weight: .semibold))
+                        .vividFont(size: 13, weight: .semibold)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .foregroundStyle(.white)
                         .background(Color.white.opacity(0.1), in: Capsule())
@@ -454,7 +454,7 @@ struct CalendarView: View {
                 filteredTrending(Self.mixed(store.popularSeries, store.trendingSeries), failed: store.seriesFailed)
             }
             Text("From TMDb, most popular first.")
-                .font(.vividSmall)
+                .vividFont(.small)
                 .foregroundStyle(Color.vividSecondaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
@@ -491,7 +491,7 @@ struct CalendarView: View {
         _ heading: LocalizedStringKey, titles: [TrendingTitle], showsDates: Bool = true
     ) -> some View {
         if !titles.isEmpty {
-            Text(heading).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+            Text(heading).vividFont(size: 17, weight: .semibold).foregroundStyle(.white)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(titles) { title in
@@ -549,7 +549,7 @@ private struct CalendarMonthSheet: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
                         ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                             Text(symbol)
-                                .font(.system(size: 12))
+                                .vividFont(size: 12)
                                 .foregroundStyle(Color.vividSecondaryText)
                         }
                         ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
@@ -557,7 +557,7 @@ private struct CalendarMonthSheet: View {
                         }
                     }
                     Text(caption)
-                        .font(.vividSmall)
+                        .vividFont(.small)
                         .foregroundStyle(Color.vividSecondaryText)
                         .frame(maxWidth: .infinity)
                 }
@@ -628,12 +628,12 @@ private struct UpcomingEpisodeRow: View {
             poster
             VStack(alignment: .leading, spacing: 3) {
                 Text(episode.seriesTitle)
-                    .font(.system(size: 15, weight: .semibold))
+                    .vividFont(size: 15, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 if !episodeLine.isEmpty {
                     Text(episodeLine)
-                        .font(.system(size: 13))
+                        .vividFont(size: 13)
                         .foregroundStyle(Color.vividSecondaryText)
                         .lineLimit(1)
                 }
@@ -686,7 +686,7 @@ private struct CalendarChip: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .vividFont(size: 11, weight: .medium)
             .lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .foregroundStyle(tint.map { $0.opacity(0.95) } ?? Color.white.opacity(0.8))
@@ -730,11 +730,11 @@ private struct TrendingPoster: View {
             .frame(width: width)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             Text(title.title)
-                .font(.system(size: 12, weight: .medium))
+                .vividFont(size: 12, weight: .medium)
                 .foregroundStyle(.white)
                 .lineLimit(1)
             Text(title.kind.label)
-                .font(.system(size: 11))
+                .vividFont(size: 11)
                 .foregroundStyle(Color.vividSecondaryText)
         }
         .frame(width: width, alignment: .leading)
@@ -791,10 +791,10 @@ private struct TrendingTitleSheet: View {
                         .frame(width: 120, height: 180)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(title.title).font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                            Text(title.title).vividFont(size: 20, weight: .bold).foregroundStyle(.white)
                             Text(title.kind.label).foregroundStyle(Color.vividSecondaryText)
                             Text(title.kind == .movie ? "Out \(title.day.formatted(date: .long, time: .omitted))" : "Premieres \(title.day.formatted(date: .long, time: .omitted))")
-                                .font(.system(size: 14, weight: .semibold))
+                                .vividFont(size: 14, weight: .semibold)
                                 .foregroundStyle(.white)
                         }
                     }
@@ -810,9 +810,9 @@ private struct TrendingTitleSheet: View {
                         .environment(\.phoneDetailUsesTVStyle, false)
                     }
                     if let overview = title.overview, !overview.isEmpty {
-                        Text(overview).font(.system(size: 15)).foregroundStyle(Color.vividOnSurface)
+                        Text(overview).vividFont(size: 15).foregroundStyle(Color.vividOnSurface)
                     }
-                    Text("From TMDb.").font(.vividSmall).foregroundStyle(Color.vividSecondaryText)
+                    Text("From TMDb.").vividFont(.small).foregroundStyle(Color.vividSecondaryText)
                 }
                 .padding(20)
             }

@@ -2,20 +2,35 @@ import SwiftUI
 
 #if os(iOS)
 /// One line of metadata pills that drops tokens from the end until it fits,
-/// always keeping the trailing content.
+/// always keeping the trailing content. Once the user's text is larger than
+/// the default, every pill shows and they wrap onto more lines instead,
+/// centred unless `centresLines` is false.
 struct MetadataPillRow<Trailing: View>: View {
     let tokens: [String]
+    var centresLines = true
     @ViewBuilder var trailing: () -> Trailing
 
-    init(tokens: [String], @ViewBuilder trailing: @escaping () -> Trailing) {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(tokens: [String], centresLines: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.tokens = tokens
+        self.centresLines = centresLines
         self.trailing = trailing
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: tokens.count, through: 0, by: -1)), id: \.self) { count in
-                row(Array(tokens.prefix(count)))
+        if VividTextStyle.textIsGrown(dynamicTypeSize) {
+            FlowLayout(spacing: 6, centresLines: centresLines) {
+                ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
+                    pill(token, holdsItsWidth: false)
+                }
+                trailing()
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                ForEach(Array(stride(from: tokens.count, through: 0, by: -1)), id: \.self) { count in
+                    row(Array(tokens.prefix(count)))
+                }
             }
         }
     }
@@ -29,14 +44,16 @@ struct MetadataPillRow<Trailing: View>: View {
         }
     }
 
-    private func pill(_ token: String) -> some View {
+    /// `holdsItsWidth` false lets a pill wider than the whole row truncate
+    /// inside it, for the wrapping layout.
+    private func pill(_ token: String, holdsItsWidth: Bool = true) -> some View {
         Text(verbatim: token)
-            .font(.system(size: 12, weight: .medium))
+            .vividFont(size: 12, weight: .medium)
             .foregroundStyle(Color.vividOnSurface.opacity(0.9))
             .lineLimit(1)
-            .fixedSize()
+            .fixedSize(horizontal: holdsItsWidth, vertical: true)
             .padding(.horizontal, 8)
-            .frame(height: 22)
+            .frame(minHeight: 22)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.08)))
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -46,8 +63,8 @@ struct MetadataPillRow<Trailing: View>: View {
 }
 
 extension MetadataPillRow where Trailing == EmptyView {
-    init(tokens: [String]) {
-        self.init(tokens: tokens) { EmptyView() }
+    init(tokens: [String], centresLines: Bool = true) {
+        self.init(tokens: tokens, centresLines: centresLines) { EmptyView() }
     }
 }
 
@@ -57,7 +74,7 @@ struct ContentRatingChip: View {
 
     var body: some View {
         Text(verbatim: rating)
-            .font(.system(size: 11, weight: .heavy))
+            .vividFont(size: 11, weight: .heavy)
             .tracking(0.7)
             .foregroundStyle(Color.vividOnSurface)
             .padding(.horizontal, 7)

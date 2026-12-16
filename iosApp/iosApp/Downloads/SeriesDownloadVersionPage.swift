@@ -121,7 +121,7 @@ struct SeriesDownloadVersionPage: View {
             ProgressView()
                 .controlSize(.small)
             Text("Checking each episode's files…")
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundColor(.vividSecondaryText)
         }
     }

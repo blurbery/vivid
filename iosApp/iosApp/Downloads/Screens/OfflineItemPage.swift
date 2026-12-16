@@ -43,16 +43,16 @@ struct OfflineDownloadDetailView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if record.type == "episode" {
                         Text(verbatim: eyebrow(record))
-                            .font(.system(size: 12, weight: .semibold))
+                            .vividFont(size: 12, weight: .semibold)
                             .tracking(0.4)
                             .foregroundStyle(Color.vividSecondaryText)
                             .padding(.bottom, 5)
                     }
                     Text(verbatim: record.title ?? record.contentId)
-                        .font(.system(size: 21, weight: .bold))
+                        .vividFont(size: 21, weight: .bold)
                         .foregroundStyle(Color.vividOnSurface)
                     Text(verbatim: metaLine)
-                        .font(.system(size: 12))
+                        .vividFont(size: 12)
                         .foregroundStyle(Color.vividSecondaryText)
                         .padding(.top, 4)
                     DownloadScreens.AvailabilityChip(text: availability(record))
@@ -61,7 +61,7 @@ struct OfflineDownloadDetailView: View {
                         .padding(.top, 14)
                     if let overview = manifest?.overview, !overview.isEmpty {
                         Text(verbatim: overview)
-                            .font(.system(size: 13))
+                            .vividFont(size: 13)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineSpacing(2)
                             .padding(.top, 16)
@@ -170,11 +170,11 @@ struct OfflineDownloadDetailView: View {
     private func factRow(_ label: LocalizedStringKey, value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 12.5))
+                .vividFont(size: 12.5)
                 .foregroundStyle(Color.vividSecondaryText)
             Spacer()
             Text(verbatim: value)
-                .font(.system(size: 12.5, weight: .medium))
+                .vividFont(size: 12.5, weight: .medium)
                 .foregroundStyle(Color.vividOnSurface)
         }
         .padding(.vertical, 11)
@@ -193,7 +193,7 @@ struct OfflineDownloadDetailView: View {
                 Text("Delete download · Free \(DownloadScreens.byteText(record.fileSize))")
                     .fontWeight(.semibold)
             }
-            .font(.system(size: 13.5))
+            .vividFont(size: 13.5)
             .foregroundStyle(Color.vividError)
             .frame(maxWidth: .infinity)
             .frame(height: 44)

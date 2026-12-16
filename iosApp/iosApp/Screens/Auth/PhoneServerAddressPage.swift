@@ -51,11 +51,11 @@ struct ServerSetupView: View {
     private var heading: some View {
         VStack(spacing: 8) {
             Text("Connect to \(provider.name)")
-                .font(.firstRunTitle)
+                .vividFont(.firstRunTitle)
                 .foregroundStyle(Color.auroraInk)
                 .multilineTextAlignment(.center)
             Text("Enter the address you use to open \(provider.name) in a browser.")
-                .font(.system(size: 15))
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -79,7 +79,7 @@ struct ServerSetupView: View {
                     onSubmit: connect
                 )
                 Label("Vivid tries secure HTTPS automatically.", systemImage: "lock.shield")
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.auroraInkSecondary)
             }
             protocolAndPort
@@ -181,7 +181,7 @@ struct ServerSetupView: View {
             // Room for five digits.
             .frame(width: 46)
         }
-        .font(.system(size: 13, weight: .medium))
+        .vividFont(size: 13, weight: .medium)
         .padding(.horizontal, 11)
         // The height and corners of the chips beside it.
         .frame(height: 28)

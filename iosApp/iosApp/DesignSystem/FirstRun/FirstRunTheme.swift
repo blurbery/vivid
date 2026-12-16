@@ -5,13 +5,18 @@ import SwiftUI
 // chips like the genre chips, round glass actions like Favourite and
 // Watchlist, and a soft glow at the top of the theme backdrop.
 
-extension Font {
-    /// A first-run page's title.
+extension VividTextStyle {
+    /// A first-run page's title. It follows Dynamic Type on iPhone and iPad.
     #if os(tvOS)
-    static let firstRunTitle = Font.vividTitle
+    static let firstRunTitle = VividTextStyle.title
     #else
-    static let firstRunTitle = Font.system(size: 28, weight: .bold, design: .rounded)
+    static let firstRunTitle = VividTextStyle(size: 28, weight: .bold, design: .rounded)
     #endif
+}
+
+extension Font {
+    /// The fixed font of `VividTextStyle.firstRunTitle`, for Apple TV.
+    static let firstRunTitle = VividTextStyle.firstRunTitle.fixedFont
 }
 
 /// A media server's own logo, as its provider card shows it.
@@ -93,7 +98,7 @@ struct FirstRunChip: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
         label
-            .font(.system(size: Self.fontSize, weight: filled ? .semibold : .medium))
+            .vividFont(size: Self.fontSize, weight: filled ? .semibold : .medium)
             .lineLimit(1)
             .foregroundStyle(filled ? FirstRunMetrics.activeInk : Color.auroraInk.opacity(0.9))
             .padding(.horizontal, Self.horizontalPadding)
@@ -128,7 +133,7 @@ struct FirstRunRoundAction: View {
                     .vividGlass(in: Circle(), interactive: true)
                     .overlay { Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
                 title
-                    .font(.system(size: 12, weight: .medium))
+                    .vividFont(size: 12, weight: .medium)
                     .foregroundStyle(Color.auroraInk.opacity(0.78))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)

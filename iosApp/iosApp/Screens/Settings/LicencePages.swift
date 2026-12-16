@@ -153,7 +153,7 @@ struct OpenSourceAcknowledgementsView: View {
     var body: some View {
         List {
             Text("Open Source Licences")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .vividFont(size: 30, weight: .bold, design: .rounded)
                 .foregroundStyle(Color.vividOnSurface)
                 .settingsPageHeaderRow()
             Section {
@@ -197,7 +197,7 @@ private struct PhoneLicencePage: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                Text(page.title).font(.system(size: 30, weight: .bold, design: .rounded))
+                Text(page.title).vividFont(size: 30, weight: .bold, design: .rounded)
                 subtitle.padding(.top, -16)
                 if blocks.isEmpty {
                     ProgressView("Loading licence…")

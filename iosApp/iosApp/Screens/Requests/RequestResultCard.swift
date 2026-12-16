@@ -188,7 +188,7 @@ struct RequestResultCard: View {
             title
             if presentation.caption.showsMetadata, let shownYear {
                 Text(verbatim: String(shownYear))
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }
@@ -204,7 +204,7 @@ struct RequestResultCard: View {
             .truncationMode(.tail)
         #else
         Text(result.title)
-            .font(.vividSubheadline)
+            .vividFont(.subheadline)
             .foregroundStyle(Color.vividOnSurface)
             // The year follows the title directly, as on a library card,
             // whether the title takes one line or two.

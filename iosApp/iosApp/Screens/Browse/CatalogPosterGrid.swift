@@ -90,11 +90,11 @@ struct CatalogGrid: View {
         } else if loadMoreFailed && hasMore {
             VStack(spacing: 10) {
                 Text("Couldn’t load more titles")
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
                 Button(action: onLoadMore) {
                     Label("Try Again", systemImage: "arrow.clockwise")
-                        .font(.vividBody)
+                        .vividFont(.body)
                         .foregroundStyle(Color.vividOnSurface)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 8)

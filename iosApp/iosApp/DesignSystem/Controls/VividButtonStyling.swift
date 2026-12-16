@@ -67,7 +67,7 @@ private struct CapsuleTextButtonBody: View {
 
     var body: some View {
         configuration.label
-            .font(.vividBody)
+            .vividFont(.body)
             .foregroundStyle(isFocused ? Color.vividBackground : Color.vividOnSurface)
             .padding(.horizontal, 18)
             .padding(.vertical, 8)

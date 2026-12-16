@@ -42,11 +42,11 @@ struct PhoneProviderSelectionView: View {
     private var heading: some View {
         VStack(spacing: 8) {
             Text("Connect to your server")
-                .font(.firstRunTitle)
+                .vividFont(.firstRunTitle)
                 .foregroundStyle(Color.auroraInk)
                 .multilineTextAlignment(.center)
             Text("Choose where your library lives.")
-                .font(.system(size: 15))
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -67,7 +67,7 @@ struct PhoneProviderSelectionView: View {
     private func restoreButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label("Restore from iCloud", systemImage: "icloud.and.arrow.down")
-                .font(.system(size: 15, weight: .semibold))
+                .vividFont(size: 15, weight: .semibold)
                 .foregroundStyle(Color.auroraInk)
                 .padding(.horizontal, 20)
                 .frame(height: 44)

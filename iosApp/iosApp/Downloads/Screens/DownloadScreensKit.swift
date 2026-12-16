@@ -237,7 +237,7 @@ extension DownloadScreens {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
             Text((isSeries ? DownloadScreens.seriesLabel : String(localized: "Movie")).uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
+                .vividFont(size: 9.5, weight: .semibold)
                 .tracking(0.4)
                 .foregroundStyle(Color.vividSecondaryText)
                 .padding(.horizontal, 6)
@@ -254,9 +254,9 @@ extension DownloadScreens {
         var body: some View {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark.circle")
-                    .font(.system(size: 12, weight: .semibold))
+                    .vividFont(size: 12, weight: .semibold)
                 Text(verbatim: text)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .vividFont(size: 11.5, weight: .semibold)
             }
             .foregroundStyle(Color.vividOnSurface)
             .padding(.horizontal, 11)
@@ -288,23 +288,23 @@ extension DownloadScreens {
                     .opacity(isWatched ? 0.5 : 1)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: title)
-                            .font(.system(size: 13.5, weight: .medium))
+                            .vividFont(size: 13.5, weight: .medium)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
                             .opacity(isWatched ? 0.55 : 1)
                         Text(verbatim: detail)
-                            .font(.system(size: 11.5))
+                            .vividFont(size: 11.5)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)
                     if isWatched {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .semibold))
+                            .vividFont(size: 13, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface.opacity(0.5))
                     } else {
                         Image(systemName: "play.circle")
-                            .font(.system(size: 18, weight: .regular))
+                            .vividFont(size: 18, weight: .regular)
                             .foregroundStyle(Color.vividOnSurface)
                     }
                 }

@@ -175,13 +175,13 @@ struct TVCloudRestoreView: View {
     private var status: some View {
         if let message {
             Text(message)
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             ProgressView("Checking for saved accounts…")
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
         }
     }
@@ -198,7 +198,7 @@ struct TVCloudRestoreView: View {
             VStack(spacing: 28) {
                 VStack(spacing: 14) {
                     Text("Restore from iCloud")
-                        .font(.vividTitle)
+                        .vividFont(.title)
                         .foregroundStyle(Color.auroraInk)
                     status
                 }
@@ -250,7 +250,7 @@ struct TVCloudRestoreView: View {
                         .padding(.bottom, 24)
                     VStack(spacing: 12) {
                         Text("Restore from iCloud")
-                            .font(.vividTitle)
+                            .vividFont(.title)
                             .foregroundStyle(Color.auroraInk)
                             .multilineTextAlignment(.center)
                         status

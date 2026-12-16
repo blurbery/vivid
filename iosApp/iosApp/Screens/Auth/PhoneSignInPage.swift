@@ -59,7 +59,7 @@ struct LoginView: View {
     private var heading: some View {
         VStack(spacing: 12) {
             Text("Sign in")
-                .font(.firstRunTitle)
+                .vividFont(.firstRunTitle)
                 .foregroundStyle(Color.auroraInk)
                 .multilineTextAlignment(.center)
             if let host = SignInForm.hostLabel(for: serverURL) {
@@ -89,7 +89,7 @@ struct LoginView: View {
         } else if let service = offer.codeService {
             // The server takes no passwords, so Device Sign-In is the way in.
             Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
-                .font(.system(size: 15))
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -177,10 +177,10 @@ struct LoginView: View {
         let service = codeSignIn.service
         VStack(spacing: 8) {
             Text(verbatim: service.title)
-                .font(.vividHeadline)
+                .vividFont(.headline)
                 .foregroundStyle(Color.auroraInk)
             Text(verbatim: codeSignIn.instructions)
-                .font(.system(size: 15))
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -202,7 +202,7 @@ struct LoginView: View {
                 ProgressView()
                 Text(verbatim: status)
             }
-            .font(.vividCaption)
+            .vividFont(.caption)
             .foregroundStyle(Color.auroraInkSecondary)
             .frame(maxWidth: .infinity)
         }

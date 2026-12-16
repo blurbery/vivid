@@ -17,7 +17,7 @@ struct DetailMediaSection: View {
                     if let name = DetailMediaFacts.trimmed(version.fileName) {
                         DetailMediaDivider()
                         Text(verbatim: name)
-                            .font(.system(size: DetailMediaPanelSizes.fileName))
+                            .vividFont(size: DetailMediaPanelSizes.fileName)
                             .foregroundStyle(Color.vividSecondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .mediaValueSelection()
@@ -30,7 +30,7 @@ struct DetailMediaSection: View {
                                 DetailMediaDivider()
                             }
                             Text(verbatim: DetailMediaFacts.trackTitle(track, position: index + 1))
-                                .font(.system(size: DetailMediaPanelSizes.trackTitle, weight: .semibold))
+                                .vividFont(size: DetailMediaPanelSizes.trackTitle, weight: .semibold)
                                 .fixedSize(horizontal: false, vertical: true)
                             DetailMediaFieldGrid(fields: DetailMediaFacts.audioFields(track), maxColumns: 4)
                         }
@@ -46,7 +46,7 @@ struct DetailMediaSection: View {
             }
         } else {
             Text("Media information is unavailable for this file.")
-                .font(.system(size: DetailMediaPanelSizes.unavailable))
+                .vividFont(size: DetailMediaPanelSizes.unavailable)
                 .foregroundStyle(Color.vividSecondaryText)
         }
     }
@@ -83,7 +83,7 @@ private struct DetailMediaPanel<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 18)
         VStack(alignment: .leading, spacing: 16) {
             Label(title, systemImage: icon)
-                .font(.system(size: DetailMediaPanelSizes.title, weight: .semibold))
+                .vividFont(size: DetailMediaPanelSizes.title, weight: .semibold)
             content()
         }
         .padding(DetailMediaPanelSizes.padding)
@@ -123,11 +123,11 @@ private struct DetailMediaFieldGrid: View {
             ForEach(fields) { field in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: field.label.uppercased())
-                        .font(.system(size: DetailMediaPanelSizes.label, weight: .bold))
+                        .vividFont(size: DetailMediaPanelSizes.label, weight: .bold)
                         .foregroundStyle(Color.vividSecondaryText)
                         .lineLimit(2, reservesSpace: true)
                     Text(verbatim: field.value)
-                        .font(.system(size: DetailMediaPanelSizes.value))
+                        .vividFont(size: DetailMediaPanelSizes.value)
                         .foregroundStyle(Color.vividTextStrong)
                         .fixedSize(horizontal: false, vertical: true)
                         .mediaValueSelection()

@@ -84,7 +84,7 @@ struct TVDetailTechnicalRow: View {
                 TMDbRatingBadge(
                     rating: tmdbScore,
                     logoHeight: 29,
-                    font: .system(size: 29, weight: .semibold),
+                    font: VividTextStyle(size: 29, weight: .semibold),
                     color: Color.vividTextStrong
                 )
                 .padding(.leading, 4)

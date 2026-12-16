@@ -195,7 +195,7 @@ struct PlayerNextUpScreen: View {
             player.setNextUpAutoPlayEnabled(!player.settings.autoPlayNextEpisode)
         } label: {
             Text(player.settings.autoPlayNextEpisode ? "Auto-play is On" : "Auto-play is Off")
-                .font(.system(size: Self.captionSize, weight: .semibold))
+                .vividFont(size: Self.captionSize, weight: .semibold)
         }
         .buttonStyle(AutoPlayToggleButtonStyle())
         #if os(tvOS)

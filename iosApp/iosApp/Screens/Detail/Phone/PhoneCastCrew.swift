@@ -85,13 +85,13 @@ struct MobileCastCrewSection: View {
                 photo(person, width: width, height: height)
                 VStack(alignment: .center, spacing: 2) {
                     Text(verbatim: person.name)
-                        .font(.system(size: 12, weight: .semibold))
+                        .vividFont(size: 12, weight: .semibold)
                         .foregroundStyle(Color.vividTextStrong)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     if let role = person.role, !role.isEmpty {
                         Text(verbatim: role)
-                            .font(.system(size: 11, weight: .regular))
+                            .vividFont(size: 11, weight: .regular)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
                             .multilineTextAlignment(.center)

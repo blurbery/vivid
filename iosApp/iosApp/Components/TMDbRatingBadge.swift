@@ -21,8 +21,21 @@ struct TMDbRatingResult {
 struct TMDbRatingBadge: View {
     let rating: Double
     var logoHeight: CGFloat = 11
-    var font: Font = .system(size: 14, weight: .semibold)
+    var font = VividTextStyle(size: 14, weight: .semibold)
     var color: Color = .white
+
+    #if !os(tvOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
+
+    /// The logo grows with the score's text, so it stays the row's height.
+    private var scaledLogoHeight: CGFloat {
+        #if os(tvOS)
+        logoHeight
+        #else
+        logoHeight * font.scaledSize(for: dynamicTypeSize) / font.size
+        #endif
+    }
 
     /// One decimal place with a full stop in every language, as TMDb shows it.
     static func label(for rating: Double) -> String {
@@ -30,13 +43,13 @@ struct TMDbRatingBadge: View {
     }
 
     var body: some View {
-        HStack(spacing: logoHeight * 0.35) {
+        HStack(spacing: scaledLogoHeight * 0.35) {
             Image("TMDbRatingMark")
                 .resizable()
                 .scaledToFit()
-                .frame(height: logoHeight)
+                .frame(height: scaledLogoHeight)
             Text(Self.label(for: rating))
-                .font(font)
+                .vividFont(font)
                 .foregroundStyle(color)
         }
         .fixedSize()

@@ -38,11 +38,11 @@ struct PlayerNoticeOverlay: View {
 
             VStack(alignment: .leading, spacing: VividTheme.smallPadding) {
                 Text(notice.title)
-                    .font(.vividSubheadline)
+                    .vividFont(.subheadline)
                     .foregroundColor(.vividOnSurface)
 
                 Text(notice.message)
-                    .font(.vividBody)
+                    .vividFont(.body)
                     .foregroundColor(.vividSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }

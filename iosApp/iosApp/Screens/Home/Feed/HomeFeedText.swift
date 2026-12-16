@@ -89,10 +89,10 @@ struct HomeSectionHeader: View {
     var body: some View {
         HStack(spacing: 7) {
             Text(verbatim: title)
-                .font(.system(size: 17, weight: .semibold))
+                .vividFont(size: 17, weight: .semibold)
                 .tracking(-0.3)
                 .foregroundStyle(Color.vividOnSurface)
-                .lineLimit(1)
+                .vividLineLimit(1)
             Spacer(minLength: 8)
         }
         .padding(.horizontal, HomeFeedMetrics.gutter)
@@ -104,15 +104,15 @@ struct HomeSectionHeader: View {
 extension View {
     /// The title under a Home poster.
     func homePosterTitleStyle() -> some View {
-        font(.system(size: 13, weight: .semibold))
+        vividFont(size: 13, weight: .semibold)
             .foregroundStyle(Color.vividTextStrong)
-            .lineLimit(1)
+            .vividLineLimit(1, reservesGrownSpace: true)
             .truncationMode(.tail)
     }
 
     /// The year or episode line under a Home poster's title.
     func homePosterSecondLineStyle() -> some View {
-        font(.system(size: 11, weight: .regular))
+        vividFont(size: 11, weight: .regular)
             .foregroundStyle(Color.vividSecondaryText)
             .monospacedDigit()
             .lineLimit(1)

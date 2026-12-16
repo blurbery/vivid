@@ -191,7 +191,7 @@ private struct MobileRatingRowItems: View {
             TMDbRatingBadge(
                 rating: score,
                 logoHeight: 14,
-                font: .system(size: 14, weight: .semibold),
+                font: VividTextStyle(size: 14, weight: .semibold),
                 color: Color.vividTextStrong
             )
         }
@@ -207,7 +207,7 @@ private struct MobileHeroOverview: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.system(size: 15, weight: .regular))
+            .vividFont(size: 15, weight: .regular)
             .foregroundStyle(Color.vividTextBody)
             .lineSpacing(3)
             .lineLimit(3)
@@ -237,7 +237,7 @@ private struct MobileHeroCredit: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.system(size: 13, weight: .medium))
+            .vividFont(size: 13, weight: .medium)
             .foregroundStyle(Color.vividSecondaryText)
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: alignment)
@@ -282,13 +282,13 @@ private struct MobileTitleBlock: View {
                         .accessibilityLabel(Text(verbatim: series))
                 } else {
                     Text(verbatim: series)
-                        .font(.system(size: 32, weight: .heavy))
+                        .vividFont(size: 32, weight: .heavy)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(2)
                         .multilineTextAlignment(alignment.textAlignment)
                 }
                 Text(verbatim: content.title)
-                    .font(.system(size: 20, weight: .semibold))
+                    .vividFont(size: 20, weight: .semibold)
                     .foregroundStyle(Color.vividTextStrong)
                     .lineLimit(2)
                     .multilineTextAlignment(alignment.textAlignment)
@@ -308,14 +308,14 @@ private struct MobileTitleBlock: View {
             let parts = MobileHeroRules.splitTitle(content.title)
             VStack(alignment: .center, spacing: 4) {
                 Text(verbatim: parts.main)
-                    .font(.system(size: 32, weight: .heavy))
+                    .vividFont(size: 32, weight: .heavy)
                     .foregroundStyle(Color.vividOnSurface)
                     .lineLimit(2)
                     .multilineTextAlignment(alignment.textAlignment)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = parts.subtitle {
                     Text(verbatim: subtitle.uppercased())
-                        .font(.system(size: 13, weight: .heavy))
+                        .vividFont(size: 13, weight: .heavy)
                         .tracking(1.2)
                         .foregroundStyle(Color.vividTextStrong)
                         .lineLimit(2)
@@ -379,13 +379,16 @@ private struct MobileTabletHero<Actions: View, UnderOverview: View>: View {
 private struct MobileTabletHeading: View {
     let content: MobileHeroContent
 
+    /// The first part keeps the line's size as Dynamic Type grows it.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let parts = content.headingTokens + MobileHeroRules.genreParts(content.sourceTokens)
         if !parts.isEmpty || content.ageRating != nil {
             HStack(spacing: 8) {
                 if let first = parts.first {
-                    Text(Self.heading(first: first, rest: Array(parts.dropFirst())))
-                        .font(.system(size: 15, weight: .medium))
+                    Text(Self.heading(first: first, rest: Array(parts.dropFirst()), size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
+                        .vividFont(size: 15, weight: .medium)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -398,9 +401,9 @@ private struct MobileTabletHeading: View {
 
     /// The first part semibold and primary, the rest at the line's medium
     /// weight and tertiary (facts) level after a middle dot, as on Apple TV.
-    private static func heading(first: String, rest: [String]) -> AttributedString {
+    private static func heading(first: String, rest: [String], size: CGFloat) -> AttributedString {
         var text = AttributedString(first)
-        text.swiftUI.font = .system(size: 15, weight: .semibold)
+        text.swiftUI.font = .system(size: size, weight: .semibold)
         text.foregroundColor = Color.vividTextPrimary
         if !rest.isEmpty {
             var tail = AttributedString(" · " + rest.joined(separator: " · "))
@@ -419,7 +422,7 @@ private struct MobileTabletTechnicalRow: View {
             HStack(spacing: 8) {
                 if !content.releaseFacts.isEmpty {
                     Text(verbatim: content.releaseFacts.joined(separator: " · "))
-                        .font(.system(size: 15, weight: .medium))
+                        .vividFont(size: 15, weight: .medium)
                         .foregroundStyle(Color.vividTextTertiary)
                 }
                 ForEach(Array(content.qualityBadges.enumerated()), id: \.offset) { _, badge in
@@ -429,7 +432,7 @@ private struct MobileTabletTechnicalRow: View {
                     TMDbRatingBadge(
                         rating: score,
                         logoHeight: 15,
-                        font: .system(size: 15, weight: .semibold),
+                        font: VividTextStyle(size: 15, weight: .semibold),
                         color: Color.vividTextStrong
                     )
                     .padding(.leading, 2)
@@ -448,7 +451,7 @@ private struct MobileTextBadge: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 3)
         Text(verbatim: text)
-            .font(.system(size: 12, weight: .bold))
+            .vividFont(size: 12, weight: .bold)
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(isFilled ? Color.black : Color.white)
@@ -672,14 +675,14 @@ private struct MobileExpandedHero<Actions: View, UnderOverview: View>: View {
         return VStack(alignment: .leading, spacing: 15) {
             if let eyebrow = content.eyebrow, !eyebrow.isEmpty {
                 Text(verbatim: eyebrow.uppercased())
-                    .font(.system(size: 11, weight: .bold))
+                    .vividFont(size: 11, weight: .bold)
                     .tracking(1.2)
                     .foregroundStyle(Color.vividSecondaryText)
             }
             MobileTitleBlock(content: content, alignment: .leading, logoHeight: 122)
                 .frame(maxWidth: 430, alignment: .leading)
             if !pills.isEmpty || content.hasRatingRow {
-                MetadataPillRow(tokens: pills) {
+                MetadataPillRow(tokens: pills, centresLines: false) {
                     MobileRatingRowItems(content: content)
                 }
             }

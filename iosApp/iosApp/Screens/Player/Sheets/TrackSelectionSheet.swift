@@ -215,7 +215,7 @@ struct TrackSelectionRow: View {
         HStack(spacing: 4) {
             ForEach(pills, id: \.self) { pill in
                 Text(pill.uppercased())
-                    .font(.system(size: 10, weight: .semibold))
+                    .vividFont(size: 10, weight: .semibold)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)

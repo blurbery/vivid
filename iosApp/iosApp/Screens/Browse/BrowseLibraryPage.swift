@@ -121,17 +121,17 @@ struct BrowseView: View {
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .semibold))
+                .vividFont(size: 13, weight: .semibold)
             Text(title)
-                .font(.vividBody)
+                .vividFont(.body)
             if let detail {
                 Text(verbatim: detail)
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
             }
             if badge > 0 {
                 Text("\(badge)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .vividFont(size: 11, weight: .bold, design: .monospaced)
                     .foregroundStyle(Color.vividBackground)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
@@ -256,7 +256,7 @@ struct BrowseView: View {
             }
         } label: {
             Text(verbatim: prefix ?? String(localized: "A–Z"))
-                .font(.system(size: 13, weight: .semibold))
+                .vividFont(size: 13, weight: .semibold)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 8)
@@ -283,13 +283,13 @@ struct BrowseView: View {
                 ForEach(model.filters.activeChips) { chip in
                     HStack(spacing: 4) {
                         Text(verbatim: chip.label)
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividOnSurface)
                         Button {
                             Task { await model.remove(chip) }
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
+                                .vividFont(size: 14)
                                 .foregroundStyle(Color.vividSecondaryText)
                         }
                         .accessibilityLabel(Text("Remove \(chip.label)"))

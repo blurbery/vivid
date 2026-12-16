@@ -24,11 +24,11 @@ struct ServerNeedsSetupView: View {
             badge
             VStack(spacing: 8) {
                 Text("This server isn't ready")
-                    .font(.firstRunTitle)
+                    .vividFont(.firstRunTitle)
                     .foregroundStyle(Color.auroraInk)
                     .multilineTextAlignment(.center)
                 Text("Ask the server administrator to finish setup. When it's ready, return here and check again.")
-                    .font(.system(size: 15))
+                    .vividFont(size: 15)
                     .foregroundStyle(Color.auroraInkSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

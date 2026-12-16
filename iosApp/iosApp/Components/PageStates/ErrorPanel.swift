@@ -53,12 +53,12 @@ struct ErrorView: View {
                 .accessibilityHidden(true)
 
             Text(headline)
-                .font(.system(size: headlineSize, weight: .semibold))
+                .vividFont(size: headlineSize, weight: .semibold)
                 .foregroundStyle(Color.vividOnSurface)
                 .multilineTextAlignment(.center)
 
             Text(verbatim: state.message)
-                .font(.system(size: messageSize))
+                .vividFont(size: messageSize)
                 .foregroundStyle(Color.white.opacity(0.65))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -91,7 +91,7 @@ struct ErrorView: View {
     private func button(_ action: Action) -> some View {
         Button(action: action.perform) {
             Label(action.title, systemImage: action.systemImage)
-                .font(.system(size: buttonFontSize, weight: .semibold))
+                .vividFont(size: buttonFontSize, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: buttonMinHeight)
         }
         .buttonBorderShape(.capsule)

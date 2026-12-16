@@ -123,7 +123,7 @@ struct ForYouCollectionsGrid: View {
         let cardWidth = cardWidth(columns: columns)
         return VStack(alignment: .leading, spacing: 12) {
             Text(section.title)
-                .font(.system(size: 12, weight: .regular, design: .monospaced))
+                .vividFont(size: 12, weight: .regular, design: .monospaced)
                 .tracking(12 * 0.26)
                 .textCase(.uppercase)
                 .foregroundStyle(Color.vividOnSurface.opacity(0.38))

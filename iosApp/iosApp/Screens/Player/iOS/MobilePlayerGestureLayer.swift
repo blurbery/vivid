@@ -177,9 +177,9 @@ struct MobilePlayerGestureLayer: View {
         if let gravity = gravityLabel {
             glassChip {
                 Image(systemName: Self.symbol(for: gravity))
-                    .font(.system(size: 12, weight: .semibold))
+                    .vividFont(size: 12, weight: .semibold)
                 Text(gravity.label)
-                    .font(.system(size: 14, weight: .bold))
+                    .vividFont(size: 14, weight: .bold)
             }
             .position(topCentre)
             .transition(.opacity)
@@ -189,9 +189,9 @@ struct MobilePlayerGestureLayer: View {
         if viewModel.isHoldFastForwarding {
             glassChip {
                 Text("2×")
-                    .font(.system(size: 14, weight: .bold))
+                    .vividFont(size: 14, weight: .bold)
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .vividFont(size: 12, weight: .semibold)
             }
             .position(topCentre)
             .transition(.opacity)

@@ -44,7 +44,7 @@ struct AuroraEyebrow: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: Self.fontSize, weight: .semibold, design: .monospaced))
+            .vividFont(size: Self.fontSize, weight: .semibold, design: .monospaced)
             .tracking(Self.tracking)
             .textCase(.uppercase)
             .foregroundStyle(Color.auroraAccent)
@@ -147,7 +147,7 @@ private struct FirstRunPrimaryButton: View {
             }
             configuration.label
         }
-        .font(.system(size: Self.fontSize, weight: .bold))
+        .vividFont(size: Self.fontSize, weight: .bold)
         .foregroundStyle(ink)
         .padding(.horizontal, Self.sideInset)
         .frame(maxWidth: .infinity, minHeight: FirstRunMetrics.controlHeight)
@@ -211,7 +211,7 @@ private struct FirstRunGhostButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius)
         configuration.label
-            .font(.system(size: Self.fontSize, weight: .medium))
+            .vividFont(size: Self.fontSize, weight: .medium)
             .foregroundStyle(isFocused ? FirstRunMetrics.activeInk : Color.auroraInkSecondary)
             .padding(.horizontal, Self.horizontalPadding)
             .padding(.vertical, Self.verticalPadding)
@@ -250,7 +250,7 @@ struct FirstRunFieldCaption: View {
 
     var body: some View {
         label
-            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .vividFont(size: 12, weight: .semibold, design: .monospaced)
             .tracking(1.6)
             .textCase(.uppercase)
             .foregroundStyle(Color.auroraInkTertiary)
@@ -271,7 +271,7 @@ struct AuroraErrorLabel: View {
             Text(verbatim: message)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.vividCaption)
+        .vividFont(.caption)
         .foregroundStyle(Color.requestRose)
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
