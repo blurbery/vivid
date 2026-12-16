@@ -625,7 +625,7 @@ It is used only for the same episode, provider, profile and server address, with
 The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
 A prepared start that fails any of the first checks (episode, server, network, sign-in or age) is dropped whole, and the start asks from cold exactly as it did before.
 The prepared metadata includes the episode's resume point as it was when Next Up opened, so a position another device saves for that episode during those minutes isn't picked up by this start; the server still has it.
-A preparation logs no item identifier.
+A preparation logs neither the item's identifier nor its file's.
 A preparation still running when the episode starts is waited for rather than repeated, inside autoplay's 15-second limit for starting the session, and cancelling the start cancels it.
 
 A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.

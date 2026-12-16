@@ -61,9 +61,10 @@ extension PlayerViewModel {
         // From here the quality is the viewer's, whatever heat asked for.
         // Picking the capped mode heat's transcode is already playing changes
         // no stream, so the switch below does nothing: the mode's buffering
-        // fallback is armed here, as picking it would have.
+        // fallback is armed here, as picking it would have, in place of
+        // whichever mode the viewing had before heat stepped in.
         if let asked = heatTranscode, asked.isStillHeatsChoice,
-           asked.contentId == currentWatchDetail?.contentId, playbackFallbackMode == nil,
+           asked.contentId == currentWatchDetail?.contentId,
            let mode = PlaybackFallbackMode(rawValue: qualityId), mode.rawValue == activeQualityId {
             playbackFallbackMode = mode
             playbackFallbackGate = PlaybackFallbackGate()

@@ -203,9 +203,12 @@ extension PlaybackSessionBridge {
             selectedVersion: version,
             allowNearEndResume: request.allowNearEndResume
         )
-        logger.info(
-            "Selected version fileId=\(version.fileId, privacy: .public) resolution=\(version.resolution ?? "unknown", privacy: .public) codec=\(version.codecVideo ?? "unknown", privacy: .public) bitrate=\(version.bitrate ?? 0)"
-        )
+        // Not for a preparation, which names neither the item nor its file.
+        if attempt != nil {
+            logger.info(
+                "Selected version fileId=\(version.fileId, privacy: .public) resolution=\(version.resolution ?? "unknown", privacy: .public) codec=\(version.codecVideo ?? "unknown", privacy: .public) bitrate=\(version.bitrate ?? 0)"
+            )
+        }
 
         // The server plans from this quality. An explicit choice in the player
         // goes as it is, not as a rung worked out from the chosen file.

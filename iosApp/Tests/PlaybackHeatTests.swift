@@ -128,6 +128,23 @@ final class PlaybackHeatTests: XCTestCase {
         XCTAssertEqual(request.carriedBandwidthCap, .inEffect(10_000))
     }
 
+    func testPicking1080pOverHeatsTranscodeReplacesAnEarlierModeWithoutReloading() throws {
+        // The viewing was on the 4K mode when heat stepped it down.
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
+        model.playbackFallbackMode = .ultraHD
+        model.heatTranscode = PlaybackHeatPolicy.Asked(
+            contentId: PlayerPolishFixture.contentId, priorQualityId: PlaybackFallbackMode.ultraHD.rawValue,
+            priorBandwidthCap: .inEffect(80_000))
+        model.activeQualityId = PlaybackHeatPolicy.transcodeQualityId
+        let loads = model.freshLoadGeneration
+
+        model.switchQuality(PlaybackHeatPolicy.transcodeQualityId)
+
+        XCTAssertEqual(model.playbackFallbackMode, .fullHD)
+        XCTAssertEqual(model.freshLoadGeneration, loads, "the stream playing is the one picked")
+        XCTAssertFalse(model.isQualitySwitching)
+    }
+
     func testOnlyHeatsOwnTranscodeOfThisItemIsSetAside() {
         let cap = CarriedBandwidthCap.inEffect(10_000)
         func carried(_ asked: PlaybackHeatPolicy.Asked?, contentId: String? = PlayerPolishFixture.contentId,
