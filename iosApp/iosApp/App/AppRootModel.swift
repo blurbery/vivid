@@ -26,26 +26,100 @@ final class AppRootModel {
     @ObservationIgnored var isApplyingReturnLock = false
     @ObservationIgnored private var didAppear = false
     @ObservationIgnored private var startupRun: UUID?
+    @ObservationIgnored private let environment: StartupEnvironment
 
     private static let providerSetupKey = "vivid.didCompleteProviderSetup"
+
+    /// Everything the launch check reads or starts outside this model: the
+    /// saved setting, the launch records, the server list, the saved
+    /// profiles, the Keychain, iCloud and the network. `live` is what the app
+    /// uses; tests supply their own so the route decision runs without any of
+    /// them.
+    struct StartupEnvironment: Sendable {
+        var providerSetupComplete: @MainActor @Sendable () -> Bool
+        var setProviderSetupComplete: @MainActor @Sendable (Bool) -> Void
+
+        var recordSplashFinished: @MainActor @Sendable () -> Void
+        var recordInitialStateCheckStarted: @MainActor @Sendable () -> Void
+        var recordInitialStateResolved: @MainActor @Sendable (AppRouter.AuthState) -> Void
+        var recordFirstContent: @MainActor @Sendable (AppRouter.AuthState) -> Void
+
+        /// The first use of the server list, then of the saved profiles.
+        var loadStores: @MainActor @Sendable () -> Void
+        /// The pause between tries of a Keychain read that is briefly
+        /// unavailable.
+        var keychainRetryWait: @MainActor @Sendable () async throws -> Void
+        var retryInitialRegistryRead: @MainActor @Sendable () throws -> Void
+        var restoreLocalSessionForLaunch: @MainActor @Sendable () async throws -> Void
+        var savedAccountsAreEmpty: @MainActor @Sendable () -> Bool
+        var registryIsEmpty: @MainActor @Sendable () -> Bool
+        var registryHasActiveServer: @MainActor @Sendable () -> Bool
+        var activeServerID: @MainActor @Sendable () -> String?
+        var synchronizeForFirstLaunch: @MainActor @Sendable (AppRouter, Duration) async -> Bool
+        var synchronize: @MainActor @Sendable (AppRouter) async -> Void
+        var prepareColdLaunch: @MainActor @Sendable () -> Void
+        var hasAccessTokenForActiveServer: @MainActor @Sendable (String) async throws -> Bool
+        var checkActiveServerBeforeContinuing: @MainActor @Sendable () async -> Void
+        var refreshInactiveServers: @MainActor @Sendable () -> Void
+        var hasServer: @MainActor @Sendable () -> Bool
+        var resolveActiveProfileForSession: @MainActor @Sendable () async -> Bool
+        var prefetchForInitialRoute: @MainActor @Sendable (AppRouter.AuthState) async -> Bool
+
+        static let live = StartupEnvironment(
+            providerSetupComplete: { UserDefaults.standard.bool(forKey: AppRootModel.providerSetupKey) },
+            setProviderSetupComplete: { UserDefaults.standard.set($0, forKey: AppRootModel.providerSetupKey) },
+            recordSplashFinished: { LaunchTimeline.recordSplashFinished() },
+            recordInitialStateCheckStarted: { LaunchTimeline.recordInitialStateCheckStarted() },
+            recordInitialStateResolved: { LaunchTimeline.recordInitialStateResolved($0) },
+            recordFirstContent: { LaunchTimeline.recordFirstContent($0) },
+            loadStores: {
+                _ = ServerRegistry.shared
+                _ = TVSavedAccountStore.shared
+            },
+            // The same pause `KeychainReadFailure.retryTemporaryRead` takes by default.
+            keychainRetryWait: { try await Task.sleep(for: .milliseconds(250)) },
+            retryInitialRegistryRead: { try ServerRegistry.shared.retryInitialRegistryReadIfNeeded() },
+            restoreLocalSessionForLaunch: { try await TVSavedAccountStore.shared.restoreLocalSessionForLaunch() },
+            savedAccountsAreEmpty: { TVSavedAccountStore.shared.accounts.isEmpty },
+            registryIsEmpty: { ServerRegistry.shared.entries.isEmpty },
+            registryHasActiveServer: { ServerRegistry.shared.hasActiveServer },
+            activeServerID: { ServerRegistry.shared.activeServerId },
+            synchronizeForFirstLaunch: { router, limit in
+                await VividCloudAccountSync.shared.synchronizeForFirstLaunch(router: router, limit: limit)
+            },
+            synchronize: { router in await VividCloudAccountSync.shared.synchronize(router: router) },
+            prepareColdLaunch: { TVSavedAccountStore.shared.prepareColdLaunch() },
+            hasAccessTokenForActiveServer: { serverId in
+                try await TokenStore.shared.hasAccessTokenForActiveServer(serverId: serverId)
+            },
+            checkActiveServerBeforeContinuing: { await ServerRouteCoordinator.shared.checkActiveServerBeforeContinuing() },
+            refreshInactiveServers: { ServerRouteCoordinator.shared.refreshInactiveServers() },
+            hasServer: { AuthService.shared.hasServer },
+            resolveActiveProfileForSession: { await AuthService.shared.resolveActiveProfileForSession() },
+            prefetchForInitialRoute: { await StartupContentPrefetcher.prefetchForInitialRoute($0) }
+        )
+    }
 
     /// Apple TV only: set once it has had a server. After that, provider
     /// setup is no longer needed, the saved-profile selector may show, and a
     /// server that needs setting up opens the server setup page. Never set on
     /// iPhone and iPad.
-    var didCompleteProviderSetup = UserDefaults.standard.bool(forKey: AppRootModel.providerSetupKey) {
+    var didCompleteProviderSetup: Bool {
         didSet {
             guard didCompleteProviderSetup != oldValue else { return }
-            UserDefaults.standard.set(didCompleteProviderSetup, forKey: Self.providerSetupKey)
+            environment.setProviderSetupComplete(didCompleteProviderSetup)
         }
     }
 
-    init() {}
+    init(environment: StartupEnvironment = .live) {
+        self.environment = environment
+        didCompleteProviderSetup = environment.providerSetupComplete()
+    }
 
     // MARK: Splash
 
     func splashDidFinish() {
-        LaunchTimeline.recordSplashFinished()
+        environment.recordSplashFinished()
         splashFinished = true
         commitFirstRouteIfReady()
     }
@@ -66,7 +140,7 @@ final class AppRootModel {
         let run = UUID()
         startupRun = run
         isStartupCheckRunning = true
-        LaunchTimeline.recordInitialStateCheckStarted()
+        environment.recordInitialStateCheckStarted()
         await resolveFirstRoute()
         if startupRun == run { isStartupCheckRunning = false }
     }
@@ -80,20 +154,20 @@ final class AppRootModel {
         if ProcessInfo.processInfo.environment["VIVID_SHOW_SERVER_SETUP"] == "1" {
             router.path = NavigationPath()
             pendingInitialState = .needsServerSetup
-            LaunchTimeline.recordInitialStateResolved(.needsServerSetup)
+            self.environment.recordInitialStateResolved(.needsServerSetup)
             commitFirstRouteIfReady()
             return
         }
         #endif
 
-        let registry = ServerRegistry.shared
-        let savedAccounts = TVSavedAccountStore.shared
+        let environment = environment
+        environment.loadStores()
 
         do {
-            try await KeychainReadFailure.retryTemporaryRead { @MainActor @Sendable in
-                try registry.retryInitialRegistryReadIfNeeded()
+            try await KeychainReadFailure.retryTemporaryRead(wait: environment.keychainRetryWait) { @MainActor @Sendable in
+                try environment.retryInitialRegistryRead()
                 #if os(tvOS)
-                try await savedAccounts.restoreLocalSessionForLaunch()
+                try await environment.restoreLocalSessionForLaunch()
                 #endif
             }
         } catch {
@@ -103,45 +177,48 @@ final class AppRootModel {
         }
 
         #if os(iOS)
-        let needsCloudBootstrap = savedAccounts.accounts.isEmpty || registry.entries.isEmpty || !registry.hasActiveServer
+        let needsCloudBootstrap = environment.savedAccountsAreEmpty() || environment.registryIsEmpty()
+            || !environment.registryHasActiveServer()
         #else
-        let needsCloudBootstrap = savedAccounts.accounts.isEmpty || registry.entries.isEmpty
+        let needsCloudBootstrap = environment.savedAccountsAreEmpty() || environment.registryIsEmpty()
         #endif
         if needsCloudBootstrap {
             #if os(iOS)
-            _ = await VividCloudAccountSync.shared.synchronizeForFirstLaunch(router: router, limit: .seconds(5))
+            _ = await environment.synchronizeForFirstLaunch(router, .seconds(5))
             #endif
         } else {
             let router = router
-            Task { await VividCloudAccountSync.shared.synchronize(router: router) }
+            Task { await environment.synchronize(router) }
         }
 
         #if os(tvOS)
-        if !registry.entries.isEmpty { didCompleteProviderSetup = true }
+        if !environment.registryIsEmpty() { didCompleteProviderSetup = true }
         let needsProviderSetup = !didCompleteProviderSetup
         #else
         let needsProviderSetup = false
         #endif
         if !needsProviderSetup {
-            savedAccounts.prepareColdLaunch()
+            environment.prepareColdLaunch()
         }
 
         var hasToken = false
-        let checkedServerID = registry.activeServerId
-        if !needsProviderSetup, let serverId = registry.activeServerId, !serverId.isEmpty {
+        let checkedServerID = environment.activeServerID()
+        if !needsProviderSetup, let serverId = environment.activeServerID(), !serverId.isEmpty {
             do {
                 // A server switch during the read makes the answer useless.
-                hasToken = try await KeychainReadFailure.retryTemporaryRead { @MainActor @Sendable in
-                    guard registry.activeServerId == serverId else { throw HTTPError.requestIdentityChanged }
-                    let found = try await TokenStore.shared.hasAccessTokenForActiveServer(serverId: serverId)
-                    guard registry.activeServerId == serverId else { throw HTTPError.requestIdentityChanged }
+                hasToken = try await KeychainReadFailure.retryTemporaryRead(
+                    wait: environment.keychainRetryWait
+                ) { @MainActor @Sendable in
+                    guard environment.activeServerID() == serverId else { throw HTTPError.requestIdentityChanged }
+                    let found = try await environment.hasAccessTokenForActiveServer(serverId)
+                    guard environment.activeServerID() == serverId else { throw HTTPError.requestIdentityChanged }
                     return found
                 }
-                guard registry.activeServerId == serverId else { throw HTTPError.requestIdentityChanged }
+                guard environment.activeServerID() == serverId else { throw HTTPError.requestIdentityChanged }
             } catch {
                 isStartupCheckRunning = false
                 guard !Task.isCancelled else { return }
-                if registry.activeServerId != serverId {
+                if environment.activeServerID() != serverId {
                     startupAttempt += 1
                 } else {
                     showsCredentialAlert = true
@@ -154,11 +231,11 @@ final class AppRootModel {
         // before the first request goes out, unless none answers within a
         // few seconds; the check then finishes in the background.
         if hasToken, !needsProviderSetup {
-            await ServerRouteCoordinator.shared.checkActiveServerBeforeContinuing()
-            ServerRouteCoordinator.shared.refreshInactiveServers()
+            await environment.checkActiveServerBeforeContinuing()
+            environment.refreshInactiveServers()
             // iCloud may have switched servers during that wait, so the
             // token answer no longer fits. Start again for the new one.
-            guard registry.activeServerId == checkedServerID else {
+            guard environment.activeServerID() == checkedServerID else {
                 isStartupCheckRunning = false
                 if !Task.isCancelled { startupAttempt += 1 }
                 return
@@ -166,18 +243,18 @@ final class AppRootModel {
         }
 
         let target: AppRouter.AuthState
-        if needsProviderSetup || !AuthService.shared.hasServer {
+        if needsProviderSetup || !environment.hasServer() {
             target = .needsServerSetup
         } else if !hasToken {
             target = .needsLogin
-        } else if await AuthService.shared.resolveActiveProfileForSession() {
+        } else if await environment.resolveActiveProfileForSession() {
             target = .authenticated
         } else {
             target = .needsProfile
         }
-        LaunchTimeline.recordInitialStateResolved(target)
+        environment.recordInitialStateResolved(target)
 
-        guard await StartupContentPrefetcher.prefetchForInitialRoute(target) else {
+        guard await environment.prefetchForInitialRoute(target) else {
             isStartupCheckRunning = false
             if !Task.isCancelled { startupAttempt += 1 }
             return
@@ -192,7 +269,7 @@ final class AppRootModel {
     private func commitFirstRouteIfReady() {
         guard router.authState == .loading, splashFinished, let target = pendingInitialState else { return }
         pendingInitialState = nil
-        LaunchTimeline.recordFirstContent(target)
+        environment.recordFirstContent(target)
         #if os(tvOS)
         if target == .needsServerSetup, didCompleteProviderSetup {
             router.path = NavigationPath([Route.serverSetup])

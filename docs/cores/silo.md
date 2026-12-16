@@ -412,6 +412,7 @@ Until a series is looked up its card and spotlight slide show the episode still.
 On iPhone and iPad the slide switches when the lookup lands; on Apple TV a spotlight card keeps the artwork it was built with, so the series background shows the next time that card is built.
 Movies already carry their own background.
 A Silo server that sends `series_backdrop_url` with these items would be used directly, resolved against the server like the other artwork fields.
+`HomeSeriesBackdropsTests` cover the lookups, the saved links' expiry and that each server and profile keeps its own, with a stand-in server and a temporary folder.
 
 Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
 

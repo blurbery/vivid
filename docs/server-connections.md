@@ -537,6 +537,7 @@ A search that already found a match skips this step.
 
 The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
+`SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.
 The words of `x-men`, `toy-story`, `he-man` and `harry-potter` found 12 X-Men titles, 7 Toy Story titles, the He-Man series and the Harry Potter films, and `xm-en` found nothing.
@@ -712,6 +713,7 @@ This hasn't been checked between two physical devices on one Apple Account.
 
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
+`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members and the iCloud import, deletion and restore rules, with storage and services of the test's own.
 Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.

@@ -27,23 +27,41 @@ final class HomeSeriesBackdrops {
         var entries: [String: Artwork]
     }
 
+    /// The server, profile and provider in use, the series lookup and the
+    /// folder the answers are saved under. The app uses `live`; tests supply
+    /// their own, so they need no server and never write to the app's caches.
+    struct Source: Sendable {
+        var scope: @MainActor @Sendable () -> (server: String, profile: String)?
+        var provider: @MainActor @Sendable () -> MediaServerProvider
+        var seriesDetail: @Sendable (_ seriesID: String) async -> ItemDetail?
+        var cachesFolder: @Sendable () -> URL?
+
+        static let live = Source(
+            scope: {
+                guard let server = ServerRegistry.shared.activeServerId,
+                      let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }
+                return (server, profile)
+            },
+            provider: { MediaServerProvider.active },
+            seriesDetail: { try? await VividAPI.shared.itemDetail(contentId: $0) },
+            cachesFolder: liveCachesFolder
+        )
+
+        static let liveCachesFolder: @Sendable () -> URL? = {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        }
+    }
+
     private struct Scope: Equatable {
         let server: String
         let profile: String
 
-        @MainActor static var current: Scope? {
-            guard let server = ServerRegistry.shared.activeServerId,
-                  let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }
-            return Scope(server: server, profile: profile)
-        }
-
-        /// `Caches/HomeSeriesBackdrops/backdrops-v1-<token>.json`, creating
+        /// `<caches>/HomeSeriesBackdrops/backdrops-v1-<token>.json`, creating
         /// the folder.
-        var cacheURL: URL? {
+        func cacheURL(in caches: URL?) -> URL? {
             let token = Data("\(server)|\(profile)".utf8).base64EncodedString()
                 .filter { $0.isLetter || $0.isNumber }
-            guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            else { return nil }
+            guard let caches else { return nil }
             let folder = caches.appendingPathComponent("HomeSeriesBackdrops", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder.appendingPathComponent("backdrops-v1-\(token).json")
@@ -70,6 +88,11 @@ final class HomeSeriesBackdrops {
     /// When each series may be asked for again: ten minutes after a lookup,
     /// or an hour after one that found the series has no background.
     @ObservationIgnored private var askAgainAt: [String: Date] = [:]
+    @ObservationIgnored private let source: Source
+
+    init(source: Source = .live) {
+        self.source = source
+    }
 
     /// Home rows whose episode cards show the series background.
     nonisolated static func applies(toSectionType type: String) -> Bool {
@@ -95,7 +118,7 @@ final class HomeSeriesBackdrops {
         _ = revision
         if let url = item.seriesBackdropUrl, !url.isEmpty { return (url, item.seriesBackdropThumbhash) }
         if let seriesID = item.seriesId, let saved = saved(seriesID) { return (saved.url, saved.thumbhash) }
-        if MediaServerProvider.active == .emby, let backdrop = item.backdropUrl, !backdrop.isEmpty {
+        if source.provider() == .emby, let backdrop = item.backdropUrl, !backdrop.isEmpty {
             return (backdrop, item.backdropThumbhash)
         }
         return nil
@@ -115,7 +138,7 @@ final class HomeSeriesBackdrops {
     /// Looks up the series of Silo episodes in these rows that have no
     /// background saved, or one whose link expires within 90 minutes.
     func prepare(_ items: [SectionItem]) {
-        guard MediaServerProvider.active == .silo else { return }
+        guard source.provider() == .silo else { return }
         loadIfNeeded()
         guard let scope = loadedScope else { return }
         let now = Date()
@@ -124,13 +147,14 @@ final class HomeSeriesBackdrops {
             .sorted()
         guard !wanted.isEmpty else { return }
         inFlight.formUnion(wanted)
+        let seriesDetail = source.seriesDetail
         Task { [weak self] in
             var results: [String: ItemDetail?] = [:]
             for start in stride(from: 0, to: wanted.count, by: Self.lookupBatchSize) {
                 let batch = wanted[start..<min(start + Self.lookupBatchSize, wanted.count)]
                 await withTaskGroup(of: (String, ItemDetail?).self) { group in
                     for id in batch {
-                        group.addTask { (id, try? await VividAPI.shared.itemDetail(contentId: id)) }
+                        group.addTask { (id, await seriesDetail(id)) }
                     }
                     for await (id, detail) in group { results[id] = detail }
                 }
@@ -140,8 +164,9 @@ final class HomeSeriesBackdrops {
     }
 
     /// Removing a saved account removes its saved backgrounds too.
-    nonisolated static func removeCache(server: String, profile: String) {
-        if let url = Scope(server: server, profile: profile).cacheURL {
+    nonisolated static func removeCache(server: String, profile: String,
+                                        cachesFolder: URL? = Source.liveCachesFolder()) {
+        if let url = Scope(server: server, profile: profile).cacheURL(in: cachesFolder) {
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -166,7 +191,7 @@ final class HomeSeriesBackdrops {
     /// The soonest lookup these rows need. One still running is checked
     /// again in a minute.
     private func nextLookup(for items: [SectionItem]) -> Date? {
-        guard MediaServerProvider.active == .silo, loadedScope != nil else { return nil }
+        guard source.provider() == .silo, loadedScope != nil else { return nil }
         return seriesIDs(in: items)
             .map { inFlight.contains($0) ? Date().addingTimeInterval(60) : lookupDue($0) }
             .min()
@@ -192,7 +217,7 @@ final class HomeSeriesBackdrops {
                                   expiresAt: SiloAPICompatibility.artworkExpiry(url) ?? now.addingTimeInterval(Self.lifeWithoutExpiry))
         }
         entries = entries.filter { $0.value.expiresAt > now }
-        if let fileURL = scope.cacheURL, let data = try? JSONEncoder().encode(CacheFile(entries: entries)) {
+        if let fileURL = scope.cacheURL(in: source.cachesFolder()), let data = try? JSONEncoder().encode(CacheFile(entries: entries)) {
             try? data.write(to: fileURL, options: .atomic)
         }
         revision += 1
@@ -208,12 +233,12 @@ final class HomeSeriesBackdrops {
 
     /// Switches to the current server and profile's saved backgrounds.
     private func loadIfNeeded() {
-        let scope = Scope.current
+        let scope = source.scope().map { Scope(server: $0.server, profile: $0.profile) }
         guard scope != loadedScope else { return }
         loadedScope = scope
         inFlight = []
         askAgainAt = [:]
-        entries = scope?.cacheURL
+        entries = scope?.cacheURL(in: source.cachesFolder())
             .flatMap { try? Data(contentsOf: $0) }
             .flatMap { try? JSONDecoder().decode(CacheFile.self, from: $0) }
             .flatMap { $0.version == 1 ? $0.entries : nil } ?? [:]

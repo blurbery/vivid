@@ -187,7 +187,8 @@ final class LucidAudioEnhancementTests: XCTestCase {
     /// Plays a generated tone through Lucid and returns each output channel's
     /// RMS level in dBFS. With `liveChange`, the file loads paused with
     /// `enhancement`, then takes the property changes the adapter makes to
-    /// reach `liveChange`, and an Audio Delay, before it plays.
+    /// reach `liveChange`, and an Audio Delay. It then seeks back to the start
+    /// before playing so the measurement uses freshly decoded samples.
     private static func render(channels: Int, mask: UInt32, frequency: Double, amplitude: Double = 0.125,
                                enhancement requested: VividAudioEnhancement,
                                liveChange: VividAudioEnhancement? = nil) throws -> Rendered {
@@ -220,8 +221,8 @@ final class LucidAudioEnhancementTests: XCTestCase {
 
         var problems: [String] = []
         var usedFilter = false
+        var pendingLiveChange = liveChange
         var ended: mpv_end_file_reason?
-        var appliedLiveChange = false
         let deadline = Date().addingTimeInterval(30)
         while ended == nil, Date() < deadline {
             guard let event = mpv_wait_event(handle, 1)?.pointee else { continue }
@@ -236,11 +237,13 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 }
                 // A graph cleared before playback starts was set up and removed.
                 if prefix == "af", text.contains("lavfi") { usedFilter = liveChange.map(\.isActive) ?? true }
-            case MPV_EVENT_PLAYBACK_RESTART:
-                // The initial playback pipeline is ready, even though we started paused.
-                guard let liveChange, !appliedLiveChange else { break }
-                appliedLiveChange = true
-                let changes = VividMPVAudio.liveChanges(from: enhancement, to: liveChange.supported(by: linked),
+            case MPV_EVENT_PLAYBACK_RESTART where liveChange != nil:
+                guard let change = pendingLiveChange else {
+                    XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, "pause", "no"), 0)
+                    break
+                }
+                pendingLiveChange = nil
+                let changes = VividMPVAudio.liveChanges(from: enhancement, to: change.supported(by: linked),
                                                         rate: 1, passesThroughCodec: false, capabilities: linked)
                 for change in changes {
                     XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, change.name, change.value), 0,
@@ -248,7 +251,9 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 }
                 XCTAssertGreaterThanOrEqual(
                     mpv_set_property_string(handle, "audio-delay", VividMPVAudio.audioDelay(milliseconds: 250)), 0)
-                XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, "pause", "no"), 0)
+                // mpv buffers audio even while paused. Discard the samples
+                // already queued with the old filters before resuming.
+                XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "seek 0 absolute+exact"), 0)
             case MPV_EVENT_END_FILE:
                 ended = event.data?.load(as: mpv_event_end_file.self).reason
             default:
@@ -258,7 +263,7 @@ final class LucidAudioEnhancementTests: XCTestCase {
         // Destroying the handle closes the file and writes its final header.
         mpv_terminate_destroy(handle)
         XCTAssertEqual(ended, MPV_END_FILE_REASON_EOF)
-        XCTAssertEqual(appliedLiveChange, liveChange != nil)
+        XCTAssertNil(pendingLiveChange, "the live change should be applied during playback")
         XCTAssertEqual(problems, [])
         let measured = try levels(of: Data(contentsOf: output), tailOnly: liveChange != nil)
         return Rendered(levels: measured.rms, peak: measured.peak, usedFilter: usedFilter)

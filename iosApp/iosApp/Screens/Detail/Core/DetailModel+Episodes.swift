@@ -137,13 +137,9 @@ extension ItemDetailViewModel {
             return try await injected(seriesId, seasonNumber)
         }
         if MediaServerProvider.active == .jellyfin, let resume = jellyfinResumeEpisode, resume.seasonNumber == seasonNumber {
-            return try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber,
-                                                      jellyfinResumeEpisodeId: resume.contentId)
+            return try await requests.episodes(seriesId, seasonNumber, resume.contentId, false)
         }
-        if pooled {
-            return try await MetadataRequestPool.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
-        }
-        return try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
+        return try await requests.episodes(seriesId, seasonNumber, nil, pooled)
     }
 
     // MARK: - Season list
@@ -155,9 +151,7 @@ extension ItemDetailViewModel {
         let writeTurn = watchedWriteTurn
         let response: SeasonsResponse
         do {
-            response = pooled
-                ? try await MetadataRequestPool.shared.seasons(seriesId: seriesId)
-                : try await VividAPI.shared.seasons(seriesId: seriesId)
+            response = try await requests.seasons(seriesId, pooled)
         } catch {
             return
         }
@@ -186,7 +180,7 @@ extension ItemDetailViewModel {
         contentId: String,
         seasonNumber: Int?,
         detailGeneration expectedDetailGeneration: Int? = nil,
-        fetchSeasons: @escaping @Sendable (String) async throws -> SeasonsResponse = { try await MetadataRequestPool.shared.seasons(seriesId: $0) },
+        fetchSeasons: (@Sendable (String) async throws -> SeasonsResponse)? = nil,
         fetchEpisodes: (@Sendable (String, Int) async throws -> EpisodesResponse)? = nil
     ) async -> Bool {
         guard let requested = seasonNumber else { return false }
@@ -204,7 +198,9 @@ extension ItemDetailViewModel {
         }
 
         async let pageAnswer = structureEpisodes(contentId: contentId, seasonNumber: requested, injected: fetchEpisodes)
-        async let listAnswer = Self.structureSeasons(contentId: contentId, fetch: fetchSeasons)
+        let reads = requests
+        async let listAnswer = Self.structureSeasons(contentId: contentId,
+                                                     fetch: fetchSeasons ?? { try await reads.seasons($0, true) })
 
         let list = await listAnswer
         guard isCurrent() else { return false }
@@ -288,6 +284,7 @@ extension ItemDetailViewModel {
         }
         guard !missing.isEmpty else { return }
 
+        let reads = requests
         seasonWarming = Task { [weak self] in
             for start in stride(from: 0, to: missing.count, by: 2) {
                 if Task.isCancelled { return }
@@ -295,7 +292,7 @@ extension ItemDetailViewModel {
                 let answers = await withTaskGroup(of: (Int, EpisodesResponse?).self) { group in
                     for number in pair {
                         group.addTask {
-                            (number, try? await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: number))
+                            (number, try? await reads.episodes(seriesId, number, nil, false))
                         }
                     }
                     var collected: [Int: EpisodesResponse] = [:]
@@ -367,6 +364,7 @@ extension ItemDetailViewModel {
         guard !page.isEmpty else { return }
         favoriteRefresh?.cancel()
         let ids = page.map(\.contentId)
+        let isFavorite = requests.isFavorite
         favoriteRefresh = Task(priority: .utility) { [weak self] in
             try? await Task.sleep(for: .milliseconds(1_100))
             guard !Task.isCancelled, let start = self?.beginEpisodeFavoriteRefresh(episodeTurn: turn) else { return }
@@ -374,7 +372,7 @@ extension ItemDetailViewModel {
             for batchStart in stride(from: 0, to: ids.count, by: 6) {
                 guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn else { return }
                 let batch = Array(ids[batchStart..<min(batchStart + 6, ids.count)])
-                let batchAnswers = await ItemDetailViewModel.favoriteAnswers(for: batch)
+                let batchAnswers = await ItemDetailViewModel.favoriteAnswers(for: batch, isFavorite: isFavorite)
                 answers.merge(batchAnswers) { _, new in new }
                 guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn else { return }
             }
@@ -395,10 +393,12 @@ extension ItemDetailViewModel {
 
     /// One batch of favourite lookups, asked together; a failed lookup
     /// gives no answer.
-    private nonisolated static func favoriteAnswers(for ids: [String]) async -> [String: Bool] {
+    private nonisolated static func favoriteAnswers(
+        for ids: [String], isFavorite: @escaping @Sendable (String) async throws -> Bool
+    ) async -> [String: Bool] {
         await withTaskGroup(of: (String, Bool?).self) { group in
             for id in ids {
-                group.addTask { (id, try? await VividAPI.shared.isFavorite(contentId: id)) }
+                group.addTask { (id, try? await isFavorite(id)) }
             }
             var collected: [String: Bool] = [:]
             for await (id, value) in group {

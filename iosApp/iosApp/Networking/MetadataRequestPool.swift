@@ -92,39 +92,60 @@ final class MetadataRequestPool: Sendable {
         let season: Int
     }
 
+    /// The sign-in a request is scoped to and the reads the pool shares.
+    /// The app uses `live`; tests supply their own, so they need no server.
+    struct Source: Sendable {
+        var signIn: @Sendable () async -> CapturedOrdinaryRequestAuth?
+        var itemDetail: @Sendable (_ contentId: String, _ extras: Bool) async throws -> ItemDetail
+        var seasons: @Sendable (_ seriesId: String) async throws -> SeasonsResponse
+        var episodes: @Sendable (_ seriesId: String, _ seasonNumber: Int) async throws -> EpisodesResponse
+        var watchDetail: @Sendable (_ contentId: String) async throws -> WatchDetail
+
+        static let live = Source(
+            signIn: { await TokenStore.shared.captureOrdinaryRequestAuth() },
+            itemDetail: { try await VividAPI.shared.itemDetail(contentId: $0, extras: $1) },
+            seasons: { try await VividAPI.shared.seasons(seriesId: $0) },
+            episodes: { try await VividAPI.shared.episodes(seriesId: $0, seasonNumber: $1) },
+            watchDetail: { try await VividAPI.shared.watchDetail(contentId: $0) }
+        )
+    }
+
+    private let source: Source
     private let details = MetadataSingleFlight<Scoped<DetailTarget>, ItemDetail>()
     private let seasonLists = MetadataSingleFlight<Scoped<String>, SeasonsResponse>()
     private let episodeLists = MetadataSingleFlight<Scoped<SeasonTarget>, EpisodesResponse>()
     private let watchDetails = MetadataSingleFlight<Scoped<String>, WatchDetail>()
 
-    private init() {}
+    init(source: Source = .live) {
+        self.source = source
+    }
 
     func itemDetail(contentId: String, freshnessDiscriminator: String? = nil, extras: Bool = false) async throws -> ItemDetail {
         // A read with extras never shares a flight with one without them.
         let revision = extras ? (freshnessDiscriminator ?? "") + "|extras" : freshnessDiscriminator
         let key = await scoped(DetailTarget(contentID: contentId, revision: revision))
-        return try await details.value(for: key) { try await VividAPI.shared.itemDetail(contentId: contentId, extras: extras) }
+        return try await details.value(for: key) { [source] in try await source.itemDetail(contentId, extras) }
     }
 
     func seasons(seriesId: String) async throws -> SeasonsResponse {
         let key = await scoped(seriesId)
-        return try await seasonLists.value(for: key) { try await VividAPI.shared.seasons(seriesId: seriesId) }
+        return try await seasonLists.value(for: key) { [source] in try await source.seasons(seriesId) }
     }
 
     func episodes(seriesId: String, seasonNumber: Int) async throws -> EpisodesResponse {
         let key = await scoped(SeasonTarget(seriesID: seriesId, season: seasonNumber))
-        return try await episodeLists.value(for: key) {
-            try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
+        return try await episodeLists.value(for: key) { [source] in
+            try await source.episodes(seriesId, seasonNumber)
         }
     }
 
     func watchDetail(contentId: String) async throws -> WatchDetail {
         let key = await scoped(contentId)
-        return try await watchDetails.value(for: key) { try await VividAPI.shared.watchDetail(contentId: contentId) }
+        return try await watchDetails.value(for: key) { [source] in try await source.watchDetail(contentId) }
     }
 
     private func scoped<Target: Hashable & Sendable>(_ target: Target) async -> Scoped<Target> {
-        let signIn = await TokenStore.shared.captureOrdinaryRequestAuth()
+        let signIn = await source.signIn()
         return Scoped(identity: signIn?.account, profile: signIn?.profileId, target: target)
     }
 }

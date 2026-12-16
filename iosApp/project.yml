@@ -246,6 +246,15 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
+      # Shared loading and launch models, with stand-in servers and storage:
+      # detail page loads, Search's titles, shared metadata requests, Home's
+      # series backgrounds, saved profiles and the launch route.
+      - path: Tests/DetailLoadTests.swift
+      - path: Tests/SearchPageModelTests.swift
+      - path: Tests/MetadataRequestPoolTests.swift
+      - path: Tests/HomeSeriesBackdropsTests.swift
+      - path: Tests/TVSavedAccountStoreTests.swift
+      - path: Tests/AppRootFirstRouteTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift
       - path: Tests/SiloDirectEligibilityTests.swift
