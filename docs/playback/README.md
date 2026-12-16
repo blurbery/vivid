@@ -29,7 +29,7 @@ The three switches flip in place, focus returns to the row when a picker closes,
 Each change applies to the playing video straight away; see [Changing audio settings during playback](../cores/player-engine.md#changing-audio-settings-during-playback).
 Song identifies the music playing with Shazam and can save it to the viewer's Shazam library; see [Song identification](architecture.md#song-identification).
 Chapters scroll vertically with remote focus.
-The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the saved speed when it is another value) and Aspect, then Subtitle delay, Auto-play next and Sleep timer; see [Sleep timer](#sleep-timer).
+The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the saved speed when it is another value) and Aspect, then Subtitle delay, Auto-play next, Sleep timer and Watch with Prism; see [Sleep timer](#sleep-timer) and [Prism](#prism).
 The subtitle shortcut opens a glass selection menu, with embedded tracks, Off and a native OpenSubtitles submenu; subtitle options include the opened media’s tracks and, when connected in Plugins, manual OpenSubtitles search and temporary SRT downloads.
 Embedded bitmap subtitles such as PGS end the previous display set when its replacement begins, preventing successive dialogue images from stacking.
 The time row includes remaining media time; the remote retains play/pause and seeking.
@@ -95,8 +95,8 @@ Song starts listening as it opens and shows the song Shazam finds, with Save to 
 Quality shows the selected mode and compact one-line descriptions; choosing another mode uses the existing quality-change path and preserves position.
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
-More opens a short list: Speed, Sleep Timer and Stats.
-Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed.
+More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
+Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
@@ -179,6 +179,93 @@ While a timer runs, a moon chip shows the time left, or "End of Episode", in the
 The timer lasts until the player closes and is never saved.
 End of Episode isn't offered for a movie, which stops at its end anyway.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
+
+## Prism
+
+Prism is Vivid's Watch Together.
+It uses Apple's SharePlay (`GroupActivities`), so people in a FaceTime call, or invited from Messages, watch the same title together on iPhone, iPad, the iPhone Duo and Apple TV, with no relay server of Vivid's.
+Each person plays the title from their own Silo, Emby or Jellyfin server, which can be a different server from everyone else's.
+
+Watch with Prism, with the `shareplay` symbol, is a row in the player's More popover on iPhone, iPad and the iPhone Duo (the half-folded deck's More tile opens the same popover), after Sleep Timer.
+On Apple TV it's a row in the Video tab's Sync column, under Sleep timer.
+During a session the row reads Leave Prism, and a chip reading "Prism · N watching" (N counts everyone, this device included) sits beside the sleep timer's moon chip: in the time row on iPhone and iPad, and under it at the top right of the transport on Apple TV, where it takes no focus.
+Without a FaceTime call, iPhone and iPad open Apple's SharePlay sheet to pick people, and Apple TV shows a notice asking for a FaceTime call first.
+blurbery approved this placement on 16 December 2026.
+
+### What is shared
+
+The SharePlay activity, `PrismActivity`, carries only the title's canonical metadata (`PrismTitle`): movie or episode, the TMDb, IMDb and TVDb IDs, the season and episode numbers, the title, the series title, the year and the sharer's running time, with a random session ID.
+For an episode the IDs are its series', which every server matches more reliably than episode IDs.
+The running time is shared in whole seconds.
+Server addresses, logins, tokens, user and profile IDs, server item and file IDs and anything else about a library are never sent, and every value is checked and trimmed (`PrismTitle.sanitised()`) before it is sent and after it arrives.
+The privacy policy describes this under Watch with Prism (SharePlay).
+
+### Finding the title
+
+When a session arrives, `PrismContentResolver` looks the title up on the active server in this order: TMDb ID, IMDb ID, TVDb ID, then the title and year (a year either side).
+A TMDb ID is first tried against the library index that [Studios & Networks](../apple-tv-browsing.md#studios--networks) saves, which needs no catalogue search; a hit still reads that item's details from the server.
+Otherwise Vivid searches the server for the title and reads the details of the eight likeliest results to compare their IDs, so a title matches by ID even when the search found it by name.
+A result whose IDs say it is a different title, such as a remake with the same name, never matches by name, and two titles with the same name and no year to tell them apart match neither.
+An episode is found through its series and then its season and episode numbers.
+Each server answers through its own routes; see [server connections](../server-connections.md#prism).
+A server whose metadata language gives a title another name can only match it by ID.
+
+When the title has several versions that are different cuts (running times more than 20 seconds apart), Vivid plays the one whose running time is closest to the sharer's; versions of one cut, such as a 4K and a 1080p file, are left to the viewer's quality choice.
+If it still differs by more than 20 seconds (a Theatrical cut against an Extended one, say), a notice says so, and while the session runs a Version row in More (Video on Apple TV) lists the versions with their running times to switch to another, which reloads at the group's position, keeps this viewing's quality and automatic subtitles, and then takes up the group's play or pause and speed again.
+The row lists only the versions of the title the player is showing, so it is hidden while the group's next title loads.
+When the server lists no version durations, only the title's runtime in whole minutes, the warning allows a minute more.
+
+A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.
+When Who's Watching or a profile PIN is in front of the library, or nobody is signed in, the join waits instead of failing: a short banner over the picker or sign-in says "Choose a profile to join Prism" or "Sign in to join Prism", and once a profile is chosen or the viewer signs in, Vivid finds the title and joins by itself.
+The banner takes no touches or focus, and a join still waiting after 15 minutes leaves the session quietly.
+If the library is locked again later in the session, the group's next title loads as soon as it's unlocked.
+If the title isn't on the viewer's server, or the server couldn't be reached, Vivid says so instead of joining: as a notice when the player is open, so playback carries on untouched, and otherwise as an alert, with Try Again when the server couldn't be reached.
+
+### Keeping in step
+
+Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlaybackCoordinator`.
+`PrismSyncCoordinator` runs `PrismSyncEngine`, a deterministic state machine, over a reliable `GroupSessionMessenger`.
+
+- Every play, pause, seek, speed change and title change the viewer makes is a new group state with a revision; the highest revision wins on every device, with ties broken the same way everywhere, so there is no leader to lose.
+- States carry the sender's clock time, and each device estimates the others' clock offsets from timed pings, keeping the sample with the shortest round trip, so a state that took a while to arrive still lands at the live position.
+  A state that arrived before the first ping was answered is read again as soon as one is.
+  A device that passed a state on before it knew the writer's clock passes on its corrected copy too, so someone who took the state from it stays in step even after the writer leaves.
+- Drift under 0.4 seconds is ignored as jitter.
+  Up to 2.5 seconds the player plays 5% faster or slower until it is within 0.15 seconds, and beyond that, or while compressed audio passes through or AirPlay has the title, it seeks.
+  A seek that is still landing counts as buffering, and each corrective seek that doesn't bring the player into step waits twice as long before the next, so a stream that is slow to seek isn't sought over and over.
+  Nothing is corrected while buffering, or for 1.5 seconds after a change is applied (corrections resume as soon as buffering ends if it ran longer), or while the viewer is paused on their own device.
+  A device that plays while the group is paused, through a path that isn't the viewer's (a retry, say, or a recovery reload resuming by itself), is paused again at the group's position.
+  Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
+- Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.
+  Auto-Skip Intro and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
+  A pause or a speed change made while the group's next title is still loading keeps the group's position, and a seek in the old title isn't sent.
+  Actions in something that isn't the group's title, with nothing of the group's on its way, aren't sent at all.
+  Every load and reload in the player (a seek outside the loaded stream, a quality or track change) takes up the group's state again once it has started.
+  Changes applied from the group never are, and an action that wouldn't change the group's state (Play while the group plays, or a seek to where it already is) is dropped, so seeks and pauses can't bounce between devices.
+- Someone who joins late asks for the state and goes straight to the live position once their copy has loaded.
+  Until it arrives they never offer their own position while others are in the session, so a slow join can't pull everyone back to the start.
+  Their copy opens from the start rather than their own resume point until the group's position arrives.
+- When the group moves to another episode (Next Up, Play Now or autoplay on anyone's device) everyone else finds it on their own server and loads it in the open player.
+- A player stopped on its Retry screen, such as a Silo session the server ended during a long pause, is loaded again with a fresh session at the group's position when the group plays, instead of waiting for the viewer to press Retry.
+  Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
+- Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
+- Closing the player, or Leave Prism, leaves the session; the others keep watching.
+
+While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
+When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
+When the Sleep Timer stops playback, timed or at the end of the episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
+Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.
+
+SharePlay needs the `com.apple.developer.group-session` entitlement, which `iosApp/Vivid.entitlements` and `iosApp/VividTV.entitlements` (and their personal variants) hold, so a signed build needs the Group Activities capability on its App ID.
+On iPhone and iPad the activity can move to an Apple TV, which runs the same activity in Vivid for Apple TV.
+
+The code is in `iosApp/iosApp/Playback/Prism/`, with the player's side in `iosApp/iosApp/Screens/Player/PlayerViewModel+Prism.swift`.
+`PrismTitleTests`, `PrismClockSyncTests`, `PrismSyncEngineTests`, `PrismSyncCoordinatorTests`, `PrismContentResolverTests` and `PrismPlayerIntegrationTests` cover the metadata and its privacy guarantee, the matching order, versions and missing titles, the clock and drift arithmetic, the state machine, echo suppression, late joins, buffering, leaving and rejoining, and teardown, on iPhone and Apple TV.
+A debug launch argument (`-VividPrismPreviewParticipants 3`) shows the session interface without a call.
+With it, the chip and the More rows were checked on iOS 27.2 simulators: the iPhone Duo's cover screen in portrait and its inner screen in landscape, and an iPad Pro 13-inch.
+Without a FaceTime call, Watch with Prism opened Apple's SharePlay sheet, which the simulator then closed because it has no people picker.
+The half-folded deck (it shares the time row and the More popover), the iPhone 18 Pro and the Apple TV layout and focus weren't looked at on screen.
+A real SharePlay session needs physical devices in a FaceTime call, which the simulator can't make, so the sync between devices hasn't been tried on hardware yet.
 
 ## Quality controls
 

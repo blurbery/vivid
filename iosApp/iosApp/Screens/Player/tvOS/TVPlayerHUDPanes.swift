@@ -200,6 +200,8 @@ extension TVPlayerInfoHUD {
             case aspect
             case subtitleDelay
             case sleepTimer
+            case prismVersion
+            case prism
         }
 
         var body: some View {
@@ -225,6 +227,10 @@ extension TVPlayerInfoHUD {
                                 viewModel.settings.setAutoPlayNextEpisode($0)
                             }
                             sleepTimerRow
+                            if !PrismCenter.shared.switchableVersions.isEmpty {
+                                prismVersionRow
+                            }
+                            prismRow
                         }
                     }
                     .focusSection()
@@ -257,14 +263,14 @@ extension TVPlayerInfoHUD {
         }
 
         private var speedRow: some View {
-            HUDSettingRow(label: "Speed", value: PlaybackSpeedOptions.label(viewModel.settings.playbackSpeed)) {
+            HUDSettingRow(label: "Speed", value: PlaybackSpeedOptions.label(viewModel.prismEffectivePlaybackSpeed)) {
                 picker.present(
                     HUDPickerPresentation(
                         title: "Playback Speed",
-                        options: PlaybackSpeedOptions.speeds(including: viewModel.settings.playbackSpeed).map {
+                        options: PlaybackSpeedOptions.speeds(including: viewModel.prismEffectivePlaybackSpeed).map {
                             .init(id: PlaybackSpeedOptions.id($0), label: PlaybackSpeedOptions.label($0))
                         },
-                        selection: PlaybackSpeedOptions.id(viewModel.settings.playbackSpeed),
+                        selection: PlaybackSpeedOptions.id(viewModel.prismEffectivePlaybackSpeed),
                         onSelect: { value in
                             if let speed = Double(value) {
                                 viewModel.setPlaybackSpeed(speed)
@@ -340,6 +346,45 @@ extension TVPlayerInfoHUD {
                 )
             }
             .focused($focusedField, equals: .sleepTimer)
+        }
+
+        /// During Prism, when the title has more than one version.
+        private var prismVersionRow: some View {
+            let prism = PrismCenter.shared
+            return HUDSettingRow(label: "Version", value: prism.resolution?.version?.name ?? "") {
+                picker.present(
+                    HUDPickerPresentation(
+                        title: "Version",
+                        options: prism.switchableVersions.map { .init(id: $0.id, label: PrismText.versionLabel($0)) },
+                        selection: prism.resolution?.version?.id ?? "",
+                        onSelect: { value in
+                            if let version = prism.switchableVersions.first(where: { $0.id == value }) {
+                                prism.switchVersion(to: version)
+                            }
+                        }
+                    ),
+                    returningTo: .prismVersion
+                )
+            }
+            .focused($focusedField, equals: .prismVersion)
+        }
+
+        /// Watch with Prism, or Leave Prism during a session: one button
+        /// whose label changes in place, so focus stays on it. It never goes
+        /// disabled, since a disabled control can't hold focus; while
+        /// SharePlay is starting, Select does nothing.
+        private var prismRow: some View {
+            let prism = PrismCenter.shared
+            let label: LocalizedStringKey = prism.isActive ? "Leave Prism" : "Watch with Prism"
+            return HUDActionRow(label: label, systemImage: "shareplay") {
+                guard !prism.isBusy else { return }
+                if prism.isActive {
+                    prism.leave()
+                } else {
+                    prism.startWatching(from: viewModel)
+                }
+            }
+            .focused($focusedField, equals: .prism)
         }
 
         private var qualityValue: String {

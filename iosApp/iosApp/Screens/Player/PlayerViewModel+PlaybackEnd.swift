@@ -93,7 +93,7 @@ extension PlayerViewModel {
             duration: duration,
             position: currentTime,
             isPlaying: false,
-            playbackRate: settings.playbackSpeed
+            playbackRate: prismEffectivePlaybackSpeed
         )
         #endif
 
@@ -102,6 +102,9 @@ extension PlayerViewModel {
         // counting down to the next episode.
         if sleepTimer.itemEnded() {
             nextUpAutoplayCancelled = true
+            // End of Episode stops here, and the group's next episode
+            // mustn't load on this device either.
+            PrismCenter.shared.sleepTimerStopped(self)
         }
         beginNextUpPostroll(videoEnded: true)
     }

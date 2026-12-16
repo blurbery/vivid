@@ -80,16 +80,22 @@ extension PlayerViewModel {
         switch command.name {
         case .pause:
             vividPlaybackController.pause()
+            // An administrator's command is about this server's session,
+            // not the Prism group, so it stays on this device.
+            if !byAdmin { prismNote(.pause) }
             if byAdmin { showAdminPlaybackNotice(paused: true) }
         case .unpause:
             vividPlaybackController.play()
+            if !byAdmin { prismNote(.play) }
             if byAdmin { showAdminPlaybackNotice(paused: false) }
         case .playPause:
             let wasPaused = vividPlaybackController.isPaused
             if wasPaused {
                 vividPlaybackController.play()
+                if !byAdmin { prismNote(.play) }
             } else {
                 vividPlaybackController.pause()
+                if !byAdmin { prismNote(.pause) }
             }
             if byAdmin { showAdminPlaybackNotice(paused: !wasPaused) }
         case .seek:
@@ -99,7 +105,7 @@ extension PlayerViewModel {
             guard let position = command.payload.number(forKeys: "position", "position_seconds", "seconds") else {
                 throw PlaybackRealtimeCommandExecutionError.missingSeekPosition
             }
-            applyRemoteSeek(to: position)
+            applyRemoteSeek(to: position, byAdmin: byAdmin)
             if byAdmin {
                 showNotice(
                     title: String(localized: "Playback changed by admin"),
@@ -179,14 +185,14 @@ extension PlayerViewModel {
     }
 
     @MainActor
-    private func applyRemoteSeek(to seconds: Double) {
+    private func applyRemoteSeek(to seconds: Double, byAdmin: Bool = false) {
         skipDebounceTask?.cancel()
         skipDebounceTask = nil
         let cappedTarget = duration > 0 ? min(max(0, seconds), duration) : max(0, seconds)
         Self.logger.info(
             "[CMP-SEEK] remote seek requested seconds=\(seconds, privacy: .public) capped=\(cappedTarget, privacy: .public) duration=\(self.duration, privacy: .public)"
         )
-        commitSeek(to: cappedTarget, source: "remoteCommand")
+        commitSeek(to: cappedTarget, source: byAdmin ? Self.adminRemoteSeekSource : "remoteCommand")
     }
 
     // MARK: - Notices

@@ -175,6 +175,14 @@ targets:
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/SleepTimerTests.swift
+      # Prism (SharePlay Watch Together): the shared sync, matching and
+      # metadata, and the player's side, on Apple TV as on iPhone and iPad.
+      - path: Tests/PrismTitleTests.swift
+      - path: Tests/PrismClockSyncTests.swift
+      - path: Tests/PrismSyncEngineTests.swift
+      - path: Tests/PrismSyncCoordinatorTests.swift
+      - path: Tests/PrismContentResolverTests.swift
+      - path: Tests/PrismPlayerIntegrationTests.swift
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift

@@ -14,7 +14,7 @@ struct MobilePlayerMorePopover: View {
 
     @State private var page: Page = .root
 
-    enum Page { case root, speed, sleepTimer, stats }
+    enum Page { case root, speed, sleepTimer, prismVersion, stats }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,6 +26,7 @@ struct MobilePlayerMorePopover: View {
                     case .root: rootRows
                     case .speed: speedRows
                     case .sleepTimer: sleepTimerRows
+                    case .prismVersion: prismVersionRows
                     case .stats: MobilePlayerStatsPage(viewModel: viewModel)
                     }
                 }
@@ -70,6 +71,7 @@ struct MobilePlayerMorePopover: View {
         case .root: Text("More")
         case .speed: Text("Playback Speed")
         case .sleepTimer: Text("Sleep Timer")
+        case .prismVersion: Text("Version")
         case .stats: Text("Stats")
         }
     }
@@ -78,13 +80,54 @@ struct MobilePlayerMorePopover: View {
 
     @ViewBuilder
     private var rootRows: some View {
-        settingRow("Speed", value: PlaybackSpeedOptions.label(viewModel.settings.playbackSpeed),
+        settingRow("Speed", value: PlaybackSpeedOptions.label(viewModel.prismEffectivePlaybackSpeed),
                    identifier: "player.more.speed") { page = .speed }
         // The row shows the choice, not the time left: the chip in the time
         // row counts down.
         settingRow("Sleep Timer", value: SleepTimerText.label(viewModel.sleepTimer.choice),
                    identifier: "player.more.sleepTimer") { page = .sleepTimer }
+        // During Prism, when the title has more than one version, so a
+        // different cut can be swapped for the group's.
+        if !prism.switchableVersions.isEmpty {
+            settingRow("Version", value: prism.resolution?.version?.name,
+                       identifier: "player.more.prismVersion") { page = .prismVersion }
+        }
+        prismRow
         settingRow("Stats", value: nil, identifier: "player.more.stats") { page = .stats }
+    }
+
+    private var prism: PrismCenter { PrismCenter.shared }
+
+    /// Watch with Prism, or Leave Prism during a session.
+    private var prismRow: some View {
+        Button {
+            if prism.isActive {
+                prism.leave()
+            } else {
+                prism.startWatching(from: viewModel)
+            }
+            onDismiss()
+        } label: {
+            HStack(spacing: 12) {
+                if prism.isActive {
+                    Text("Leave Prism")
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("Watch with Prism")
+                        .foregroundStyle(.primary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "shareplay")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(prism.isBusy)
+        .accessibilityIdentifier(prism.isActive ? "player.more.prism.leave" : "player.more.prism.start")
     }
 
     private func settingRow(
@@ -120,7 +163,7 @@ struct MobilePlayerMorePopover: View {
     // MARK: - Choices
 
     private var speedRows: some View {
-        let current = viewModel.settings.playbackSpeed
+        let current = viewModel.prismEffectivePlaybackSpeed
         return ForEach(PlaybackSpeedOptions.speeds(including: current), id: \.self) { speed in
             choiceRow(
                 PlaybackSpeedOptions.label(speed),
@@ -142,6 +185,21 @@ struct MobilePlayerMorePopover: View {
             ) {
                 viewModel.setSleepTimer(choice)
                 onDismiss()
+            }
+        }
+    }
+
+    private var prismVersionRows: some View {
+        let current = prism.resolution?.version?.id
+        return ForEach(prism.switchableVersions, id: \.id) { version in
+            choiceRow(
+                PrismText.versionLabel(version),
+                isSelected: version.id == current,
+                identifier: "player.more.prismVersion." + version.id
+            ) {
+                // Closed only when the switch was taken; otherwise the list
+                // stays for another try.
+                if prism.switchVersion(to: version) { onDismiss() }
             }
         }
     }

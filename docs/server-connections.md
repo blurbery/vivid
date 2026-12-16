@@ -956,6 +956,28 @@ Emby uses native PlaybackInfo negotiation, Ping until an item reaches its first 
 Its account-scoped settings, subtitle wiring, download limits and device-check status are documented in the [Emby core](cores/emby.md).
 This does not change the Silo reporting contract.
 
+## Prism
+
+Prism, Vivid's SharePlay Watch Together, has each person play the shared title from their own server, which can be Silo, Emby or Jellyfin and needn't match anyone else's; see [Prism](playback/README.md#prism).
+Nothing about a server crosses SharePlay: only the title's canonical metadata and the playback state (play or pause, position, speed and clock readings) do.
+The title is found on the active server with its own catalogue and item-detail requests, sent through routes the app already uses, so no provider gains a new endpoint.
+
+<table width="100%">
+  <thead><tr><th align="left">Step</th><th align="left" width="10000">Route</th></tr></thead>
+  <tbody>
+    <tr><td>TMDb ID</td><td>The saved library index of <a href="apple-tv-browsing.md#studios--networks">Studios &amp; Networks</a>, then <code>/api/v1/catalog/items/{id}</code> for the match. No server search.</td></tr>
+    <tr><td>Search</td><td><code>/api/v1/catalog</code> with <code>source=query</code>, the title and <code>type=movie</code> or <code>type=series</code>, then <code>/api/v1/catalog/items/{id}</code> for the eight likeliest results (the same name first, then names holding it, then the rest in the server's order), to compare their TMDb, IMDb and TVDb IDs.</td></tr>
+    <tr><td>Episode</td><td><code>/api/v1/catalog/series/{id}/seasons/{season}/episodes</code>, then the episode's details for its versions.</td></tr>
+  </tbody>
+</table>
+
+Silo answers these routes itself, and its search results carry no provider IDs, which is why the details are read.
+Emby and Jellyfin answer them through `EmbyAdapter` and `JellyfinAdapter`, each with its own endpoints and authentication; see the [Emby](cores/emby.md#prism) and [Jellyfin](cores/jellyfin.md#prism) guides.
+The lookup lives in [PrismServerLookup](../iosApp/iosApp/Playback/Prism/PrismServerLookup.swift) and the matching rules in [PrismContentResolver](../iosApp/iosApp/Playback/Prism/PrismContentResolver.swift).
+A signed-out device, or one with Who's Watching or a profile PIN in front of the library, looks nothing up; the join waits, with a banner saying what's needed, and goes ahead once a profile is chosen or the viewer signs in.
+A Silo session the server ends during a long Prism pause (its paused timeout) is replaced with a fresh one at the group's position when the group plays.
+The other saved profiles aren't searched.
+
 ## Adding a provider
 
 The Emby adapter applies the following boundaries; they also govern future providers:

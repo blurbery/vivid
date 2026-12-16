@@ -264,6 +264,12 @@ Playback/subtitle preferences and sync checkpoints remain device-local.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.
 Jellyfin users are server accounts, not Silo household viewing profiles.
 
+## Prism
+
+Prism, Vivid's SharePlay Watch Together, finds the group's title on a Jellyfin server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a season's episodes.
+It adds no Jellyfin request of its own; IDs are compared on the item details, and each media source is a version Prism can pick by running time.
+Nothing about the Jellyfin server, account or items crosses SharePlay; see [Prism](../playback/README.md#prism) and [server connections](../server-connections.md#prism).
+
 ## Apple TV Top Shelf
 
 Top Shelf loads Continue Watching and Next Up directly from this provider’s native endpoints, independently of the in-app combined-row setting.

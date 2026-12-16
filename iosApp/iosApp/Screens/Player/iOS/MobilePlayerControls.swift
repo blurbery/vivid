@@ -397,8 +397,13 @@ struct MobilePlayerControls: View {
 
             Spacer()
 
-            if viewModel.sleepTimer.isActive {
-                sleepTimerChip
+            HStack(spacing: 6) {
+                if viewModel.sleepTimer.isActive {
+                    sleepTimerChip
+                }
+                if PrismCenter.shared.isActive {
+                    prismChip
+                }
             }
 
             Spacer()
@@ -443,6 +448,27 @@ struct MobilePlayerControls: View {
         .padding(.vertical, 4)
         .background(Capsule().fill(.black.opacity(0.45)))
         .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 0.5))
+    }
+
+    /// Prism's chip, beside the sleep timer's and in the same style, while
+    /// a SharePlay session runs.
+    private var prismChip: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "shareplay")
+                .font(.system(size: 10, weight: .semibold))
+            Text(PrismText.watchingLabel(PrismCenter.shared.participantCount))
+                .font(.system(size: 11, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(.black.opacity(0.45)))
+        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("player.prism.chip")
     }
 
     /// The scrub position while scrubbing, otherwise the playback position.

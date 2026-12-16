@@ -245,6 +245,9 @@ extension PlayerViewModel {
             "[CMP-SEEK] commit requested source=\(source, privacy: .public) target=\(clampedTarget, privacy: .public) current=\(self.currentTime, privacy: .public) route=\(self.activeRouteLabel, privacy: .public) replan=\(requiresReplan, privacy: .public)"
         )
         hasReachedEndOfFile = false
+        if Self.prismReportsSeek(source: source) {
+            prismNote(.seek(to: clampedTarget))
+        }
         seekOriginTime = currentTime
         seekTargetTime = clampedTarget
         currentTime = clampedTarget
@@ -395,6 +398,10 @@ extension PlayerViewModel {
         }
         if resumePlayback, !reloadsPlaybackPipeline {
             vividPlaybackController.play()
+        }
+        if resumePlayback {
+            // A reload resumes playback by itself, so the group plays too.
+            prismNote(.play)
         }
         scheduleHideControls()
     }

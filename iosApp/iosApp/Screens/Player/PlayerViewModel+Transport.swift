@@ -33,8 +33,10 @@ extension PlayerViewModel {
         // the controls can't drift from the real state on an error path.
         if isPlaying {
             vividPlaybackController.pause()
+            prismNote(.pause)
         } else {
             vividPlaybackController.play()
+            prismNote(.play)
         }
         scheduleHideControls(revealedBy: cause)
     }
@@ -47,6 +49,7 @@ extension PlayerViewModel {
         guard !isLoading, !hasReachedEndOfFile else { return }
         if isPlaying {
             vividPlaybackController.pause()
+            prismNote(.pause)
         }
         pinControlsVisible()
     }
