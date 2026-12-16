@@ -124,6 +124,9 @@ extension KeyframeStillService {
         var decodesInSoftware: Bool?
         var droppedFrames: Int?
         var avSyncGapMilliseconds: Double?
+        /// Why the device's heat or power state holds the stills back
+        /// (`PlaybackHeatReading.backgroundWorkHold`), or nil.
+        var heatHold: String?
     }
 
     /// What the view model publishes, as plain values, so turning it into
@@ -149,6 +152,8 @@ extension KeyframeStillService {
         var videoDecoder: String?
         var droppedFrames: Int?
         var avSyncGapMilliseconds: Double?
+        /// The device's heat and power state.
+        var heat = PlaybackHeatReading()
     }
 
     /// The player's published state as the service reads it. When several
@@ -181,10 +186,10 @@ extension KeyframeStillService {
             bufferedAheadSeconds: snapshot.bufferedAheadSeconds,
             isAppActive: snapshot.isAppActive,
             isHandedOff: snapshot.isAirPlayHandOff || snapshot.isPictureInPicture,
-            // Anything other than VideoToolbox is decoding on the processor.
-            decodesInSoftware: snapshot.videoDecoder.map { !$0.lowercased().contains("videotoolbox") },
+            decodesInSoftware: PlaybackHeatPolicy.decodesInSoftware(videoDecoder: snapshot.videoDecoder),
             droppedFrames: snapshot.droppedFrames,
-            avSyncGapMilliseconds: snapshot.avSyncGapMilliseconds)
+            avSyncGapMilliseconds: snapshot.avSyncGapMilliseconds,
+            heatHold: snapshot.heat.backgroundWorkHold)
     }
 
     /// The service's view of the player, asked afresh every time.

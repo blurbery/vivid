@@ -114,6 +114,8 @@ class PlayerViewModel {
         #if os(iOS) || os(tvOS)
         if !forReplacement { removeOpenSubtitleFiles(openSubtitleFiles.clear()) }
         #endif
+        // A translation's live track belongs to this file's loads.
+        if !forReplacement { endSiloTranslation(updatingTracks: false) }
         return previewShutdown
     }
 
@@ -234,6 +236,12 @@ class PlayerViewModel {
     var playbackFallbackMode: PlaybackFallbackMode?
     var playbackFallbackGate = PlaybackFallbackGate()
     var qualityFallbackTask: Task<Void, Never>?
+    /// The device's heat and power state. Tests replace it.
+    @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
+    /// The transcode a hot device asked for, kept so it's asked once per
+    /// item and doesn't become the next episode's quality (see
+    /// `respondToDeviceHeat`).
+    @ObservationIgnored var heatTranscode: PlaybackHeatPolicy.Asked?
     /// Runs while a plan on Silo's direct path is buffering; see
     /// `updateDirectStallWatch`.
     @ObservationIgnored
@@ -315,6 +323,12 @@ class PlayerViewModel {
     /// Shuffle. Next Up follows it instead of the series order, and every
     /// episode in it starts from the beginning.
     var shuffleQueue: EpisodeShuffleQueue?
+    /// The cinema intros playing before a movie, and the movie waiting
+    /// behind them. Nil once the movie itself loads.
+    var cinemaIntroQueue: CinemaIntroQueue?
+    /// Asks the server for a movie's intros before its first load.
+    @ObservationIgnored var cinemaIntroLookupTask: Task<Void, Never>?
+    @ObservationIgnored var cinemaIntroSource = CinemaIntroSource.live
     var nextUpOnDeckItems: [PlayerOnDeckItem] = []
     /// Nil until the catalogue answers, and when it has no artwork to give.
     var nextUpTitleArtwork: PlayerNextUpTitleArtwork?
@@ -784,7 +798,10 @@ class PlayerViewModel {
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
     var completedPlaybackContentId: String?
-    var progressIsEligible: Bool { hasStartedPlayback || completedPlaybackContentId != nil }
+    /// A cinema intro is never eligible: nothing about it is reported.
+    var progressIsEligible: Bool {
+        !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+    }
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
     static let nextUpHUDCountdownThresholdSeconds: Double = 100
@@ -865,6 +882,22 @@ class PlayerViewModel {
     /// replacement loads of the same file re-apply it here. `storedID` names a
     /// stored subtitle, which another plan can list at a different index.
     var localExternalSubtitlePick: (trackID: Int64, contentID: String, fileID: Int?, storedID: Int?)?
+    /// The Silo subtitle translation this player asked for, until its stored
+    /// subtitle takes over or it fails. Its live track's row reads it.
+    var siloTranslation: SiloSubtitleTranslation.Session?
+    /// Whether the Silo server said subtitle translation is on. Nil until it
+    /// answers, and for Emby, Jellyfin and downloads.
+    var siloTranslationEnabled: Bool?
+    /// The language the Translate menu was last set to in this player.
+    var siloTranslationLanguageChoice: String?
+    @ObservationIgnored var siloTranslationStatusTask: Task<Void, Never>?
+    /// The request and the job checks of the current translation.
+    @ObservationIgnored var siloTranslationTask: Task<Void, Never>?
+    /// The wait for a finished translation's stored subtitle to load.
+    @ObservationIgnored var siloTranslationHandoffTask: Task<Void, Never>?
+    /// Counts translations started and ended, so a late answer for an
+    /// earlier one is dropped.
+    @ObservationIgnored var siloTranslationGeneration: UInt64 = 0
     /// Emby and Jellyfin transcodes: what the server does with bitmap
     /// subtitles for the current load. Nil on direct play, Silo and offline.
     var serverTranscodeSubtitles: ServerTranscodeSubtitles?
@@ -1040,15 +1073,21 @@ class PlayerViewModel {
     func cleanup() {
         guard !isDisposed else { return }
         shuffleQueue = nil
+        cinemaIntroLookupTask?.cancel()
+        cinemaIntroLookupTask = nil
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerClosed()
         #endif
         qualityFallbackTask?.cancel()
         qualityFallbackTask = nil
+        // A next episode prepared for Next Up is never going to start.
+        Task { [sessionBridge] in await sessionBridge.discardPreparedStart() }
         directStallTask?.cancel()
         directStallTask = nil
         directStartWatchTask?.cancel()
         directStartWatchTask = nil
+        siloTranslationStatusTask?.cancel()
+        siloTranslationStatusTask = nil
         SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
         Self.logger.info("PlayerViewModel.cleanup()")
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)

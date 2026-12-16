@@ -510,7 +510,8 @@ struct TVSavedAccountEditor: View {
             PINEntryView(profile: profile, onCancel: {
                 if let account { household.cancelPIN(for: account) }
             }) { pin in
-                if let account { Task { await household.add(profile, pin: pin, for: account) } }
+                guard let account else { return .dismissed }
+                return await household.submitPIN(pin, profile: profile, for: account)
             }
         }
     }
@@ -657,7 +658,7 @@ struct TVSavedAccountEditor: View {
     }
 }
 
-/// Asks for a profile's PIN before entering it.
+/// Unused since `SavedAccountPINEntry` took over. Kept for now, to be removed.
 struct TVSavedAccountPINPrompt: View {
     let account: TVSavedAccount
     let onPIN: (String) -> Void

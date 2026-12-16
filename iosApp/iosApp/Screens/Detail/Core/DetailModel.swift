@@ -8,6 +8,54 @@ struct UserItemState {
     let inWatchlist: Bool
 }
 
+/// The reads a detail page makes while it loads. The app uses `live`; tests
+/// supply their own, so a load can be checked without a server.
+///
+/// `pooled` picks `MetadataRequestPool` over a request of the page's own.
+struct ItemDetailRequests: Sendable {
+    var itemDetail: @Sendable (_ contentId: String, _ extras: Bool, _ pooled: Bool) async throws -> ItemDetail
+    var watchDetail: @Sendable (_ contentId: String, _ pooled: Bool) async throws -> WatchDetail
+    var seasons: @Sendable (_ seriesId: String, _ pooled: Bool) async throws -> SeasonsResponse
+    /// With a Jellyfin resume episode the request is always the page's own.
+    var episodes: @Sendable (_ seriesId: String, _ seasonNumber: Int, _ jellyfinResumeEpisodeId: String?,
+                             _ pooled: Bool) async throws -> EpisodesResponse
+    var isFavorite: @Sendable (_ contentId: String) async throws -> Bool
+    var isInWatchlist: @Sendable (_ contentId: String) async throws -> Bool
+    /// Warms Silo's direct connection when a page opens.
+    var noteIntentToPlay: @Sendable () -> Void
+
+    static let live = ItemDetailRequests(
+        itemDetail: { contentId, extras, pooled in
+            pooled
+                ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId, extras: extras)
+                : try await VividAPI.shared.itemDetail(contentId: contentId, extras: extras)
+        },
+        watchDetail: { contentId, pooled in
+            pooled
+                ? try await MetadataRequestPool.shared.watchDetail(contentId: contentId)
+                : try await VividAPI.shared.watchDetail(contentId: contentId)
+        },
+        seasons: { seriesId, pooled in
+            pooled
+                ? try await MetadataRequestPool.shared.seasons(seriesId: seriesId)
+                : try await VividAPI.shared.seasons(seriesId: seriesId)
+        },
+        episodes: { seriesId, seasonNumber, jellyfinResumeEpisodeId, pooled in
+            if let jellyfinResumeEpisodeId {
+                return try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber,
+                                                          jellyfinResumeEpisodeId: jellyfinResumeEpisodeId)
+            }
+            if pooled {
+                return try await MetadataRequestPool.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
+            }
+            return try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
+        },
+        isFavorite: { try await VividAPI.shared.isFavorite(contentId: $0) },
+        isInWatchlist: { try await VividAPI.shared.isInWatchlist(contentId: $0) },
+        noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }
+    )
+}
+
 /// The data behind one detail page: the catalogue item with its playback
 /// metadata, the season list and episode pages, and the person's flags.
 /// iPhone and iPad make one per page view; Apple TV keeps one per title in
@@ -91,6 +139,12 @@ class ItemDetailViewModel {
     @ObservationIgnored var favoriteRefreshTurn = 0
     @ObservationIgnored var favoriteRefresh: Task<Void, Never>?
     #endif
+    /// Where a load's reads go.
+    let requests: ItemDetailRequests
+
+    init(requests: ItemDetailRequests = .live) {
+        self.requests = requests
+    }
 
     // MARK: - Cache paint
 
@@ -186,7 +240,7 @@ class ItemDetailViewModel {
         // connection warms up here and a first Play usually finds it ready.
         // It never holds this page up, and does nothing unless the active
         // server is Silo and may use the direct path.
-        SiloDirectConnection.shared.noteIntentToPlay()
+        requests.noteIntentToPlay()
         let pooled = coalescesMetadataRequests
         let resumeSeason = preserveSeasonSelection ? nil : initialResumeSeasonNumber
 
@@ -219,14 +273,13 @@ class ItemDetailViewModel {
         error = nil
         let changeTurnAtStart = localChangeTurn
         let watchedTurnAtStart = watchedWriteTurn
-        async let favoriteAnswer = Self.answer { try await VividAPI.shared.isFavorite(contentId: contentId) }
-        async let watchlistAnswer = Self.answer { try await VividAPI.shared.isInWatchlist(contentId: contentId) }
+        let reads = requests
+        async let favoriteAnswer = Self.answer { try await reads.isFavorite(contentId) }
+        async let watchlistAnswer = Self.answer { try await reads.isInWatchlist(contentId) }
 
         let fetched: ItemDetail
         do {
-            fetched = pooled
-                ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId, extras: Self.showsExtras)
-                : try await VividAPI.shared.itemDetail(contentId: contentId, extras: Self.showsExtras)
+            fetched = try await requests.itemDetail(contentId, Self.showsExtras, pooled)
         } catch {
             if Task.isCancelled || publishTurn != turn || Self.isCancellation(error) { return }
             if detail == nil { self.error = ErrorState(error) }
@@ -293,7 +346,7 @@ class ItemDetailViewModel {
     /// request, so the selectors fill in sooner.
     private func earlyWatchDetailPiece(contentId: String, turn: Int, runs: Bool) async {
         guard runs else { return }
-        guard let watch = try? await MetadataRequestPool.shared.watchDetail(contentId: contentId),
+        guard let watch = try? await requests.watchDetail(contentId, true),
               publishTurn == turn, !Task.isCancelled else { return }
         ResponseCache.shared.set(watch, for: CacheKey.itemWatchDetail(contentId))
         if let current = detail, current.contentId == contentId {
@@ -350,9 +403,7 @@ class ItemDetailViewModel {
             guard let self else { return }
             let watch: WatchDetail
             do {
-                watch = pooled
-                    ? try await MetadataRequestPool.shared.watchDetail(contentId: contentId)
-                    : try await VividAPI.shared.watchDetail(contentId: contentId)
+                watch = try await self.requests.watchDetail(contentId, pooled)
             } catch {
                 return
             }
@@ -407,9 +458,7 @@ class ItemDetailViewModel {
             series = cached
         } else {
             do {
-                series = pooled
-                    ? try await MetadataRequestPool.shared.itemDetail(contentId: seriesId)
-                    : try await VividAPI.shared.itemDetail(contentId: seriesId)
+                series = try await requests.itemDetail(seriesId, false, pooled)
             } catch {
                 return
             }

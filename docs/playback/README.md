@@ -48,6 +48,9 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
+While Next Up shows a streamed next episode, Vivid works out that episode's start ahead of time, so Play Now and the end of the countdown don't wait for it.
+Vivid opens no stream and reports nothing as playing until the episode starts.
+A change of episode or sign-in, a change between network kinds, or going offline and back drops what was prepared, and a change of version, audio, subtitle or quality negotiates the stream again; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
 
 On iPhone and iPad, a downloaded episode played offline goes on to the next downloaded episode of the same series, with the same Next Up prompt, credits behaviour, countdown and Auto-play.
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
@@ -111,7 +114,13 @@ The iPhone Duo's deck uses the same popover.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
 The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
-Translation is not offered.
+On a Silo server with subtitle translation turned on, the Subtitles popover also has Translate Subtitles under Find on OpenSubtitles.
+It opens a sheet with the language (Translate to, which starts as the Subtitles language setting, or Vivid's language) and the text tracks that can be translated; tapping a track starts the translation and closes the sheet and the popover.
+The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
+Playback carries on meanwhile, and the lines use the same subtitle style, position and delay as any other text subtitle.
+If the server turns the request down or the translation fails, a notice says why, and the subtitle that was showing before comes back unless you've picked another one, or Off, since.
+Apple TV has the same entry as a menu in the Subtitles pane and the Subtitles shortcut menu, with a Language submenu above the tracks.
+Emby and Jellyfin sessions, downloads and an AirPlay hand-off don't have it; see [Silo](../cores/silo.md) for how it works.
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
@@ -168,6 +177,36 @@ Play Now is a glass capsule matching the Apple TV detail pages' Play pill, with 
 Tapping the preview returns to the episode full screen, replaying the last ten seconds if it had ended, or closes the player when there is no playback left to return to.
 Preview sizing reserves room for the actions.
 On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it grows with the screen; [Playback architecture](architecture.md#mobile-presentation) has the sizes.
+
+## Cinema intros
+
+Cinema Intros plays an Emby or Jellyfin server's trailers and pre-rolls before a movie, as those servers' own apps do.
+It is a toggle in Settings > Playback, in the first group, off by default and saved per device and profile like the other playback preferences; Reset Playback Settings on iPhone and iPad turns it off again.
+The toggle only shows while the signed-in server is Emby or Jellyfin: Silo has no intros to play.
+blurbery approved the setting, the badge and the Skip controls on 16 December 2026.
+
+While it is on, opening the player on a streamed title first asks the server for the item and its intros, with three seconds for both answers.
+Vivid doesn't know what kind of title it is until the item answers, so every such start waits for that one request, episodes and extras included, and anything that isn't a movie about to start from its beginning then loads as usual.
+A movie with intros plays them in the server's order, at most ten, and then starts as it was asked to, with the file, audio and subtitle picks from its detail page.
+No answer in time, an error or an empty list goes straight to the title.
+Nothing is asked, and no intros play, before a start at a given position (Continue Watching), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
+A movie with a saved resume point plays without intros unless Play from Beginning was chosen.
+
+While an intro plays, a badge sits bottom right where Skip Intro does, reading "Trailer 1 of 2" or "Pre-roll 2 of 2" (just "Trailer" or "Pre-roll" for a single intro) and "Up next:" with the movie's title.
+Skip moves to the next intro, or to the movie after the last one, and Skip All, shown while another intro follows, goes straight to the movie.
+On Apple TV Skip takes focus as Skip Intro does, so Select skips; on iPhone and iPad the buttons also show while an intro is loading.
+An intro that ends moves on by itself.
+One that fails to load or play goes straight to the movie without an error, leaving out the intros after it, so intros can't keep the movie from playing; an intro's session start is given 15 seconds.
+
+An intro is never reported.
+Its session is only kept alive (`/Sessions/Playing/Ping`) and then ended the way a load that never reached its first frame is: Emby gets no report and only has a transcode cleared, and Jellyfin gets a `/Sessions/Playing/Stopped` marked `Failed`, with no position, which retires the session without saving watch state.
+So an intro writes no progress, no resume point and no watched state for the intro or the movie, and sends nothing to MDBList, Simkl or Trakt.
+The movie's own reports start at its first frame as usual.
+Next Up, On Deck, skip markers and the AirPlay button are left out during an intro, and an intro's end isn't the end the sleep timer's End of Episode waits for.
+Choosing an AirPlay route during an intro skips the rest and hands the movie over as usual, and a Prism session that arrives loads the group's title over the intro; Watch with Prism during an intro shows a "Not Yet" notice saying Prism can start once the movie begins.
+
+The policy, parsing and both lookups are covered by `iosApp/Tests/CinemaIntrosTests.swift`, with the player's moves through a queue of intros.
+Cinema Intros hasn't been played against a live Emby or Jellyfin server with intros configured, on any device.
 
 ## Sleep timer
 
@@ -295,6 +334,8 @@ Recovery or an ineligible phase cancels the timer.
 Source, position and selected tracks use the existing session/recovery path; the lower temporary ceiling does not overwrite the saved maximum.
 Original, Auto and older saved presets are not silently enrolled, and failed or rejected changes cannot trigger an unrelated fallback.
 
+On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file, unless the stream is already on the 1080p or 720p mode; the transcode isn't carried to the next episode and doesn't enrol the item in a buffering fallback; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
+
 The next episode only inherits Original or a capped mode (including a buffering fallback).
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
 On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's decode limits, such as 4K, so Auto doesn't play it directly there.
@@ -420,7 +461,7 @@ Next-up artwork is a background layer constrained to the viewport so it cannot p
 
 Select the timeline and swipe left or right to preview the target time.
 When the server has seek-bar previews for the file (Silo, Jellyfin and Emby), a still of the target appears above the playhead, and in the hold-to-seek panel.
-Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only.
+Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only, as does a hot device or one in Low Power Mode.
 Repeated swipes move farther through the item; Select confirms and Back cancels.
 Directional button seeking remains available.
 Circular clockwise/counterclockwise seeking has been removed so it does not compete with horizontal swipes.

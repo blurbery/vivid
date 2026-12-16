@@ -11,6 +11,7 @@ final class PlaybackTrialTrace {
     private static let log = Logger(subsystem: "com.blurbery.vivid", category: "PlaybackTrial")
     /// When the viewer asked to play, so the next trace measures from then.
     private static var pendingPlay: Double?
+    private static var pendingSession: String?
     private static weak var active: PlaybackTrialTrace?
     #if VIVID_P8_TRIAL
     private static let recording = P8TrialRecording()
@@ -23,6 +24,15 @@ final class PlaybackTrialTrace {
 
     static func requestPlay() {
         pendingPlay = CACurrentMediaTime()
+    }
+
+    /// How long the server session took to resolve for the load about to
+    /// open, and how much of it was prepared ahead while Next Up showed
+    /// (`none`, `metadata` or `decision`). Written on that load's trace, so
+    /// a prepared start can be compared with one made from cold. Nil clears
+    /// it, for a load that starts no server session.
+    static func sessionResolved(milliseconds: Int?, prepared: String) {
+        pendingSession = milliseconds.map { "elapsed_ms=\($0) prepared=\(prepared)" }
     }
 
     let id = UUID().uuidString
@@ -38,6 +48,10 @@ final class PlaybackTrialTrace {
         Self.active = self
         event("start", fields: "origin=\(origin) engine=\(LucidCore.name) path=\(LucidCore.path) backend=mpv")
         mark(origin, at: started)
+        if let session = Self.pendingSession {
+            Self.pendingSession = nil
+            event("session_resolved", fields: session)
+        }
     }
 
     /// Records a milestone once per trace, with the time since the start.

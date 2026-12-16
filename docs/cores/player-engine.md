@@ -210,8 +210,11 @@ It builds the options for the filters the linked engine has.
 When the engine has the limiter and compressor, it measures the limiter's ceiling, the exact boost below it and Night Mode's effect on a quiet and a full-scale tone.
 With an engine without them (0.2.0 and earlier) it checks that Volume Boost builds no graph, that Night Mode leaves the options at their defaults with passthrough kept, and that playback with every setting on logs no filter error on mono, stereo, 5.1 and 7.1.
 Its probe test also requires the linked engine to have both filters, so a pin back to an engine without them fails it.
-One test loads paused, writes the properties a live change plans and an `audio-delay`, then plays and measures the result, and another does the same for turning Night Mode on and off when the engine has the compressor and limiter.
-With Lucid Engine 0.3.0 linked, the class passes in the iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2), limiter and Night Mode measurements included, and CI runs it on both.
+The live-change tests load paused and wait for mpv's first `PLAYBACK_RESTART` event, then write the properties a live change plans and an `audio-delay`.
+They seek back to the start to discard samples buffered with the old settings, then measure one second of settled output before the end of the tone.
+They cover Volume Boost and Enhanced Dialogue, and turn Night Mode on and off when the engine has the compressor and limiter.
+With Lucid Engine 0.3.0 linked, the class passed on iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2) before the live-change harness was revised.
+CI runs the class on both platforms.
 `AudioEngineOptionsTests` covers the option strings and the live-change plans for engines with and without the two filters, without an mpv context.
 Listening tests on Apple devices, receivers, AirPlay and Bluetooth have not been run for Volume Boost with the limiter, Night Mode, Audio Delay or changes during playback.
 

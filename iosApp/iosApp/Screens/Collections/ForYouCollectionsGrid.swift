@@ -52,6 +52,10 @@ struct ForYouCollectionsGrid: View {
         var id: String { kind.rawValue }
     }
 
+    /// The libraries the page's row already shows. Silo's Collections reads
+    /// each one's collections. Required, so a caller can't leave them out
+    /// and bring back a library list request on every visit.
+    let libraries: [Library]
     let filter: PersonalListFilter
     var showsPlaylists = false
     /// Clears the filter from the "No collections match" state.
@@ -64,6 +68,9 @@ struct ForYouCollectionsGrid: View {
     /// Emby and Jellyfin loads: the newest started, and the newest on screen.
     @State private var latestNativeLoad = 0
     @State private var shownNativeLoad = 0
+    /// The newest Silo load started. An older one still running leaves the
+    /// spinner and the outcome to it.
+    @State private var latestSiloLoad = 0
     @State private var gridWidth: CGFloat = 0
     @Environment(\.forYouPageTabs) private var pageTabs
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -104,8 +111,11 @@ struct ForYouCollectionsGrid: View {
         }
         .reportsPageChromeScroll()
         .vividBackground()
-        .refreshable { await load() }
-        .task { await load() }
+        .refreshable { await refresh() }
+        .task(id: Self.reloadKey(
+            libraries: libraries,
+            readsLibraries: !showsPlaylists && !MediaServerProvider.active.usesNativeUser
+        )) { await load() }
     }
 
     private func sectionView(_ section: Section) -> some View {
@@ -303,18 +313,23 @@ struct ForYouCollectionsGrid: View {
 
     /// Silo: each movie, series and mixed library's collections, fetched
     /// together, alongside the profile's own collections.
-    private func loadSiloCollections() async {
+    private func loadSiloCollections(refreshingLibraries: Bool = false) async {
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        latestSiloLoad += 1
+        let load = latestSiloLoad
+        defer { if load == latestSiloLoad { isLoading = false } }
         async let personalLoad: Void = personal.load()
 
         let libraries: [Library]
         do {
-            libraries = try await StartupContentPrefetcher.fetchUserLibraries().libraries
-                .filter { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }
+            libraries = try await Self.collectionLibraries(shown: self.libraries, refreshing: refreshingLibraries) {
+                try await StartupContentPrefetcher.fetchUserLibraries().libraries
+            }
         } catch {
             await personalLoad
+            // A replaced or cancelled load reports nothing.
+            guard load == latestSiloLoad, !Task.isCancelled else { return }
             if entries.isEmpty && personal.collections.isEmpty {
                 self.error = ErrorState(error)
             } else {
@@ -323,6 +338,8 @@ struct ForYouCollectionsGrid: View {
             return
         }
 
+        // A newer load has its own libraries to show.
+        guard load == latestSiloLoad else { return }
         var sectionsByLibrary: [Int: [LibraryCollectionSection]] = [:]
         for library in libraries {
             if let cached = ResponseCache.shared.get(Self.cacheKey(library.id), as: [LibraryCollectionSection].self) {
@@ -344,7 +361,8 @@ struct ForYouCollectionsGrid: View {
                 }
             }
             for await (id, result) in group {
-                guard !Task.isCancelled else { continue }
+                // An older load's answers never replace a newer load's list.
+                guard !Task.isCancelled, load == latestSiloLoad else { continue }
                 switch result {
                 case .success(let sections):
                     sectionsByLibrary[id] = sections
@@ -357,11 +375,52 @@ struct ForYouCollectionsGrid: View {
         }
 
         await personalLoad
+        guard load == latestSiloLoad, !Task.isCancelled else { return }
         if entries.isEmpty && personal.collections.isEmpty {
             error = firstFailure.map { ErrorState($0) } ?? personal.error
         } else {
             error = nil
         }
+    }
+
+    /// A pull to refresh. On Silo's Collections it also looks for libraries
+    /// added on the server.
+    private func refresh() async {
+        if showsPlaylists || MediaServerProvider.active.usesNativeUser {
+            await load()
+        } else {
+            await loadSiloCollections(refreshingLibraries: true)
+        }
+    }
+
+    /// The movie, series and mixed libraries whose collections are read:
+    /// the ones the page already shows. A page with none yet asks the server
+    /// for the list, and so does a pull to refresh, which keeps the ones
+    /// shown when that fails. Asking on every visit also handed the answer
+    /// to the library row, and since Silo signs each library's artwork link
+    /// afresh in every answer, the row loaded its artwork again each time
+    /// Collections opened.
+    static func collectionLibraries(
+        shown: [Library],
+        refreshing: Bool = false,
+        fetch: () async throws -> [Library]
+    ) async throws -> [Library] {
+        let known: [Library]
+        if shown.isEmpty {
+            known = try await fetch()
+        } else if refreshing {
+            known = (try? await fetch()) ?? shown
+        } else {
+            known = shown
+        }
+        return known.filter { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }
+    }
+
+    /// What reloads the page while it is open: which libraries the row
+    /// shows, when the page reads them (Silo's Collections). A library
+    /// added or removed reloads it; a re-signed artwork link doesn't.
+    static func reloadKey(libraries: [Library], readsLibraries: Bool) -> [Int] {
+        readsLibraries ? libraries.map(\.id) : []
     }
 
     /// Libraries in order, then their sections and collections in order; the

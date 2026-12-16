@@ -86,7 +86,7 @@ Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
 Root pages share the selected static theme canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
-Library is one page: a row of library cards above Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
+Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 Settings opens categories as separate pages on the selected theme canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
@@ -210,8 +210,9 @@ Playback opens immediately; closing playback leaves the detail page and previous
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
 
-Library opens on a row of library cards above the Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
-When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
+Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
+The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
+When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as can happen on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
@@ -223,17 +224,17 @@ There is no wiggle mode and no save button; each move saves as it happens.
 On Apple TV the same row sits above the sub-tabs, a library without an image shows a collage of its own posters, and the libraries are rearranged with the remote in a grid, as described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 The row's order is saved per server and profile and syncs through iCloud with the profile's other synced preferences, the same way as Home sections, so rearranging on one device rearranges the others.
 Other devices pick it up on their next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
-Below the row, the page switches in place between Watchlist, Favourites, Collections, History and Playlists.
+Below the row, the page switches in place between Watchlist, Favourites, Collections and Playlists.
 Watchlist and Favourites combine movies and series in one view without Movie or Series pills.
 On iPhone and iPad their cards show the title and year in the same style as Home's posters.
 A Filter menu narrows either list: Show (All, Movies or Series), Original Language (one at a time, Silo only because Emby and Jellyfin do not report it) and Anime (Show everything, Only anime or Hide anime).
 Show, Original Language and A–Z are sent to the server.
 Anime is matched on the device from titles in libraries whose name includes "Anime", the Anime genre, or Japanese animation where the server reports the original language, so an Anime filter loads the whole list.
 On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and iPad it is a round button beside the sub-tabs, with A–Z inside the menu.
-On iPhone and iPad the button is always offered, because every list has at least the A–Z choice, or for History, Show.
+On iPhone and iPad the button is always offered, because every list has at least the A–Z choice.
 Each list keeps its own filter.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
-On iPhone and iPad it says the same, as does History, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
+On iPhone and iPad it says the same, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
 Mine includes the profile's own collections whether or not they are shared into a library.
 On Apple TV, iPhone and iPad, a Silo profile's Collections has two headed groups: User Collections (the profile's own and those shared into a library) above the server's Collections, each A to Z, skipping a leading The, A or An.
@@ -248,13 +249,16 @@ Collections combines personal collections with movie, series and mixed-library c
 Cached collection sections appear first; library requests run together and publish each completed result instead of leaving the page empty for the slowest response.
 A library the profile can't see counts as empty, and one that fails to load leaves the rest on screen, so the page only shows an error when nothing loads: no library collections and none of the profile's own either.
 This is the same on Apple TV, iPhone and iPad.
-On Apple TV, iPhone and iPad, Library also has History and, on Emby and Jellyfin, Playlists after Collections.
-History shows what the profile watched, most recent first, in the same poster grid, with a Filter menu holding only Show and no A–Z, because a letter would sort it by title.
-Silo lists a watched episode as its series; Emby and Jellyfin list the episode, with its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
+On iPhone and iPad, Silo's Collections reads the libraries the row above it already shows, as Apple TV's does, and asks the server for the library list only when the row has none yet or on a pull to refresh.
+Silo signs each library's artwork link afresh in every library list, so asking again on each visit made the row load its artwork again.
+A library added on the server shows its collections once the row has it, for example after the next launch, a return to the foreground or Home's refresh, and an open Collections page loads again when the row gains or loses a library.
+Pulling Collections down to refresh also asks for the library list, so it finds a new library straight away; that refresh gives the row new artwork links, so its artwork loads again then.
+On Apple TV, iPhone and iPad, Library also has Playlists after Collections on Emby and Jellyfin.
 Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
+An episode in a playlist shows its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
 Silo has no video playlists, so it has no Playlists tab, and a device left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
-On iPhone and iPad, History shows the 100 most recently watched titles, as Watchlist and Favourites show their first 100, an empty History says "No watch history" and an empty Playlists "No playlists".
-See [Watch History and Playlists](server-connections.md#watch-history-and-playlists) for what each server is asked.
+On iPhone and iPad, an empty Playlists says "No playlists".
+See [Playlists](server-connections.md#playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
 On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.
@@ -493,7 +497,7 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts.
+General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and iPhone Search (iPad Search on iPad).
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
@@ -515,6 +519,7 @@ A synopsis is therefore always a clear step apart from the name above it and the
 Intro & Credit Skipper remains a native toggle, and Episodes ends with the Hide Episode Spoilers toggle described in [Playback](playback/README.md).
 On a Silo server, in a build that carries the direct-connection engine, Streaming ends with a Direct Connections toggle under Background Playback, on by default, with a one-line description under its title like Volume Boost's; see [Silo direct connections](cores/silo.md#direct-connections).
 It is kept for the device rather than for a profile, and Reset Playback Settings turns it back on.
+On an Emby or Jellyfin server, Streaming ends instead with a Cinema Intros toggle, off by default, with the description "Play your server’s trailers and pre-rolls before a movie you start from the beginning."; Apple TV shows the same row at the end of its first Playback group, and [Cinema intros](playback/README.md#cinema-intros) describes what it plays.
 An Audio section after Streaming holds Audio Language, the Volume Boost toggle, a Boost Level picker that is disabled while Volume Boost is off, the Enhanced Dialogue toggle and, only when the linked engine has a compressor, a Night Mode toggle described as "Turn loud sounds down and quiet sounds up."; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
 Lucid Engine 0.3.0, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
 The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
@@ -536,7 +541,8 @@ Choosing the backup's language as the main language clears the backup.
 Device Accessibility settings can control caption selection and appearance; local overrides expose size, colour, background and position.
 Preferences remain on the device for the current profile.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
-Downloaded tracks remain temporary and use the existing subtitle renderer; translation is not offered.
+Downloaded tracks remain temporary and use the existing subtitle renderer.
+On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
 Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
 About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark, version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
@@ -578,7 +584,7 @@ Sign Out clears the saved session while retaining its card.
 In Settings > Profiles, iPhone and iPad rearrange with Edit, and Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
 On iPhone and iPad Who’s watching, swipe or drag sideways anywhere on the page to turn the arc; it follows the finger and settles on the nearest place, or one further in the direction of a flick.
 An arc that doesn't wrap can be pulled a little past its ends and springs back.
-Tap a profile to the side to bring it to the centre, and tap the centre profile, or its name under it, to open it: its PIN sheet, its sign-in page when it is signed out, or the switch to it.
+Tap a profile to the side to bring it to the centre, and tap the centre profile, or its name under it, to open it: its PIN sheet (the [shared PIN pad](server-connections.md#pin-entry), with Face ID or Touch ID first when the profile has that turned on), its sign-in page when it is signed out, or the switch to it.
 Tap Add Profile in the centre to add a profile.
 Hold the centre profile for about a third of a second to pick it up: it lifts a little, stops floating and follows the finger slightly, and the others rock.
 Each step dragged sideways carries it one place along the order, the others moving past it as they do on Apple TV, and it stops at the first and last place.
@@ -610,6 +616,7 @@ Metadata shows cache state and clear controls.
 Hiding a Home row removes its row-cache entry, while that section remains eligible for spotlight selection.
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
+It is a full-screen carousel of backgrounds, each with its title, the server's summary when it has one and the time left for a title already started, and falls back to rows of posters when no title has a background.
 The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour doesn't ask on every launch and its time-away lock hasn't expired), and on Silo the viewing profile must have no PIN.
 Anything else shows static Vivid artwork, including a Silo account whose profile list Vivid has not saved yet; the list is saved whenever the app reads it, which every signed-in launch does.
 See [server connections](server-connections.md) for the full rule.
@@ -714,12 +721,24 @@ The same application sources were subsequently uploaded as iPhone/iPad TestFligh
 blurbery approved the widget design on 16 December 2026: Home-style backdrop cards.
 Two widgets, Continue Watching and Upcoming, live in the Downloads Live Activity's extension (`iosApp/DownloadsActivity/HomeWidgets.swift`).
 They use Vivid's black background and the text scale from `VividColours.swift`.
-Their resume bar is drawn in the extension to match the look of Home's rail `ResumeProgressBar`: a white capsule over a 35% white track with a soft shadow, 3 points tall and inset 6 points from the artwork's sides and bottom, rather than the square-ended status-row bar of Home's episode cards.
+Their resume bar is drawn in the extension to match the look of Home's rail `ResumeProgressBar`: a white capsule over a 35% white track with a soft shadow, 3 points tall, rather than the square-ended status-row bar of Home's episode cards.
+
+On the Home Screen each widget shows one card at a time, its artwork filling the widget under the heading, with the title, its second line and the resume bar at the bottom over a dark fade.
+With more than one card, centred dots under the caption say which card is shown, and the widget pages: a tap on its left or right third shows the previous or next card (a faint chevron marks each side, raised on the small widget to clear its two-line title), wrapping around at both ends, and a tap in the middle opens the card shown.
+With one card there are no dots or chevrons and a tap anywhere opens it.
+Paging runs in the extension through an App Intent (`HomeWidgetPageIntent`) and doesn't open Vivid.
+The intent only saves the card; WidgetKit then reloads both sizes of that widget, so it asks for no reload of its own.
+The artwork, caption, resume bar and dots change in one step (`.transition(.identity)` under the card's ID, and `.contentTransition(.identity)` on the text).
+With iOS's default fade and text blur, a second tap during the change left the tapped widget on the earlier card with a half-blurred title.
+Each widget kind remembers its card in `selection.json` beside the snapshot, so two widgets of the same kind page together.
+The file also holds the card that led the list at the time: when another card leads it (something newer to continue, or a day's episodes gone), or the remembered card has left the list, the widget goes back to the first card.
+A widget pages through at most six cards.
+The small widget wraps a long second line onto two lines rather than cutting off the episode; text stops growing at the xx-Large text size so the caption always fits.
 
 | Size | Continue Watching | Upcoming |
 | --- | --- | --- |
-| Small | One 16:9 card: artwork with the resume bar, the title and its second line | One card, with when it airs and its episode as the second line |
-| Medium | A "Continue Watching" heading over two cards side by side | An "Upcoming" heading over two cards |
+| Small | One card filling the widget: artwork, the title and its second line, and the resume bar | One card, with when it airs and its episode as the second line |
+| Medium | The same, wider, with a larger title | The same, wider |
 | Lock Screen rectangular | The title, its episode or year, and a progress bar | The series, then when it airs and its episode |
 | Lock Screen inline | The title and its episode or year | The series, when it airs and its episode |
 | Lock Screen circular | A progress ring around a play symbol | Not offered |
@@ -731,14 +750,15 @@ A card in Continue Watching resumes a movie or episode and opens anything else; 
 When the [privacy rules](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) hide the rows, each Home Screen widget shows its heading, a symbol and "Open Vivid to see your shows here.", the same for every reason.
 Upcoming shows the same placeholder until the Calendar's Upcoming list has loaded once for the profile, and an empty list says there's nothing to continue or no new episodes.
 On the Lock Screen, hidden or empty rows show "Vivid" inline, a play symbol in the circle, and the widget's name over "Open Vivid" in the rectangle.
-While the device is locked, the cards' titles, details, progress and artwork are redacted as iOS draws private widget content.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted as iOS draws private widget content; the paging chevrons stay visible.
 
 Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while a video is playing it waits until the player closes.
 The phrases are a published contract: add new ones rather than rewording these.
 
-On iPhone and iPad, Settings > General ends with a Spotlight section: the Show Library in Spotlight switch, off by default, and a footer saying which profiles it covers.
+On iPhone and iPad, Settings > General ends with an iPhone Search section (iPad Search on iPad): the Show Library in iPhone Search switch (Show Library in iPad Search), on by default, and a footer saying it's the device's built-in search on the Home Screen, outside Vivid, how to use it and which profiles it covers.
+It's Apple's Spotlight, but the setting doesn't say Spotlight, because people read that as Home's spotlight.
 See [server connections](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) for what it adds and when it removes it.
 
 ### iPhone Duo

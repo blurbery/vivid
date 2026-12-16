@@ -48,9 +48,9 @@ struct SiloShelfSource: Sendable {
         var feed = ShelfFeed(resume: entries(where: isResume), upNext: entries(where: isUpNext))
 
         let series = Set((feed.resume + feed.upNext).filter { $0.kind == .episode }.compactMap(\.seriesID))
-        let posters = await seriesPosters(for: series, imageQuery: imageQuery)
-        feed.resume = feed.resume.map { $0.withSeriesPoster(from: posters) }
-        feed.upNext = feed.upNext.map { $0.withSeriesPoster(from: posters) }
+        let art = await seriesArtwork(for: series, imageQuery: imageQuery)
+        feed.resume = feed.resume.map { $0.withSeriesArtwork(from: art) }
+        feed.upNext = feed.upNext.map { $0.withSeriesArtwork(from: art) }
         return feed
     }
 
@@ -70,29 +70,40 @@ struct SiloShelfSource: Sendable {
             season: item.seasonNumber,
             episode: item.episodeNumber,
             progress: ShelfEntry.progress(positionSeconds: item.positionSeconds, durationSeconds: item.durationSeconds),
-            poster: Self.artworkURL(item.posterURL, relativeTo: url)
+            remainingSeconds: ShelfEntry.remaining(
+                positionSeconds: item.positionSeconds,
+                durationSeconds: item.durationSeconds
+            ),
+            durationSeconds: ShelfEntry.duration(seconds: item.durationSeconds),
+            summary: ShelfEntry.summary(item.overview),
+            poster: Self.artwork(item.posterURL, relativeTo: url),
+            backdrop: Self.artwork(item.wideArtworkURL, relativeTo: url)
         )
     }
 
     // MARK: - Episode artwork
 
-    /// Each series' main poster, one lookup per series, all at once. An
+    /// Each series' main artwork, one lookup per series, all at once. An
     /// episode's own image is a 16:9 still that would look wrong in a poster
-    /// tile. A series whose lookup fails is left out, and its episodes keep
-    /// their own image.
-    private func seriesPosters(for seriesIDs: Set<String>, imageQuery: [String: String]) async -> [String: URL] {
-        await withTaskGroup(of: (String, URL?).self) { group in
+    /// tile, and the series background suits the full screen better than a
+    /// frame from the episode. A series whose lookup fails is left out, and
+    /// its episodes keep their own images.
+    private func seriesArtwork(for seriesIDs: Set<String>, imageQuery: [String: String]) async -> [String: SiloSeriesArtwork] {
+        await withTaskGroup(of: (String, SiloSeriesArtwork?).self) { group in
             for id in seriesIDs {
                 group.addTask {
                     guard let reply = try? await get(.item(id), query: imageQuery),
                           let payload = try? reply.decoded(SiloItemPayload.self)
                     else { return (id, nil) }
-                    return (id, Self.artworkURL(payload.posterURL, relativeTo: reply.url))
+                    return (id, SiloSeriesArtwork(
+                        poster: Self.artwork(payload.posterURL, relativeTo: reply.url),
+                        backdrop: Self.artwork(payload.backdropURL, relativeTo: reply.url)
+                    ))
                 }
             }
-            var found: [String: URL] = [:]
-            for await (id, poster) in group {
-                if let poster { found[id] = poster }
+            var found: [String: SiloSeriesArtwork] = [:]
+            for await (id, art) in group {
+                if let art { found[id] = art }
             }
             return found
         }
@@ -100,9 +111,11 @@ struct SiloShelfSource: Sendable {
 
     /// A server-relative path is resolved against the server it came from;
     /// the shared helper refuses one that would resolve to another host.
-    private static func artworkURL(_ raw: String?, relativeTo url: URL) -> URL? {
+    /// Silo builds the size into the address it sends, so the one picture
+    /// serves both screen scales.
+    private static func artwork(_ raw: String?, relativeTo url: URL) -> ShelfArtwork? {
         guard let raw, !raw.isEmpty else { return nil }
-        return SiloAPICompatibility.artworkURL(raw, relativeTo: url)
+        return SiloAPICompatibility.artworkURL(raw, relativeTo: url).map { ShelfArtwork($0) }
     }
 
     // MARK: - Requests
@@ -163,16 +176,5 @@ private extension SiloTransport.Reply {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = keys
         return try decoder.decode(type, from: body)
-    }
-}
-
-private extension ShelfEntry {
-    /// An episode shows its series' main poster when it's known. Films and
-    /// anything else keep their own.
-    func withSeriesPoster(from posters: [String: URL]) -> ShelfEntry {
-        guard kind == .episode, let seriesID, let poster = posters[seriesID] else { return self }
-        var entry = self
-        entry.poster = poster
-        return entry
     }
 }

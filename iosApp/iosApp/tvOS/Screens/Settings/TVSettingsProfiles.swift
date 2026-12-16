@@ -195,12 +195,7 @@ struct TVSettingsProfilesPage: View {
             Button("OK", role: .cancel) { store.error = nil }
         } message: { Text(store.error ?? "") }
         .fullScreenCover(item: $pinAccount) { account in
-            TVSavedAccountPINPrompt(account: account) { pin in
-                if store.unlock(account.id, pin: pin) {
-                    pinAccount = nil
-                    Task { await store.select(account, router: router) }
-                }
-            }
+            SavedAccountPINEntry(account: account) { pinAccount = nil }
         }
         .onDisappear { cancelArrangement() }
         .onChange(of: scenePhase) { _, phase in

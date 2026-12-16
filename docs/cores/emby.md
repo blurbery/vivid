@@ -99,11 +99,9 @@ Apple TV builds, but its Emby Connect screens haven't been run.
     <tr><td>Home rows</td><td>Continue Watching, Next Up, library-specific latest media, Collections and Recently Released Movies have legacy mappings. No fabricated Spotlight or generic Recently Added row is added. Emby's My Media section (<code>userviews</code>) lists libraries rather than items, so it is left out of Home and Home Sections instead of occupying an empty row. Those old rows are also excluded from the Emby cache; cached hero slides cannot recreate removed feed rows. Both Home API paths skip item requests for locally hidden rows unless Spotlight or the visible combined Continue Watching row needs them. Skipped row names and IDs remain available in Settings so the rows can be enabled again.</td></tr>
     <tr><td>Mobile hero</td><td>Emby uses the shared mobile spotlight, including its artwork treatment and metadata line. Cached Home metadata supplies classification, year, genre and rating when available, including parent-series metadata for episode slides.</td></tr>
     <tr><td>Collections</td><td>The mobile Collections page shows Emby BoxSet poster cards under a single Collections header, as on Apple TV. Collection lists request only the primary image, without counts, overviews or user data, and Library shows the last list straight away on a return visit while it refreshes. Emby works out each collection's count title by title for the user: on Emby 4.10.2.0 with 162 collections, measured once from the Apple TV simulator, each library's list took 3 to 16 seconds with counts and about 0.2 seconds without, and one list of every collection took 22 seconds with counts. The Home Collections row's list still asks for counts (<code>counts=true</code>), in the background, and keeps them, because Automatic picks the largest collections; Library's Collections list fills counts in from it, so on a first visit a count can take many seconds to appear after its poster (that request took 18 to 22 seconds here), and counts stay hidden if it fails, for example when Emby sends nothing for 30 seconds (Vivid's request timeout for Emby). After a failure Vivid waits 5 minutes before asking again, unless you pull to refresh on Home or open the Collections settings. iPhone and iPad hide the count badge until it arrives rather than showing Smart. Opening one requests its direct members with recursion and automatic collection grouping disabled. On Emby 4.8.0.16 and later the members are sorted by <code>DisplayOrder</code>, so they follow the display order set on the collection (release date unless it was changed to name), as in Emby's own web app. Older servers get no sort, which is also what Emby's web app sends them. If the version check fails, that page fails and can be retried, rather than loading in a different order and repeating or skipping titles. This is covered by provider tests and hasn't been checked with a signed-in request against a live server. A fresh first page replaces stale cached membership.</td></tr>
-    <tr><td>History and playlists</td><td>Library's History asks <code>/Users/{userId}/Items</code> recursively with <code>Filters=IsPlayed</code>, <code>SortBy=DatePlayed</code> and <code>SortOrder=Descending</code>, so the most recently watched comes first.
-It lists movies and episodes (<code>IncludeItemTypes=Movie,Episode</code>), because Emby keeps a watched date for each episode; the Show filter's Movies sends <code>Movie</code> and Series sends <code>Episode</code>.
+    <tr><td>Playlists</td><td>Library's Playlists asks <code>/Users/{userId}/Items</code> with <code>IncludeItemTypes=Playlist</code>, <code>Recursive=true</code>, <code>Fields=ChildCount</code>, <code>SortBy=SortName</code> and only the primary image, and keeps a playlist whose <code>MediaType</code> is Video or missing, so audio, photo, book and mixed (Unknown) playlists are left out.
+Opening one asks <code>/Playlists/{id}/Items</code> with the user's ID, <code>StartIndex</code>, <code>Limit</code> and the browse fields, with no sort, so its titles keep the playlist's order, 60 at a time.
 Each episode shows its series' poster (<code>/Items/{seriesId}/Images/Primary</code>, tagged with <code>SeriesPrimaryImageTag</code> when Emby sends it) rather than its own still, with the series title and an "S1 E2 · Title" line, and opens the episode.
-Library's Playlists asks <code>/Users/{userId}/Items</code> with <code>IncludeItemTypes=Playlist</code>, <code>Recursive=true</code>, <code>Fields=ChildCount</code>, <code>SortBy=SortName</code> and only the primary image, and keeps a playlist whose <code>MediaType</code> is Video or missing, so audio, photo, book and mixed (Unknown) playlists are left out.
-Opening one asks <code>/Playlists/{id}/Items</code> with the user's ID, <code>StartIndex</code>, <code>Limit</code> and the browse fields, with no sort, so its titles keep the playlist's order, 60 at a time; episodes show their series' poster there too.
 This is covered by request tests only and hasn't been checked against a live Emby server.</td></tr>
     <tr><td>Seasons</td><td>Season queries are nonrecursive and accept only Season records. Known season numbers display as Season 1, Season 2 and so on; zero displays as Specials. Custom Emby names such as Reacher’s Gone Tomorrow no longer replace the numbered label. Missing/invalid season numbers retain the supplied name. This is an Emby-only client mapping; server metadata and Silo naming are unchanged. Each episode request is restricted to one season; iOS also warms other season lists for later navigation. Counts fall back to ChildCount when RecursiveItemCount is absent.</td></tr>
     <tr><td>Versions</td><td>MediaSources supply stable version IDs, tracks and technical metadata. Resolution labels consider width as well as cropped height: 3840×1606 is classified as 4K, and 1920×802 as 1080p. Original dimensions remain in the video-track data.</td></tr>
@@ -161,7 +159,7 @@ Items without a server-provided year have no year caption.
 A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
-`EmbyPlayback` only builds the address when it prepares playback, and nothing is asked of the server until the load's first frame is up.
+`EmbyPlayback` builds the BIF address when it prepares playback, but no BIF request is sent until the load's first frame is up.
 Then [EmbyScrubPreviews](../../iosApp/iosApp/Screens/Player/EmbyScrubPreviews.swift) reads the file's header and index with one `Range` request for its first 64 KiB (a second only when the index is longer, past about 8,000 stills), and stills are fetched by `Range` as a scrub needs them; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
 Every request carries the account's request headers and never follows a redirect.
 A 404 means the item has no previews and isn't asked again for that load.
@@ -200,6 +198,9 @@ Vivid's separate completion policy still marks a title played at 90%, at a credi
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
 The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoType` and `ExtendedVideoSubtype` (for example `DoviProfile81`) to show the Dolby Vision profile (DV P8.1), HDR10+, HDR10 or HLG, and falls back to `VideoRange` on servers that don't send them.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
+
+While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
+See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
@@ -341,7 +342,9 @@ Emby Direct Play describes server delivery; local FFmpeg decoding to PCM can sti
 ## Apple TV Top Shelf
 
 Top Shelf loads Continue Watching and Next Up directly from this provider’s native endpoints, independently of the in-app combined-row setting.
-It preserves the exact episode ID and resume progress, uses the main series poster for episodes, and keeps the existing detail and direct-play actions.
+It preserves the exact episode ID and resume position, asks for each item's overview for the carousel's summary, and keeps the existing detail and direct-play actions.
+In the carousel an episode shows its own background when it has one, then its series' background, then its own still, while a film only ever shows its own; the poster rows show the main series poster for an episode.
+Each picture is requested at 1x and 2x sizes.
 Credentials come from the selected native Apple TV user’s saved account; the account, native user and credential epoch are checked again before returning the response.
 Silo retains its existing Top Shelf request path.
 Personalised content is shown for the active saved profile, however many are saved, when it is signed in with no PIN, Vivid still remembers its profile, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired and no profile choice is pending; otherwise Top Shelf shows static Vivid artwork.
@@ -383,6 +386,17 @@ Physical iPad testing, all audio layouts, transcoding routes and live Emby Intro
 Historical full-suite CI results and optional live-fixture skips are recorded in [App Design](../app-design.md#responsive-layout-validation); automated mapping tests do not replace those live checks.
 Use these limits when planning further TestFlight checks.
 
+## Cinema intros
+
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for `GET /Users/{userId}/Items/{id}` and `GET /Users/{userId}/Items/{id}/Intros` together, through the connection's optional GET, so a refusal or an account switch leaves the title to play straight away.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
+The first answer says whether the item is a movie and whether it has a resume point (`UserData.PlaybackPositionTicks`); the second lists the intros Emby's Cinema Intros feature chose.
+Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no `/Sessions/Playing` report: only the ping, and the active-encoding cleanup when it was transcoded.
+An item whose `Type` or `ExtraType` is `Trailer` is labelled a trailer and anything else a pre-roll.
+A start cancelled while `EmbyPlayback` negotiates it, such as an intro skipped while it loads, retires its own session instead of handing it to the bridge, so it can't replace the movie's session.
+The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
+The requests are covered by tests on stubbed replies only; they haven't been checked against a live Emby server with Cinema Intros configured.
+
 ## Prism
 
 Prism, Vivid's SharePlay Watch Together, finds the group's title on an Emby server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a series' episodes from `/Shows/{id}/Episodes`.
@@ -399,7 +413,7 @@ Nothing about the Emby server, account or items crosses SharePlay; see [Prism](.
   A detail with trailers and extras (`extras=1`) and a collection's items stay on the JSON route.
 - [EmbyProvider+ThemeSongs](../../iosApp/iosApp/Networking/EmbyProvider+ThemeSongs.swift): theme song lookup and download, and the reply and container rules Jellyfin shares; [ThemeSongFiles](../../iosApp/iosApp/Playback/ThemeMusic/ThemeSongFiles.swift) keeps the downloaded songs.
 - [EmbyProvider+Extras](../../iosApp/iosApp/Networking/EmbyProvider+Extras.swift): a movie's or series' local trailers and special features.
-- [EmbyProvider+Playlists](../../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift): Library's Playlists and the History and playlist pages' series posters for episodes.
+- [EmbyProvider+Playlists](../../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift): Library's Playlists and the playlist pages' series posters for episodes.
 - [EmbyLocalPreferences](../../iosApp/iosApp/Networking/EmbyLocalPreferences.swift): account-scoped Vivid preferences.
 - [EmbyPlayback](../../iosApp/iosApp/Screens/Player/EmbyPlayback.swift): source negotiation and session reporting.
 - [EmbyDownloads](../../iosApp/iosApp/Downloads/EmbyDownloads.swift): original-file downloads, season and series batches, conversion jobs and offline manifests.

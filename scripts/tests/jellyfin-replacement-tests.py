@@ -7,7 +7,7 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 player = root / 'iosApp/iosApp/Screens/Player'
 source = ''.join((player / f'PlaybackSessionBridge{part}.swift').read_text()
-                 for part in ['', '+Start', '+Progress', '+Stop'])
+                 for part in ['', '+Start', '+PreparedStart', '+Progress', '+Stop'])
 
 def method(marker):
     start = source.index(marker)
@@ -20,9 +20,16 @@ def method(marker):
 
 state = source[source.index('    var embyPlayback:'):source.index('    func reportNativePlaybackStarted(')]
 methods = '\n'.join(method(marker) for marker in [
-    '    func startSession(', '    func stopSession(', '    func reportProgress(',
+    '    func startSession(', '    func startSession(_ request:', '    func resolveStart(',
+    '    func stopSession(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
+
+# Keep the production request/route types and decision policy alongside both
+# start overloads. The harness bypasses only the preparation cache, so lifecycle
+# checks still execute resolution, negotiation and adoption from production.
+start_types = source[source.index('    struct StartRequest:'):source.index('    struct StartPreparationTask {')]
+policy = (player / 'PlaybackStartPreparation.swift').read_text()
 
 swift = r'''
 import Foundation
@@ -62,9 +69,9 @@ struct WatchDetail {
     let effectiveShowForcedSubtitles: Bool? = nil
     let effectiveSubtitleTrackSignature: SubtitleTrackSignature? = nil
 }
-struct SubtitleTrackSignature {}
+struct SubtitleTrackSignature: Equatable {}
 enum SubtitleMode: String { case off }
-struct InitialProtocolV3SubtitlePreferences {
+struct InitialProtocolV3SubtitlePreferences: Equatable {
     let preferredLanguage: String? = nil
     let additionalPreferredLanguages: [String] = []
     let mode: SubtitleMode? = nil
@@ -72,8 +79,8 @@ struct InitialProtocolV3SubtitlePreferences {
     let trackSignature: SubtitleTrackSignature? = nil
 }
 struct SubtitleIntent { let ffmpegStreamIndex: Int? = nil; let combinedIndex: Int? = nil }
-struct PlayerSettings {
-    static let shared = Self()
+final class PlayerSettings {
+    static let shared = PlayerSettings()
     let fallbackMode: PlaybackFallbackMode? = nil
     let preferredQuality: String? = nil
     let maxBitrateKbps: Int? = nil
@@ -81,7 +88,7 @@ struct PlayerSettings {
 }
 enum PlaybackFallbackMode: String { case auto; static func matching(_ s: String?) -> Self? { nil } }
 enum ApplePlaybackQuality { static func protocolV3QualityId(_ s: String?) -> String { "auto" } }
-enum CarriedBandwidthCap { case savedSetting; case inEffect(Int?) }
+enum CarriedBandwidthCap: Equatable { case savedSetting; case inEffect(Int?) }
 enum AppleQualityAxes { static func resolvedBitrateCap(qualityOverride: String?, carriedCap: CarriedBandwidthCap?, fallbackBitrateKbps: Int?) -> Int? { nil } }
 enum VividInitialAudioPreference {
     static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String?) -> Int? { manual }
@@ -177,8 +184,11 @@ actor Bridge {
     var protocolV3FirstFramePlanIds = Set<String>()
     var consecutiveProgressFailures = 0
     var emittedOrphanedSessionWarning = false
+    PRODUCTION_START_TYPES
     PRODUCTION_STATE
     PRODUCTION_METHODS
+    func takePreparedStart(for contentId: String) async -> PreparedStart? { nil }
+    func notePreparedStartUse(_ use: PreparedStartUse, since began: TimeInterval) {}
     func snapshot() -> String? { sessionId }
     func awaitTransition() async { while !jellyfinTransitionInProgress { await Task.yield() } }
     func awaitWaiters(_ count: Int) async { while jellyfinTransitionWaiters.count < count { await Task.yield() } }
@@ -352,8 +362,12 @@ actor Bridge {
 }
 '''
 
-swift = swift.replace('PRODUCTION_STATE', state).replace('PRODUCTION_METHODS', methods)
-with tempfile.TemporaryDirectory(prefix='vivid-jellyfin-replacement-', dir=root.parent) as folder:
+swift = ((policy + swift)
+         .replace('PRODUCTION_START_TYPES', start_types)
+         .replace('PRODUCTION_STATE', state)
+         .replace('PRODUCTION_METHODS', methods))
+(root / 'scratch').mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix='vivid-jellyfin-replacement-', dir=root / 'scratch') as folder:
     folder = Path(folder)
     (folder / 'checks.swift').write_text(swift)
     subprocess.run(['swiftc', '-parse-as-library', str(folder / 'checks.swift'), '-o', str(folder / 'checks')], check=True, timeout=60)

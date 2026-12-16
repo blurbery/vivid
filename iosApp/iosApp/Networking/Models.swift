@@ -29,7 +29,7 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     /// When a series ended, from Emby and Jellyfin (`EndDate`).
     let endDate: String?
     /// An episode's series and numbers, sent only by Emby's and Jellyfin's
-    /// History and playlist routes, the poster grids that list episodes.
+    /// playlist routes, the poster grids that list episodes.
     /// It has a key of its own, so every other catalogue answer decodes as
     /// it always has.
     var episodeContext: EpisodeContext? = nil

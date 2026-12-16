@@ -600,6 +600,41 @@
         }
       }
     },
+    "%@ can open this profile on this device without typing its PIN. Changing the PIN on another device turns this off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kann dieses Profil auf diesem Gerät öffnen, ohne dass die PIN eingegeben wird. Wird die PIN auf einem anderen Gerät geändert, wird dies deaktiviert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ puede abrir este perfil en este dispositivo sin escribir su PIN. Si cambias el PIN en otro dispositivo, esta opción se desactiva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ peut ouvrir ce profil sur cet appareil sans saisir son code PIN. Modifier le code PIN sur un autre appareil désactive cette option."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を使うと、このデバイスでPINを入力せずにこのプロフィールを開けます。別のデバイスでPINを変更すると、この設定はオフになります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@可在此设备上打开此个人资料，无需输入 PIN 码。在其他设备上更改 PIN 码会关闭此功能。"
+          }
+        }
+      }
+    },
     "%@ depending on server choice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1229,6 +1264,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 样本缓冲视频"
+          }
+        }
+      }
+    },
+    "%@ was turned off for this profile. Enter the PIN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde für dieses Profil deaktiviert. Gib die PIN ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se ha desactivado para este perfil. Introduce el PIN."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a été désactivé pour ce profil. Saisissez le code PIN."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールの%@はオフになりました。PINを入力してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此个人资料的%@已关闭。请输入 PIN 码。"
           }
         }
       }
@@ -17612,6 +17682,41 @@
         }
       }
     },
+    "Cinema Intros" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kino-Intros"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intros de cine"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intros cinéma"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シネマイントロ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影院片头"
+          }
+        }
+      }
+    },
     "Cleanup" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22599,6 +22704,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法切换个人资料。请重试。"
+          }
+        }
+      }
+    },
+    "Couldn’t translate subtitles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel konnten nicht übersetzt werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se han podido traducir los subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de traduire les sous-titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を翻訳できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法翻译字幕"
           }
         }
       }
@@ -32642,7 +32782,7 @@
       }
     },
     "History" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -35392,7 +35532,7 @@
     },
     "Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
       "comment" : "Settings footer under the Show Library in Spotlight switch on iPhone and iPad",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -35422,6 +35562,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "让“聚焦”能找到此个人资料资料库中的作品。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加它们，条件改变时会将其移除。"
+          }
+        }
+      }
+    },
+    "Lets your iPad’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
+      "comment" : "Settings footer under the Show Library in iPad Search switch on iPad",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die integrierte Suche deines iPad findet dann Titel aus der Mediathek dieses Profils. Streiche auf deinem Home-Bildschirm nach unten, gib einen Titel ein und tippe darauf, um ihn in Vivid zu öffnen. Diese Suche befindet sich außerhalb der App. Vivid fügt Titel nur für ein Profil ohne PIN hinzu, das es immer öffnet, ohne zu fragen, wer zuschaut, und entfernt sie, sobald sich das ändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que la búsqueda integrada de tu iPad encuentre títulos de la biblioteca de este perfil. Desliza hacia abajo en la pantalla de inicio, escribe un título y tócalo para abrirlo en Vivid. Esta búsqueda está fuera de la app. Vivid solo añade títulos para un perfil sin PIN que siempre abre sin preguntar quién está viendo, y los quita cuando eso cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à la recherche intégrée de votre iPad de trouver les titres de la bibliothèque de ce profil. Balayez vers le bas sur l’écran d’accueil, saisissez un titre et touchez-le pour l’ouvrir dans Vivid. Cette recherche se trouve en dehors de l’app. Vivid n’ajoute des titres que pour un profil sans code PIN qu’il ouvre toujours sans demander qui regarde, et les retire dès que ce n’est plus le cas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのライブラリの作品を、iPadに内蔵された検索で見つけられるようにします。ホーム画面で下にスワイプし、タイトルを入力してタップすると、Vividで開きます。この検索はアプリの外にあります。Vividがタイトルを追加するのは、PINがなく、誰が見ているかを確認せずに常に開くプロフィールだけで、条件が変わると削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让你的 iPad 内置搜索能找到此个人资料资料库中的作品。在主屏幕上向下轻扫，输入作品名称并轻点它，即可在 Vivid 中打开。此搜索位于 App 之外。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加作品，条件改变时会将其移除。"
+          }
+        }
+      }
+    },
+    "Lets your iPhone’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
+      "comment" : "Settings footer under the Show Library in iPhone Search switch on iPhone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die integrierte Suche deines iPhone findet dann Titel aus der Mediathek dieses Profils. Streiche auf deinem Home-Bildschirm nach unten, gib einen Titel ein und tippe darauf, um ihn in Vivid zu öffnen. Diese Suche befindet sich außerhalb der App. Vivid fügt Titel nur für ein Profil ohne PIN hinzu, das es immer öffnet, ohne zu fragen, wer zuschaut, und entfernt sie, sobald sich das ändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que la búsqueda integrada de tu iPhone encuentre títulos de la biblioteca de este perfil. Desliza hacia abajo en la pantalla de inicio, escribe un título y tócalo para abrirlo en Vivid. Esta búsqueda está fuera de la app. Vivid solo añade títulos para un perfil sin PIN que siempre abre sin preguntar quién está viendo, y los quita cuando eso cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à la recherche intégrée de votre iPhone de trouver les titres de la bibliothèque de ce profil. Balayez vers le bas sur l’écran d’accueil, saisissez un titre et touchez-le pour l’ouvrir dans Vivid. Cette recherche se trouve en dehors de l’app. Vivid n’ajoute des titres que pour un profil sans code PIN qu’il ouvre toujours sans demander qui regarde, et les retire dès que ce n’est plus le cas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのライブラリの作品を、iPhoneに内蔵された検索で見つけられるようにします。ホーム画面で下にスワイプし、タイトルを入力してタップすると、Vividで開きます。この検索はアプリの外にあります。Vividがタイトルを追加するのは、PINがなく、誰が見ているかを確認せずに常に開くプロフィールだけで、条件が変わると削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让你的 iPhone 内置搜索能找到此个人资料资料库中的作品。在主屏幕上向下轻扫，输入作品名称并轻点它，即可在 Vivid 中打开。此搜索位于 App 之外。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加作品，条件改变时会将其移除。"
           }
         }
       }
@@ -35704,6 +35916,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上限"
+          }
+        }
+      }
+    },
+    "Lines near where you’re watching appear first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeilen nahe der Stelle, die du gerade schaust, erscheinen zuerst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las líneas cercanas a lo que estás viendo aparecen primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les lignes proches de l’endroit où vous regardez apparaissent en premier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴中の位置に近い行から表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靠近当前观看位置的内容会先显示。"
           }
         }
       }
@@ -43376,7 +43623,7 @@
       }
     },
     "No watch history" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -43548,6 +43795,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正常（1.0×）"
+          }
+        }
+      }
+    },
+    "Not Yet" : {
+      "comment" : "Prism notice title: Watch with Prism pressed while a cinema intro plays before a movie",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ開始できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法开始"
           }
         }
       }
@@ -47783,6 +48066,41 @@
         }
       }
     },
+    "Play your server’s trailers and pre-rolls before a movie you start from the beginning." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielt die Trailer und Vorfilme deines Servers vor einem Film ab, den du von Anfang an startest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce los tráilers y pre-rolls de tu servidor antes de una película que empiezas desde el principio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire les bandes-annonces et pré-rolls de votre serveur avant un film que vous lancez depuis le début."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初から再生する映画の前に、サーバの予告編とプレロールを再生します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从头开始播放电影前，先播放服务器的预告片和前置短片。"
+          }
+        }
+      }
+    },
     "Playback" : {
       "comment" : "Route row: how the title is being played",
       "extractionState" : "manual",
@@ -50042,6 +50360,84 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "海报大小"
+          }
+        }
+      }
+    },
+    "Pre-roll" : {
+      "comment" : "Cinema intro badge: a short video the server plays before a movie",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorfilm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre-roll"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pré-roll"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレロール"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前置短片"
+          }
+        }
+      }
+    },
+    "Pre-roll %lld of %lld" : {
+      "comment" : "Cinema intro badge: which pre-roll video of the intros before a movie, for example Pre-roll 2 of 3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorfilm %1$lld von %2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pre-roll %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre-roll %1$lld de %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pré-roll %1$lld sur %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレロール %1$lld/%2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前置短片 %1$lld/%2$lld"
           }
         }
       }
@@ -61381,7 +61777,7 @@
     },
     "Show Library in Spotlight" : {
       "comment" : "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -61411,6 +61807,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在“聚焦”中显示资料库"
+          }
+        }
+      }
+    },
+    "Show Library in iPad Search" : {
+      "comment" : "Settings switch on iPad: lets the iPad’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek in der iPad-Suche zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la biblioteca en la búsqueda del iPad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la bibliothèque dans la recherche de l’iPad"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをiPadの検索に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPad 搜索中显示资料库"
+          }
+        }
+      }
+    },
+    "Show Library in iPhone Search" : {
+      "comment" : "Settings switch on iPhone: lets the iPhone’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek in der iPhone-Suche zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la biblioteca en la búsqueda del iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la bibliothèque dans la recherche de l’iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをiPhoneの検索に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 搜索中显示资料库"
           }
         }
       }
@@ -63415,6 +63883,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大小"
+          }
+        }
+      }
+    },
+    "Skip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过"
+          }
+        }
+      }
+    },
+    "Skip All" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle überspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omitir todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout passer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてスキップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部跳过"
           }
         }
       }
@@ -66856,6 +67394,41 @@
         }
       }
     },
+    "Subtitle translation isn’t available on this server right now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Untertitelübersetzung ist auf diesem Server gerade nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traducción de subtítulos no está disponible en este servidor ahora mismo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traduction des sous-titres n’est pas disponible sur ce serveur pour le moment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、このサーバでは字幕の翻訳を利用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器目前无法翻译字幕。"
+          }
+        }
+      }
+    },
     "Subtitles" : {
       "comment" : "Playback stats row\nPlayer HUD tab",
       "extractionState" : "manual",
@@ -66923,6 +67496,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字幕从媒体中读取。当本应播放完整字幕但该作品没有你所用语言的字幕时，会使用“备用语言”。偏好设置会为此 Apple TV 上的这个个人资料存储在 Vivid 中。"
+          }
+        }
+      }
+    },
+    "Subtitles translated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel übersetzt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subtítulos traducidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sous-titres traduits"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を翻訳しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕已翻译"
           }
         }
       }
@@ -70843,6 +71451,41 @@
         }
       }
     },
+    "The server couldn’t finish the translation. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte die Übersetzung nicht abschließen. Versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no ha podido terminar la traducción. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu terminer la traduction. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが翻訳を完了できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器未能完成翻译。请重试。"
+          }
+        }
+      }
+    },
     "The server did not preserve authenticated media transport during replanning." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -71049,6 +71692,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器未及时响应。"
+          }
+        }
+      }
+    },
+    "The server didn’t start the translation. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat die Übersetzung nicht gestartet. Versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no ha iniciado la traducción. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas lancé la traduction. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが翻訳を開始しませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器未能开始翻译。请重试。"
           }
         }
       }
@@ -71480,6 +72158,41 @@
     },
     "The server’s reply couldn’t be used to sign in. Please try again." : {
       "extractionState" : "manual"
+    },
+    "The translated subtitle will be listed the next time this plays." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der übersetzte Untertitel wird bei der nächsten Wiedergabe aufgeführt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El subtítulo traducido aparecerá en la lista la próxima vez que se reproduzca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le sous-titre traduit sera proposé à la prochaine lecture."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳した字幕は、次回の再生時に一覧に表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译后的字幕将在下次播放时列出。"
+          }
+        }
+      }
     },
     "The video took too long to start. Check your connection and try again." : {
       "comment" : "Playback failure message",
@@ -73477,6 +74190,41 @@
         }
       }
     },
+    "This server’s translation limit has been reached. Try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Übersetzungslimit dieses Servers ist erreicht. Versuche es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha alcanzado el límite de traducción de este servidor. Inténtalo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La limite de traduction de ce serveur est atteinte. Réessayez plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバの翻訳の上限に達しました。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器的翻译额度已用完。请稍后重试。"
+          }
+        }
+      }
+    },
     "This subtitle file could not be loaded. Choose another result." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -73898,7 +74646,7 @@
       }
     },
     "Titles you watch will appear here" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -74669,6 +75417,48 @@
         }
       }
     },
+    "Trailer %lld of %lld" : {
+      "comment" : "Cinema intro badge: which trailer of the intros before a movie, for example Trailer 1 of 2",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trailer %1$lld von %2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Trailer %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tráiler %1$lld de %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bande-annonce %1$lld sur %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "予告編 %1$lld/%2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预告片 %1$lld/%2$lld"
+          }
+        }
+      }
+    },
     "Trailers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -75335,8 +76125,148 @@
         }
       }
     },
+    "Translate From" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übersetzen aus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir de"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire depuis"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳元"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译来源"
+          }
+        }
+      }
+    },
+    "Translate Subtitles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel übersetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire les sous-titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を翻訳"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译字幕"
+          }
+        }
+      }
+    },
+    "Translate to" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übersetzen in"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir a"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduire en"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳先の言語"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译为"
+          }
+        }
+      }
+    },
+    "Translating subtitles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel werden übersetzt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduciendo subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduction des sous-titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を翻訳中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在翻译字幕"
+          }
+        }
+      }
+    },
     "Translating…" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -75366,6 +76296,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在翻译…"
+          }
+        }
+      }
+    },
+    "Translating… %lld%%" : {
+      "comment" : "Subtitle translation progress as a percentage",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird übersetzt … %lld %%"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduciendo… %lld %%"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduction… %lld %%"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻訳中… %lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在翻译… %lld%%"
           }
         }
       }
@@ -76211,6 +77177,41 @@
         }
       }
     },
+    "Unlock %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のロックを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解锁%@"
+          }
+        }
+      }
+    },
     "Unlock screen rotation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -76242,6 +77243,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "解锁屏幕旋转"
+          }
+        }
+      }
+    },
+    "Unlock with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit %@ entsperren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear con %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller avec %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@でロック解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用%@解锁"
           }
         }
       }
@@ -76523,6 +77559,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接下来"
+          }
+        }
+      }
+    },
+    "Up next: %@" : {
+      "comment" : "Cinema intro badge: the movie that plays after the intros",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als Nächstes: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A continuación: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À suivre : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に再生: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下来：%@"
           }
         }
       }
@@ -81711,6 +82783,42 @@
         }
       }
     },
+    "You can start Prism once the movie begins." : {
+      "comment" : "Prism notice: Watch with Prism pressed while a trailer or pre-roll plays before a movie",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst Prism starten, sobald der Film beginnt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrás iniciar Prism cuando empiece la película."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pourrez lancer Prism dès que le film commencera."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "映画が始まったらPrismを開始できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电影开始后即可开始 Prism。"
+          }
+        }
+      }
+    },
     "You can't request media right now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82764,6 +83872,41 @@
         }
       }
     },
+    "Your server translates the subtitle you choose. Lines near where you’re watching appear first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server übersetzt den gewählten Untertitel. Zeilen nahe der Stelle, die du gerade schaust, erscheinen zuerst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor traduce el subtítulo que elijas. Las líneas cercanas a lo que estás viendo aparecen primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur traduit le sous-titre que vous choisissez. Les lignes proches de l’endroit où vous regardez apparaissent en premier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した字幕をサーバが翻訳します。視聴中の位置に近い行から表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器会翻译你选择的字幕。靠近当前观看位置的内容会先显示。"
+          }
+        }
+      }
+    },
     "Your session has expired. Sign in again to continue." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82870,7 +84013,7 @@
       }
     },
     "Your watch history is empty" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -83532,6 +84675,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iOS 无法为此视频启动画中画。"
+          }
+        }
+      }
+    },
+    "iPad Search" : {
+      "comment" : "Settings section header on iPad for the iPad’s built-in search (Spotlight) on the Home Screen, outside Vivid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad-Suche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda del iPad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche sur l’iPad"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPadの検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad 搜索"
+          }
+        }
+      }
+    },
+    "iPhone Search" : {
+      "comment" : "Settings section header on iPhone for the iPhone’s built-in search (Spotlight) on the Home Screen, outside Vivid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone-Suche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda del iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche sur l’iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneの検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 搜索"
           }
         }
       }
@@ -84199,7 +85414,7 @@
     },
     "settings.spotlightSearch.header" : {
       "comment" : "Settings section header for Apple's Spotlight search on iPhone and iPad",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

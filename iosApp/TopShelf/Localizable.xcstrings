@@ -184,6 +184,42 @@
         }
       }
     },
+    "Continue Watching · %@ left" : {
+      "comment" : "Top Shelf carousel, above the title: the row name, then the time left to watch, such as 23 min",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter ansehen · noch %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir viendo · tiempo restante: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer à regarder · encore %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴中 · 残り%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续观看 · 剩余 %@"
+          }
+        }
+      }
+    },
     "Every Time" : {
       "extractionState" : "stale",
       "localizations" : {

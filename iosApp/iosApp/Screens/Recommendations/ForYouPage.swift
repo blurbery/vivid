@@ -11,7 +11,6 @@ enum ForYouList: String, CaseIterable, Hashable {
     case watchlist
     case favourites
     case collections
-    case history
     case playlists
 
     var title: LocalizedStringKey {
@@ -19,7 +18,6 @@ enum ForYouList: String, CaseIterable, Hashable {
         case .watchlist: "Watchlist"
         case .favourites: "Favourites"
         case .collections: "Collections"
-        case .history: "History"
         case .playlists: "Playlists"
         }
     }
@@ -28,13 +26,9 @@ enum ForYouList: String, CaseIterable, Hashable {
         switch self {
         case .watchlist, .favourites: .lists
         case .collections: .collections
-        case .history: .history
         case .playlists: []
         }
     }
-
-    /// History keeps the order titles were watched in, so it has no A–Z.
-    var offersAlphabet: Bool { self != .history }
 
     /// The lists a server offers, in order. Playlists is only on Emby and
     /// Jellyfin.
@@ -44,10 +38,11 @@ enum ForYouList: String, CaseIterable, Hashable {
 }
 
 #if os(iOS)
-/// The Library tab on iPhone and iPad: the row of libraries, then Watchlist,
-/// Favourites, Collections, History and (on Emby and Jellyfin) Playlists,
-/// which switch in place under one row of page tabs with a Filter menu
-/// beside them.
+/// The Library tab on iPhone and iPad: the row of libraries under its
+/// Libraries heading, then Watchlist,
+/// Favourites, Collections and (on Emby and Jellyfin) Playlists, which
+/// switch in place under one row of page tabs with a Filter menu beside
+/// them.
 struct RecommendationsView: View {
     /// The libraries in the server's order. The row shows them in the order
     /// the profile arranged.
@@ -97,11 +92,9 @@ struct RecommendationsView: View {
         case .favourites:
             SavedTitlesList(kind: .favourites, filter: filter(for: .favourites), onClearFilters: clearFilters)
         case .collections:
-            ForYouCollectionsGrid(filter: filter(for: .collections), onClearFilters: clearFilters)
-        case .history:
-            SavedTitlesList(kind: .history, filter: filter(for: .history), onClearFilters: clearFilters)
+            ForYouCollectionsGrid(libraries: libraries, filter: filter(for: .collections), onClearFilters: clearFilters)
         case .playlists:
-            ForYouCollectionsGrid(filter: filter(for: .playlists), showsPlaylists: true, onClearFilters: clearFilters)
+            ForYouCollectionsGrid(libraries: libraries, filter: filter(for: .playlists), showsPlaylists: true, onClearFilters: clearFilters)
         }
     }
 
@@ -126,12 +119,16 @@ struct RecommendationsView: View {
 
     // MARK: Library row
 
-    /// What scrolls at the top of whichever list is showing: the library
-    /// row, then the page tabs unless the Duo keeps them at the bottom.
+    /// What scrolls at the top of whichever list is showing: the Libraries
+    /// heading and the library row, then the page tabs unless the Duo keeps
+    /// them at the bottom.
     private var pageHeader: some View {
         let shown = libraryOrder.ordered(libraries)
         return VStack(spacing: 4) {
             if !shown.isEmpty {
+                // Titled like a Home row, which VoiceOver reads as a heading.
+                HomeSectionHeader(title: String(localized: "Libraries"))
+                    .padding(.top, 8)
                 PhoneLibraryCardRow(
                     libraries: shown,
                     isHolding: $isHoldingLibrary,
@@ -153,7 +150,7 @@ struct RecommendationsView: View {
     private var pageTabs: some View {
         HStack(spacing: 8) {
             segments
-            // Always offered: every list has A–Z, or History's Show.
+            // Always offered: every list has at least the A–Z choice.
             filterMenu
         }
         .onDuo { $0.frame(maxWidth: PhoneDuo.pageTabsMaxWidth(horizontalSizeClass)) }
@@ -163,8 +160,8 @@ struct RecommendationsView: View {
     }
 
     /// The segments split the row evenly while every label fits whole in an
-    /// even share, as on iPad and the Duo's inner screen. Otherwise, as on
-    /// iPhone, the row scrolls sideways with each label at its full width,
+    /// even share, as on iPad and the Duo's inner screen. Otherwise, as can
+    /// happen on iPhone, the row scrolls sideways with each label at its full width,
     /// keeping the selected segment in view.
     private var segments: some View {
         ViewThatFits(in: .horizontal) {
@@ -227,7 +224,7 @@ struct RecommendationsView: View {
         return Menu {
             PersonalListFilterMenuContent(
                 filter: selectedFilter,
-                showsAlphabet: selection.offersAlphabet,
+                showsAlphabet: true,
                 choices: selection.filterChoices
             )
         } label: {

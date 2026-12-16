@@ -16,6 +16,11 @@ extension PlayerViewModel {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard !Task.isCancelled, let self else { return }
+                // The player's one slow timer, so it also checks the
+                // device's heat. A transcode it asks for starts a new load,
+                // which cancels this task.
+                self.respondToDeviceHeat()
+                guard !Task.isCancelled else { return }
                 if let offline = self.offlinePlaybackContext {
                     self.recordOfflineProgress(context: offline)
                     continue

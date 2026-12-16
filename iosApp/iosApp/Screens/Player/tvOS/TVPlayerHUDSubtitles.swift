@@ -76,10 +76,14 @@ extension TVPlayerInfoHUD {
                     if viewModel.openSubtitleContext != nil {
                         OpenSubtitlesMenu(viewModel: viewModel).padding(.vertical, 12)
                     }
+                    if !viewModel.siloTranslationSources.isEmpty {
+                        SiloTranslateSubtitlesMenu(viewModel: viewModel).padding(.vertical, 12)
+                    }
                     ForEach(viewModel.orderedSubtitleTracks) { track in
                         HUDTrackRow(
                             name: track.primaryLabel,
-                            attributes: track.attributesLabel,
+                            // A live translation says how far along it is.
+                            attributes: viewModel.siloTranslationProgressLabel(for: track.trackId) ?? track.attributesLabel,
                             isSelected: viewModel.selectedSubtitleId == track.trackId
                         ) {
                             viewModel.selectSubtitle(track)
@@ -552,8 +556,8 @@ extension TVPlayerInfoHUD {
 
     // MARK: - Subtitle-only menu
 
-    /// What the Subtitles shortcut opens: Off, the tracks and OpenSubtitles
-    /// search. Picking a track closes it.
+    /// What the Subtitles shortcut opens: Off, the tracks, OpenSubtitles
+    /// search and Translate Subtitles. Picking a track closes it.
     struct TVPlayerSubtitleMenu: View {
         let viewModel: PlayerViewModel
         let onDismiss: () -> Void
@@ -576,6 +580,9 @@ extension TVPlayerInfoHUD {
                         if viewModel.openSubtitleContext != nil {
                             OpenSubtitlesMenu(viewModel: viewModel)
                         }
+                        if !viewModel.siloTranslationSources.isEmpty {
+                            SiloTranslateSubtitlesMenu(viewModel: viewModel, onStart: onDismiss)
+                        }
                     }
                     .buttonStyle(SubtitleMenuButtonStyle())
                     .frame(maxWidth: .infinity)
@@ -596,7 +603,8 @@ extension TVPlayerInfoHUD {
 
         private func trackLabel(_ track: PlayerTrack) -> String {
             let selected = viewModel.selectedSubtitleId == track.trackId ? "✓ " : ""
-            let attributes = track.attributesLabel.map { " (\($0))" } ?? ""
+            let attributes = (viewModel.siloTranslationProgressLabel(for: track.trackId) ?? track.attributesLabel)
+                .map { " (\($0))" } ?? ""
             return selected + track.primaryLabel + attributes
         }
     }

@@ -29,6 +29,12 @@ enum SharedStorage {
     /// A saved profile's PIN record. The Top Shelf treats any item here as a
     /// PIN, so the app and the extension must name it the same way.
     static func savedProfilePINAccount(for accountID: String) -> String { "vivid.account." + accountID + ".pin.v1" }
+    /// A saved profile's Vivid PIN kept on this device for Face ID or Touch
+    /// ID, readable only after that check. Not a PIN record: the name must
+    /// not end like one.
+    static func savedProfileBiometricPINAccount(for accountID: String) -> String {
+        "vivid.account." + accountID + ".biometricPIN.v1"
+    }
 
     private static func serverAccount(_ serverID: String, _ name: String) -> String {
         "com.blurbery.vivid." + serverID + "." + name

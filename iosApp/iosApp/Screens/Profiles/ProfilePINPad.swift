@@ -1,21 +1,54 @@
 import SwiftUI
 
-/// A four-digit PIN pad for a profile. Completes once all four digits are in.
+/// The four-digit PIN pad, used wherever Vivid asks for a PIN: a Silo
+/// viewing profile's PIN and a saved profile's Vivid PIN. It checks the PIN
+/// once all four digits are in. A refused PIN shakes the dots, clears them
+/// and shows why, and the pad stays open.
 struct PINEntryView: View {
-    private let profile: UserProfile
+    /// Whose PIN is asked for.
+    private enum Subject {
+        case profile(UserProfile)
+        case account(TVSavedAccount)
+
+        var name: String {
+            switch self {
+            case .profile(let profile): profile.name
+            case .account(let account): account.displayName
+            }
+        }
+    }
+
+    /// Named for the header, which reads its name.
+    private let profile: Subject
+    private let biometric: PINEntryBiometric?
     private let onCancel: () -> Void
-    private let onComplete: (String) -> Void
+    private let onSubmit: (String) async -> PINEntryOutcome
 
-    @State private var pin = ""
+    @State private var model = PINEntryModel()
     @FocusState private var focusedKey: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let length = 4
+    private var pin: String { model.pin }
+
+    private static let length = PINEntryModel.length
     private static let deleteKey = "delete"
 
-    init(profile: UserProfile, onCancel: @escaping () -> Void, onComplete: @escaping (String) -> Void) {
-        self.profile = profile
+    /// Asks for a Silo viewing profile's PIN, which the server checks.
+    init(profile: UserProfile, onCancel: @escaping () -> Void, onSubmit: @escaping (String) async -> PINEntryOutcome) {
+        self.profile = .profile(profile)
+        biometric = nil
         self.onCancel = onCancel
-        self.onComplete = onComplete
+        self.onSubmit = onSubmit
+    }
+
+    /// Asks for a saved profile's Vivid PIN. `biometric` adds a Face ID or
+    /// Touch ID key that the pad also tries once when it opens.
+    init(account: TVSavedAccount, biometric: PINEntryBiometric? = nil, onCancel: @escaping () -> Void,
+         onSubmit: @escaping (String) async -> PINEntryOutcome) {
+        profile = .account(account)
+        self.biometric = biometric
+        self.onCancel = onCancel
+        self.onSubmit = onSubmit
     }
 
     var body: some View {
@@ -25,9 +58,10 @@ struct PINEntryView: View {
                 .ignoresSafeArea()
             VStack(spacing: 28) {
                 header(avatarSize: 84)
-                dots(size: 24, spacing: 24)
+                entryStatus(dots(size: 24, spacing: 24))
                 numberPad
                 cancelButton
+                    .disabled(model.isChecking)
             }
             .padding(.horizontal, 56)
             .padding(.vertical, 44)
@@ -44,6 +78,8 @@ struct PINEntryView: View {
             .focusSection()
         }
         .onExitCommand {
+            // Menu waits for a PIN that is being checked.
+            guard !model.isChecking else { return }
             if pin.isEmpty { onCancel() } else { deleteDigit() }
         }
         .task {
@@ -57,25 +93,29 @@ struct PINEntryView: View {
                 // Room for the sheet's drag indicator above the header.
                 header(avatarSize: 64)
                     .padding(.top, 48)
-                dots(size: 20, spacing: 20)
+                entryStatus(dots(size: 20, spacing: 20))
                 Spacer()
                 numberPad
                     .padding(.horizontal, 24)
                 cancelButton
+                    .disabled(model.isChecking)
                     .padding(.bottom, 24)
             }
+        }
+        .sensoryFeedback(.error, trigger: model.rejections)
+        // A sheet can't be swiped away while its PIN, or Face ID, is being
+        // checked: the answer would arrive with nothing left to show it.
+        .interactiveDismissDisabled(model.isChecking)
+        .task {
+            guard let biometric else { return }
+            await model.check(biometric.unlock)
         }
         #endif
     }
 
     private func header(avatarSize: CGFloat) -> some View {
         VStack(spacing: 10) {
-            ProfileAvatarView(
-                avatar: profile.avatarEmoji,
-                imageUrl: profile.avatarImageUrl,
-                name: profile.name,
-                size: avatarSize
-            )
+            avatar(size: avatarSize)
             Text("Enter PIN for \(profile.name)")
                 .font(.vividSubheadline)
                 .foregroundStyle(Color.vividOnSurface)
@@ -83,6 +123,59 @@ struct PINEntryView: View {
                 .lineLimit(2)
         }
     }
+
+    @ViewBuilder
+    private func avatar(size: CGFloat) -> some View {
+        switch profile {
+        case .profile(let profile):
+            ProfileAvatarView(avatar: profile.avatarEmoji, imageUrl: profile.avatarImageUrl, name: profile.name, size: size)
+        case .account(let account):
+            SavedAccountAvatar(account: account, size: size)
+        }
+    }
+
+    /// The dots, which shake when a PIN is refused, over a line that says
+    /// why or shows that the PIN is being checked. The line keeps its
+    /// height, so the pad never moves.
+    private func entryStatus(_ dots: some View) -> some View {
+        VStack(spacing: Self.statusGap) {
+            dots
+                .modifier(PINShake(shakes: CGFloat(model.rejections), travel: Self.shakeTravel))
+                .animation(reduceMotion ? nil : .linear(duration: 0.4), value: model.rejections)
+            ZStack {
+                // The last refusal stays while the next PIN is typed, and
+                // gives way to the spinner once that PIN is being checked.
+                if model.isChecking {
+                    ProgressView()
+                } else if let message = model.message {
+                    Text(message)
+                        .font(Self.statusFont)
+                        .foregroundStyle(Color.vividOnSurface)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.statusHeight)
+            .padding(.horizontal, 24)
+        }
+        .onChange(of: model.rejections) {
+            guard let message = model.message else { return }
+            AccessibilityNotification.Announcement(message).post()
+        }
+    }
+
+    #if os(tvOS)
+    private static let statusGap: CGFloat = 20
+    private static let statusHeight: CGFloat = 60
+    private static let statusFont = Font.vividCaption
+    private static let shakeTravel: CGFloat = 16
+    #else
+    private static let statusGap: CGFloat = 14
+    private static let statusHeight: CGFloat = 36
+    private static let statusFont = Font.footnote
+    private static let shakeTravel: CGFloat = 10
+    #endif
 
     private func dots(size: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
@@ -104,8 +197,7 @@ struct PINEntryView: View {
             ForEach(1...9, id: \.self) { digit in
                 digitKey(String(digit))
             }
-            Color.clear
-                .frame(height: KeyStyle.size)
+            biometricKey
             digitKey("0")
             Button(action: deleteDigit) {
                 Image(systemName: "delete.backward")
@@ -143,16 +235,46 @@ struct PINEntryView: View {
     }
 
     private func add(_ digit: String) {
-        guard pin.count < Self.length else { return }
-        pin.append(digit)
-        if pin.count == Self.length {
-            onComplete(pin)
-        }
+        guard let complete = model.add(digit) else { return }
+        Task { model.finish(await onSubmit(complete)) }
     }
 
     private func deleteDigit() {
-        guard !pin.isEmpty else { return }
-        pin.removeLast()
+        model.delete()
+    }
+
+    /// The Face ID or Touch ID key, in the corner the pad otherwise leaves
+    /// empty.
+    @ViewBuilder
+    private var biometricKey: some View {
+        if let biometric {
+            Button {
+                Task { await model.check(biometric.unlock) }
+            } label: {
+                Image(systemName: biometric.kind.symbol)
+                    .font(.system(size: KeyStyle.symbolSize + 4, weight: .regular))
+            }
+            .buttonStyle(KeyStyle())
+            .accessibilityLabel(Text(biometric.kind.unlockTitle))
+        } else {
+            Color.clear
+                .frame(height: KeyStyle.size)
+        }
+    }
+
+    /// Moves the dots from side to side three times for each refused PIN.
+    private struct PINShake: GeometryEffect {
+        var shakes: CGFloat
+        let travel: CGFloat
+
+        var animatableData: CGFloat {
+            get { shakes }
+            set { shakes = newValue }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            ProjectionTransform(CGAffineTransform(translationX: travel * sin(shakes * .pi * 6), y: 0))
+        }
     }
 
     /// A round key on iPhone and iPad; a rounded square on Apple TV that
@@ -224,3 +346,14 @@ struct PINEntryView: View {
         }
     }
 }
+
+#if os(iOS)
+extension View {
+    /// How the PIN pad is shown as a sheet: full height, because the pad
+    /// doesn't fit a half-height sheet on iPhone.
+    func pinEntrySheet() -> some View {
+        presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+    }
+}
+#endif

@@ -172,10 +172,20 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
   Vivid saves the account's profile list, and which profiles have a PIN, each time it reads it (on launch, sign-in, profile selection, server switches and Settings alike), and Top Shelf stays static until it has.
   A profile that was chosen with a PIN never appears, even though Vivid itself can reopen it.
 
-Each row keeps the order the server sent: Continue Watching mixes started titles with the next episode of shows in progress, and those episodes have no watch time of their own to sort by.
-Episodes show their series' main poster, because an episode's image is a 16:9 still.
+Top Shelf is a carousel, one title at a time across the whole screen: Continue Watching first and then Next Up, up to 10 titles, each of them once.
+Each shows its background, the row it came from, its title, the server's summary when it has one and its length, with Play and More Info buttons that play the title or open its details in Vivid.
+A Continue Watching title that has started and has a known length adds the time left to the row name ("Continue Watching · 23 min left"), because tvOS draws no progress bar on a carousel.
+A film uses its own background.
+An episode uses its series' background, or its own still when the series has none; on Emby and Jellyfin a background of the episode's own comes before both.
+On Silo the series background comes from the series' own details, in the same lookup as its poster, and when that lookup fails the episode keeps the background its row sent.
+On Emby and Jellyfin a film never takes a collection's or folder's background, and a background is only used when the server names one.
+A title with no background is left out of the carousel, and when no title has one Top Shelf shows two rows of posters with progress bars instead, Continue Watching and Next Up.
+Each list keeps the order the server sent: Continue Watching mixes started titles with the next episode of shows in progress, and those episodes have no watch time of their own to sort by.
+In the poster rows episodes show their series' main poster, because an episode's image is a 16:9 still.
 On Silo it comes from the series' own details, and when that lookup fails, the series has no poster or the episode names no series, the episode keeps its own image.
 Emby and Jellyfin use the series image whenever the episode names a series, and the episode's own image otherwise.
+Emby and Jellyfin are asked for each picture at two sizes, one for an Apple TV HD and one twice as large for an Apple TV 4K: 404 and 808 pixels wide for a poster, and 1920 and 3840 for a background.
+Silo builds the size into the addresses it sends, so Top Shelf uses its one large picture at both.
 Top Shelf checks the same rules again before it returns its rows, so a change made while it was loading shows the artwork instead.
 When Silo answers 401, the extension asks the server for a fresh access token once, shares it with every request in that run and keeps it in memory only; it never writes credentials, so the app's stored session is untouched.
 Account, viewing-profile and profile launch setting changes request a Top Shelf refresh, as does Vivid leaving the screen, so the rows include what was just watched; tvOS controls when the cached shelf is refreshed.
@@ -218,7 +228,8 @@ Home then opens directly without a server-driven personalisation tour.
 Studios & Networks loads at the same time, and Home waits for it, for up to two minutes, so its row is there when Home appears.
 Saved results make it almost instant after the first time.
 Adding or re-authenticating a saved account from the selector or Settings also keeps the startup presentation visible until the profile is entered and Home's saved snapshot is ready, with a recovery page if preparation fails.
-That page names the server and the cause (offline, server unreachable, wrong PIN, expired sign-in, server error or unexpected response) and offers the matching action.
+That page names the server and the cause (offline, server unreachable, wrong PIN, too many attempts, expired sign-in, server error or unexpected response) and offers the matching action.
+While the PIN pad is showing, a PIN the server refuses, or won't check after too many attempts, is answered on [the pad](#pin-entry) instead, which stays open for another try; the page covers those two causes only when no pad is up, such as a refusal after the profile was entered or a limit hit while reading the profile list.
 Back to sign in on that page, or cancelling its PIN prompt, signs out of the account being prepared and marks it as needing sign-in (cancelling a Silo household member's PIN while choosing a profile returns to the list instead), so an unreachable server can't hold the app on it after a relaunch, reinstall or iCloud restore.
 Normal cached startup does not repeat those setup messages.
 When an account has no active viewing profile, Vivid enters the card's household member, or otherwise its primary profile (or its only profile), and asks for that profile's PIN when one is set.
@@ -254,6 +265,7 @@ Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhon
 
 The widgets never contact the server and have no credentials.
 Vivid saves what they show in the App Group container (`Library/Application Support/HomeWidgets`): the titles, episode numbers, progress and air dates of the first few Continue Watching, Next Up and Upcoming entries, their item IDs, and their artwork, fetched by Vivid and saved as small JPEGs with hashed file names.
+The extension writes one file there itself, `selection.json`: for each Home Screen widget, the item ID of the card it was paged to and of the card that led its list at the time, saved only while a snapshot exists and deleted with it.
 The snapshot names the server, saved profile, profile and sign-in it belongs to only as SHA-256 hashes, because an Emby or Jellyfin server ID carries the server's address, and holds no token, server address, image link or user name.
 Vivid checks the rules in full, including the PINs kept in the Keychain, before it saves the snapshot.
 It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, a launch setting that asks every time, or a server's removal.
@@ -262,8 +274,8 @@ A Keychain that can't answer yet, as before the first unlock after a restart, le
 The widget extension checks again everything the App Group defaults say each time WidgetKit asks it for a timeline.
 With a time-away lock, the rows stay until the lock would ask who's watching, then the timeline switches to the placeholder; while Vivid is on screen, the timeline asks again within one lock period in case the reload Vivid requests as it leaves is refused.
 Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
-While the device is locked, the cards' titles, details, progress and artwork are redacted, and they appear once it's unlocked.
-Tapping a card opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
+While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
+Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 
 The Upcoming widget shows the Calendar's Upcoming list.
@@ -273,11 +285,18 @@ While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it fr
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
 Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
 
-Show Library in Spotlight, in Settings > General, is off by default and is kept on the device only.
+Show Library in iPhone Search (Show Library in iPad Search on iPad), in the iPhone Search or iPad Search section of Settings > General, is on by default and is kept on the device only.
+It's Spotlight, the device's built-in search on the Home Screen, outside Vivid, and the setting is named after the device so it isn't mistaken for Home's spotlight.
+The setting is saved only once the switch is changed, so a device with nothing saved, including one updating from a build where it was off by default, has it on, and a device where it was turned off keeps it off.
 When it's on, Vivid adds the active viewer's [library index](#library-index) to Spotlight on this device, in its own index named `VividLibrary`: each title's name, a line with its type and year such as "Movie · 2024", and its content type, under a hash of the server, saved profile and profile IDs, with no artwork, link or server details.
 Nothing is added until a complete library read has been saved, and a completed read replaces the items with the new library.
 It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
 It removes everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
+Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.
+A removal that fails is also retried while Vivid stays open, after 5 seconds, 30 seconds, 2 minutes and 10 minutes.
+A retry that can't start anything, as when the Keychain can't answer yet, still counts as one of the four.
+Any check that starts a removal or a run gets its own four retries, whether the switch, a viewer change, a library read or Vivid coming to the front started it; only the checks the retries start count toward the same four.
+A removal doesn't count as done while a run it cancelled failed to remove what it had added.
 Indexing runs in the background in batches of 500 and checks the viewer before each one, so a change partway through stops it and removes what it added.
 Choosing a result opens `vivid://item/<id>`, and only for the viewer Vivid would open as now; an item left by another viewer does nothing.
 
@@ -448,6 +467,33 @@ The visible profile selector, and the Settings profile rows and Profiles page, r
 Apple TV wobble honours Reduce Motion.
 These controls manage saved Vivid connections, not accounts on the media server.
 
+### PIN entry
+
+A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+Setting or changing a Vivid PIN in Settings still uses its own fields.
+The pad checks the PIN once the fourth digit is in and takes no input, Cancel or Menu press until the answer arrives.
+A refused PIN shakes the dots, clears them and says why under them, with the error haptic on iPhone and iPad and a VoiceOver announcement; the pad stays open for another try.
+Reduce Motion drops the shake and keeps the rest.
+That covers a wrong Vivid PIN, its thirty-second delay, a Silo PIN the server refuses and a server that answers a PIN with "too many attempts".
+A PIN typed for one Silo profile is never tried on another: if the server now gives a different profile to enter, the pad asks for that one by name.
+A sheet holding the pad can't be swiped away while a PIN, or Face ID, is being checked.
+Any other failure while a Silo PIN is checked, such as an unreachable server or an expired sign-in, still leaves the pad for the recovery page or the message on the profile's page.
+
+### Face ID and Touch ID
+
+On iPhone and iPad, a saved profile with a Vivid PIN can turn on Unlock with Face ID (Touch ID or Optic ID on devices that have those) in its page in Settings > Profiles, under PIN Protection.
+The switch appears for the signed-in profile once it has a PIN and the device has Face ID or Touch ID set up, and turning it on asks for the PIN on the pad first.
+Vivid then keeps that PIN in its own Keychain item, in the same Keychain service and access group as Vivid's other items.
+The item can only be read on that device after Face ID or Touch ID (`kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` with `biometryCurrentSet`), is never synced to iCloud or restored to another device, and stops being readable when a face or fingerprint is added or removed.
+The choice is per profile and per device.
+
+The PIN pad of a profile with this on asks for Face ID or Touch ID as it opens, and has a key to ask again; the pad stays for typing the PIN.
+Each unlock reads the PIN back and checks it against the profile's PIN record exactly as a typed PIN is checked, so the thirty-second delay still applies and no profile opens without a matching PIN.
+Changing the PIN on that device keeps the choice with the new PIN.
+Removing the PIN, deleting the profile, a PIN set or removed on another device, or a kept PIN that no longer matches turns it off there until it is turned on again.
+It never covers a Silo viewing profile's PIN, which the server checks each time it is typed, and Apple TV has no Face ID or Touch ID.
+The logic is in <a href="../iosApp/iosApp/Screens/Profiles/ProfileBiometricUnlock.swift">ProfileBiometricUnlock</a>.
+
 ## Home refresh
 
 Home first presents its account-scoped cached content, then reconciles it with the active media server.
@@ -536,6 +582,7 @@ A search that already found a match skips this step.
 
 The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
+`SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.
 The words of `x-men`, `toy-story`, `he-man` and `harry-potter` found 12 X-Men titles, 7 Toy Story titles, the He-Man series and the Harry Potter films, and `xm-en` found nothing.
@@ -614,32 +661,31 @@ Deleting a saved profile removes its searches, and a profile deleted on another 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
 
-## Watch History and Playlists
+## Playlists
 
-On iPhone, iPad and Apple TV, Library has History and Playlists after Collections, with the same poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
-History lists what the profile watched, most recent first, from its own server.
-On Emby and Jellyfin, Vivid asks for History on its own adapter route, `/api/v1/watch-history`, rather than the catalogue's, and that route and the playlist items route add each episode's series title and season and episode numbers as `episodeContext`, which other catalogue answers don't carry.
+On iPhone, iPad and Apple TV, Library has Playlists after Collections on Emby and Jellyfin, with the Collections cards and poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
 Playlists lists the server's video playlists, and only Emby and Jellyfin have them.
+The playlist items route adds each episode's series title and season and episode numbers as `episodeContext`, which other catalogue answers don't carry.
+Library has no watch history list, and the adapters answer no history route.
 
 <table width="100%">
-  <thead><tr><th align="left">Server</th><th align="left" width="10000">History and Playlists</th></tr></thead>
+  <thead><tr><th align="left">Server</th><th align="left" width="10000">Playlists</th></tr></thead>
   <tbody>
-    <tr><td>Silo</td><td>History is the catalogue's <code>history</code> source (Vivid's <code>/api/v1/history</code>, sent as <code>GET /api/v2/catalog?source=history</code>), ordered by when each title was last watched, newest first. Silo shows a watched episode as its series, so History lists movies and series, and Show's Movies and Series send <code>type=movie</code> and <code>type=series</code>. Silo's only playlists are Audiobookshelf's audiobook ones, so Playlists isn't offered.</td></tr>
-    <tr><td>Emby</td><td>History asks for played movies and episodes sorted by <code>DatePlayed</code>, newest first, because Emby keeps a watched date for each episode; Show's Series sends <code>Episode</code>. Playlists lists the user's playlists whose media type is Video or missing, and a playlist's titles come from <code>/Playlists/{id}/Items</code> in its own order. See <a href="cores/emby.md">Emby</a>.</td></tr>
+    <tr><td>Silo</td><td>Silo's only playlists are Audiobookshelf's audiobook ones, so Playlists isn't offered.</td></tr>
+    <tr><td>Emby</td><td>Playlists lists the user's playlists whose media type is Video or missing, and a playlist's titles come from <code>/Playlists/{id}/Items</code> in its own order. See <a href="cores/emby.md">Emby</a>.</td></tr>
     <tr><td>Jellyfin</td><td>The same as Emby, through Jellyfin's own <code>/Items</code> and <code>/Playlists/{id}/Items</code>. See <a href="cores/jellyfin.md">Jellyfin</a>.</td></tr>
   </tbody>
 </table>
 
-An Emby or Jellyfin episode in History or a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
-History has only the Show filter and no A–Z, because a letter would sort it by title instead of by when it was watched.
+An episode in a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
-Each time History or Playlists opens it shows the last list it loaded, if any, while it loads the list again.
+Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
 Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
 
 The requests are in [VividAPI+Playlists](../iosApp/iosApp/Networking/VividAPI+Playlists.swift), [EmbyProvider+Playlists](../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift) and [JellyfinProvider+Playlists](../iosApp/iosApp/Networking/JellyfinProvider+Playlists.swift), the iPhone and iPad page tabs in [RecommendationsView](../iosApp/iosApp/Screens/Recommendations/ForYouPage.swift), and the Apple TV sub-tabs in [TVLibraryRootPage](../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift).
-`WatchHistoryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
-History and Playlists haven't been checked against live servers or in the app yet.
+`LibraryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
+Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
 
@@ -711,6 +757,7 @@ This hasn't been checked between two physical devices on one Apple Account.
 
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
+`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members and the iCloud import, deletion and restore rules, with storage and services of the test's own.
 Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
@@ -1023,7 +1070,7 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
 Vivid's screens ask for Silo-shaped `/api/v1` routes whatever the server.
 For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the request to that server's adapter after the same identity checks a Silo request gets: the connection must still be the captured sign-in, and an explicit `X-Profile-Id` must be its user.
 A `get` that names the model it decodes can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
-Item detail, catalogue pages (browse, search, favourites, history and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
+Item detail, catalogue pages (browse, search, favourites and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
 An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.

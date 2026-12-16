@@ -312,7 +312,14 @@ Separately, the chosen file is remembered per account/profile, item and file ver
 Choosing another track, Off or Auto forgets it, and disconnecting OpenSubtitles removes every remembered file for that account/profile.
 The detail menus list a staged or remembered file, ticked, as "OpenSubtitles · file name", with Auto and Off unticked, and choosing it keeps it.
 The detail pages load the plugin's connection and scope when they appear, so the row shows straight after launch.
-AI translation is not exposed.
+Translated subtitles come from Silo only.
+The Translate Subtitles menu asks Silo to translate one of the plan's text tracks for the playing session (`SiloSubtitleTranslation`, `PlayerViewModel+SiloTranslation`), and Silo sends the lines over the realtime channel as it makes them.
+They go into a live track: an external track the engine adapter holds with no file behind it (`addLiveSubtitleTrack`), whose cues are replaced as lines arrive (`setLiveSubtitleCues`) and drawn by Vivid's overlay like a text file's, on the movie's timeline.
+Lines are only ever added to the end, in arrival order, so the offsets of cues already on screen don't move.
+The live track's row ID (`SiloSubtitleTranslation.liveTrackID`) sits outside the sidecar ID space, so it's never carried to a server as a subtitle index: a replacement load asks for no subtitle and puts the live track back itself.
+When Silo stores the finished subtitle, the player removes the live track once the stored row's file has loaded and been selected, or at once if another subtitle, or Off, is showing, which is kept.
+If the stored subtitle gets no row or its file can't be fetched, a live track with lines stays.
+[Silo](../cores/silo.md) describes the requests, the fallbacks and what isn't covered.
 Lucid Engine uses the media core’s renderer for embedded subtitles and Vivid’s overlay for external text subtitles.
 Picture in Picture shows only the engine's pictures, so on iOS a chosen external text file is also handed to the engine as an unselected copy in a temporary file, selected only while Picture in Picture runs and removed when the load ends.
 Primary and secondary selection, delay and styling remain scoped to the active playback session.
@@ -388,8 +395,8 @@ While the target is moving fast that wider window is looked at once more about h
 The viewer's target always goes first, one read at a time; a read already running finishes and is shown if it is still inside that window.
 Scrub reads wait too while the player is unsettled: while it is buffering, loading, replanning, recovering, changing quality, in error or at the end of the file, no file is opened and nothing is read, and a target is answered only from stills already held, then read once playback has settled if it is still the target.
 Seeking alone doesn't hold a scrub read up, because scrubbing itself reports it.
-A read or an open that is already running is stopped at once, not left to finish, when the load changes, the picture is handed to AirPlay or Picture in Picture, the app stops being active, the player turns to software decoding or playback becomes unsettled in any of those ways; the gates are looked at four times a second while a read is out and on every scrub request, and a read stopped this way is not counted as a failure.
-Between scrubs it reads ahead only while playback is settled (not seeking either), the app is active and the network path is neither expensive (mobile data) nor constrained, starting once the player reports at least 30 seconds buffered ahead and stopping when that falls below 20: first one keyframe for each 10 seconds within two minutes either side of the playhead, nearest first, then one every five minutes across the title and the points halfway between, at most one every two seconds.
+A read or an open that is already running is stopped at once, not left to finish, when the load changes, the picture is handed to AirPlay or Picture in Picture, the app stops being active, the player turns to software decoding, the device gets hot (thermal state `.serious` or worse) or enters Low Power Mode, or playback becomes unsettled in any of those ways; the gates are looked at four times a second while a read is out and on every scrub request, and a read stopped this way is not counted as a failure.
+Between scrubs, read-ahead respects all the holds above, including [device heat and Low Power Mode](#device-heat-and-low-power-mode), and runs only while playback is settled (not seeking either), the app is active and the network path is neither expensive (mobile data) nor constrained, starting once the player reports at least 30 seconds buffered ahead and stopping when that falls below 20: first one keyframe for each 10 seconds within two minutes either side of the playhead, nearest first, then one every five minutes across the title and the points halfway between, at most one every two seconds.
 Read-ahead stops at a byte budget for the title: 1% of the file up to 60 MB, or 2% for a local file or a server at a private or link-local address.
 The budget counts the bytes the byte source actually fetched, which over HTTP is at least a 256 KiB block for each uncached read, not the smaller number handed to the demuxer, and the stills near the playhead may take at most half of it, so the points across the title are always reached.
 Each read is checked against its expected cost before it starts, so a keyframe is never left half fetched; one read can go past a limit by what it fetched beyond that estimate.
@@ -639,6 +646,29 @@ While a player has a download open, from the start of its load, it holds it in `
 Silo's retention is unchanged and doesn't read these holds.
 The order, gaps, specials and edge cases are described in [Playback](README.md).
 
+### Preparing the next episode
+
+While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+[PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
+Only work that starts nothing on the server is prepared.
+For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, builds the stream or transcode address from the answer without opening it, and reports no play session until the episode starts.
+Vivid already negotiates PlaybackInfo beside a playing session in other places (the embedded-subtitle probe and the AirPlay receiver), but the effect of this one hasn't been checked on an Emby or Jellyfin dashboard.
+For Silo it is the watch detail alone, because `/api/v1/playback/start` allocates a server session that counts as playing; that request still goes out only when the episode starts.
+A download plays from the device and prepares nothing.
+
+The request prepared is built by the same function the start uses, so it is the start `playNextEpisodeNow` then sends.
+The next `startSession` takes what was prepared, used or not, so it never outlives the start it was made for, and closing the player drops it.
+It is used only for the same episode, provider, profile and server address, with no change between network kinds or going offline and back since (`ConnectionMonitor.pathGeneration` detects those changes, but cannot distinguish a move between two Wi-Fi networks), while the sign-in it was loaded with is still the active one, and within five minutes.
+The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
+A prepared start that fails any of the first checks (episode, server, network, sign-in or age) is dropped whole, and the start asks from cold exactly as it did before.
+The prepared metadata includes the episode's resume point as it was when Next Up opened, so a position another device saves for that episode during those minutes isn't picked up by this start; the server still has it.
+A preparation logs neither the item's identifier nor its file's.
+A preparation still running when the episode starts is waited for rather than repeated, inside autoplay's 15-second limit for starting the session, and cancelling the start cancels it.
+
+A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.
+The `PlaybackTrialTrace` of a load that started a server session carries a `session_resolved` event with the time the session took to resolve and how much of it was prepared (`none`, `metadata` or `decision`), which is how a prepared start is compared with a cold one in device logs; replans and downloads have none.
+No load-to-first-frame benchmark has been recorded for it yet.
+
 ### Series monitoring on Emby and Jellyfin
 
 Emby and Jellyfin keep no download records, so series monitoring for them runs on the device ([DeviceMonitoring](../../iosApp/iosApp/Downloads/Engine/DownloadEngine+DeviceMonitoring.swift)) instead of through Silo's subscription endpoints, which these accounts never call.
@@ -733,6 +763,20 @@ Three things differ while a plan is on the direct path:
 The load is marked so that keyframe stills don't take the loopback address for the viewer's own network and read ahead with the larger local budget.
 During an AirPlay video hand-off the receiver fetches its own stream from the server address; its attempt never asks for the direct path.
 None of this applies to Emby, Jellyfin, downloads or a Silo plan on the regular path, which open exactly as before.
+
+### Device heat and Low Power Mode
+
+[PlaybackHeat](../../iosApp/iosApp/Screens/Player/PlaybackHeat.swift) reads `ProcessInfo.thermalState` and `isLowPowerModeEnabled`, and only acts in two places.
+At `.serious` or `.critical`, a picture larger than 1920 × 1080 that the engine reports it is decoding on the processor is swapped for a 1080p server transcode of the same file, through the same reload a quality change makes.
+It is asked once per item, only for a stream with a lower quality to go to that has shown its picture and isn't already on the 1080p or 720p mode, with nothing else in flight (no load, seek, quality change, replan, session renewal, credential reload or buffering) and, when the item's length is known, at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
+Once asked for it is an ordinary quality change: if the server can't deliver the transcode, playback ends as a failed quality change does.
+The check runs on the player's ten-second progress tick, and the request is recorded as an essential diagnostics event with the thermal state and the picture's size.
+The transcode isn't the viewer's choice, so it doesn't enrol the item in the 1080p mode's buffering fallback and isn't carried to the next episode, which works its quality out from what was playing before; if the device is still hot and that picture is again a large one decoded in software, it is asked again there.
+A quality the viewer picks afterwards is theirs and carries as usual; picking the 1080p mode while heat's transcode plays reloads nothing and arms that mode's buffering fallback.
+Which codecs a device decodes in software at all is settled before the stream is chosen, in `AppleDecodeCapabilities`; this only reads what the engine is doing now.
+Low Power Mode never changes the picture.
+Both a hot device and Low Power Mode hold the [keyframe stills](#tracks-subtitles-and-previews) back, as software decoding does, and they return by themselves once it clears.
+No device has been heated to check this; the rules are covered by `PlaybackHeatTests`.
 
 ## Diagnostics and dependencies
 

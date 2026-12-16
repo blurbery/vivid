@@ -66,12 +66,7 @@ struct TVProfileOrbit: View {
     private var tvBody: some View {
         upkeep(tvArc)
             .fullScreenCover(item: $pinAccount) { account in
-                TVSavedAccountPINPrompt(account: account) { pin in
-                    if store.unlock(account.id, pin: pin) {
-                        pinAccount = nil
-                        Task { await store.select(account, router: router) }
-                    }
-                }
+                SavedAccountPINEntry(account: account) { pinAccount = nil }
             }
     }
 
@@ -415,7 +410,7 @@ struct TVProfileOrbit: View {
     private var touchBody: some View {
         upkeep(touchArc)
             .sheet(item: $pinAccount) { account in
-                PhoneSavedAccountPINSheet(account: account) { pinAccount = nil }
+                SavedAccountPINEntry(account: account) { pinAccount = nil }
             }
     }
 

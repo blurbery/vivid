@@ -81,7 +81,7 @@ The core follows the [official Jellyfin API specification](https://api.jellyfin.
 | Login / logout | `POST /Users/AuthenticateByName`, `POST /Sessions/Logout` |
 | Quick Connect | `GET /QuickConnect/Enabled`, `POST /QuickConnect/Initiate`, `GET /QuickConnect/Connect`, `POST /Users/AuthenticateWithQuickConnect` |
 | Libraries | `GET /UserViews` |
-| Browse, search, favourites and history lists | `GET /Items` with native filters |
+| Browse, search and favourites lists | `GET /Items` with native filters |
 | Library's Playlists | `GET /Items` with `IncludeItemTypes=Playlist`, `Recursive=true` and `UserId`; `GET /Playlists/{id}/Items` |
 | Search's People row | `GET /Persons` with `SearchTerm`, `UserId` and `Limit=20` (see [People](../server-connections.md#people)) |
 | Item details | `GET /Items/{id}` |
@@ -168,6 +168,7 @@ Overlapping playback starts use an attempt identity so an older Jellyfin respons
 Progress reporting and retirement are serialised during Jellyfin replacement.
 Validation failure before retirement preserves the previous session; cancellation after retirement leaves no stopped session referenced by the bridge.
 PlaybackInfo uses `AutoOpenLiveStream=false`, so cancelled or superseded negotiations are discarded locally without sending a stop that could clear current server playback.
+While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start and dropped the same way when they no longer apply; see [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 The player's Stream badge on Apple TV reads each video stream's `VideoRangeType`, `DvProfile`, `DvBlSignalCompatibilityId` and `Hdr10PlusPresentFlag` to show the Dolby Vision profile (for example DV P8.1), HDR10+, HDR10 or HLG; `DOVIInvalid` streams aren't labelled as Dolby Vision.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` and Vivid's old per-series audio picks aren't used, and picks aren't saved.
@@ -226,12 +227,10 @@ TV Shows libraries sort by Date Last Episode Added with `SortBy=DateLastContentA
 Jellyfin has no sort by the newest episode's air date, so Date Last Episode Released isn't offered on Jellyfin.
 A collection lists its titles without a sort of Vivid's own, so Jellyfin uses the collection's display order (release date unless it was changed on the server).
 Both are covered by provider tests and follow Jellyfin's server source; neither has been checked against a live server with grouping turned on.
-Library's History asks `GET /Items` recursively with `Filters=IsPlayed`, `SortBy=DatePlayed` and `SortOrder=Descending`, for movies and episodes (`IncludeItemTypes=Movie,Episode`), because Jellyfin keeps a watched date for each episode.
-The Show filter's Movies sends `Movie` and Series sends `Episode`.
-An episode there shows its series' poster, title and an "S1 E2 · Title" line, and opens the episode.
 Library's Playlists lists the user's playlists A to Z with their primary image and `ChildCount`, and keeps a playlist whose `MediaType` is Video or missing, so audio, photo, book and mixed (Unknown) playlists are left out.
 Opening one asks `GET /Playlists/{id}/Items` with `UserId`, `StartIndex`, `Limit` and the browse fields, with no sort, so its titles keep the playlist's order, 60 at a time.
-History and Playlists are covered by request tests only and haven't been checked against a live Jellyfin server.
+An episode there shows its series' poster, title and an "S1 E2 · Title" line, and opens the episode.
+Playlists are covered by request tests only and haven't been checked against a live Jellyfin server.
 Cast and crew route IDs, and those of people found by Search, map to native person IDs in one bounded dictionary per server and user, capped at 4,000 people.
 Older per-person defaults keys move into it on first use.
 Native library-ID mappings are reused for five minutes, partitioned by server, Jellyfin user and login epoch.
@@ -313,6 +312,15 @@ Playback/subtitle preferences and sync checkpoints remain device-local.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.
 Jellyfin users are server accounts, not Silo household viewing profiles.
 
+## Cinema intros
+
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for the item and for `GET /Items/{id}/Intros` together (`GET /Users/{userId}/Items/{id}/Intros` on a server seen to need the routes from before 10.9), through the connection's optional GET, which adds the account's `UserId`.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
+Jellyfin answers with whatever its intro providers supply, so a server without one, such as a cinema mode plugin, returns an empty list and the movie plays straight away.
+Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no start or progress report: only the ping, and then the `/Sessions/Playing/Stopped` marked `Failed` that ends a load which never reached its first frame, which carries no position and saves no watch state.
+The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
+The requests are covered by tests on stubbed replies only; they haven't been checked against a live Jellyfin server with an intro provider.
+
 ## Prism
 
 Prism, Vivid's SharePlay Watch Together, finds the group's title on a Jellyfin server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a season's episodes.
@@ -322,7 +330,9 @@ Nothing about the Jellyfin server, account or items crosses SharePlay; see [Pris
 ## Apple TV Top Shelf
 
 Top Shelf loads Continue Watching and Next Up directly from this provider’s native endpoints, independently of the in-app combined-row setting.
-It preserves the exact episode ID and resume progress, uses the main series poster for episodes, and keeps the existing detail and direct-play actions.
+It preserves the exact episode ID and resume position, asks for each item's overview for the carousel's summary, and keeps the existing detail and direct-play actions.
+In the carousel an episode shows its own background when it has one, then its series' background, then its own still, while a film only ever shows its own; the poster rows show the main series poster for an episode.
+Each picture is requested at 1x and 2x sizes.
 Credentials come from the selected native Apple TV user’s saved account; the account, native user and credential epoch are checked again before returning the response.
 Silo retains its existing Top Shelf request path.
 Personalised content is shown for the active saved profile, however many are saved, when it is signed in with no PIN, Vivid still remembers its profile, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired and no profile choice is pending; otherwise Top Shelf shows static Vivid artwork.
@@ -345,7 +355,8 @@ These checks did not submit watched-progress changes.
 - Fifty-four deterministic lifecycle checks execute the complete production start, stop and progress methods with instrumented server/settings boundaries.
   They cover overlapping starts, cancellation, pending-start invalidation, progress ordering, validation failure and completion after a failed stop.
   Removing either production start/stop invalidation caused a runtime test failure.
-  These checks do not exercise the media engine or real network timing.
+  The harness includes both start overloads, resolution and the production request/route types; it bypasses the preparation cache and diagnostic timing.
+  These checks do not exercise prepared-cache reuse, the media engine or real network timing.
 - The [full iOS simulator test suite and tvOS simulator build](https://github.com/blurbery/vivid/actions/runs/35497384531) passed for application revision `04910755d2f6c0f22ff2b8976ba6b7eb58b074fe`, including the final review fixes.
   Focused playback end/recovery, early-display, auth-refresh and native-profile checks also passed.
 - The signed iPhone Debug build was installed in place on iPhone 16 Pro Max, with app/extension versions, signing, provisioning and the patched media-library marker verified.

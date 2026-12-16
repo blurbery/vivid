@@ -284,6 +284,52 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertFalse(store.hasSnapshot)
     }
 
+    func testStoreKeepsEachWidgetsSelectionOnlyBesideASnapshot() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HomeWidgetStore(folder: folder)
+        XCTAssertFalse(store.saveSelection(.init(id: "a", first: "a"), for: .continueWatching),
+                       "No selection without rows to point into")
+        XCTAssertTrue(store.save(snapshot(titles: [title("a"), title("b")])))
+        XCTAssertTrue(store.saveSelection(.init(id: "b", first: "a"), for: .continueWatching))
+        XCTAssertTrue(store.saveSelection(.init(id: "x", first: "w"), for: .upcoming))
+        XCTAssertEqual(store.selection(for: .continueWatching), .init(id: "b", first: "a"))
+        XCTAssertEqual(store.selection(for: .upcoming), .init(id: "x", first: "w"))
+        XCTAssertTrue(store.save(snapshot(titles: [title("c"), title("a"), title("b")])))
+        XCTAssertEqual(store.selection(for: .continueWatching), .init(id: "b", first: "a"),
+                       "Saving new rows keeps the file; the widget decides whether it still applies")
+        XCTAssertTrue(store.clear())
+        XCTAssertNil(store.selection(for: .continueWatching), "Clearing the rows clears the selection")
+    }
+
+    func testSelectionAppliesOnlyWhileTheSameCardLeadsTheList() {
+        let selection = HomeWidgetStore.Selection(id: "b", first: "a")
+        XCTAssertEqual(selection.cardID(in: ["a", "b", "c"]), "b")
+        XCTAssertEqual(selection.cardID(in: ["a", "c"]), "b", "A card that left the list is page(of:selected:)'s to handle")
+        XCTAssertNil(selection.cardID(in: ["c", "a", "b"]), "Something new leads the list, so the widget starts from it")
+        XCTAssertNil(selection.cardID(in: []))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ["c", "a", "b"], selected: selection.cardID(in: ["c", "a", "b"]))?.index, 0)
+    }
+
+    // MARK: Paging
+
+    func testPageWrapsAroundAndFallsBackToTheFirstCard() {
+        let ids = ["a", "b", "c"]
+        XCTAssertNil(HomeWidgetTimeline.page(of: [], selected: "a"))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ["a"], selected: nil),
+                       .init(index: 0, count: 1, previousID: nil, nextID: nil))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ids, selected: nil),
+                       .init(index: 0, count: 3, previousID: "c", nextID: "b"))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ids, selected: "b"),
+                       .init(index: 1, count: 3, previousID: "a", nextID: "c"))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ids, selected: "c"),
+                       .init(index: 2, count: 3, previousID: "b", nextID: "a"))
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ids, selected: "gone")?.index, 0,
+                       "A card that left the list shows the first one")
+        XCTAssertEqual(HomeWidgetTimeline.page(of: ["a", "b"], selected: "a"),
+                       .init(index: 0, count: 2, previousID: "b", nextID: "b"))
+    }
+
     func testPublisherClearsTheSnapshotWhenTheViewerIsRefused() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HomeWidgetTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

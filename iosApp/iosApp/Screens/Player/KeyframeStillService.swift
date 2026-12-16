@@ -587,6 +587,9 @@ final class KeyframeStillService {
         if !state.isAppActive { return "notActive" }
         // Software decoding already has the processor busy.
         if state.decodesInSoftware != false { return state.decodesInSoftware == nil ? "decodeUnknown" : "softwareDecode" }
+        // A hot device, or one in Low Power Mode, keeps its processor for
+        // the picture. The stills come back by themselves once it clears.
+        if let heat = state.heatHold { return heat }
         return nil
     }
 

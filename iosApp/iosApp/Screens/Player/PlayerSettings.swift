@@ -219,6 +219,12 @@ final class PlayerSettings {
         didSet { store(nextUpPromptSeconds, Keys.nextUpPromptSeconds) }
     }
 
+    /// Cinema Intros: an Emby or Jellyfin server's trailers and pre-rolls
+    /// play before a movie that starts from its beginning. Off by default.
+    var cinemaIntrosEnabled: Bool = false {
+        didSet { store(cinemaIntrosEnabled, Keys.cinemaIntrosEnabled) }
+    }
+
     // MARK: - Engine and sound
 
     /// Whether video keeps playing as the app leaves the foreground (Picture
@@ -374,6 +380,7 @@ final class PlayerSettings {
             Keys.autoPlayNextEpisode: true,
             Keys.hideFutureEpisodeSpoilers: false,
             Keys.nextUpPromptSeconds: 30,
+            Keys.cinemaIntrosEnabled: false,
         ])
         loadSavedSettings()
 
@@ -547,6 +554,7 @@ final class PlayerSettings {
         autoPlayNextEpisode = savedBool(Keys.autoPlayNextEpisode, legacyKey: Keys.legacyAutoPlayNextEpisode, default: true)
         hideFutureEpisodeSpoilers = savedBool(Keys.hideFutureEpisodeSpoilers, default: false)
         nextUpPromptSeconds = Self.clampNextUpPromptSeconds(savedInt(Keys.nextUpPromptSeconds, default: 30))
+        cinemaIntrosEnabled = savedBool(Keys.cinemaIntrosEnabled, default: false)
         backgroundPlaybackEnabled = savedBool(Keys.backgroundPlaybackEnabled, default: true)
         preferLosslessAudio = defaults.bool(forKey: Self.cacheKey(Keys.preferLosslessAudio))
         bufferAhead = BufferAheadMode(rawValue: savedString(Keys.bufferAhead) ?? "") ?? .automatic
@@ -583,6 +591,7 @@ final class PlayerSettings {
         defaults.set(true, forKey: key(Keys.autoPlayNextEpisode))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeSpoilers))
         defaults.set(30, forKey: key(Keys.nextUpPromptSeconds))
+        defaults.set(false, forKey: key(Keys.cinemaIntrosEnabled))
         defaults.set(1.0, forKey: key(Keys.playbackSpeed))
         defaults.set(0, forKey: key(Keys.subtitleSyncMs))
         defaults.set(true, forKey: key(Keys.replaySubtitlesOnSkipBack))
@@ -710,6 +719,7 @@ final class PlayerSettings {
         static let legacyMigrationOwner = "player.legacyMigrationOwner"
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"
         static let nextUpPromptSeconds = "player.nextUpPromptSeconds"
+        static let cinemaIntrosEnabled = "player.cinemaIntrosEnabled"
     }
 }
 

@@ -55,11 +55,25 @@ final class SiloHouseholdSearch {
         await add(profile, pin: nil, for: account)
     }
 
-    func add(_ profile: UserProfile, pin: String?, for account: TVSavedAccount) async {
-        pinProfile = nil
+    /// Adds a member whose PIN was typed on the pad. The pad stays open for
+    /// a refused PIN; any other ending closes it and shows on the page.
+    func submitPIN(_ pin: String, profile: UserProfile, for account: TVSavedAccount) async -> PINEntryOutcome {
+        if let refusal = await add(profile, pin: pin, for: account) { return .rejected(refusal) }
+        return pinProfile == nil ? .accepted : .dismissed
+    }
+
+    /// Adds a member as a saved profile. Returns why the server refused the
+    /// PIN when it did, which leaves the PIN pad open; nil for every other
+    /// ending, which closes it.
+    @discardableResult
+    func add(_ profile: UserProfile, pin: String?, for account: TVSavedAccount) async -> String? {
+        // The pad stays up while its PIN is checked.
+        if pin == nil { pinProfile = nil }
         addingID = profile.id
         message = nil
         defer { addingID = nil }
+        // Only the PIN check's own answer belongs on the pad.
+        var checkingPIN = false
         do {
             let session: (accessToken: String, refreshToken: String)
             if let approved, approved.profileID == profile.id {
@@ -73,6 +87,7 @@ final class SiloHouseholdSearch {
             if let pin {
                 guard let server = ServerRegistry.shared.entry(with: account.serverID) else { throw HTTPError.serverUrlNotConfigured }
                 let route = ServerRegistry.shared.route(for: server)
+                checkingPIN = true
                 do {
                     profileToken = try await HTTPClient.shared.verifyProfilePIN(
                         serverURL: route, accessToken: session.accessToken, profileID: profile.id, pin: pin
@@ -88,31 +103,43 @@ final class SiloHouseholdSearch {
                     )
                 }
                 guard profileToken != nil else {
-                    message = String(localized: "That PIN didn’t match. Try again.")
-                    pinProfile = profile
-                    return
+                    return String(localized: "That PIN didn’t match. Try again.")
                 }
             }
+            pinProfile = nil
             let saved = TVSavedAccountSession(accessToken: session.accessToken, refreshToken: session.refreshToken,
                                               profile: profile, profileToken: profileToken)
             guard TVSavedAccountStore.shared.addHouseholdProfile(profile, profileCount: profileCount,
                                                                  session: saved, alongside: account) else {
                 message = String(localized: "Couldn’t add \(profile.name). Try again.")
                 discardApproved(account)
-                return
+                return nil
             }
             approved = nil
             // On this device now, so it leaves the list.
             profiles.removeAll { $0.id == profile.id }
             message = profiles.isEmpty ? String(localized: "Every profile on this account is now on this device.") : nil
         } catch {
+            discardApproved(account)
             if case HTTPError.http(let status, _) = error, status == 429 {
-                message = String(localized: "Too many attempts. Wait a minute, then try again.")
+                let wait = String(localized: "Too many attempts. Wait a minute, then try again.")
+                // Said on the pad when the PIN check itself was limited.
+                // A limit on the sign-in before it closes the pad.
+                if Self.staysOnPINPad(checkingPIN: checkingPIN, padIsShowing: pinProfile != nil) { return wait }
+                pinProfile = nil
+                message = wait
             } else {
+                pinProfile = nil
                 message = String(localized: "Couldn’t add \(profile.name). Try again.")
             }
-            discardApproved(account)
         }
+        return nil
+    }
+
+    /// A "too many attempts" answer stays on the pad only when it answered
+    /// the PIN check and the pad is up.
+    nonisolated static func staysOnPINPad(checkingPIN: Bool, padIsShowing: Bool) -> Bool {
+        checkingPIN && padIsShowing
     }
 
     func cancelPIN(for account: TVSavedAccount) {

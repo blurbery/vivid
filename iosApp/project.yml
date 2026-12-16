@@ -147,11 +147,17 @@ targets:
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
-      - path: Tests/WatchHistoryPlaylistsTests.swift
+      - path: Tests/LibraryPlaylistsTests.swift
       - path: Tests/TraktClientTests.swift
       - path: Tests/PersonSearchTests.swift
       - path: Tests/MyRequestsTests.swift
+      # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
+      - path: Tests/PINEntryTests.swift
       - path: Tests/EpisodeShuffleTests.swift
+      # Preparing the next episode's start during Next Up, and what playback
+      # does about a hot device, are shared with iPhone and iPad.
+      - path: Tests/PlaybackStartPreparationTests.swift
+      - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
@@ -199,6 +205,9 @@ targets:
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/SleepTimerTests.swift
+      # Cinema intros: the lookup on Emby and Jellyfin, and the player's
+      # side, which Apple TV shares with iPhone and iPad.
+      - path: Tests/CinemaIntrosTests.swift
       # Prism (SharePlay Watch Together): the shared sync, matching and
       # metadata, and the player's side, on Apple TV as on iPhone and iPad.
       - path: Tests/PrismTitleTests.swift
@@ -234,6 +243,8 @@ targets:
       - path: Tests/DetailSubtitlePreviewTests.swift
       # Subtitles Silo stores, in the player, the detail menus and Auto.
       - path: Tests/SiloStoredSubtitleTests.swift
+      # Translated subtitles from a Silo server, and the engine's live track.
+      - path: Tests/SiloSubtitleTranslationTests.swift
       # The file's own text subtitles on a Silo stream without subtitle
       # streams, with the vendored Silo plan it reads.
       - path: Tests/SiloEmbeddedSubtitleFileTests.swift
@@ -242,6 +253,15 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
+      # Shared loading and launch models, with stand-in servers and storage:
+      # detail page loads, Search's titles, shared metadata requests, Home's
+      # series backgrounds, saved profiles and the launch route.
+      - path: Tests/DetailLoadTests.swift
+      - path: Tests/SearchPageModelTests.swift
+      - path: Tests/MetadataRequestPoolTests.swift
+      - path: Tests/HomeSeriesBackdropsTests.swift
+      - path: Tests/TVSavedAccountStoreTests.swift
+      - path: Tests/AppRootFirstRouteTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift
       - path: Tests/SiloDirectEligibilityTests.swift

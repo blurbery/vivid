@@ -307,7 +307,7 @@ private struct PosterRow: View, Equatable {
         HStack(alignment: .top, spacing: 40) {
             ForEach(Array(items.enumerated()), id: \.element.contentId) { offset, item in
                 TVMediaCard(
-                    // An episode (History, playlists) shows its series and
+                    // An episode (in a playlist) shows its series and
                     // episode line; with Title Only, which hides the second
                     // line, the episode line joins the title so episodes of
                     // one series still read apart.

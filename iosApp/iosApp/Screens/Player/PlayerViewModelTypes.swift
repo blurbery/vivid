@@ -247,9 +247,16 @@ final class PlayerTestRecorder {
     }
 
     private(set) var entries: [Entry] = []
+    /// The starts Next Up asked to have prepared for the next episode. With
+    /// a recorder installed they're kept here and never sent to the server.
+    private(set) var preparedNextStarts: [PlaybackSessionBridge.StartRequest] = []
 
     func record(_ entry: Entry) {
         entries.append(entry)
+    }
+
+    func recordPreparedNextStart(_ request: PlaybackSessionBridge.StartRequest) {
+        preparedNextStarts.append(request)
     }
 }
 #endif

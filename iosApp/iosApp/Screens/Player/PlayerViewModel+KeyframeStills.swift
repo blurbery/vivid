@@ -40,7 +40,8 @@ extension PlayerViewModel: KeyframeStillPlayerSource {
             // The engine names the decoder it is using.
             videoDecoder: engine.activeVideoDecoder,
             droppedFrames: telemetry?.droppedFrameCount,
-            avSyncGapMilliseconds: telemetry?.avSyncGapMs
+            avSyncGapMilliseconds: telemetry?.avSyncGapMs,
+            heat: heatReading()
         )
         // Picture in Picture is only read on iPhone and iPad, where the
         // app runs it. On Apple TV only the AirPlay hand-off counts as

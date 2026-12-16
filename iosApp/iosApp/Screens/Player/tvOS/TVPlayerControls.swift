@@ -131,6 +131,11 @@ struct TVPlayerControls: View {
                     .opacity(scrubStillShowing ? 0 : 1)
                     .transition(.opacity)
             }
+            if !hudShown, viewModel.showCinemaIntroSkip, let prompt = viewModel.cinemaIntroPrompt {
+                cinemaIntroPrompt(prompt)
+                    .opacity(scrubStillShowing ? 0 : 1)
+                    .transition(.opacity)
+            }
             if hudShown {
                 TVPlayerInfoHUD(
                     viewModel: viewModel,
@@ -253,6 +258,10 @@ struct TVPlayerControls: View {
     /// away.
     private func focusLoneSkipPrompt() {
         guard !hudShown && !viewModel.showControls else { return }
+        if viewModel.showCinemaIntroSkip {
+            focusedIntroButton = .skip
+            return
+        }
         switch (viewModel.showIntroSkip, viewModel.showCreditsSkip) {
         case (true, _): focusedIntroButton = .skip
         case (false, true): creditsSkipFocused = true
@@ -573,6 +582,10 @@ struct TVPlayerControls: View {
         if sideways && viewModel.showIntroSkip && isCountingDown {
             return
         }
+        // Over a cinema intro, they stay between Skip All and Skip.
+        if sideways && viewModel.showCinemaIntroSkip && viewModel.cinemaIntroPrompt?.offersSkipAll == true {
+            return
+        }
         viewModel.revealControls()
     }
 
@@ -620,6 +633,63 @@ struct TVPlayerControls: View {
             .focused($creditsSkipFocused)
             .accessibilityLabel("Skip Credits")
         )
+    }
+
+    /// The badge and buttons over a cinema intro. Skip takes the focus the
+    /// intro prompt's Skip takes, and Skip All sits where its Cancel does.
+    private func cinemaIntroPrompt(_ prompt: PlayerViewModel.CinemaIntroPrompt) -> some View {
+        placePrompt(
+            VStack(alignment: .trailing, spacing: 16) {
+                cinemaIntroBadge(prompt)
+                HStack(spacing: 18) {
+                    if prompt.offersSkipAll {
+                        SkipPromptButton(voiceOverTitle: String(localized: "Skip All")) {
+                            viewModel.skipCinemaIntro(all: true)
+                        } label: {
+                            Text("Skip All")
+                                .cinemaIntroPromptText(size: 24, minWidth: Layout.cancelWidth)
+                        }
+                        .focused($focusedIntroButton, equals: .cancel)
+                        .accessibilityLabel("Skip All")
+                    }
+                    SkipPromptButton(voiceOverTitle: String(localized: "Skip")) {
+                        viewModel.skipCinemaIntro()
+                    } label: {
+                        Label("Skip", systemImage: "forward.end.fill")
+                            .cinemaIntroPromptText(size: 26, minWidth: Layout.wideSkipWidth)
+                    }
+                    .focused($focusedIntroButton, equals: .skip)
+                    .accessibilityLabel("Skip")
+                }
+            }
+        )
+    }
+
+    /// What is playing and the movie it leads to, in the countdown badge's
+    /// style.
+    private func cinemaIntroBadge(_ prompt: PlayerViewModel.CinemaIntroPrompt) -> some View {
+        let plate = RoundedRectangle(cornerRadius: VividTheme.smallCornerRadius, style: .continuous)
+        return HStack(spacing: 10) {
+            Text(prompt.kindLabel)
+                .font(.system(size: 17, weight: .bold))
+                .textCase(.uppercase)
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.62))
+                .fixedSize()
+            if let upNext = prompt.upNextLabel {
+                Text(upNext)
+                    .font(.system(size: 22, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .background(plate.fill(.black.opacity(0.46)))
+        .overlay(plate.stroke(.white.opacity(0.24), lineWidth: 1.2))
+        .shadow(color: .black.opacity(0.32), radius: 10, y: 4)
+        .frame(maxWidth: 760, alignment: .trailing)
+        .accessibilityElement(children: .combine)
     }
 
     private var cancelAutoSkipButton: some View {
@@ -733,6 +803,15 @@ private extension View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .frame(width: width)
+    }
+
+    /// One line of cinema intro prompt text. The width is a minimum, so a
+    /// longer translation widens its button instead of spilling out of it.
+    func cinemaIntroPromptText(size: CGFloat, minWidth: CGFloat) -> some View {
+        font(.system(size: size, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: minWidth)
     }
 }
 

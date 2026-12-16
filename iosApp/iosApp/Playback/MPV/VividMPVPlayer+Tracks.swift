@@ -206,6 +206,43 @@ extension VividMPVPlayer {
         }
     }
 
+    /// Whether an external track's text has arrived.
+    func hasLoadedExternalSubtitle(id: Int) -> Bool {
+        externalCues[id] != nil || nativeExternalFiles[id] != nil
+    }
+
+    /// Adds a track whose cues arrive while it plays (a live translation):
+    /// nothing is fetched, and `setLiveSubtitleCues` fills it in. The
+    /// overlay draws it like a text file's cues. It has no file for Lucid,
+    /// so Picture in Picture doesn't show it.
+    func addLiveSubtitleTrack(_ track: ExternalSubtitleTrack) -> TrackInfo {
+        let id = nextExternalID
+        nextExternalID += 1
+        externalTracks[id] = track
+        externalCues[id] = VividSubtitleCueCursor([])
+        liveSubtitleIDs.insert(id)
+        readTracks()
+        return subtitleTracks.first { $0.id == id }!
+    }
+
+    /// Replaces a live track's cues. Callers only ever add to the end, so
+    /// the offsets of cues already showing stay as they were.
+    func setLiveSubtitleCues(_ cues: [SubtitleCue], id: Int) {
+        guard liveSubtitleIDs.contains(id) else { return }
+        externalCues[id] = VividSubtitleCueCursor(cues)
+        updateExternalCues()
+    }
+
+    /// Takes a live track away again, turning it off if it was showing.
+    func removeLiveSubtitleTrack(id: Int) {
+        guard liveSubtitleIDs.remove(id) != nil else { return }
+        externalTracks[id] = nil
+        externalCues[id] = nil
+        if activeSubtitleTrackIndex == id { clearSubtitle() }
+        if secondarySubtitleID == id { clearSecondarySubtitle() }
+        readTracks()
+    }
+
     /// Forgets an external subtitle file whose text never arrived, so adding
     /// the same file again fetches it again. A file that loaded stays: Lucid
     /// may hold a copy of it. Returns whether the track was removed.

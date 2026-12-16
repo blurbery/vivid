@@ -93,6 +93,12 @@ final class ConnectionMonitor {
     /// apart from churn on the same one. Never traced or logged.
     private var pathInterfaceKinds: Set<String> = []
 
+    /// Steps each time the device moves to another kind of network, goes
+    /// offline or comes back. Work prepared over one network (the next
+    /// episode's start, say) compares it to tell the network has changed
+    /// since. Not observed: nothing redraws for it.
+    @ObservationIgnored private(set) var pathGeneration = 0
+
     private init() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
@@ -218,6 +224,7 @@ final class ConnectionMonitor {
         hasInitialPath = true
         guard online != isDeviceOnline else { return }
         isDeviceOnline = online
+        pathGeneration &+= 1
         AppHealthMonitor.deviceOnlineChanged(online)
         let state = online ? "online" : "offline"
         Self.logger.info("Device network path: \(state, privacy: .public)")
@@ -244,6 +251,7 @@ final class ConnectionMonitor {
     private func interfacesChanged(_ kinds: Set<String>) {
         defer { pathInterfaceKinds = kinds }
         guard hasInitialPath, !pathInterfaceKinds.isEmpty, kinds != pathInterfaceKinds, isDeviceOnline else { return }
+        pathGeneration &+= 1
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
     }
 

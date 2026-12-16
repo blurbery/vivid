@@ -37,6 +37,9 @@ extension PlayerViewModel {
         viewingSubtitlePrefs = nil
         viewingAudioLanguage = nil
         viewingAudioSeedOrdinal = preferredAudioTrackIndex
+        // With Cinema Intros on, a movie's first load waits for the server's
+        // intros and plays them first.
+        if beginCinemaIntroLookup(for: request, resumePositionOverride: resumePositionOverride) { return }
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
@@ -102,6 +105,12 @@ extension PlayerViewModel {
         }
         isNextUpTransitioning = origin == .autoplay && showNextUpScreen
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
+        // Any load ends a pending intro lookup, and any load but an intro's
+        // ends the intros.
+        cinemaIntroLookupTask?.cancel()
+        cinemaIntroLookupTask = nil
+        if request.cinemaIntro == nil { cinemaIntroQueue = nil }
+        let outgoingIsCinemaIntro = isPlayingCinemaIntro
         let priorProgressEligible = progressIsEligible
         let priorCompletedContentId = completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
@@ -136,7 +145,8 @@ extension PlayerViewModel {
         } else {
             releaseOfflinePlaybackHold()
         }
-        contentIdsNeedingDetailRefresh.insert(request.contentId)
+        // An intro changes nothing a detail page shows.
+        if request.cinemaIntro == nil { contentIdsNeedingDetailRefresh.insert(request.contentId) }
         hasReachedEndOfFile = false
         // Retire the outgoing epoch now. The engine is only disposed several
         // awaits later, and until this is nil a late end or failure from the
@@ -222,7 +232,8 @@ extension PlayerViewModel {
                     )
                 }
                 #if os(iOS) || os(tvOS)
-                self.refreshHomeAfterPlaybackWrite?()
+                // An intro wrote nothing for Home to show.
+                if !outgoingIsCinemaIntro { self.refreshHomeAfterPlaybackWrite?() }
                 #endif
             }
             guard isCurrentLoad() else { return }
@@ -341,6 +352,10 @@ extension PlayerViewModel {
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible, completedContentId: self.completedPlaybackContentId
                 )
+                // An intro skipped while its failed load was being stopped
+                // has already been left: its failure mustn't skip what
+                // replaced it, or be shown over the movie.
+                if request.cinemaIntro != nil, freshGeneration != self.freshLoadGeneration { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {
@@ -369,14 +384,23 @@ extension PlayerViewModel {
             // session; a user's own pick doesn't. A slow manual pick is only
             // annoying, but a hung autoplay leaves the viewer stuck on a
             // half-faded Next Up screen with no obvious way out.
+            let began = ProcessInfo.processInfo.systemUptime
             let prepared = try await runStartSession(
                 request: request,
                 resumePosition: resumePositionOverride,
                 allowNearEndResume: allowNearEndResume,
                 timeout: origin == .userInitiated ? nil : Self.autoplayStartSessionTimeout
             )
+            // On the load's trace, so a start prepared while Next Up showed
+            // can be compared with one made from cold.
+            PlaybackTrialTrace.sessionResolved(
+                milliseconds: Int((ProcessInfo.processInfo.systemUptime - began) * 1000),
+                prepared: await sessionBridge.lastPreparedStartUse.token
+            )
             return FreshPreparation(prepared: prepared)
         }
+        // A download starts no server session, so none is traced for it.
+        PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while
         // `offlinePlaybackContext` is set) may need the server.
@@ -427,12 +451,16 @@ extension PlayerViewModel {
         currentWatchDetail = prepared.watchDetail
         currentSelectedVersion = prepared.selectedVersion
         activePreparedProtocolV3 = prepared.protocolV3
-        PrismCenter.shared.playerPrepared(self)
+        // A Prism group never shares an intro: a session that arrives during
+        // one loads the group's title over it.
+        if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
+            PrismCenter.shared.playerPrepared(self)
+        }
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
         // Artwork is a catalogue fetch. A download has already published its
         // own poster.
-        if request.offlineDownloadId == nil {
+        if request.offlineDownloadId == nil, request.cinemaIntro == nil {
             pushNowPlayingArtwork(contentId: prepared.watchDetail.contentId)
         }
         // Next Up and On Deck wait for the first picture. During a Next Up
@@ -441,7 +469,8 @@ extension PlayerViewModel {
         // an ordinary load waits too, because On Deck reads the whole Home
         // payload plus up to a dozen items, which competes with startup. A
         // download looks only on the device, for the next downloaded episode.
-        nextUpPrefetchPending = !isNextUpTransitioning
+        // Nothing follows an intro but the next intro or the movie.
+        nextUpPrefetchPending = !isNextUpTransitioning && request.cinemaIntro == nil
         qualityOptions = Self.playbackQualityOptions(for: prepared)
         activeQualityId = prepared.activeQualityId
         activeBandwidthCap = prepared.bandwidthCap
@@ -449,7 +478,7 @@ extension PlayerViewModel {
         qualitySwitchError = nil
         duration = session.durationSeconds ?? prepared.selectedVersion.duration ?? 0
         currentTime = movieTime(for: session)
-        loadVividMarkers(for: prepared.watchDetail)
+        if request.cinemaIntro == nil { loadVividMarkers(for: prepared.watchDetail) }
     }
 
     /// Starts the server session, with an optional time limit. When the limit
@@ -462,28 +491,10 @@ extension PlayerViewModel {
         allowNearEndResume: Bool,
         timeout: TimeInterval?
     ) async throws -> PreparedPlayback {
-        // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
-        let serverBurnInSubtitleIndex = serverBurnInCandidate(for: request)
-        let viewingAudioLanguage = viewingAudioLanguage
+        let startRequest = sessionStartRequest(
+            for: request, resumePosition: resumePosition, allowNearEndResume: allowNearEndResume)
         let start = { [sessionBridge] () async throws -> PreparedPlayback in
-            // Subtitles are never asked of the server at start: Vivid picks
-            // and draws them itself once the engine lists its tracks.
-            try await sessionBridge.startSession(
-                contentId: request.contentId,
-                preferredFileId: request.preferredFileId,
-                preferredAudioTrackIndex: request.preferredAudioTrackIndex,
-                viewingAudioLanguage: viewingAudioLanguage,
-                preferredSubtitleTrackIndex: -1,
-                preferredProtocolV3SubtitleIndex: -1,
-                initialSubtitlePreferences: nil,
-                startFromBeginning: request.startFromBeginning,
-                resumePosition: resumePosition,
-                allowNearEndResume: allowNearEndResume,
-                prefersLastUsedVersion: request.prefersLastUsedVersion,
-                preferredQualityOverride: request.preferredQualityOverride,
-                carriedBandwidthCap: request.carriedBandwidthCap,
-                serverBurnInSubtitleIndex: serverBurnInSubtitleIndex
-            )
+            try await sessionBridge.startSession(startRequest)
         }
         guard let timeout else { return try await start() }
 
@@ -494,11 +505,46 @@ extension PlayerViewModel {
         }
         defer { timeoutTask.cancel() }
         do {
-            return try await startTask.value
+            // A replaced load (a skipped intro, say) cancels the start too,
+            // so it can't finish later and hand the bridge its session.
+            return try await withTaskCancellationHandler {
+                try await startTask.value
+            } onCancel: {
+                startTask.cancel()
+            }
         } catch is CancellationError {
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
         }
+    }
+
+    /// What the bridge is asked for when `request` starts. Next Up prepares
+    /// the next episode's start from the same function, so what it prepares
+    /// is what the start then asks for.
+    func sessionStartRequest(
+        for request: LoadRequest,
+        resumePosition: Double?,
+        allowNearEndResume: Bool
+    ) -> PlaybackSessionBridge.StartRequest {
+        PlaybackSessionBridge.StartRequest(
+            contentId: request.contentId,
+            preferredFileId: request.preferredFileId,
+            preferredAudioTrackIndex: request.preferredAudioTrackIndex,
+            viewingAudioLanguage: viewingAudioLanguage,
+            // Subtitles are never asked of the server at start: Vivid picks
+            // and draws them itself once the engine lists its tracks.
+            preferredSubtitleTrackIndex: -1,
+            preferredProtocolV3SubtitleIndex: -1,
+            initialSubtitlePreferences: nil,
+            startFromBeginning: request.startFromBeginning,
+            resumePosition: resumePosition,
+            allowNearEndResume: allowNearEndResume,
+            prefersLastUsedVersion: request.prefersLastUsedVersion,
+            preferredQualityOverride: request.preferredQualityOverride,
+            carriedBandwidthCap: request.carriedBandwidthCap,
+            // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
+            serverBurnInSubtitleIndex: serverBurnInCandidate(for: request)
+        )
     }
 
     /// Shows a failed load according to what started it. A viewer's own pick
@@ -516,6 +562,7 @@ extension PlayerViewModel {
             }
             return String(describing: error)
         }()
+        if skipFailedCinemaIntro(message) { return }
 
         switch origin {
         case .userInitiated:
@@ -572,6 +619,7 @@ extension PlayerViewModel {
     /// start or re-plan that ended for good, from the server or from Vivid,
     /// recorded in place of one guessed from the message.
     func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
+        if skipFailedCinemaIntro(message) { return }
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif
@@ -671,6 +719,9 @@ extension PlayerViewModel {
                 allowNearEndResume: true,
                 origin: .recovery
             )
+            // The renewal is the load's from here. A newer renewal cancels
+            // this task before taking the handle, so only its owner clears it.
+            if !Task.isCancelled { self.staleSessionRecoveryTask = nil }
         }
         return true
     }

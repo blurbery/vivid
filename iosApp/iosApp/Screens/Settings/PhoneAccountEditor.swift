@@ -17,6 +17,10 @@ extension PhoneSavedProfilesScreen {
         @State private var password = ""
         @State private var newPIN = ""
         @State private var confirmPIN = ""
+        /// Whether Face ID or Touch ID opens this profile on this device.
+        @State private var biometricUnlockOn = false
+        /// Shows the PIN pad that turns it on.
+        @State private var confirmsBiometricPIN = false
         @State private var message: String?
         @State private var asksToDelete = false
         @State private var isPrepared = false
@@ -131,12 +135,19 @@ extension PhoneSavedProfilesScreen {
             .sheet(item: householdPINProfile) { profile in
                 if let account {
                     PINEntryView(profile: profile, onCancel: { household.cancelPIN(for: account) }) { pin in
-                        Task { await household.add(profile, pin: pin, for: account) }
+                        await household.submitPIN(pin, profile: profile, for: account)
                     }
-                    .presentationDetents([.medium, .large])
+                    .pinEntrySheet()
                     .interactiveDismissDisabled()
                 }
             }
+            .sheet(isPresented: $confirmsBiometricPIN) {
+                if let account { biometricPINSheet(account) }
+            }
+            .task(id: accountID) { readBiometricUnlock() }
+            // The switch shows what is really kept: a PIN changed on another
+            // device, or a Keychain change that failed, moves it too.
+            .onChange(of: store.biometricUnlockRevision) { readBiometricUnlock() }
         }
 
         @ViewBuilder
@@ -316,6 +327,9 @@ extension PhoneSavedProfilesScreen {
 
         private func pinSection(_ id: String) -> some View {
             let hasPIN = store.hasPIN(id)
+            // Offered once the profile has a PIN, on a device with Face ID
+            // or Touch ID set up.
+            let biometricKind = hasPIN ? store.availableBiometricKind : nil
             return Section {
                 SecureField("New PIN", text: $newPIN).keyboardType(.numberPad)
                 SecureField("Confirm PIN", text: $confirmPIN).keyboardType(.numberPad)
@@ -323,10 +337,49 @@ extension PhoneSavedProfilesScreen {
                     .disabled(store.busy)
                 if hasPIN {
                     Button("Remove PIN") {
-                        message = store.removePIN(id) ? String(localized: "PIN removed") : String(localized: "Couldn’t remove the PIN.")
+                        if store.removePIN(id) {
+                            message = String(localized: "PIN removed")
+                        } else {
+                            message = String(localized: "Couldn’t remove the PIN.")
+                        }
                     }
                 }
-            } header: { PhoneSettingsSectionHeader("PIN Protection") }
+                if let biometricKind {
+                    Toggle(biometricKind.unlockTitle, isOn: Binding(get: { biometricUnlockOn }, set: { isOn in
+                        if isOn {
+                            // On once the PIN is typed on the pad.
+                            confirmsBiometricPIN = true
+                        } else {
+                            store.disableBiometricUnlock(id)
+                        }
+                    }))
+                }
+            } header: {
+                PhoneSettingsSectionHeader("PIN Protection")
+            } footer: {
+                if let biometricKind {
+                    Text("\(biometricKind.name) can open this profile on this device without typing its PIN. Changing the PIN on another device turns this off.")
+                }
+            }
+        }
+
+        private func readBiometricUnlock() {
+            biometricUnlockOn = accountID.map { store.biometricUnlockKind(for: $0) != nil } ?? false
+        }
+
+        /// Asks for the profile's PIN before Face ID or Touch ID may stand
+        /// in for it, on the same pad that unlocks the profile.
+        private func biometricPINSheet(_ account: TVSavedAccount) -> some View {
+            PINEntryView(account: account, onCancel: { confirmsBiometricPIN = false }) { pin in
+                guard store.enableBiometricUnlock(account.id, pin: pin) else {
+                    let reason = store.error ?? String(localized: "Couldn’t save the PIN.")
+                    store.error = nil
+                    return .rejected(reason)
+                }
+                confirmsBiometricPIN = false
+                return .accepted
+            }
+            .pinEntrySheet()
         }
 
         private func removalSection(_ id: String) -> some View {
