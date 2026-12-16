@@ -2,12 +2,16 @@
 import SwiftUI
 
 /// A grid of poster cards that asks for more as its end comes into view.
-/// The grid and its spinner are siblings, so the caller's stack spaces them
-/// and its modifiers apply to both.
+/// The grid and its footer (the spinner, or the retry after a failed request
+/// for more) are siblings, so the caller's stack spaces them and its
+/// modifiers apply to both.
 struct CatalogGrid: View {
     let items: [BrowseItem]
     let isLoading: Bool
     let hasMore: Bool
+    /// The last request for more failed: the footer offers to try again,
+    /// which calls `onLoadMore`.
+    var loadMoreFailed = false
     var forcesThreeColumnsOnPhone = false
     /// Runs as a card opens its title. The card presents item detail itself,
     /// so it can zoom from the poster; this is for anything the caller notes
@@ -16,8 +20,6 @@ struct CatalogGrid: View {
     let onLoadMore: () -> Void
 
     @State private var width: CGFloat = 0
-    /// One per grid, so detail knows which cards it was opened from.
-    @State private var browseOrigin = UUID().uuidString
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private let spacing: CGFloat = 8
@@ -26,6 +28,7 @@ struct CatalogGrid: View {
         items: [BrowseItem],
         isLoading: Bool,
         hasMore: Bool,
+        loadMoreFailed: Bool = false,
         forcesThreeColumnsOnPhone: Bool = false,
         onItemOpen: ((BrowseItem) -> Void)? = nil,
         onLoadMore: @escaping () -> Void
@@ -33,6 +36,7 @@ struct CatalogGrid: View {
         self.items = items
         self.isLoading = isLoading
         self.hasMore = hasMore
+        self.loadMoreFailed = loadMoreFailed
         self.forcesThreeColumnsOnPhone = forcesThreeColumnsOnPhone
         self.onItemOpen = onItemOpen
         self.onLoadMore = onLoadMore
@@ -44,9 +48,9 @@ struct CatalogGrid: View {
         // Any of the last six asks for more, so a page that adds only a few
         // titles can't leave the trigger on a card that has already appeared.
         // Callers ignore the request while a load is running.
-        let loadMoreFrom = max(items.count - 6, 0)
+        let loadMoreIDs = Set(items.suffix(6).map(\.contentId))
         LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(Array(items.enumerated()), id: \.element.contentId) { index, item in
+            ForEach(items, id: \.contentId) { item in
                 MediaCard(
                     // An episode (an Emby or Jellyfin playlist) shows its
                     // series and episode line.
@@ -66,7 +70,7 @@ struct CatalogGrid: View {
                 )
                 .frame(maxWidth: .infinity)
                 .onAppear {
-                    if index >= loadMoreFrom && hasMore { onLoadMore() }
+                    if hasMore && loadMoreIDs.contains(item.contentId) { onLoadMore() }
                 }
             }
         }
@@ -74,10 +78,6 @@ struct CatalogGrid: View {
             if abs(newWidth - width) >= 0.5 { width = newWidth }
         }
         .scrollTargetLayout()
-        .environment(
-            \.itemDetailBrowseSource,
-            ItemDetailBrowseSource(originID: browseOrigin, contentIDs: items.map(\.contentId))
-        )
 
         if isLoading {
             HStack {
@@ -87,6 +87,23 @@ struct CatalogGrid: View {
                     .padding()
                 Spacer()
             }
+        } else if loadMoreFailed && hasMore {
+            VStack(spacing: 10) {
+                Text("Couldn’t load more titles")
+                    .font(.vividCaption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                Button(action: onLoadMore) {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                        .font(.vividBody)
+                        .foregroundStyle(Color.vividOnSurface)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .vividGlass(in: .capsule)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
         }
     }
 

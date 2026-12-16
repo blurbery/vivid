@@ -391,12 +391,16 @@ final class HomeCollectionsStore {
     /// the list before a complete read is left alone: the read brought it back
     /// unchanged, so the server refuses it for good.
     private func posterLinkRejected(_ url: URL) {
+        // iPhone and iPad load Emby and Jellyfin posters at the width they're
+        // drawn, so the rejected link is matched without its width.
+        let rejected = ServerArtworkSizing.identity(of: url)
         guard isCurrent, Self.retryIsDue(after: rejectedPosterReloadAt),
-              !postersBeforeRejectedReload.contains(url) else { return }
+              !postersBeforeRejectedReload.contains(where: { ServerArtworkSizing.identity(of: $0) == rejected })
+        else { return }
         let serverURL = MediaServerProvider.active == .silo
             ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
         let posters = Self.posterURLs(of: collections, serverURL: serverURL)
-        guard posters.contains(url) else { return }
+        guard posters.contains(where: { ServerArtworkSizing.identity(of: $0) == rejected }) else { return }
         let rejectedAt = Date()
         rejectedPosterReloadAt = rejectedAt
         let scope = loadedScope

@@ -129,14 +129,23 @@ extension PlayerViewModel {
     /// expired (it can't swap headers on a live reader). Reopen the same route
     /// at the current position with current credentials before asking the
     /// server to adapt, which can fail outright when no remux route exists.
+    ///
+    /// Server HLS reopens too: Lucid reads it itself, so a stream that
+    /// stopped on a lost segment reaches the position again segment by
+    /// segment. Emby, Jellyfin and other streams opened straight from a URL
+    /// have no route to adapt, so they reopen the same stream
+    /// (`beginDirectStreamReopen`).
     private func attemptPrematureEndReload() -> Bool {
-        guard vividPlaybackController.activeSpec?.options.nativeRemoteHLS == false else { return false }
+        guard vividPlaybackController.activeSpec != nil else { return false }
         // On Silo's direct path an early end is a lost path: the caller's
         // replan moves the title to the regular one instead of reopening.
         guard activePreparedProtocolV3?.directGateway == nil else { return false }
         #if DEBUG
         testRecorder?.record(.sameRouteReopenRequest)
         #endif
+        guard activePreparedProtocolV3 != nil else {
+            return beginDirectStreamReopen(.prematureEnd)
+        }
         return beginProtocolV3SameRouteReload(
             fallbackClassification: PlaybackErrorKind.softwarePipelineFailed.rawValue,
             fallbackMessage: Self.prematureSourceEndMessage,

@@ -9,7 +9,9 @@
 -Dplain-gl=enabled
 -Diconv=enabled
 -Duchardet=enabled
--Dvulkan=enabled
+# changed -Dvulkan=enabled to -Dvulkan=disabled: the only video output Vivid
+# uses is the avfoundation VO, so MoltenVK is no longer built
+-Dvulkan=disabled
 # removed -Dmoltenvk=enabled: only exists with a third-party mpv patch (facts 3.4)
 -Djavascript=disabled
 -Dzimg=disabled
@@ -18,10 +20,15 @@
 -Drubberband=disabled
 # changed -Dgpl=true to -Dgpl=false: LGPL-2.1-or-later libmpv (facts 3.1)
 -Dgpl=false
--Dlibbluray=enabled
+# changed -Dlibbluray=enabled to -Dlibbluray=disabled: mpv's bluray://
+# protocol reads local discs, folders and images, and Vivid only plays what
+# media servers stream, so libbluray is no longer built
+-Dlibbluray=disabled
 -Dcplayer=false
 -Dvideotoolbox-gl=disabled
--Dvideotoolbox-pl=enabled
+# changed -Dvideotoolbox-pl=enabled to -Dvideotoolbox-pl=disabled: the
+# VideoToolbox interop for libplacebo needs Vulkan
+-Dvideotoolbox-pl=disabled
 -Dswift-build=disabled
 -Daudiounit=enabled
 -Davfoundation=enabled
@@ -31,6 +38,11 @@
 -Dios-gl=enabled
 # added -Dcplugins=disabled: with Lua and JavaScript off too, mpv has no
 # plugin or script loader (App Review guideline 2.5.2); meson then also drops
-# mpv's -rdynamic link flag. libbluray and libplacebo can still dlopen their
-# own optional system libraries, none of which ship in the app.
+# mpv's -rdynamic link flag. libplacebo can still dlopen its own optional
+# system libraries, none of which ship in the app.
 -Dcplugins=disabled
+# added -Dlcms2=disabled, -Dshaderc=disabled and -Dspirv-cross=disabled: Little
+# CMS and shaderc are no longer built, and nothing is left to autodetection
+-Dlcms2=disabled
+-Dshaderc=disabled
+-Dspirv-cross=disabled

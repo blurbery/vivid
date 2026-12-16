@@ -97,6 +97,7 @@ The host stays mounted during buffering and reloads, and open popovers pin the c
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
 More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
+On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
@@ -283,6 +284,7 @@ The captions are compact single lines inside the open controls, such as “If bu
 The closed Settings Quality row shows only the selection.
 These are ceilings, not promised output bitrates or forced encoding targets; the provider may choose a lower bitrate or resolution.
 On Apple TV HD, Emby and Jellyfin also apply the device's decode limits to every choice, including Auto and Original, so 4K, HEVC and other video outside them is transcoded rather than played as the original file (see the [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
+On Apple TV 4K, iPhone and iPad without AV1 hardware, Silo, Emby and Jellyfin apply the AV1 software limit (1080p, 30 fps, 3 Mbps) to every choice in the same way, so AV1 outside it is transcoded even on Original (see the [Silo](../cores/silo.md), [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
 This is pause-and-reload recovery, not seamless adaptive streaming.
 
 The three capped modes are opt-in and local to the device/profile.
@@ -310,7 +312,7 @@ The ceiling is never re-derived from the carried quality's name, which previousl
 A new in-player choice still sets its own ceiling, and an offline item hands the next episode the saved Settings ceiling.
 
 Playback preferences remain local per device/profile.
-Lucid Engine uses a 256 MiB forward packet buffer limit and a 16 MiB back buffer; on Apple TV it also reads at most 60 seconds ahead.
+Lucid Engine sizes its packet cache for each device, from 272 MiB on Apple TV HD and 3 GB iPhones and iPads to 512 MiB on 8 GB devices, with a back buffer that keeps a 10 second skip back of an 80 Mbps remux in memory on Apple TV 4K and on iPhones and iPads with 4 GB or more; on Apple TV it also reads at most 60 seconds ahead (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)).
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
 Receiver output requires device verification.

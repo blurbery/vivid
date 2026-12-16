@@ -25,9 +25,7 @@ struct HomeFeedRow: View {
 
     private var isNextRow: Bool { section.sectionType.lowercased().contains("next") }
 
-    private var usesStills: Bool {
-        isResumeRow || (isNextRow && section.items.contains { $0.type.lowercased() == "episode" })
-    }
+    private var usesStills: Bool { HomeFeedMeta.usesStills(section) }
 
     private var usesSeriesBackdrops: Bool {
         usesStills && HomeSeriesBackdrops.applies(toSectionType: section.sectionType)
@@ -51,7 +49,6 @@ struct HomeFeedRow: View {
             .scrollClipDisabled()
             .scrollTargetBehavior(HorizontalMediaRailLayout.targetBehavior)
             .scrollPosition(id: $scrolledItemID, anchor: HorizontalMediaRailLayout.scrollAnchor)
-            .environment(\.itemDetailBrowseSource, ItemDetailBrowseSource(originID: "home:\(section.id)", contentIDs: itemIDs))
         }
         .onAppear {
             let ids = itemIDs
@@ -472,15 +469,14 @@ private struct HomeCardButton<Label: View>: View {
     @State private var zoomSourceID = UUID().uuidString
     @Environment(AppRouter.self) private var router
     @Environment(\.zoomNamespace) private var zoomNamespace
-    @Environment(\.itemDetailBrowseSource) private var browseSource
 
     var body: some View {
         Button {
             router.pendingZoomSourceID = zoomSourceID
             if opensResumeContext {
-                router.presentContinueWatchingDetail(for: item, browseSource: browseSource)
+                router.presentContinueWatchingDetail(for: item)
             } else {
-                router.presentItemDetail(contentId: item.contentId, browseSource: browseSource)
+                router.presentItemDetail(contentId: item.contentId)
             }
         } label: {
             label()

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Warms the artwork the first screens show, within a small budget.
 extension StartupContentPrefetcher {
@@ -31,8 +32,9 @@ extension StartupContentPrefetcher {
 
         func addCard(for item: SectionItem, in row: ResolvedSection) {
             guard budget > 0,
-                  let url = normalisedArtworkURL(cardArtwork(for: item, in: row), base: base),
-                  seenCards.insert(url.absoluteString).inserted else { return }
+                  let artwork = normalisedArtworkURL(cardArtwork(for: item, in: row), base: base) else { return }
+            let url = homeCardWarmURL(artwork, in: row)
+            guard seenCards.insert(url.absoluteString).inserted else { return }
             cards.append(url)
             budget -= 1
         }
@@ -58,14 +60,14 @@ extension StartupContentPrefetcher {
         }
         let unwarmed = cards.filter { PosterImageCache.warmedCardImage(for: $0) == nil }
         if !unwarmed.isEmpty {
-            PosterImageCache.prefetchCardArtwork(unwarmed)
+            PosterImageCache.prefetchCardArtworkReusingSavedCopies(unwarmed)
         }
     }
 
     static func warmBrowseArtwork(_ response: CatalogResponse) {
-        let urls = distinctArtworkURLs(response.items.map(\.posterUrl), limit: 12)
+        let urls = distinctArtworkURLs(response.items.map(\.posterUrl), limit: 12).map(browseCardWarmURL)
         if !urls.isEmpty {
-            PosterImageCache.prefetchCardArtwork(urls)
+            PosterImageCache.prefetchCardArtworkReusingSavedCopies(urls)
         }
     }
 
@@ -85,6 +87,30 @@ extension StartupContentPrefetcher {
     }
 
     // MARK: Helpers
+
+    /// A Home card's artwork at the width the card asks for on iPhone and
+    /// iPad, so the warm and the card load the same link.
+    private static func homeCardWarmURL(_ url: URL, in row: ResolvedSection) -> URL {
+        #if os(iOS)
+        PosterImageCache.homeCardURL(for: url, isStill: HomeFeedMeta.usesStills(row))
+        #else
+        url
+        #endif
+    }
+
+    /// A Browse poster at about the width the grid draws it on iPhone and
+    /// iPad. A card that needs a smaller width still uses this one; one that
+    /// needs more shows it while its own width loads.
+    private static func browseCardWarmURL(_ url: URL) -> URL {
+        #if os(iOS)
+        let posterWidth = UIDevice.current.userInterfaceIdiom == .pad
+            ? 200
+            : VividTheme.posterCardWidth * UICustomizationPreferences.shared.cardPresentation.posterSize.scale
+        return PosterImageCache.cardWarmURL(for: url, width: posterWidth, isStill: false)
+        #else
+        url
+        #endif
+    }
 
     /// A Continue Watching or Next Up card shows the series background where
     /// Home does; other rows show posters.

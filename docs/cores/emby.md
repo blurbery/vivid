@@ -23,11 +23,21 @@ That Emby sends the address without `/emby` comes from how its clients join it, 
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
+The signed-in account's requests, apart from optional ones that answer nothing on any failure (such as people search and a title's extras), report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public` under the `/emby` base, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Emby server going down.
 Address fallback, TMDb lookup, direct-play HDR options and download checks remain scoped to Emby.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` under the `/emby` base without following redirects.
 
 More Like This on iPhone, iPad and Apple TV uses Emby’s native similar-items endpoint with browse fields only and retains results in the existing account-scoped cache. iPhone and iPad pass the detail page's own item, so the movie isn't fetched again.
-Emby item artwork shares in-flight image bytes across display, crop and palette sizes, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.
+Artwork links ask Emby for at most 780 pixels wide (1920 for backgrounds) at quality 90.
+On iPhone and iPad, a poster, background or thumb drawn smaller than that asks for the width it is drawn at on that screen instead, rounded up to 300, 500, 780, 1280 or 1920 pixels and never more than the link's own width, so detail heroes and full-width backgrounds keep their full size (`ServerArtworkSizing`).
+Logos and people's photos keep their widths.
+A filled box can need more width than it has: until an image has been seen, a background is assumed to be 16:9 and a primary image a 2:3 poster, and a primary image that turns out wider, such as an episode still in a poster card, asks again at a width that covers the card while the first image stays up.
+Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for, or not downloaded at all when a wider copy of the artwork is already saved on disk, which the warm or the card uses instead; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
+The Home widget, the profile poster wall and the background tint sample keep full widths.
+A box that crosses a width step, after a rotation or a fold, loads the new width from the server unless a wider copy is already saved, and keeps the old image up meanwhile.
+When a card's own width isn't saved on disk but a wider copy of the same artwork is, the card loads that copy, so artwork saved by an earlier build still shows offline; the disk is checked once per artwork and width each session, before the card loads.
+Apple TV keeps the links exactly as the Emby core builds them.
+Emby item artwork shares in-flight image bytes across display, crop and palette sizes of the same link, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.
 On iOS and tvOS, the shared artwork view adds up to three recovery attempts after 2, 5 and 15 seconds for temporary transport failures and HTTP 408/500/502/503/504 responses.
 Each round retains the existing single transport retry, for at most eight transport attempts or four HTTP attempts per uninterrupted view task.
 This applies to Silo, Emby and Jellyfin.
@@ -116,7 +126,10 @@ This is covered by request tests only and hasn't been checked against a live Emb
 </table>
 
 Library browsing and search request card metadata without cast, chapters, taglines, media sources or streams; Home rows add media sources, which carry their own streams, for format badges; detail and playback requests retain the full fields.
-Home rows load up to three at a time and are still shown in the server's order; if a row fails, the earliest failing row's error is reported as before.
+Home rows load up to three at a time and are still shown in the server's order.
+A row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
+A row Home has never shown is left empty instead, so one section the server can't list doesn't keep the rest of Home from loading.
+Home also still fails when every row it asked for fails, or when a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.
 Each row's result is matched to its own row by index.
 Optimised builds before iOS/iPadOS 0.14.3 (51) and tvOS 0.14.3 (49) filed every result under the first row, so Continue Watching could show another row's items while the other rows stayed empty; the iOS suite now also runs optimised in CI after each merge to main to catch this kind of fault.
 Native library-ID mappings are reused for five minutes and the server version for ten, partitioned by server, Emby user and login epoch.
@@ -145,6 +158,7 @@ Items without a server-provided year have no year caption.
 ## Playback and settings
 
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
+A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
 `EmbyPlayback` only builds the address when it prepares playback, and nothing is asked of the server until the load's first frame is up.
@@ -157,11 +171,27 @@ Without Emby's stills, iPhone and iPad read scrub previews from the stream where
 The route, its required `Width` parameter, its item-only addressing and its sign-in requirement were checked against the API description an Emby 4.10 server publishes.
 The test server had no generated preview files, so the BIF layout Vivid reads (taken from the published format description), the available widths, `Range` support on this route and the `mediasource_{item id}` naming have not been verified against a live server; they are covered by tests on files made in the tests only.
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift) and is named `Vivid` in the request, the same as Jellyfin's. On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit, and Lucid Engine chooses hardware or software decoding when the file loads.
+Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
+Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
+AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Emby to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.
+The profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
+VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps direct playing as before.
+These limits are covered by request tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Emby server.
 On Apple TV HD and the simulators the request has an overall 1920×1080 ceiling and only offers the codecs VideoToolbox decodes in hardware (H.264 on Apple TV HD's A8, which has no hardware HEVC decoder) plus three software decoders, each kept within the limits Vivid's test files cover: AV1 (Main profile, up to 10-bit) and VP9 (Profile 0, 8-bit) up to 1080p at 30 fps and 3 Mbps, and MPEG-2 (Main profile, 8-bit) up to 720×480 at 31 fps and 7 Mbps.
 H.264 is limited to 8-bit at up to 60 fps.
 Anything outside those limits, including 4K, HEVC, 10-bit H.264 and PAL DVD video, is left for Emby to transcode to H.264 HLS at 1080p or lower.
 If the account can't transcode, or Emby returns no transcoding URL, that title won't play on Apple TV HD.
 These limits are covered by request tests only; they haven't been checked on Apple TV HD hardware or against a live Emby server.
+When Emby transcodes for Lucid Engine, Vivid asks for HLS with fragmented MP4 segments (`Container` `m4s,ts`, which Emby's own web client sends to Emby 4.7.0.16 and later, as client logs on the [Emby forum](https://emby.media/community/topic/123811-recordings-not-completing/page/2/) show), or MPEG-TS on an Emby server older than 4.7.0.16, with the same codecs and channels as below (the version comes from `/System/Info/Public`, a lookup that never signs anyone out, even on a 401 from a proxy).
+`Container` `mp4`, which Jellyfin uses, isn't sent, because Emby's handling of it isn't documented.
+Emby reports a 4.x version there, so a version of 10 or more (a Jellyfin server saved as an Emby account) or none at all keeps the earlier request: MPEG-TS HLS with H.264 and stereo AAC.
+The video may be H.264 or HEVC, with H.264 first, so Emby still encodes H.264 (its HEVC encoding, added in 4.9, is marked experimental) and copies an HEVC source when only the audio or container has to change.
+HEVC is offered only where VideoToolbox decodes it in hardware, so Apple TV HD and the simulators still get H.264.
+A copy carries HDR, so an HDR source (by `VideoRange` or `ExtendedVideoType`) is offered HEVC only when the display reports HDR10 or HLG; on any other display it's encoded to SDR H.264 as before.
+A Dolby Vision source is never offered HEVC, because it isn't documented whether Emby keeps the Dolby Vision configuration record in a copy, and a profile 5 copy without it decodes with the wrong colours; it's encoded to SDR H.264 as before.
+The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
+Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
+These transcodes are covered by request tests only and haven't been checked against a live Emby server.
 Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
@@ -174,7 +204,7 @@ Detail pages, version pickers and Continue Watching in the Apple TV Home focus i
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
-Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
+The receiver's profile keeps MPEG-TS, because Apple's player on the receiver hasn't been checked with Emby's fragmented MP4 HLS (Lucid Engine's own transcodes use it, as described above).
 Text subtitles are requested as WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
 The receiver can't send request headers, so its URL carries the account's access token as `api_key`.
 The receiver, and Emby's access logs, can see that URL; Vivid never logs or stores it.

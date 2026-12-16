@@ -64,6 +64,9 @@ struct MobilePlayerGestureLayer: View {
         // surface stops hit testing while the controls are up.
         .allowsHitTesting(!viewModel.showControls)
         .ignoresSafeArea()
+        // A light tap for each double-tap skip and as hold-for-2x starts.
+        .sensoryFeedback(.impact(weight: .light), trigger: skipBadge?.token) { _, token in token != nil }
+        .sensoryFeedback(.impact(weight: .light), trigger: viewModel.isHoldFastForwarding) { _, holding in holding }
         .onDisappear {
             // A reload or Next Up change can remove the surface mid-hold,
             // with no final pressing change to end it.

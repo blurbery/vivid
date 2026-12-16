@@ -168,6 +168,9 @@ struct MobileGlassNavigationBar: View {
         }
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // The tabs are symbols only, so at the larger text sizes a touch and
+        // hold shows the tab's name, as the system tab bar does.
+        .accessibilityShowsLargeContentViewer { Label(item.title, systemImage: icon) }
     }
 
     /// A row up to 44 points long, shrinking if the bar is short of room,
@@ -189,6 +192,9 @@ struct MobileGlassNavigationBar: View {
         }
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // The tabs are symbols only, so at the larger text sizes a touch and
+        // hold shows the tab's name, as the system tab bar does.
+        .accessibilityShowsLargeContentViewer { Label(item.title, systemImage: icon) }
         .accessibilityHint(isCollapsed ? Text("Shows all tabs and your profile") : Text(verbatim: ""))
     }
 
@@ -211,6 +217,7 @@ struct MobileGlassNavigationBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Search")
+        .accessibilityShowsLargeContentViewer { Label("Search", systemImage: "magnifyingglass") }
     }
 
     private var profileButton: some View {
@@ -222,6 +229,7 @@ struct MobileGlassNavigationBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Profile settings")
+        .accessibilityShowsLargeContentViewer { Label("Profile settings", systemImage: "person.crop.circle") }
     }
 }
 #endif

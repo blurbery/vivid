@@ -185,27 +185,59 @@ enum AppleDecodeCapabilities {
         #endif
     }
 
+    // Silo matches a bit depth exactly, so dav1d lists both depths it plays;
+    // Emby and Jellyfin use the highest as a limit.
     private static let softwareDecoders: [AppleVideoDecodeCapability] = [
-        software("h264", decoder: "libavcodec", profile: "high 10", bitDepth: 10, width: 1_920, height: 1_080, frameRate: 30, kbps: 10_000),
-        software("av1", decoder: "dav1d", profile: "main", bitDepth: 10, width: 1_920, height: 1_080, frameRate: 30, kbps: 3_000),
-        software("vp9", decoder: "libavcodec", profile: "profile 0", bitDepth: 8, width: 1_920, height: 1_080, frameRate: 30, kbps: 3_000),
-        software("mpeg2video", decoder: "libavcodec", profile: "main", bitDepth: 8, width: 720, height: 480, frameRate: 31, kbps: 7_000),
-        software("vc1", decoder: "libavcodec", profile: "advanced", bitDepth: 8, width: 1_920, height: 1_080, frameRate: 30, kbps: 32_000),
+        software("h264", decoder: "libavcodec", profile: "high 10", bitDepths: [10], width: 1_920, height: 1_080, frameRate: 30, kbps: 10_000),
+        software("av1", decoder: "dav1d", profile: "main", bitDepths: [8, 10], width: 1_920, height: 1_080, frameRate: 30, kbps: 3_000),
+        software("vp9", decoder: "libavcodec", profile: "profile 0", bitDepths: [8], width: 1_920, height: 1_080, frameRate: 30, kbps: 3_000),
+        software("mpeg2video", decoder: "libavcodec", profile: "main", bitDepths: [8], width: 720, height: 480, frameRate: 31, kbps: 7_000),
+        software("vc1", decoder: "libavcodec", profile: "advanced", bitDepths: [8], width: 1_920, height: 1_080, frameRate: 30, kbps: 32_000),
     ]
 
     private static func software(
-        _ codec: String, decoder: String, profile: String, bitDepth: Int,
+        _ codec: String, decoder: String, profile: String, bitDepths: [Int],
         width: Int, height: Int, frameRate: Double, kbps: Int
     ) -> AppleVideoDecodeCapability {
         AppleVideoDecodeCapability(
-            codec: codec, decoderName: decoder, profiles: [profile], levels: [], bitDepths: [bitDepth],
+            codec: codec, decoderName: decoder, profiles: [profile], levels: [], bitDepths: bitDepths,
             maxWidth: width, maxHeight: height, maxFrameRate: frameRate, maxBitrateKbps: kbps, hardware: false)
     }
+
+    // MARK: - Declared codecs without hardware
+
+    /// Codecs the Vivid declaration offers at any size that only some Apple
+    /// chips decode in hardware. Lucid asks VideoToolbox first and falls back
+    /// to software, so a device without the hardware decoder plays them on
+    /// the CPU. VP9 isn't probed: its VideoToolbox decoder is a supplemental
+    /// one that reports no hardware until an app registers it
+    /// (`VTRegisterSupplementalVideoDecoderIfAvailable`), and Vivid doesn't,
+    /// so the probe would bound VP9 on every device.
+    static let hardwareProbedVideoCodecs: [(codec: String, type: CMVideoCodecType)] = [
+        ("av1", kCMVideoCodecType_AV1),
+    ]
+
+    /// The software limits that narrow the Vivid declaration: one entry for
+    /// each probed codec this device can't decode in hardware, so servers
+    /// transcode anything larger instead of leaving it to the CPU. Empty when
+    /// the device decodes them all in hardware.
+    static func declaredSoftwareLimits(
+        hardwareDecodes: (CMVideoCodecType) -> Bool
+    ) -> [AppleVideoDecodeCapability] {
+        hardwareProbedVideoCodecs
+            .filter { !hardwareDecodes($0.type) }
+            .compactMap { probe in softwareDecoders.first { $0.codec == probe.codec } }
+    }
+
+    /// This device's limits, probed once.
+    static let deviceDeclaredSoftwareLimits: [AppleVideoDecodeCapability] =
+        declaredSoftwareLimits { VTIsHardwareDecodeSupported($0) }
 }
 
 /// The video limits sent in Emby and Jellyfin PlaybackInfo requests. Devices
-/// whose engine claim is trusted send the plain codec list; the others send
-/// one envelope per codec from their attestation.
+/// whose engine claim is trusted send the plain codec list, with an envelope
+/// only for a codec they decode in software alone; the others send one
+/// envelope per codec from their attestation.
 struct DeviceProfileVideoLimits: Equatable, Sendable {
     struct Envelope: Equatable, Sendable {
         let codec: String
@@ -230,32 +262,48 @@ struct DeviceProfileVideoLimits: Equatable, Sendable {
     static let current = make(
         mode: AppleDecodeCapabilities.streamingVideoCapabilityMode,
         attestation: AppleDecodeCapabilities.videoDecodeAttestation(),
+        declaredSoftwareLimits: AppleDecodeCapabilities.deviceDeclaredSoftwareLimits,
         maxWidth: AppleDecodeCapabilities.decodeWidth,
         maxHeight: AppleDecodeCapabilities.decodeHeight
     )
 
+    /// `declaredSoftwareLimits` narrows the trusted declaration and
+    /// `attestation` describes the other devices; each mode reads only its own.
     static func make(
         mode: AppleDecodeCapabilities.StreamingVideoCapabilityMode,
         attestation: [AppleVideoDecodeCapability],
+        declaredSoftwareLimits: [AppleVideoDecodeCapability],
         maxWidth: Int,
         maxHeight: Int
     ) -> DeviceProfileVideoLimits {
-        guard mode == .platformAttested else { return declared }
+        guard mode == .platformAttested else {
+            let envelopes = directPlayCodecs.compactMap { codec in
+                declaredSoftwareLimits.first { $0.codec == codec && !$0.hardware }
+                    .map { envelope(codec: codec, entry: $0, maxWidth: nil, maxHeight: nil) }
+            }
+            guard !envelopes.isEmpty else { return declared }
+            return DeviceProfileVideoLimits(videoCodecs: directPlayCodecs, maxWidth: nil, maxHeight: nil, envelopes: envelopes)
+        }
         let envelopes = directPlayCodecs.compactMap { codec -> Envelope? in
             let entries = attestation.filter { $0.codec == codec }
             guard let entry = entries.first(where: \.hardware) ?? entries.first else { return nil }
-            return Envelope(
-                codec: codec,
-                width: min(entry.maxWidth, maxWidth),
-                height: min(entry.maxHeight, maxHeight),
-                frameRate: entry.maxFrameRate,
-                bitDepth: entry.bitDepths.max() ?? 8,
-                profiles: entry.profiles,
-                bitrate: entry.hardware ? nil : entry.maxBitrateKbps * 1_000
-            )
+            return envelope(codec: codec, entry: entry, maxWidth: maxWidth, maxHeight: maxHeight)
         }
         return DeviceProfileVideoLimits(
             videoCodecs: envelopes.map(\.codec), maxWidth: maxWidth, maxHeight: maxHeight, envelopes: envelopes)
+    }
+
+    private static func envelope(codec: String, entry: AppleVideoDecodeCapability,
+                                 maxWidth: Int?, maxHeight: Int?) -> Envelope {
+        Envelope(
+            codec: codec,
+            width: maxWidth.map { min(entry.maxWidth, $0) } ?? entry.maxWidth,
+            height: maxHeight.map { min(entry.maxHeight, $0) } ?? entry.maxHeight,
+            frameRate: entry.maxFrameRate,
+            bitDepth: entry.bitDepths.max() ?? 8,
+            profiles: entry.profiles,
+            bitrate: entry.hardware ? nil : entry.maxBitrateKbps * 1_000
+        )
     }
 
     /// The lower of the device ceiling and the chosen quality, when either is set.

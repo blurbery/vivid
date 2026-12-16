@@ -143,6 +143,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
+      - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
       - path: Tests/WatchHistoryPlaylistsTests.swift
@@ -171,11 +173,28 @@ targets:
       - path: Tests/VividPlayerEngineTests.swift
       # Volume Boost and Enhanced Dialogue measured through Lucid's own mpv and FFmpeg.
       - path: Tests/LucidAudioEnhancementTests.swift
+      # Deinterlacing measured through Lucid's own mpv and FFmpeg, with its
+      # generated fixtures.
+      - path: Tests/LucidDeinterlaceTests.swift
+      - path: Tests/Fixtures/Deinterlace/deinterlace_mpeg2_tff.ts
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_h264_tff.mkv
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_h264_progressive.mkv
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_hevc_fields_tff.mkv
+        buildPhase: resources
       # The options behind them and Audio Delay, for engines with and without
       # the limiter and compressor, and the changes made during playback.
       - path: Tests/AudioEngineOptionsTests.swift
+      # The packet cache's read-ahead and back buffer for each device size.
+      - path: Tests/DemuxerCacheBudgetTests.swift
       # Playback-end recovery, Next Up guards and end-of-stream confirmation.
       - path: Tests/PlaybackEndRecoveryTests.swift
+      # Reopening an Emby, Jellyfin or URL stream after a dropped connection,
+      # and Lucid's reader timeout and reconnect options.
+      - path: Tests/DirectStreamReopenTests.swift
+      - path: Tests/StreamRecoveryOptionsTests.swift
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
@@ -293,6 +312,8 @@ targets:
       - path: Tests/SiloDeviceSignInTests.swift
       - path: Tests/SiloRequestsCodingTests.swift
       - path: Tests/RequestDetailFailureTests.swift
+      # Home's fallback refresh and entry rules, shared with iPhone and iPad.
+      - path: Tests/HomeRefreshScheduleTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte
       # sources and the tone mapper, with their generated fixtures.
       - path: Tests/KeyframeStillReaderTests.swift

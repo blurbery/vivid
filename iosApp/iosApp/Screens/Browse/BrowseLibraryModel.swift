@@ -11,6 +11,9 @@ extension BrowseView {
         private(set) var isLoading = false
         private(set) var error: ErrorState?
         private(set) var hasMore = true
+        /// The last request for more titles failed, so the grid offers to
+        /// try again. Cleared by the next load.
+        private(set) var loadMoreFailed = false
         private(set) var filters = CatalogFilterState.none
         private(set) var mediaType: BrowseMediaType = .movie
         private(set) var facets: CatalogFacets?
@@ -26,6 +29,26 @@ extension BrowseView {
         @ObservationIgnored private var pageGeneration = 0
 
         private static let pageSize = 60
+        /// Pages in a row that may add nothing new before paging stops.
+        private static let duplicatePageLimit = 3
+
+        private let fetchFirstPage: (_ libraryId: Int?, _ filters: CatalogFilterState) async throws -> CatalogResponse
+        private let fetchPage: (_ query: [String: String]) async throws -> CatalogResponse
+
+        // The defaults are `@Sendable` because complete concurrency checking
+        // rejects a non-Sendable default that calls another actor from a
+        // main-actor initialiser.
+        init(
+            fetchFirstPage: @escaping (_ libraryId: Int?, _ filters: CatalogFilterState) async throws -> CatalogResponse = { @Sendable in
+                try await StartupContentPrefetcher.fetchBrowseFirstPage(libraryId: $0, state: $1)
+            },
+            fetchPage: @escaping (_ query: [String: String]) async throws -> CatalogResponse = { @Sendable in
+                try await VividAPI.shared.catalog(query: $0)
+            }
+        ) {
+            self.fetchFirstPage = fetchFirstPage
+            self.fetchPage = fetchPage
+        }
 
         /// Points the model at a library. False when a newer configure
         /// started meanwhile, or the task was cancelled.
@@ -44,6 +67,7 @@ extension BrowseView {
                 pageGeneration += 1
                 nextPage = 0
                 hasMore = true
+                loadMoreFailed = false
                 items = []
                 filters = BrowsePrefsStore.shared.savedState(libraryId: libraryId) ?? CatalogFilterState.none
             }
@@ -56,11 +80,11 @@ extension BrowseView {
 
         func load(reset: Bool) async {
             // The paging of the titles on screen, put back when a refetch fails.
-            var shown: (nextPage: Int, hasMore: Bool)?
+            var shown: (nextPage: Int, hasMore: Bool, loadMoreFailed: Bool)?
             if reset {
                 pageGeneration += 1
                 showCachedFirstPage()
-                shown = (nextPage, hasMore)
+                shown = (nextPage, hasMore, loadMoreFailed)
                 nextPage = 0
                 hasMore = true
             } else if isLoading {
@@ -73,31 +97,47 @@ extension BrowseView {
             }
             isLoading = true
             error = nil
+            loadMoreFailed = false
             do {
-                let response: CatalogResponse
                 if reset {
-                    response = try await StartupContentPrefetcher.fetchBrowseFirstPage(libraryId: libraryId, state: filters)
-                } else {
-                    let query = CatalogQueryBuilder.build(
-                        filters,
-                        libraryId: libraryId,
-                        mediaType: mediaType,
-                        offset: nextPage * Self.pageSize,
-                        limit: Self.pageSize,
-                        includeType: false
-                    )
-                    response = try await VividAPI.shared.catalog(query: query)
-                }
-                guard generation == pageGeneration else { return }
-                if reset {
-                    items = response.items
+                    let response = try await fetchFirstPage(libraryId, filters)
+                    guard generation == pageGeneration else { return }
+                    items = Self.uniqued(response.items)
                     ResponseCache.shared.set(response, for: firstPageKey)
                     adoptMediaType(from: response)
+                    hasMore = response.hasMore ?? false
+                    nextPage += 1
                 } else {
-                    items += response.items
+                    // A page of nothing but titles already shown adds no
+                    // card to ask for the next one, so the next is fetched
+                    // here, a few times at most.
+                    var duplicatePages = 0
+                    while true {
+                        let query = CatalogQueryBuilder.build(
+                            filters,
+                            libraryId: libraryId,
+                            mediaType: mediaType,
+                            offset: nextPage * Self.pageSize,
+                            limit: Self.pageSize,
+                            includeType: false
+                        )
+                        let response = try await fetchPage(query)
+                        guard generation == pageGeneration else { return }
+                        // A title that moved between pages while the library
+                        // changed comes back twice; it's shown once.
+                        var shownIDs = Set(items.map(\.contentId))
+                        let added = response.items.filter { shownIDs.insert($0.contentId).inserted }
+                        items += added
+                        hasMore = response.hasMore ?? false
+                        nextPage += 1
+                        guard added.isEmpty, hasMore else { break }
+                        duplicatePages += 1
+                        if duplicatePages >= Self.duplicatePageLimit {
+                            hasMore = false
+                            break
+                        }
+                    }
                 }
-                hasMore = response.hasMore ?? false
-                nextPage += 1
             } catch {
                 if generation == pageGeneration {
                     if items.isEmpty {
@@ -106,6 +146,9 @@ extension BrowseView {
                         // Keep paging on from what's still shown, not page 1.
                         nextPage = shown.nextPage
                         hasMore = shown.hasMore
+                        loadMoreFailed = shown.loadMoreFailed
+                    } else {
+                        loadMoreFailed = true
                     }
                 }
             }
@@ -117,6 +160,7 @@ extension BrowseView {
             filters = state
             BrowsePrefsStore.shared.saveState(state, libraryId: libraryId)
             items = []
+            loadMoreFailed = false
             showCachedFirstPage()
             await load(reset: true)
         }
@@ -190,10 +234,17 @@ extension BrowseView {
         private func showCachedFirstPage() {
             guard items.isEmpty,
                   let cached = ResponseCache.shared.get(firstPageKey, as: CatalogResponse.self) else { return }
-            items = cached.items
+            items = Self.uniqued(cached.items)
             nextPage = 1
             hasMore = cached.hasMore ?? false
             adoptMediaType(from: cached)
+        }
+
+        /// The titles in order, each once. Cards are identified by content
+        /// ID, so a repeat would give two cards one identity.
+        private static func uniqued(_ items: [BrowseItem]) -> [BrowseItem] {
+            var seen = Set<String>()
+            return items.filter { seen.insert($0.contentId).inserted }
         }
 
         /// The first title tells a single-type library's kind for sure.

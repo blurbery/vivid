@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 enum StartupContentPrefetcher {
     private static let profileFetches = SharedFetches<[UserProfile]>()
-    private static let homeFetches = SharedFetches<SectionsResponse>()
+    private static let homeFetches = SharedFetches<HomeFlight>()
     private static let libraryFetches = SharedFetches<LibrariesResponse>()
     private static let browseFetches = SharedFetches<CatalogResponse>()
 
@@ -21,6 +21,44 @@ enum StartupContentPrefetcher {
     }
 
     private static var generations = Generations()
+
+    /// What the last shared Home fetch returned. Cleared by every reset or
+    /// invalidation that would have cut that fetch off.
+    private(set) static var latestHomeSections: RecentHomeSections?
+    /// The Home cache entry's removal generation when that fetch stored it.
+    private static var latestHomeCacheGeneration = 0
+
+    /// The last shared Home fetch, while the Home cache entry it stored has
+    /// not been removed since, so Home's first showing right after the
+    /// launch prefetch takes these rows up instead of asking again. Anything
+    /// that drops the cached Home rows to make the next visit fetch fresh,
+    /// such as a watchlist change, ends this, even if the snapshot has
+    /// filled the entry again since.
+    static var currentHomeSections: RecentHomeSections? {
+        let cache = ResponseCache.shared
+        guard latestHomeCacheGeneration == cache.removalGeneration(of: CacheKey.homeSections),
+              cache.get(CacheKey.homeSections, as: SectionsResponse.self) != nil
+        else { return nil }
+        return latestHomeSections
+    }
+
+    /// A Home answer and the Home cache entry's removal generation when its
+    /// request started, so a removal while it was in flight, such as a
+    /// watchlist change, still counts against it.
+    private struct HomeFlight: Sendable {
+        let cacheGeneration: Int
+        let response: SectionsResponse
+    }
+
+    /// Stores rows a Home fetch returned in the response cache and keeps
+    /// them as the latest shared fetch. `cacheGenerationAtStart` is the Home
+    /// entry's removal generation when that fetch started; nil means now.
+    static func rememberHomeSections(_ recent: RecentHomeSections, cacheGenerationAtStart: Int? = nil) {
+        let cache = ResponseCache.shared
+        cache.set(recent.response, for: CacheKey.homeSections)
+        latestHomeSections = recent
+        latestHomeCacheGeneration = cacheGenerationAtStart ?? cache.removalGeneration(of: CacheKey.homeSections)
+    }
 
     /// The resets that cut a fetch off.
     private enum ResetScope {
@@ -41,6 +79,7 @@ enum StartupContentPrefetcher {
 
     static func resetProfileScopedPrefetches() {
         generations.profile += 1
+        latestHomeSections = nil
         homeFetches.cancelAll()
         libraryFetches.cancelAll()
         browseFetches.cancelAll()
@@ -55,6 +94,7 @@ enum StartupContentPrefetcher {
 
     static func invalidateHomeSectionsInFlight() {
         generations.home += 1
+        latestHomeSections = nil
         homeFetches.cancelAll()
     }
 
@@ -84,11 +124,12 @@ enum StartupContentPrefetcher {
 
     static func fetchHomeSections() async throws -> SectionsResponse {
         let requestProfile = AuthService.shared.profileId
-        let response: SectionsResponse
+        #if os(iOS)
+        let session = HomeWidgetPublisher.currentSession()
+        #endif
+        let flight: HomeFlight
         do {
-            response = try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
-                try await VividAPI.shared.homeSections()
-            }
+            flight = try await joinCurrentHomeFlight()
         } catch {
             if let requestProfile {
                 if indicatesInvalidProfile(error) {
@@ -100,8 +141,13 @@ enum StartupContentPrefetcher {
             throw error
         }
 
-        let capped = TVHomeMetadataCache.capped(response)
-        ResponseCache.shared.set(capped, for: CacheKey.homeSections)
+        let capped = TVHomeMetadataCache.capped(flight.response)
+        #if os(iOS)
+        let recent = RecentHomeSections(response: capped, fetchedAt: Date(), session: session)
+        #else
+        let recent = RecentHomeSections(response: capped, fetchedAt: Date())
+        #endif
+        rememberHomeSections(recent, cacheGenerationAtStart: flight.cacheGeneration)
         TVHomeMetadataCache.shared.store(capped)
         let seriesRowItems = capped.sections
             .filter { HomeSeriesBackdrops.applies(toSectionType: $0.sectionType) }
@@ -111,6 +157,30 @@ enum StartupContentPrefetcher {
         }
         warmHomeArtwork(HomeSectionPreferences.shared.arrangedSections(capped.sections))
         return capped
+    }
+
+    /// A Home answer no removal of the cached Home rows has overtaken. When
+    /// they were dropped while a flight was out, such as by a watchlist
+    /// change, its answer may predate that change, so this asks again, up
+    /// to `attempts` flights in all. If every one is overtaken it throws
+    /// `CancellationError` rather than hand back older rows.
+    private static func joinCurrentHomeFlight(attempts: Int = 3) async throws -> HomeFlight {
+        for _ in 0..<attempts {
+            let flight = try await joinHomeFlight()
+            if flight.cacheGeneration == ResponseCache.shared.removalGeneration(of: CacheKey.homeSections) {
+                return flight
+            }
+        }
+        throw CancellationError()
+    }
+
+    /// Joins the running Home request, or starts one that notes the Home
+    /// cache entry's removal generation as it begins.
+    private static func joinHomeFlight() async throws -> HomeFlight {
+        try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
+            let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+            return HomeFlight(cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
+        }
     }
 
     static func fetchUserLibraries() async throws -> LibrariesResponse {

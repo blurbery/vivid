@@ -15,8 +15,28 @@ final class ResponseCache {
     static let shared = ResponseCache()
 
     private var entries: [String: Any] = [:]
+    /// The keys whose removals `removalGeneration(of:)` follows. Only these
+    /// are recorded, so the history stays a few entries long.
+    private static let removalTrackedKeys: Set<String> = [CacheKey.homeSections]
+    private var removalCounter = 0
+    private var removalStamps: [String: Int] = [:]
+    private var clearStamp = 0
 
     private init() {}
+
+    /// Moves on whenever a tracked key's entry is removed or the cache is
+    /// cleared, so a caller can tell that a value it saw was dropped since,
+    /// even when something has filled the key again. Untracked keys move on
+    /// only when the whole cache is cleared.
+    func removalGeneration(of key: String) -> Int {
+        max(removalStamps[key] ?? 0, clearStamp)
+    }
+
+    private func noteRemoval(of key: String) {
+        guard Self.removalTrackedKeys.contains(key) else { return }
+        removalCounter += 1
+        removalStamps[key] = removalCounter
+    }
 
     /// The cached value as `T`, or nil when there's none or it has another
     /// type, which callers treat like any other miss.
@@ -30,6 +50,7 @@ final class ResponseCache {
 
     func remove(_ key: String) {
         entries.removeValue(forKey: key)
+        noteRemoval(of: key)
     }
 
     /// Changes a cached value in place, so an optimistic change (favourite,
@@ -43,6 +64,9 @@ final class ResponseCache {
 
     /// Drops every entry whose key starts with `prefix`, such as `item:`.
     func removeAll(withPrefix prefix: String) {
+        for key in Self.removalTrackedKeys where key.hasPrefix(prefix) {
+            noteRemoval(of: key)
+        }
         entries = entries.filter { !$0.key.hasPrefix(prefix) }
     }
 
@@ -63,6 +87,8 @@ final class ResponseCache {
 
     func clearAll() {
         entries.removeAll()
+        removalCounter += 1
+        clearStamp = removalCounter
     }
 }
 

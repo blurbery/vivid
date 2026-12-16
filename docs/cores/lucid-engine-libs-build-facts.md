@@ -11,6 +11,9 @@ It extends [`lucid-engine-build-facts.md`](lucid-engine-build-facts.md), section
 > How each is built, and what still differs from today's binaries, is in [Lucid Engine build](lucid-engine-build.md#dependencies).
 > Release `0.1.0` of `blurbery/lucid-engine` was the first to serve those builds, and the app now pins release `0.3.0`.
 > The facts below are unchanged: they describe the interim binaries ("today's binaries" below), which `lucid.py check` compares the new builds with.
+>
+> **Status, 16 December 2026:** the pipeline no longer builds Little CMS, MoltenVK, shaderc or libbluray, and builds libplacebo without Vulkan, shaderc and Little CMS, because the engine's only video output needs no Vulkan ([Lucid Engine build](lucid-engine-build.md#what-the-engine-no-longer-builds)).
+> Their facts below stay as a record; `lucid.py check` no longer compares anything with them, and it compares libplacebo with its facts less what it no longer defines or imports.
 
 ## 0. Evidence and conventions
 

@@ -280,6 +280,9 @@ class PlayerViewModel {
     @ObservationIgnored var debugPlaybackStatsUptime: TimeInterval?
     /// Test-only. Nil in the app, where nothing is recorded.
     @ObservationIgnored var testRecorder: PlayerTestRecorder?
+    /// Test-only. Stands in for opening the stream again and waiting for it
+    /// to play, given the position it reopens at.
+    @ObservationIgnored var debugDirectStreamReopenLoader: (@MainActor (Double) async throws -> Void)?
     #endif
     #if os(tvOS)
     /// Presentation only: the measured read-ahead, falling back to the
@@ -641,6 +644,18 @@ class PlayerViewModel {
     @ObservationIgnored var prematureEndRecoveryGate = VividPrematureEndRecoveryGate()
     /// The stream generation of a credential or connection reload in flight.
     var authenticationReloadGeneration: UInt64?
+    /// The stream an Emby, Jellyfin or other URL load opened, for reopening
+    /// it after a dropped connection (`+StreamReopen`).
+    @ObservationIgnored var directStreamReopenSource: DirectStreamReopenSource?
+    /// Whether the device has a network path, read while a reopen waits.
+    @ObservationIgnored var directStreamNetworkIsAvailable: @MainActor () -> Bool = {
+        ConnectionMonitor.shared.isDeviceOnline
+    }
+    /// The address the active server is reached at now, compared with the
+    /// kept stream's before a reopen.
+    @ObservationIgnored var directStreamServerAddress: @MainActor () -> String? = {
+        ServerRegistry.shared.activeServerRoutingAddress
+    }
     var nextUpLookupTask: Task<Void, Never>?
     var nextUpOnDeckTask: Task<Void, Never>?
     var nextUpArtworkTask: Task<Void, Never>?
@@ -1195,6 +1210,17 @@ class PlayerViewModel {
                             )
                         )
                     )
+                }
+                #endif
+                #if os(iOS)
+                // Emby and Jellyfin apply their resume thresholds to the Stop
+                // report, which can clear or finish what the progress write
+                // just put in Continue Watching. Apple TV reloads Home once
+                // cleanup ends; iPhone and iPad ask again here, as Home no
+                // longer polls. `stopProgressResult` also covers the watched
+                // write after Stop, so it isn't a sign Stop was refused.
+                if progressResult == .success, MediaServerProvider.active != .silo {
+                    refreshHome?()
                 }
                 #endif
             }

@@ -97,7 +97,7 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(loaded.take(), ["hidden", "spotlight", "visible"])
     }
 
-    func testHomeRowsLoadConcurrentlyInOrderAndReportTheEarliestFailure() async throws {
+    func testHomeRowsLoadConcurrentlyInOrder() async throws {
         let tracker = ConcurrencyTracker()
         let ids = ["a", "b", "c", "d", "e"]
         let requests = ids.enumerated().map { index, id in
@@ -114,20 +114,153 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(rows.compactMap { (($0["items"] as? [[String: Any]])?.first?["contentId"]) as? String }, ids)
         XCTAssertGreaterThan(tracker.peak, 1, "Rows should overlap")
         XCTAssertLessThanOrEqual(tracker.peak, EmbyAdapter.homeRowConcurrency)
+    }
 
-        struct RowFailure: Error, Equatable { let id: String }
-        let failing = ids.enumerated().map { index, id in
+    /// Home rows that answer as `failures` says, by row ID; the rest load
+    /// one item named after the row and `version`.
+    private func homeRows(
+        _ ids: [String], version: String = "1", failures: [String: Error] = [:]
+    ) -> [EmbyAdapter.HomeSectionRequest] {
+        ids.enumerated().map { index, id in
             EmbyAdapter.HomeSectionRequest(section: adapter.section(id, id, [:])) {
-                try await Task.sleep(for: .milliseconds(60 - index * 10))
-                if id == "b" || id == "d" { throw RowFailure(id: id) }
-                return ["items": [], "total": 0]
+                // Later rows finish first, so the earliest failure can't come from completion.
+                try await Task.sleep(for: .milliseconds(40 - index * 8))
+                if let failure = failures[id] { throw failure }
+                return ["items": [["contentId": id + version]], "total": 1]
+            }
+        }
+    }
+
+    private func firstContentIDs(_ rows: [[String: Any]]) -> [String?] {
+        rows.map { (($0["items"] as? [[String: Any]])?.first?["contentId"]) as? String }
+    }
+
+    func testHomeLoadsWhenTheServerRejectsRowsItHasNeverShown() async throws {
+        HomeRowMemory.shared.removeAll()
+        let ids = ["a", "b", "c", "d", "e"]
+        let failures: [String: Error] = [
+            "b": HTTPError.http(statusCode: 500, body: nil), "d": EmbyError.invalidResponse,
+        ]
+        let rows = try await adapter.loadHomeSections(
+            homeRows(ids, failures: failures), hidden: [], spotlight: [], combine: false, shown: HomeRowRecovery.ShownRows.none
+        )
+        XCTAssertEqual(rows.compactMap { $0["id"] as? String }, ids, "Every row keeps its place and name")
+        XCTAssertEqual(firstContentIDs(rows), ["a1", nil, "c1", nil, "e1"])
+        XCTAssertNil(rows[1]["totalCount"], "A row that failed reads as not loaded, like a hidden one")
+        XCTAssertEqual(rows[0]["totalCount"] as? Int, 1)
+    }
+
+    func testHomeFailsWhenTheServerRejectsARowHomeHasShown() async throws {
+        HomeRowMemory.shared.removeAll()
+        defer { HomeRowMemory.shared.removeAll() }
+        let ids = ["a", "b"]
+        let rejected: [String: Error] = ["b": HTTPError.http(statusCode: 503, body: nil)]
+
+        // In the saved Home: Home keeps what it shows and tries again.
+        do {
+            _ = try await adapter.loadHomeSections(
+                homeRows(ids, failures: rejected), hidden: [], spotlight: [], combine: false,
+                shown: HomeRowRecovery.ShownRows(ids: ["b"], sectionTypes: ["b"])
+            )
+            XCTFail("A row on screen must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 503)
+        }
+
+        // Loaded earlier in this run: the same.
+        _ = try await adapter.loadHomeSections(homeRows(ids), hidden: [], spotlight: [], combine: false)
+        XCTAssertEqual(HomeRowMemory.shared.rows(scope: adapter.storagePrefix).ids, ["a", "b"])
+        do {
+            _ = try await adapter.loadHomeSections(homeRows(ids, version: "2", failures: rejected), hidden: [], spotlight: [], combine: false)
+            XCTFail("A row loaded earlier must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 503)
+        }
+    }
+
+    func testNextUpCountsAsShownInsideACombinedContinueWatchingRow() {
+        let shown = HomeRowRecovery.ShownRows(ids: ["resume-row"], sectionTypes: ["continue_watching"])
+        let failure = { (id: String, type: String) in
+            HomeRowRecovery.Failure(id: id, sectionType: type, error: HTTPError.http(statusCode: 500, body: nil))
+        }
+        XCTAssertTrue(shown.contains(failure("resume-row", "continue_watching")))
+        XCTAssertTrue(shown.contains(failure("next-row", "next_up")))
+        XCTAssertFalse(shown.contains(failure("latest-row", "latestmedia")))
+        XCTAssertFalse(HomeRowRecovery.ShownRows.none.contains(failure("next-row", "next_up")))
+    }
+
+    func testOnlyRowsWithSomethingInThemCountAsShown() throws {
+        let sections = try JSONDecoder().decode([ResolvedSection].self, from: Data(#"""
+        [
+          {"id":"resume-row","sectionType":"continue_watching","title":"Continue Watching",
+           "items":[{"contentId":"a","type":"movie","title":"A"}]},
+          {"id":"latestmedia_library1","sectionType":"latestmedia_library1","title":"Latest Films","items":[]}
+        ]
+        """#.utf8))
+        let shown = HomeRowRecovery.ShownRows(sections: sections)
+        XCTAssertEqual(shown.ids, ["resume-row"])
+        XCTAssertEqual(shown.sectionTypes, ["continue_watching"], "An empty row was never on screen")
+    }
+
+    func testTheLogNamesARowsKindAndStatusButNoLibraryID() {
+        XCTAssertEqual(HomeRowRecovery.logKind("latestmedia_0123456789abcdef"), "latestmedia")
+        XCTAssertEqual(HomeRowRecovery.logKind("next_up"), "next_up")
+        XCTAssertEqual(HomeRowRecovery.logReason(HTTPError.http(statusCode: 500, body: "private")), "HTTP 500")
+        XCTAssertEqual(HomeRowRecovery.logReason(EmbyError.invalidResponse), "EmbyError")
+    }
+
+    func testHomeStillFailsWhenEveryRowFailsOrTheFailureIsNotAboutOneRow() async throws {
+        HomeRowMemory.shared.removeAll()
+        let ids = ["a", "b", "c"]
+        let none = HomeRowRecovery.ShownRows.none
+
+        let everyRow: [String: Error] = [
+            "a": HTTPError.http(statusCode: 500, body: nil),
+            "b": HTTPError.http(statusCode: 502, body: nil),
+            "c": HTTPError.http(statusCode: 503, body: nil),
+        ]
+        do {
+            _ = try await adapter.loadHomeSections(homeRows(ids, failures: everyRow), hidden: [], spotlight: [], combine: false, shown: none)
+            XCTFail("Home with no row loaded must fail")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500, "The earliest failing row wins, as when rows loaded in turn")
+        }
+
+        // The Next Up row that combining adds skips its own failure, so it
+        // doesn't count as a row that loaded.
+        let combining = stubbedAdapter { _ in (500, [:]) }
+        let combinedRows = ids.map { id in
+            EmbyAdapter.HomeSectionRequest(section: combining.section(id, id, [:])) {
+                throw HTTPError.http(statusCode: 500, body: nil)
             }
         }
         do {
-            _ = try await adapter.loadHomeSections(failing, hidden: [], spotlight: [], combine: false)
-            XCTFail("A failing row must fail Home")
-        } catch let failure as RowFailure {
-            XCTAssertEqual(failure, RowFailure(id: "b"), "The earliest failing row wins, as when rows loaded in turn")
+            _ = try await combining.loadHomeSections(combinedRows, hidden: [], spotlight: [], combine: true, shown: none)
+            XCTFail("Home with no row loaded must fail with Next Up combined too")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+
+        let notAboutARow: [(Error, String)] = [
+            (URLError(.notConnectedToInternet), "no connection"),
+            (URLError(.timedOut), "a timeout"),
+            (CancellationError(), "a cancelled load"),
+            (HTTPError.requestIdentityChanged, "a changed account"),
+            (EmbyError.signInRequired, "an ended sign-in"),
+            (HTTPError.http(statusCode: 401, body: nil), "a refused session"),
+            (HTTPError.http(statusCode: 408, body: nil), "a request the server timed out"),
+            (HTTPError.http(statusCode: 429, body: nil), "rate limiting"),
+        ]
+        for (failure, name) in notAboutARow {
+            do {
+                _ = try await adapter.loadHomeSections(
+                    homeRows(ids, failures: ["a": HTTPError.http(statusCode: 500, body: nil), "c": failure]),
+                    hidden: [], spotlight: [], combine: false, shown: none
+                )
+                XCTFail("\(name) must fail Home")
+            } catch {
+                XCTAssertTrue(HomeRowRecovery.failsHome(error), "\(name) is reported, not the row error before it")
+            }
         }
     }
 
@@ -1021,6 +1154,54 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(prepared.session.subtitleUrls?.count, 0)
     }
 
+    /// The playback request asks for fragmented MP4 HLS from Emby 4.7.0.16,
+    /// and MPEG-TS from an older server or one whose version can't be read.
+    @MainActor
+    func testPlaybackAsksForFragmentedMP4FromEmby4_7_0_16() async throws {
+        func container(version: String?, refusal: Int = 500) async throws -> String? {
+            var bodies: [[String: Any]] = []
+            let media: [String: Any] = ["Id": "source-1", "Container": "mkv", "RunTimeTicks": 6_000_000_000,
+                "SupportsDirectPlay": false, "SupportsTranscoding": true,
+                "MediaStreams": [["Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080],
+                                 ["Type": "Audio", "Index": 1, "Codec": "aac"]]]
+            let adapter = stubbedAdapter { request in
+                if request.url!.path == "/emby/System/Info/Public" {
+                    guard let version else { return (refusal, [:]) }
+                    return (200, ["Id": "server", "Version": version])
+                }
+                guard request.url!.path.hasSuffix("/PlaybackInfo") else { return (200, [:]) }
+                bodies.append(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]))
+                var playable = media
+                playable["TranscodingUrl"] = "/videos/item-1/master.m3u8?MediaSourceId=source-1"
+                return (200, ["MediaSources": [playable], "PlaySessionId": "session"])
+            }
+            let raw: [String: Any] = ["Id": "item-1", "Name": "Example", "Type": "Movie", "MediaSources": [media]]
+            let detail: WatchDetail = try EmbyAdapter.decode(adapter.watch(raw, preferences: [:]))
+            let metadata = EmbyPlayback.Metadata(connection: adapter.connection, raw: raw, detail: detail)
+            _ = try await EmbyPlayback.prepare(metadata: metadata, detail: detail, version: XCTUnwrap(detail.versions.first),
+                                               start: 0, audioOrdinal: 0, subtitleIndex: nil, bitrateKbps: nil, quality: nil)
+            let profile = try XCTUnwrap(bodies.first?["DeviceProfile"] as? [String: Any])
+            let transcodes = try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
+            XCTAssertEqual(transcodes.count, 1)
+            XCTAssertEqual(transcodes.first?["Protocol"] as? String, "hls")
+            return transcodes.first?["Container"] as? String
+        }
+        let current = try await container(version: "4.9.1.90")
+        XCTAssertEqual(current, "m4s,ts")
+        let older = try await container(version: "4.7.0.15")
+        XCTAssertEqual(older, "ts")
+        let unknown = try await container(version: nil)
+        XCTAssertEqual(unknown, "ts")
+        // A Jellyfin server saved as an Emby account answers with its own
+        // version, and keeps MPEG-TS rather than Emby's `m4s`.
+        let jellyfin = try await container(version: "10.10.3")
+        XCTAssertEqual(jellyfin, "ts")
+        // A proxy refusing the lookup doesn't stop playback; that the sign-in
+        // survives is checked in `testRefusedVersionLookupKeepsTheSignIn`.
+        let refused = try await container(version: nil, refusal: 401)
+        XCTAssertEqual(refused, "ts")
+    }
+
     func testQualityAndHDRPreferencesConstrainEmbyNegotiation() {
         let source: [String:Any] = ["MediaStreams":[["Type":"Video","Height":2160,"VideoRange":"HDR10"]]]
         var limited: [String:Any] = ["EnableDirectPlay":true,"DeviceProfile":["TranscodingProfiles":[["Type":"Video"]]]]
@@ -1553,6 +1734,32 @@ final class EmbyAdapterTests: XCTestCase {
         let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
         XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
         try await adapter.connection.validate()
+    }
+
+    /// The version lookup that picks the HLS container carries a real
+    /// captured sign-in. A 401 from a proxy there must not retire it or post
+    /// a session expiry; playback just keeps MPEG-TS.
+    func testRefusedVersionLookupKeepsTheSignIn() async throws {
+        let identity = try await installThemeTestSession(serverID: "emby:version-test-\(UUID().uuidString)", token: "secret-token")
+        let paths = LoadedRows()
+        let stub = stubbedAdapter { request in
+            paths.append(request.url!.path)
+            return (401, [:])
+        }
+        let connection = EmbyConnection(
+            serverURL: "https://media.example.test", token: identity.accessToken, userID: "user-1",
+            identity: identity, sessionOverride: stub.connection.sessionOverride)
+        let expired = expectation(forNotification: .vividSessionExpired, object: nil)
+        expired.isInverted = true
+
+        let version = await EmbyPlayback.hlsServerVersion(connection)
+        XCTAssertEqual(version, "")
+        XCTAssertEqual(paths.take(), ["/emby/System/Info/Public"])
+
+        await fulfillment(of: [expired], timeout: 0.5)
+        let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
+        XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
+        try await connection.validate()
     }
 
     // MARK: Theme music

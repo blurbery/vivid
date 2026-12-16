@@ -87,6 +87,15 @@ The request, reply, waiting and code-screen logic is covered by unit tests.
 Hiding the password form is covered by unit tests of the provider list reply and the offer, and hasn't been checked against a server with password sign-in turned off.
 
 Silo Protocol V3 is a Silo contract.
+On Apple TV 4K, iPhone and iPad the playback capabilities declare every codec Lucid Engine plays (`declared` video evidence), and Lucid chooses hardware or software decoding when the file loads.
+Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
+Without it, as on chips older than the A17 Pro and M3, the capabilities add a `video_decode` entry with the AV1 software limits: Main profile, 8 or 10-bit, 1080p, 30 fps and 3 Mbps.
+Silo reads such an entry as a limit on that codec's declared claim, so it transcodes AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, instead of sending the original, and leaves the other codecs unbounded.
+A device with AV1 hardware sends no entries.
+Silo checks the file's total bitrate when its video track has none, and a file with no stored AV1 profile doesn't match Main, so either can be transcoded even inside the limits; if the server or account can't transcode, AV1 outside them won't play.
+VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps its declared claim as before.
+Apple TV HD, the simulators and downloads send their platform-attested list, which carries the same AV1 limits; since the AV1 entry lists 8-bit as well as 10-bit, an 8-bit AV1 file inside them can now play or download as the original there instead of being transcoded.
+These limits are covered by capability tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Silo server.
 Vivid’s capped quality modes translate into its existing resolution and bandwidth-cap fields; local mode identifiers are not sent as server quality names.
 A buffering fallback uses the existing replan operation at the current position with the selected tracks.
 No production server deployment or configuration change is required for these client controls.

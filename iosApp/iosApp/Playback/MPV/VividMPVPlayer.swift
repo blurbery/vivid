@@ -131,6 +131,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var cacheSnapshot: [String: Any] = [:]
     var trace: PlaybackTrialTrace?
     var sessionSampler: Task<Void, Never>?
+    /// Watches for a memory warning during one load (`startCacheMemoryWatch`).
+    var cacheMemoryWarningObserver: NSObjectProtocol?
+    /// The packet cache's split for the title playing, reused by its reloads.
+    var cacheBudgetMemo: VividDemuxerCacheBudget.Memo?
     #if VIVID_P8_TRIAL
     var audioTraceTask: Task<Void, Never>?
     #endif
@@ -267,6 +271,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 /// `managedStreamsRegistered` is written inside `initialize`, on main.
 final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var headers: [String: String] = [:]
+    var reconnectsDroppedConnections = true
+    var readsStoredFile = false
     var registersManagedStreams = false
     private(set) var managedStreamsRegistered = false
     var startPosition: Double = 0
@@ -280,6 +286,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var audioLanguages: [String] = []
     var plannedAudio: (streamIndex: Int32?, ordinal: Int?) = (nil, nil)
     var airPlayPCM = false
+    var cacheBudget = VividDemuxerCacheBudget.floor
 
     override var selectsAudioWhilePreloading: Bool {
         plannedAudio.streamIndex != nil || plannedAudio.ordinal != nil
@@ -315,8 +322,8 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
          ("sid", "no"),
          ("secondary-sid", "no"),
          ("cache", "yes"),
-         ("demuxer-max-bytes", "268435456"),
-         ("demuxer-max-back-bytes", "16777216"),
+         ("demuxer-max-bytes", String(cacheBudget.forwardBytes)),
+         ("demuxer-max-back-bytes", String(cacheBudget.backBytes)),
          ("alang", audioLanguages.joined(separator: ",")),
          ("terminal", "no")]
     }
@@ -336,8 +343,10 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         // An FFmpeg built with OpenSSL has no trust store on Apple platforms.
         checkError(LucidTLS.apply(to: mpv), option: "tls-verify")
         #if os(tvOS)
-        // Reads at most a minute ahead. On a fast link the 256 MiB packet cache
-        // otherwise fills over a long play, a large share of Apple TV's memory.
+        // Reads at most a minute ahead. This doesn't cap memory: mpv lends the
+        // back buffer whatever forward space is unused, so when a minute of the
+        // stream is smaller than the forward limit, the rest of the budget
+        // keeps what was just played, for skipping back.
         checkError(mpv_set_option_string(mpv, "cache-secs", "60"))
         if airPlayPCM {
             checkError(mpv_set_option_string(mpv, "ao-avfoundation-max-lookahead", "4"))
@@ -368,7 +377,53 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         #endif
         if audioOnly { checkError(mpv_set_option_string(mpv, "vid", "no")) }
         VividMPVHeaders.apply(headers, to: mpv)
+        for option in VividMPVNetwork.options(storedFile: readsStoredFile, reconnects: reconnectsDroppedConnections) {
+            checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
+        }
         if registersManagedStreams { managedStreamsRegistered = VividManagedStreamProtocol.register(on: mpv) }
+    }
+}
+
+/// How Lucid's own HTTP reader rides out a dropped connection: Emby,
+/// Jellyfin, plain HTTP and server HLS. Silo's managed reader
+/// (`vividstream://`) and downloads don't use it.
+enum VividMPVNetwork {
+    /// How long a connect or a read of a stored file may stall before it
+    /// counts as failed. mpv's own default is a minute, which left a
+    /// connection that died silently, such as Wi-Fi handing over to
+    /// cellular, frozen for that long. A stored file is served straight
+    /// from disk, so its bytes never wait on a transcoder.
+    ///
+    /// Server streams (HLS, Silo's progressive remux) keep mpv's minute:
+    /// a transcoder can take a long time to produce a segment after a start
+    /// or seek, and FFmpeg's HLS demuxer skips a segment whose open times
+    /// out rather than failing, so a shorter limit would skip slow segments.
+    static let storedFileTimeoutSeconds = 30
+    /// The longest wait between FFmpeg's reconnect attempts. It retries
+    /// straight away and then after 1, 3 and 7 seconds, about 11 seconds of
+    /// waiting, plus each attempt's own connect time, which on a path that
+    /// drops packets silently can reach the timeout.
+    static let reconnectDelayMaxSeconds = 7
+
+    /// `reconnect` resumes a response of known length at the first byte not
+    /// yet read, with a ranged request. mpv's file reader already sets these
+    /// two values for every file it opens; FFmpeg's HLS demuxer opens server
+    /// HLS itself without them, and `stream-lavf-o` reaches it, so this
+    /// brings the playlist and its kept-alive segment connections in line.
+    /// FFmpeg never applies it to a piped stream (`reconnect_streamed` stays
+    /// off), because that would restart it from its first byte. Connect
+    /// failures and HTTP errors aren't retried here
+    /// (`reconnect_on_network_error` and `reconnect_on_http_error` stay off),
+    /// so a source that can't be opened still fails at once.
+    static func options(storedFile: Bool, reconnects: Bool) -> [(name: String, value: String)] {
+        var options: [(name: String, value: String)] = []
+        if storedFile {
+            options.append((name: "network-timeout", value: String(storedFileTimeoutSeconds)))
+        }
+        if reconnects {
+            options.append((name: "stream-lavf-o", value: "reconnect=1,reconnect_delay_max=\(reconnectDelayMaxSeconds)"))
+        }
+        return options
     }
 }
 

@@ -38,6 +38,25 @@ Sources AVFoundation cannot play are excluded from AVAsset image generation; tim
 Apple TV has no AVAsset frame extraction; its stills without server sheets come from the keyframe reader.
 A keyframe still reader that calls Lucid Engine's FFmpeg directly, outside the player's libmpv context, makes the stills where the server has no preview sheets, on iPhone, iPad and Apple TV; see the same section for its gates.
 
+### Interlaced video
+
+Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`).
+With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced: broadcast and Live TV recordings, DVDs and interlaced VC-1, with FFmpeg's `bwdif` at the field rate, so 1080i50 and 576i play at 50 frames a second and 1080i59.94 at 59.94.
+HEVC is left out because it codes interlaced video as separate field pictures, which FFmpeg outputs one at a time, each flagged interlaced; deinterlacing those would treat every field as a woven frame, so interlaced HEVC plays as before.
+Progressive pictures never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
+A flag is not the same as content, though: progressive films carried in interlaced coding (25p films on 1080i channels, many PAL film DVDs, MBAFF-coded files) are flagged interlaced and are now deinterlaced too, at 50 frames a second, as other players with automatic deinterlacing do.
+Match Content follows mpv's `deinterlace-active` and asks for the doubled rate; once the deinterlacer has run in a file, the field rate stays for the rest of that file, so a stream that switches between interlaced and progressive pictures changes the display mode once, not at every switch.
+mpv removes the filter without draining it when the pictures turn progressive, so one frame is lost at each such switch; that is upstream mpv behaviour.
+VideoToolbox frames are copied to memory for the filter, converted from NV12 or P010 to 4:2:0 planar (`bwdif` takes no semi-planar format), deinterlaced into two frames (with NEON only for 8-bit) and uploaded again by the video output; this cost applies to interlaced sources only and has not been measured on a device.
+The filter and its conversions were already in the engine, so this works with every published engine release.
+`LucidDeinterlaceTests` plays interlaced MPEG-2 and H.264, field-coded HEVC and a progressive control through Lucid's own mpv and FFmpeg in software, as the simulators decode, with the player's own per-file decision; the VideoToolbox copy runs only on devices ([patch specification](../playback/lucid-engine-patch-spec.md#14-lucid-engine-040), section 14.1).
+
+### HDR10+
+
+HDR10+ metadata in HEVC prefix SEI messages already reaches VideoToolbox: FFmpeg passes those messages into each compressed sample, and VideoToolbox copies the metadata to the decoded buffer, which the display layer receives ([patch specification](../playback/lucid-engine-patch-spec.md#514-hdr10-metadata), section 5.14).
+This was checked on a Mac with a real VideoToolbox session, not yet on iPhone, iPad or Apple TV, and the engine's VideoToolbox glue test keeps the messages in the sample.
+HDR10+ carried outside the bitstream, as VP9 in WebM carries it, does not reach VideoToolbox.
+
 ## Player bridge
 
 Vivid's own Swift bridge connects `VividMPVPlayer` to libmpv.
@@ -286,9 +305,51 @@ These changes have not been tested on devices yet.
 
 ## Buffering and quality
 
-Lucid uses a 256 MiB forward demux packet limit and a 16 MiB back buffer.
-On Apple TV it also reads at most 60 seconds ahead (`cache-secs`), because a long play on a fast link otherwise fills the whole 256 MiB, a large share of Apple TV's memory.
+Lucid keeps packets in memory ahead of the playhead (`demuxer-max-bytes`), to ride out a slow network, and behind it (`demuxer-max-back-bytes`), so a skip back plays from memory instead of opening a new request.
 These are limits, not startup fill requirements.
+mpv lends the back buffer whatever forward space is unused, so over a long play the cache grows to the sum of the two.
+That sum is the real memory ceiling; the forward limit only decides the split once a stream fills both, which a high-bitrate remux always does.
+An 80 Mbps remux needs about 9.5 MiB a second, so a 10 second skip back needs about 100 MiB behind the playhead.
+Until December 2026 every device kept 256 MiB ahead and 16 MiB behind, about 1 second of such a remux once the forward buffer filled, so every skip back fetched from the server again.
+
+`VividDemuxerCacheBudget` picks the split at each load from the device's memory:
+
+| Device memory | Ahead | Behind | Ceiling | Measured behind at 80 Mbps |
+| --- | --- | --- | --- | --- |
+| Apple TV HD (2 GB) | 192 MiB | 80 MiB | 272 MiB | 7 s (about 15 s of a 40 Mbps 1080p remux, calculated) |
+| Apple TV 4K, first and second generations (3 GB) | 192 MiB | 128 MiB | 320 MiB | 11 s |
+| Apple TV 4K, third generation (4 GB) | 256 MiB | 160 MiB | 416 MiB | 15 s |
+| iPhone and iPad with 3 GB | 192 MiB | 80 MiB | 272 MiB | 7 s |
+| iPhone and iPad with 4 GB | 256 MiB | 128 MiB | 384 MiB | 11 s |
+| iPhone and iPad with 6 GB | 256 MiB | 192 MiB | 448 MiB | 19 s |
+| iPhone and iPad with 8 GB or more | 256 MiB | 256 MiB | 512 MiB | 25 s |
+
+The measured column is how far before the playhead mpv's seekable cache started, playing a 1080p H.264 file encoded at a constant 80 Mbps with a keyframe every 2 seconds, through the shipped Lucid Engine in the iOS Simulator, read from a local file with `cache=yes` so the read-ahead was always full.
+It sits below the budget's simple arithmetic because mpv drops the partial keyframe interval at the back and the decoder's queued frames count as played.
+With the old split the same run kept 1 second.
+With an 18 Mbps file the old split kept 5 seconds on iPhone and iPad, while Apple TV already kept everything played (45 seconds in the run) because of its 60 second read-ahead cap; now every device keeps everything played except 3 GB iPhones and iPads, which keep 35 seconds.
+A 10 second skip back was served from memory wherever the measured column is above 10 seconds, and fetched from the file below it.
+Device memory use and network behaviour have not been measured on hardware yet.
+
+Apple TV HD and 3 GB iPhones and iPads keep the 272 MiB ceiling they already had, split differently, because nothing shows they have memory to spare.
+Larger devices get a back buffer that holds a 10 second skip back of an 80 Mbps remux, including the keyframe before the target.
+Read-ahead stays at 256 MiB on 4 GB devices and up; on Apple TV HD, the first two Apple TV 4K generations and 3 GB iPhones and iPads it drops to 192 MiB, still 20 seconds of an 80 Mbps stream.
+The split is also checked against the memory the process has left, from `os_proc_available_memory`: the cache may take at most a third of it, because decoders, the video output's pools and subtitles allocate after the load.
+Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB behind; a side held at that floor takes the difference from the other, so the total stays within the third whenever the floor fits.
+On a device a report of 0 means the process is already over its limit, so the split drops to that floor; the Simulator reports 0 because it has no limit, so there the device's split always applies.
+A reload of the same title in the same playback session (the same stream URL, so the same item and version, on a device of the same memory class) reuses the first load's split instead of measuring again, because the previous load's cache may not be freed yet and would make the rest of the title run with a smaller back buffer.
+This holds whatever triggers the reload: a reconnect, audio recovery or a header refresh.
+A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
+A failed load keeps the split, so a retry of the same title gets it too.
+A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
+mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
+The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
+The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.
+
+On Apple TV Lucid also reads at most 60 seconds ahead (`cache-secs`).
+That doesn't lower the ceiling, but when a minute of the stream is smaller than the read-ahead limit, the rest of the budget keeps what was just played: below about 27 to 36 Mbps the back buffer holds more than the table shows.
+iPhone and iPad have no such cap, so they keep reading ahead to the limit through a train tunnel or a lift, at the cost of a back buffer limited to the table.
+Silo direct play's managed reader holds up to another 64 MiB ahead of Lucid, described below.
 A resume or reload starts on the keyframe at or before the requested position rather than exactly on it, so playback can begin up to one keyframe interval earlier, usually under a second.
 An exact start first downloads and decodes everything from that keyframe to the position, about 5 MB for a 4K remux, before the first picture; on Apple TV 4K resuming a 4K Dolby Vision MKV, the first picture needed 0.7 MB instead.
 Seeks during playback stay exact, because Vivid asks for exact positions and the default precision returns after the first picture.
@@ -301,8 +362,10 @@ A token refreshed by progress reporting reaches the live stream without a reload
 Vivid holds at most 64 MiB ahead of Lucid: at that point it ends the request and continues with a new ranged request from the next byte once Lucid has read the buffer down to 16 MiB.
 It used to suspend the request instead, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
-Plain HTTP servers, Emby, Jellyfin, server HLS and downloads keep Lucid's own reader.
-If a stream still ends early, the same-route reopen remains as a fallback.
+Plain HTTP servers, Emby, Jellyfin and server HLS keep Lucid's own HTTP reader, and downloads are read from the device.
+For a stored file read over the network (Emby or Jellyfin direct play, or Silo's original file on Lucid's reader) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`); server streams keep the minute, so a slow transcoded segment isn't skipped.
+mpv's file reader already reconnects a dropped file at the first byte not yet read; Vivid adds the same reconnect for server HLS (`stream-lavf-o` `reconnect=1,reconnect_delay_max=7`), except on Silo's direct path.
+If a stream still ends early, it's opened again at the playback position: the same route for a Silo plan, server HLS included (a progressive remux is re-anchored instead, and the direct path replans), and the same stream for Emby, Jellyfin and other URL streams; downloads are never reopened; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Setting the `vivid.experiment.managedStreamReader` user default to false returns these streams to Lucid's reader.
 
 Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files and redirects against a scripted origin.

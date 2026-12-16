@@ -36,6 +36,12 @@ struct BrowseView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: isOffline)
+            .onChange(of: isOffline) { _, offline in
+                // The server is back, so the page that failed is asked for again.
+                if !offline, model.loadMoreFailed {
+                    Task { await model.load(reset: false) }
+                }
+            }
             .refreshable { await model.load(reset: true) }
             .task(id: Configuration(libraryId: libraryId, libraryType: libraryType)) {
                 guard await model.configure(libraryId: libraryId, libraryType: libraryType) else { return }
@@ -54,6 +60,7 @@ struct BrowseView: View {
                         items: model.items,
                         isLoading: model.isLoading,
                         hasMore: model.hasMore,
+                        loadMoreFailed: model.loadMoreFailed,
                         forcesThreeColumnsOnPhone: libraryId != nil,
                         onLoadMore: { Task { await model.load(reset: false) } }
                     )
@@ -69,13 +76,23 @@ struct BrowseView: View {
             ScrollView(.vertical) {
                 VStack(spacing: 16) {
                     controls
-                    EmptyStateView(icon: "film", title: "No items found", subtitle: "Try adjusting your filters")
+                    emptyState
                         .frame(minHeight: 320)
                         .padding(.horizontal, 16)
                 }
                 .frame(maxWidth: .infinity)
             }
             .reportsPageChromeScroll()
+        }
+    }
+
+    /// With filters on, the empty state offers Reset filters, the same as
+    /// the filter menu: it keeps the sort and letter.
+    private var emptyState: EmptyStateView {
+        let empty = EmptyStateView(icon: "film", title: "No items found", subtitle: "Try adjusting your filters")
+        guard model.filters.hasActiveFilters else { return empty }
+        return empty.action("Reset filters", systemImage: "xmark.circle") {
+            Task { await model.resetFilters() }
         }
     }
 

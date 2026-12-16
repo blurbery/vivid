@@ -19,6 +19,9 @@ struct MobileSectionHeader: View {
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }
+        // One heading for VoiceOver's rotor, with any trailing text read after the title.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 #endif

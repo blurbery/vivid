@@ -332,6 +332,27 @@ When two devices' lists differ, the one changed most recently wins.
 Signing in again, setting a server up again or receiving a copy without a list keeps the list a device already has.
 An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build that still has the list puts it back when it syncs, without changing the rest of that profile's iCloud copy.
 
+### Connection state and retries
+
+Vivid tracks whether the device has a network and whether the server in use answers, for Silo, Emby and Jellyfin alike.
+Any HTTP reply, an error status included, shows the server is up.
+A request that gets no reply counts against it, and the second in a row marks the server unreachable.
+The first one asks the server once more straight away (Silo's `/api/v1/health`, or `/System/Info/Public` for Emby and Jellyfin, each given 15 seconds), so a single dropped request doesn't change the state, while a server that is really down fails that check and is marked at once.
+A GET that was sent again and failed both times has already asked twice, so it marks the server unreachable without a further check, unless the server answered another request, or the device's network came back, between the two attempts.
+While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, Play on iPhone and iPad plays a downloaded copy directly or asks before streaming, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+Only requests from the signed-in account to the address in use count; a sign-in page checking an address, or a request to another saved server, never changes the state.
+
+A GET that gets no reply because the connection dropped or the server's name didn't resolve is sent once more after 200 to 500 milliseconds, before any error shows.
+This covers the first request after Vivid returns from the background, when the system may have closed the connection it was using.
+A Silo request that timed out is sent again too, unless it is one of the long-wait requests (90 seconds); Emby and Jellyfin requests wait 30 seconds, so a timeout there isn't repeated.
+A Silo server that drops every packet is therefore reported after two 15 second waits rather than one, and a page that tries again by itself, as Home does when it has nothing cached, shows its error later by the same amount.
+Writes (POST, PUT, PATCH and DELETE) are never sent twice, and nothing is sent again while the device is offline or the server is already failing, when it would only delay the error.
+Requests made before sign-in or to another saved server, token refresh, artwork, file transfers and playback streams keep their own rules.
+
+A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
+Emby and Jellyfin failures show the same messages as Silo's.
+A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
+
 ### Silo direct connections
 
 A Silo server that offers [direct connections](cores/silo.md#direct-connections) is played over them, and the address in use decides whether Vivid may ask.
@@ -430,19 +451,25 @@ These controls manage saved Vivid connections, not accounts on the media server.
 ## Home refresh
 
 Home first presents its account-scoped cached content, then reconciles it with the active media server.
-Periodic refresh runs only while Home is visible, the app is active and authenticated, and detail or playback navigation is not covering it.
-Each interval starts after the previous refresh completes.
+Home refreshes on the events that change it rather than on a short timer, with the same rules for Silo, Emby and Jellyfin.
 
 <table width="100%">
-  <thead><tr><th align="left">Platform/provider</th><th align="left" width="10000">Refresh behaviour</th></tr></thead>
+  <thead><tr><th align="left">Event</th><th align="left" width="10000">Refresh behaviour</th></tr></thead>
   <tbody>
-    <tr><td>iPhone/iPad, Silo and Jellyfin</td><td>Refresh on visible foreground entry, then every ten seconds.</td></tr>
-    <tr><td>iPhone/iPad, Emby</td><td>Refresh on visible foreground entry, with no periodic Home timer, as on Apple TV. A failed refresh retries every ten seconds until one succeeds. Emby Home rows carry media sources for format badges, which makes each refresh too heavy to repeat every ten seconds.</td></tr>
-    <tr><td>Apple TV, Jellyfin</td><td>Refresh on every visible foreground entry, then every ten seconds. Jellyfin has no realtime Home event subscription.</td></tr>
-    <tr><td>Apple TV, Silo</td><td>Refresh on first entry, after at least sixty seconds away, or when a queued change or previous error needs reconciliation. While visible, refresh every thirty minutes to renew signed artwork URLs.</td></tr>
-    <tr><td>Apple TV, Emby</td><td>Use the same conditional entry refresh as Silo, with no periodic Home timer.</td></tr>
+    <tr><td>Coming to Home on iPhone and iPad</td><td>Every visible entry refreshes, unless rows were fetched in the last thirty seconds (see below): launch, coming to the foreground, switching back to the Home tab and closing a detail page or the player.</td></tr>
+    <tr><td>Coming to Home on Apple TV</td><td>The first entry refreshes, and so does every entry until a Home fetch has succeeded, even with cached rows on screen. After that, a return after at least sixty seconds away refreshes. A quicker return keeps the rows, so they don't change under focus after a brief look at a detail page, unless the cached Home rows were dropped since, such as by a watchlist or favourite change. Coming back to the foreground always refreshes.</td></tr>
+    <tr><td>Rows fetched moments ago</td><td>An entry within thirty seconds of a successful Home fetch uses those rows instead of asking again, unless something has since dropped the cached Home rows, such as a watchlist, favourite or metadata language change. Home's first showing after the launch prefetch takes up the prefetched rows this way, so Home is fetched once at launch, not twice.</td></tr>
+    <tr><td>Playback and watched changes</td><td>Refresh straight away on iPhone and iPad, and again for Emby and Jellyfin once the player's Stop report has gone, since those servers apply their resume thresholds to it. On Apple TV they refresh straight away while Home is in front, and otherwise on its next entry; Apple TV reloads Home again once the player has finished its cleanup. A queued refresh and a showing error always refresh, however fresh the rows are.</td></tr>
+    <tr><td>Pull to refresh (iPhone and iPad)</td><td>Refreshes the rows, libraries and collections.</td></tr>
+    <tr><td>Fallback while Home stays in front</td><td>Five minutes after the last successful refresh, whatever started it, so playback on another device appears within about five minutes. Apple TV with Silo waits thirty minutes, as before: Silo signs its artwork links in each Home response, so every refresh republishes the rows and their artwork under focus, and half an hour keeps the links valid.</td></tr>
+    <tr><td>After a failed refresh</td><td>Retries after ten seconds, then twenty and forty, then once a minute until one succeeds, including after a failed pull to refresh or playback refresh. Cached rows stay on screen meanwhile. A fetch cut off by a newer change doesn't count as a failure.</td></tr>
   </tbody>
 </table>
+
+The timers run only while Home is visible, the app is active and authenticated, and detail or playback navigation is not covering it.
+Silo's realtime connection belongs to a playback session, and Emby and Jellyfin Home have no event subscription in Vivid, so changes made elsewhere arrive on the next entry or the fallback.
+The fallback reloads the whole Home response, as every other refresh does; Vivid has no lighter request for just Continue Watching and Next Up.
+The schedule is in [HomeRefreshSchedule](../iosApp/iosApp/Screens/Home/HomeRefreshSchedule.swift), with `HomeRefreshScheduleTests` on iPhone and Apple TV.
 
 Successful final playback-progress writes and detail-page watched/unwatched changes also request a Home refresh.
 Hidden Apple TV refresh requests wait until return.

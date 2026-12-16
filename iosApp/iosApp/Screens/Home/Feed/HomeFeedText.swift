@@ -69,6 +69,13 @@ enum HomeFeedMeta {
         let type = section.sectionType.lowercased()
         return type == "continue_watching" || type == "in_progress"
     }
+
+    /// Whether a row draws landscape stills rather than posters: Continue
+    /// Watching, and Next Up when it holds episodes.
+    static func usesStills(_ section: ResolvedSection) -> Bool {
+        isResumeRow(section)
+            || (section.sectionType.lowercased().contains("next") && section.items.contains { $0.type.lowercased() == "episode" })
+    }
 }
 
 /// A Home row's title.
@@ -89,6 +96,8 @@ struct HomeSectionHeader: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, HomeFeedMetrics.gutter)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

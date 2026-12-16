@@ -41,6 +41,7 @@ That includes the server's transcode address (`TranscodingUrl`).
 Jellyfin's server builds it as `/videos/...` without the base path (`StreamInfo.ToUrl` is given no base URL), and its web client joins it to the server address, so Vivid does the same: a server behind `/jellyfin` transcodes at `/jellyfin/videos/...`.
 An address that already starts with the base path is used as sent, so the base path is never doubled (`ServerTranscodingURLTests`).
 This follows Jellyfin's source; it hasn't been played against a live server behind a base path.
+The signed-in account's requests report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public`, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Jellyfin server going down.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 
 ### Quick Connect
@@ -117,14 +118,36 @@ This has not been verified against a live Jellyfin server.
 
 Jellyfin maps source IDs, media streams, chapters and tick-based progress into Vivid's models.
 PlaybackInfo supplies direct-play or transcoded sources.
+A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Jellyfin for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift), built separately from Emby's request and named `Vivid`.
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
+Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
+Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
+AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Jellyfin to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.
+The profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
+VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps direct playing as before.
+These limits are covered by request tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Jellyfin server.
 On Apple TV HD and the simulators the request has an overall 1920×1080 ceiling and only offers the codecs VideoToolbox decodes in hardware (H.264 on Apple TV HD's A8, which has no hardware HEVC decoder) plus three software decoders, each kept within the limits Vivid's test files cover: AV1 (Main profile, up to 10-bit) and VP9 (Profile 0, 8-bit) up to 1080p at 30 fps and 3 Mbps, and MPEG-2 (Main profile, 8-bit) up to 720×480 at 31 fps and 7 Mbps.
 H.264 is limited to 8-bit at up to 60 fps.
 Anything outside those limits, including 4K, HEVC, 10-bit H.264 and PAL DVD video, is left for Jellyfin to transcode to H.264 HLS at 1080p or lower.
 A selected quality's resolution combines with the 1080p ceiling, and the lower one applies.
 If the account has `EnableVideoPlaybackTranscoding` turned off, or Jellyfin returns no transcoding URL, that title won't play on Apple TV HD.
 These limits are covered by request tests only; they haven't been checked on Apple TV HD hardware or against a live Jellyfin server.
+When Jellyfin transcodes for Lucid Engine, Vivid asks for HLS with fragmented MP4 segments (`Container` `mp4`, which Jellyfin turns into `SegmentContainer=mp4` and `-hls_segment_type fmp4` from 10.7, in [`StreamInfo.cs`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/MediaBrowser.Model/Dlna/StreamInfo.cs) and [`DynamicHlsController.cs`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/Jellyfin.Api/Controllers/DynamicHlsController.cs)).
+That needs a confirmed Jellyfin server, which Vivid reads from the version `/System/Info/Public` reports (read without risking the sign-in, and kept for ten minutes): Jellyfin's versions start at 10, so a lower version (an Emby server saved as a Jellyfin account) or none at all keeps the earlier request, MPEG-TS HLS with H.264 and stereo AAC, and never the variant playlist below.
+A second, MPEG-TS profile with H.264 follows it for live TV tuners set to the most compatible transcoding profile (10.10 and later), which only use MPEG-TS; both carry the same audio, so the fragmented MP4 profile wins every tie in [`StreamBuilder`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/MediaBrowser.Model/Dlna/StreamBuilder.cs)'s ranking.
+The video may be HEVC or H.264.
+Jellyfin copies a source whose codec is anywhere in that list and encodes to the first one, but moves HEVC behind H.264 unless the admin turns on HEVC encoding (`AllowHevcEncoding`, off by default), so most servers still encode H.264 and copy an HEVC source when only the audio or container has to change.
+HEVC is offered only where VideoToolbox decodes it in hardware, so Apple TV HD and the simulators still get H.264.
+Jellyfin's encodes target SDR, and the request sends no `VideoRangeType` condition (which would also change direct play), so a copy carries HDR as it is.
+An HDR source is therefore offered HEVC only when the display reports HDR10 or HLG; on any other display it's encoded to SDR H.264 as before.
+A Dolby Vision source is never offered HEVC: Jellyfin tags a copy as Dolby Vision, so its configuration record is kept, only for a client that declares the `DOVI` range type ([`DynamicHlsController.cs`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/Jellyfin.Api/Controllers/DynamicHlsController.cs)), and a profile 5 copy without it decodes with the wrong colours, so it's encoded to SDR H.264 as before.
+When Jellyfin (10.9 and later) copies HDR video, its master playlist also lists SDR versions of the stream at the same bitrate, an H.264 encode and, with HEVC encoding on, an HEVC one ([`DynamicHlsHelper.cs`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/Jellyfin.Api/Helpers/DynamicHlsHelper.cs)).
+FFmpeg opens every version a master playlist lists, and each would start its own encode and stop the others, so for an HEVC HDR source with HEVC offered, when the transcode URL still allows a video copy (no `AllowVideoStreamCopy=false` and no `SubtitleMethod=Encode`), Vivid opens the variant playlist the master points to (`main.m3u8`, with the same query) instead of `master.m3u8`.
+The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8): Jellyfin copies an AAC, AC-3 or E-AC-3 track that fits and encodes anything else to AAC, so a surround route keeps surround and a stereo route still gets stereo.
+An encoded track keeps up to 7.1 with FFmpeg's own AAC encoder, but Jellyfin caps `libfdk_aac`, which it prefers when its FFmpeg has it, at 5.1 (`GetNumAudioChannelsParam` in [`EncodingHelper.cs`](https://github.com/jellyfin/jellyfin/blob/v10.11.11/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs)).
+Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
+These transcodes are covered by request tests only and haven't been checked against a live Jellyfin server.
 Vivid retains its shared controls, engine, subtitle inventory and next-episode behaviour.
 The item the player opens asks for `Trickplay` in `Fields`, and when Jellyfin (10.9 and later, with trickplay images generated) returns sheets for the playing media source, scrub previews are cropped from `/Videos/{id}/Trickplay/{width}/{sheet}.jpg`, where `{id}` is the playing media source's own ID (an alternate version is an item of its own), fetched with the account's request header and without following redirects.
 The narrowest set at least 480 pixels wide is used, otherwise the widest.
@@ -226,6 +249,16 @@ When Jellyfin groups multiple versions under a different representative ID, the 
 Earlier unwatched episodes do not override an explicit resume selection; Next Up retains the server’s ordering.
 On iPhone, initial episode-rail positioning does not replace Jellyfin’s requested resume episode; a user scroll can change the selected episode.
 
+Artwork links ask Jellyfin for at most 780 pixels wide (1920 for backgrounds) at quality 90.
+On iPhone and iPad, a poster, background or thumb drawn smaller than that asks for the width it is drawn at on that screen instead, rounded up to 300, 500, 780, 1280 or 1920 pixels and never more than the link's own width, so detail heroes and full-width backgrounds keep their full size (`ServerArtworkSizing`).
+Logos and people's photos keep their widths.
+A filled box can need more width than it has: until an image has been seen, a background is assumed to be 16:9 and a primary image a 2:3 poster, and a primary image that turns out wider, such as an episode still in a poster card, asks again at a width that covers the card while the first image stays up.
+Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for, or not downloaded at all when a wider copy of the artwork is already saved on disk, which the warm or the card uses instead; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
+The Home widget, the profile poster wall and the background tint sample keep full widths.
+A box that crosses a width step, after a rotation or a fold, loads the new width from the server unless a wider copy is already saved, and keeps the old image up meanwhile.
+When a card's own width isn't saved on disk but a wider copy of the same artwork is, the card loads that copy, so artwork saved by an earlier build still shows offline; the disk is checked once per artwork and width each session, before the card loads.
+Apple TV keeps the links exactly as the Jellyfin core builds them.
+
 Jellyfin series discovery cards use portrait posters on iOS and tvOS, including newly added episodes or seasons.
 Series posters request the main series artwork rather than episode or season artwork.
 The season list is the exception: each season there carries its own poster when Jellyfin has one, and the series poster otherwise, so the Apple TV series page and an episode's page on iPhone and iPad show the season's artwork, as they do on Emby.
@@ -234,10 +267,13 @@ On Home their episode cards show the episode's backdrop, kept in `seriesBackdrop
 The Home spotlight shows the same background for those episodes; the same rows elsewhere, such as the player's On Deck, keep the episode preview image.
 Episode stills remain separate for the episode lists inside detail pages.
 
-Home refreshes Jellyfin on every foreground entry and every ten seconds after the previous refresh completes while visible on iOS and tvOS.
-Polling stops while Home is hidden, the app is inactive, or playback is presented.
+Home refreshes Jellyfin as it does every provider, following the [Home refresh policy](../server-connections.md#home-refresh): on entry, after playback and watched changes, on pull to refresh, and five minutes after the last successful refresh while Home is visible.
+The fallback timer stops while Home is hidden, the app is inactive, or playback is presented.
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
 Home omits cast and chapters while preserving media sources, streams and user data.
+A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
+A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.
+Home also still fails when every row fails, the library list or user settings can't be read, or a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.
 Updates still depend on the Jellyfin server completing its library scan and returning current data.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.

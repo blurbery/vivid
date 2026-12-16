@@ -114,6 +114,110 @@ final class HomeFeedBehaviourTests: XCTestCase {
     }
 
     @MainActor
+    func testShowHomeSectionsTurnsOnHiddenRowsUpToTheLimit() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        let rows = try (1...8).map { try oneItemRow(String($0)) }
+        store.enforceVisibleRowLimit(in: rows)
+        for row in rows { store.setVisible(false, sectionId: row.id) }
+        XCTAssertTrue(store.arrangedSections(rows).isEmpty)
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), ["1", "2", "3", "4", "5", "6"])
+        store.showHiddenRows(in: rows)
+        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(store.hiddenSectionIds, ["7", "8"])
+        // No room left under the limit, so there is nothing more to show.
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), [])
+
+        let reopened = makeLayoutStore(key: key)
+        reopened.enforceVisibleRowLimit(in: rows)
+        XCTAssertEqual(reopened.arrangedSections(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+    }
+
+    @MainActor
+    func testShowHomeSectionsSkipsEmptyRowsAndCountsShownOnes() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        // Every row with titles is hidden; an empty row is still turned on
+        // and counts towards the limit, and an empty hidden row has nothing
+        // to show.
+        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let hiddenIds = populated.map(\.id) + ["empty-hidden"]
+        let stored = """
+        {"orderedSectionIds":[],"hiddenSectionIds":\(hiddenIds),"seenSectionIds":\(hiddenIds + ["empty-shown"])}
+        """
+        SharedDefaults.shared.set(Data(stored.utf8), forKey: key)
+        let store = makeLayoutStore(key: key)
+        let rows = [
+            makeRow("empty-shown", type: "latest", total: 0, items: []),
+            makeRow("empty-hidden", type: "latest", total: 0, items: []),
+        ] + populated
+        XCTAssertTrue(store.arrangedSections(rows).isEmpty)
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), ["p1", "p2", "p3", "p4", "p5"])
+        store.showHiddenRows(in: rows)
+        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["p1", "p2", "p3", "p4", "p5"])
+        XCTAssertEqual(store.hiddenSectionIds, ["p6", "empty-hidden"])
+    }
+
+    @MainActor
+    func testShowHomeSectionsCountsEmptyRowsHomeLeavesOut() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        // As Home does: the limit sees the server's whole list, and Home
+        // keeps only the rows with titles.
+        let empty = [
+            makeRow("continue", type: "continue_watching", total: 0, items: []),
+            makeRow("next", type: "next_up", total: 0, items: []),
+        ]
+        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        store.enforceVisibleRowLimit(in: empty + populated)
+        for row in populated { store.setVisible(false, sectionId: row.id) }
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: populated), ["p1", "p2", "p3", "p4"])
+        store.showHiddenRows(in: populated)
+        XCTAssertEqual(store.visibleRowCount, HomeSectionPreferences.maximumVisibleRows)
+        XCTAssertEqual(store.arrangedSections(populated).map(\.id), ["p1", "p2", "p3", "p4"])
+    }
+
+    @MainActor
+    func testShowHomeSectionsCountsSeenRowsBeforeTheServerListIsBack() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        // A reload (from iCloud, say) before the next fetch: the store knows
+        // the saved layout but not the server's whole list, and Home still
+        // shows only its rows with titles. The two empty rows still shown
+        // must count.
+        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let hidden = populated.map(\.id)
+        let stored = """
+        {"orderedSectionIds":[],"hiddenSectionIds":\(hidden),"seenSectionIds":\(hidden + ["continue", "next"])}
+        """
+        SharedDefaults.shared.set(Data(stored.utf8), forKey: key)
+        let store = makeLayoutStore(key: key)
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: populated), ["p1", "p2", "p3", "p4"])
+        store.showHiddenRows(in: populated)
+        XCTAssertEqual(store.hiddenSectionIds, ["p5", "p6"])
+    }
+
+    @MainActor
+    func testShowHomeSectionsChangesNothingWithoutHiddenRows() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        let rows = [makeRow("empty", type: "latest", total: 0, items: [])]
+        store.enforceVisibleRowLimit(in: rows)
+        let revision = store.layoutRevision
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), [])
+        store.showHiddenRows(in: rows)
+        XCTAssertEqual(store.layoutRevision, revision)
+    }
+
+    @MainActor
     func testOnlySiloKeepsTheFirstSeenOrder() throws {
         let siloKey = layoutKey()
         let embyKey = layoutKey()
@@ -275,42 +379,29 @@ final class HomeFeedBehaviourTests: XCTestCase {
     // MARK: Model refresh
 
     @MainActor
-    func testJellyfinReloadsOnEveryEntry() async throws {
-        ResponseCache.shared.remove(CacheKey.homeSections)
-        var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [])
-        })
-
-        await model.refreshForHomeEntry(sinceLastHidden: nil, provider: .jellyfin)
-        await model.refreshForHomeEntry(sinceLastHidden: Date().addingTimeInterval(-1), provider: .jellyfin)
-        XCTAssertEqual(requests, 2)
-
-        XCTAssertEqual(HomeViewModel.televisionRefreshInterval(provider: .jellyfin), .seconds(10))
-        XCTAssertEqual(HomeViewModel.televisionRefreshInterval(provider: .silo), .seconds(1_800))
-        XCTAssertNil(HomeViewModel.televisionRefreshInterval(provider: .emby))
-    }
-
-    @MainActor
     func testCachedRowsShowAtOnceAndReturnsWaitAMinute() async throws {
         let row = makeRow("latest", type: "latest", total: 1, items: [try makeItem("movie")])
         prime([row])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [row])
-        })
+        let model = HomeViewModel(
+            fetchHomeSections: {
+                requests += 1
+                return SectionsResponse(sections: [row])
+            },
+            recentHomeSections: { nil }
+        )
         XCTAssertEqual(model.sections.map(\.id), ["latest"])
         XCTAssertFalse(model.isLoading)
 
-        let now = Date()
-        await model.refreshForHomeEntry(sinceLastHidden: nil, now: now, provider: .silo)
+        let entry = Date()
+        await model.refreshForHomeEntry(sinceLastHidden: nil, now: entry)
         XCTAssertEqual(requests, 1)
-        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-59), now: now, provider: .silo)
+        // Past the fresh window, Apple TV's return still waits a minute away.
+        let now = entry.addingTimeInterval(120)
+        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-59), now: now)
         XCTAssertEqual(requests, 1)
-        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-60), now: now, provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-60), now: now)
         XCTAssertEqual(requests, 2)
     }
 
@@ -340,22 +431,25 @@ final class HomeFeedBehaviourTests: XCTestCase {
         let original = makeRow("latest", type: "latest", total: 1, items: [try makeItem("original")])
         let updated = makeRow("latest", type: "latest", total: 1, items: [try makeItem("updated")])
         var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [requests == 1 ? original : updated])
-        })
+        let model = HomeViewModel(
+            fetchHomeSections: {
+                requests += 1
+                return SectionsResponse(sections: [requests == 1 ? original : updated])
+            },
+            recentHomeSections: { nil }
+        )
 
-        await model.refreshForHomeEntry(sinceLastHidden: nil, provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: nil)
         XCTAssertEqual(requests, 1)
         await model.refreshPlaybackSections(refreshImmediately: false)
         await model.refreshPlaybackSections(refreshImmediately: false)
         XCTAssertEqual(requests, 1)
 
-        await model.refreshForHomeEntry(sinceLastHidden: Date(), provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
         XCTAssertEqual(requests, 2)
         XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["updated"])
 
-        await model.refreshForHomeEntry(sinceLastHidden: Date(), provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
         XCTAssertEqual(requests, 2)
     }
 

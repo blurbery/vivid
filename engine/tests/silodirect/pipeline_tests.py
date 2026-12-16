@@ -417,7 +417,7 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(L.Failure):
                 L.cmd_package(args)
 
-    NAMES = ["Libass", "Libmpv", "MoltenVK"]
+    NAMES = ["Libass", "Libmpv", "Libplacebo"]
     LINK = {"frameworks": ["Foundation", "AVFoundation"], "libraries": ["z", "c++"]}
     RELEASE = "https://github.com/blurbery/lucid-engine/releases/download/v9.8.7"
 

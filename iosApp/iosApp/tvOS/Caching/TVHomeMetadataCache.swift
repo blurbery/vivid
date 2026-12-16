@@ -75,6 +75,11 @@ final class TVHomeMetadataCache {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var warmedURLs = Set<URL>()
+    #if os(iOS)
+    /// Bumped each time the artwork warm is worked out again, so an earlier
+    /// off-main check can't start a stale warm.
+    @ObservationIgnored private var artworkWarmGeneration = 0
+    #endif
     @ObservationIgnored private let writer: HomeMetadataWriter
     @ObservationIgnored private let snapshotDirectory: URL?
     @ObservationIgnored private let currentScope: () -> String?
@@ -185,6 +190,10 @@ final class TVHomeMetadataCache {
         cancelSpotlightWork()
         prefetcher.stopPrefetching()
         warmedURLs.removeAll()
+        #if os(iOS)
+        // An artwork warm still being worked out can't start after this.
+        artworkWarmGeneration &+= 1
+        #endif
         loadedScope = nil
         snapshot = Snapshot()
         preparedSpotlight.removeAll()
@@ -405,29 +414,54 @@ final class TVHomeMetadataCache {
     }
 
     /// The artwork the saved rows and slides show, series backgrounds included.
+    /// On iPhone and iPad, row artwork is warmed at the width Home's cards
+    /// ask for (``PosterImageCache/homeCardURL(for:isStill:)``), so the cards
+    /// find it on disk rather than downloading it again.
     private func artworkURLs(in value: Snapshot) -> Set<URL> {
         let backdrops = HomeSeriesBackdrops.shared
-        var strings: [String] = []
+        let base = artworkBase
+        var rowURLs: Set<URL> = []
         for row in value.rows {
+            let strings: [String]
             if HomeSeriesBackdrops.applies(toSectionType: row.section.sectionType) {
-                strings += row.section.items.map { backdrops.art(for: $0).url }
+                strings = row.section.items.map { backdrops.art(for: $0).url }
             } else {
-                strings += row.section.items.compactMap(\.posterUrl)
+                strings = row.section.items.compactMap(\.posterUrl)
+            }
+            #if os(iOS)
+            let isStill = HomeFeedMeta.usesStills(row.section)
+            #endif
+            for raw in strings {
+                guard let url = Self.webArtworkURL(raw, base: base) else { continue }
+                #if os(iOS)
+                rowURLs.insert(PosterImageCache.homeCardURL(for: url, isStill: isStill))
+                #else
+                rowURLs.insert(url)
+                #endif
             }
         }
+        var strings: [String] = []
         for slide in value.spotlight {
-            strings += [backdrops.art(for: slide.item).url, slide.item.posterUrl, slide.item.logoUrl]
+            strings += [backdrops.art(for: slide.item).url, slide.item.logoUrl]
                 .compactMap { $0 }.filter { !$0.isEmpty }
             #if os(iOS)
             strings += [value.details[slide.id]?.backdropUrl].compactMap { $0 }
+            // The iPhone and iPad spotlight draws no poster; this one is
+            // usually a row's too, so it's warmed at the row's width.
+            if let poster = slide.item.posterUrl, let url = Self.webArtworkURL(poster, base: base) {
+                rowURLs.insert(PosterImageCache.homeCardURL(for: url, isStill: false))
+            }
+            #else
+            strings += [slide.item.posterUrl].compactMap { $0 }.filter { !$0.isEmpty }
             #endif
         }
-        let base = artworkBase
-        return Set(strings.compactMap { raw in
-            guard let url = SiloAPICompatibility.artworkURL(raw, relativeTo: base),
-                  ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-            return url
-        })
+        return rowURLs.union(strings.compactMap { Self.webArtworkURL($0, base: base) })
+    }
+
+    private static func webArtworkURL(_ raw: String, base: URL?) -> URL? {
+        guard let url = SiloAPICompatibility.artworkURL(raw, relativeTo: base),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return url
     }
 
     /// Evicts artwork the snapshot no longer shows and warms what it does,
@@ -446,10 +480,26 @@ final class TVHomeMetadataCache {
             pipeline.cache.removeCachedImage(for: PosterImageCache.cardWarmRequest(for: url), caches: .memory)
         }
         prefetcher.priority = .low
-        prefetcher.startPrefetching(with: desired
-            .filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
-            .map { VividImageRequest(url: $0, priority: .low) })
+        let missing = desired.filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
         warmedURLs = desired
+        #if os(iOS)
+        // A row card's width can already be covered by a wider copy saved
+        // earlier, which the card loads instead. Finding one reads saved
+        // responses, so it runs off the main thread, and its result is used
+        // only if the snapshot and account are still the ones it checked.
+        artworkWarmGeneration &+= 1
+        let generation = artworkWarmGeneration
+        let scope = VividCacheScope.artwork
+        Task { @MainActor [weak self, prefetcher] in
+            let uncovered = await Task.detached(priority: .utility) {
+                missing.filter { PosterImageCache.warmURL(for: $0, cacheScope: scope) == $0 }
+            }.value
+            guard let self, self.artworkWarmGeneration == generation, VividCacheScope.artwork == scope else { return }
+            prefetcher.startPrefetching(with: uncovered.map { VividImageRequest(url: $0, priority: .low) })
+        }
+        #else
+        prefetcher.startPrefetching(with: missing.map { VividImageRequest(url: $0, priority: .low) })
+        #endif
     }
 
     // MARK: Spotlight details

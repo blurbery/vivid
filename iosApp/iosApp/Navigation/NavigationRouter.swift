@@ -334,11 +334,7 @@ final class AppRouter {
 
     // MARK: Item detail
 
-    func presentItemDetail(
-        contentId: String,
-        browseSource: ItemDetailBrowseSource? = nil,
-        resumeContext: ItemDetailResumeContext? = nil
-    ) {
+    func presentItemDetail(contentId: String, resumeContext: ItemDetailResumeContext? = nil) {
         #if os(iOS)
         let zoomSourceID = pendingZoomSourceID
         pendingZoomSourceID = nil
@@ -358,14 +354,14 @@ final class AppRouter {
 
     /// An episode with a usable series opens the series at that episode;
     /// anything else opens itself.
-    func presentContinueWatchingDetail(for item: SectionItem, browseSource: ItemDetailBrowseSource? = nil) {
+    func presentContinueWatchingDetail(for item: SectionItem) {
         #if os(iOS)
         if let context = ItemDetailResumeContext(continueWatching: item) {
             presentItemDetail(contentId: context.seriesContentId, resumeContext: context)
             return
         }
         #endif
-        presentItemDetail(contentId: item.contentId, browseSource: browseSource)
+        presentItemDetail(contentId: item.contentId)
     }
 
     func dismissItemDetail() {
@@ -485,16 +481,6 @@ struct ProfileSwitchDestination: Equatable {
     let id = UUID()
     let target: Target
     let contentRevision: UUID
-}
-
-/// The cards around an opened item. Cards build and pass it; nothing reads
-/// it back yet.
-struct ItemDetailBrowseSource: Equatable {
-    init(originID: String, contentIDs: [String]) {}
-}
-
-extension EnvironmentValues {
-    @Entry var itemDetailBrowseSource: ItemDetailBrowseSource? = nil
 }
 
 extension Notification.Name {

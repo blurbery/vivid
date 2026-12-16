@@ -204,7 +204,7 @@ They must be declared (non-final, internal) on the base or the core with exactly
 | Hook | Exact shape | Default | When the bridge uses it |
 | --- | --- | --- | --- |
 | Options hook | `func configurePlatformMpvOptions(mpv: OpaquePointer)` | does nothing | Exactly once per context, synchronously inside `initialize`, on main, after the bridge's own options and before `mpv_initialize` (section 6.2). The adapter sets its options with `mpv_set_option_string` and `checkError`, installs HTTP headers on the raw handle and may register its `vividstream` protocol with `mpv_stream_cb_add_ro`. |
-| Preload switch | `var selectsAudioWhilePreloading: Bool { get }` (computed, so it can be overridden with a computed getter) | `false` | Read once, during context setup inside `initialize`, to decide whether to register the `on_preloaded` hook. *Vivid (`8268108`)* |
+| Preload switch | `var selectsAudioWhilePreloading: Bool { get }` (computed, so it can be overridden with a computed getter) | `false` | Read once, during context setup inside `initialize`, and kept for the core's life, to decide whether `on_preloaded` also chooses the audio track (section 6.15). *Vivid (`8268108`)* |
 | Preload choice | `func preloadedAudioTrackID(tracks: [[String: Any]]) -> Int64?` | `nil` | On the event queue, while mpv waits in `on_preloaded`, with the converted `track-list`. A non-nil result becomes mpv's `aid` before mpv continues (section 6.15). *Vivid (`8268108`)* |
 
 Name collisions to avoid: `VividMPVCore` declares stored properties named `headers`, `registersManagedStreams`, `managedStreamsRegistered`, `startPosition`, `autoplay`, `audioOnly`, `initialRate`, `initialVolume`, `audioLanguages`, `plannedAudio` and `airPlayPCM`.
@@ -290,7 +290,7 @@ mpv's end-file reason raw values: `MPV_END_FILE_REASON_EOF` 0, `STOP` 2, `QUIT` 
 | --- | --- |
 | Caller thread (main in the app; tests also call the two dispatch methods from a background queue) | Every public method; context creation and all pre-initialisation options; observer registration; async request submission; `dispose` including its UIKit teardown and the tvOS clear. |
 | mpv's wakeup thread (any mpv-internal thread) | The wakeup callback only. It must do nothing except schedule a drain (section 6.5). |
-| Event queue: one serial `DispatchQueue` per core, label `mpv`, quality of service `.userInitiated`, created with the core | Draining mpv events and handling them; every synchronous `mpv_get_property` read; the `on_preloaded` work including the call to `preloadedAudioTrackID(tracks:)`; source-transition holds and the restart snapshot; the final `mpv_terminate_destroy` and the dispose completion. |
+| Event queue: one serial `DispatchQueue` per core, label `mpv`, quality of service `.userInitiated`, created with the core | Draining mpv events and handling them; every synchronous `mpv_get_property` read; the `on_preloaded` work, the deinterlace mode and the call to `preloadedAudioTrackID(tracks:)` included; source-transition holds and the restart snapshot; the final `mpv_terminate_destroy` and the dispose completion. |
 | Main queue | Every delegate callback; every request completion except the inline cases in section 6.13; the platform display write; EDR changes; all view and layer changes; notification handlers. |
 
 Everything except the two items in section 5.6 belongs to one core.
@@ -342,7 +342,7 @@ The implementer chooses the locks, but these properties must hold.
 - Event queue to main for display work: the cached apply, the early snapshot write and EDR updates.
 - Caller thread to main: the inline-or-main completion helper (section 6.13).
 - Caller thread to event queue: disposal enqueues the destroy step asynchronously.
-- The event queue makes synchronous mpv reads and, inside `on_preloaded`, one synchronous mpv property write. mpv serves client requests while it waits in a hook, so these are safe.
+- The event queue makes synchronous mpv reads and, inside `on_preloaded`, at most two synchronous mpv property writes (`deinterlace`, then `aid`). mpv serves client requests while it waits in a hook, so these are safe.
 
 ### 5.5 Which thread each callback arrives on
 
@@ -412,7 +412,7 @@ Creating the mpv context, as constraints:
 - Publication: create the wakeup relay (a weak reference to the core, plus one manual retain held on mpv's behalf).
   Then, atomically with respect to disposal, either store the handle and relay and install the wakeup callback with `mpv_set_wakeup_callback`, or, if the core is already disposed or already holds a handle, destroy the new handle at once on main, drop the retain and fail.
   Reason: a disposal running at the same time must see either no handle or the handle together with its callback.
-- Only after publication, while the handle is live: register the ten internal observers (section 6.7) and, only if `selectsAudioWhilePreloading` is true at that moment, call `mpv_hook_add(handle, 0, "on_preloaded", 0)` with its status through the error check. *Vivid (`8268108`)*.
+- Only after publication, while the handle is live: register the ten internal observers (section 6.7) and call `mpv_hook_add(handle, 0, "on_preloaded", 0)` with its status through the error check, for every core; record whether `selectsAudioWhilePreloading` was true at that moment, under the liveness guard, for section 6.15. *Vivid (`8268108`); registered for every core since the deinterlace mode (patch specification 14.1)*.
   If no live handle is found here, fail.
 
 After the context exists, in any order before returning `true`: register the lifecycle observers (section 6.18); on iOS, attach to the external-display coordinator (section 9.2), whose placement refresh hides the container because the core is not visible yet (on tvOS nothing hides it); and mark the core initialised.
@@ -466,16 +466,19 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 | `volume` | initial volume times 100 (`String(Float)`) |
 | `sid`, `secondary-sid` | `no` |
 | `cache` | `yes` |
-| `demuxer-max-bytes`, `demuxer-max-back-bytes` | `268435456`, `16777216` |
+| `demuxer-max-bytes`, `demuxer-max-back-bytes` | the load's `VividDemuxerCacheBudget`: from `201326592` and `83886080` (192 and 80 MiB) on Apple TV HD and 3 GB iPhones and iPads to `268435456` each (256 MiB) on 8 GB devices, never below `67108864` and `16777216` (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)) |
 | `alang` | preferred audio languages joined with commas |
 | `cache-secs` | `60` (tvOS only) |
 | `ao-avfoundation-max-lookahead` `4`, `ao-avfoundation-compressed-anchor-start` `yes`, `ao-avfoundation-compressed-start-grace` `1`, `ao-avfoundation-compressed-first-start-grace` `0.25`, `ao-avfoundation-compressed-anchor-resume` `yes`, `ao-avfoundation-compressed-buffer` `1.25` | tvOS with an AirPlay route only |
 | `vid` | `no` for audio-only loads |
 | `http-header-fields` | set with `mpv_set_option` and `MPV_FORMAT_NODE` as a string array |
+| `network-timeout` | `30` for a stored file read over the network (`LoadOptions.readsStoredFile`), otherwise not set (mpv's default of 60) |
+| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7`, the values mpv's file reader sets itself, so that server HLS gets them too; not set on Silo's direct path (`LoadOptions.reconnectsDroppedConnections` false) |
 | `vividstream` protocol | registered with `mpv_stream_cb_add_ro` when the managed reader applies |
 
 The first group is applied as a fixed, ordered list, but its order must not matter, because these options are independent.
 None of the adapter's option names overlap the bridge's. The bridge sets no further options after initialisation; its only run-time writes are listed in section 6.13.6.
+After a memory warning during playback the adapter writes `demuxer-donate-buffer=no` and `demuxer-max-back-bytes=16777216` through `setProperty`, once per load.
 
 ### 6.4 Log level and log messages
 
@@ -509,7 +512,7 @@ None of the adapter's option names overlap the bridge's. The bridge sets no furt
 | `MPV_EVENT_START_FILE` | First apply the start-of-file hold (section 8.3). Then, if the event data is present, remember its `playlist_entry_id` as the current source id and dispatch `start-file` with that source id; if absent, forget the remembered id and dispatch `start-file` with no data. Reason for the order: the hold must be in place before any later property delivery for the new file can reach the display path. |
 | `MPV_EVENT_FILE_LOADED` | Dispatch `file-loaded` with the remembered source id. |
 | `MPV_EVENT_END_FILE` | Apply the end-of-file hold (section 8.3) before anything else for this event, so property changes for the ending file that arrive later find it set. Then dispatch `end-file` (section 4.6) using the event's own `playlist_entry_id`, not the remembered one. The remembered source id is not cleared. |
-| `MPV_EVENT_HOOK` | If the event data is null, ignore the event (mpv does not send one). Otherwise, if the hook name (decoded with section 6.16.1) is `on_preloaded`, run the preload audio choice (section 6.15). Then always call `mpv_hook_continue(handle, hook id)` while the handle is live, whatever the name and whether or not a track was chosen. Reason: mpv does not proceed past a registered hook until it is continued, so a missed continue stalls loading. *Vivid (`8268108`)* |
+| `MPV_EVENT_HOOK` | If the event data is null, ignore the event (mpv does not send one). Otherwise, if the hook name (decoded with section 6.16.1) is `on_preloaded`, set the file's deinterlace mode and run the preload audio choice (section 6.15). Then always call `mpv_hook_continue(handle, hook id)` while the handle is live, whatever the name and whether or not a track was chosen. Reason: mpv does not proceed past a registered hook until it is continued, so a missed continue stalls loading. *Vivid (`8268108`)* |
 | `MPV_EVENT_VIDEO_RECONFIG` | Attempt the early display snapshot (section 8.5). *Vivid (`f347bb7`)* |
 | `MPV_EVENT_PLAYBACK_RESTART` | Take the authoritative display snapshot and release the hold (section 8.4); schedule a cached display apply; then read `time-pos` synchronously and dispatch `playback-restart` with the remembered source id. Reason for the order: the display apply is queued to main before the `playback-restart` delivery, so the HDMI decision lands before the adapter reacts to the restart. |
 | `MPV_EVENT_LOG_MESSAGE` | Drop if backgrounded. Otherwise, if the data is present, dispatch `log-message`. |
@@ -572,7 +575,7 @@ Effects by property name, whichever observation delivered the change:
 | --- | --- |
 | `container-fps` | When the value is a `Double`: stored, and a cached display apply is scheduled (section 8.6). |
 | `current-tracks/video/dolby-vision-level`, `current-tracks/video/dolby-vision-profile` | When the value is an `Int64`: stored, and an apply is scheduled. |
-| `deinterlace-active` | When the value is a `Bool`: stored, and an apply is scheduled. |
+| `deinterlace-active` | When the value is a `Bool`: stored as true if it is true or the flag is already true, so once true it stays true until the next start of file (patch specification 14.1); an apply is scheduled. |
 | `height`, `width` | When the value is a `Double`: stored as the size. For any non-nil value: an apply is scheduled. |
 | `pause` | When the value is a `Bool`: a pause observation (section 6.12). |
 | `video-params/colormatrix`, `video-params/gamma`, `video-params/primaries` | When the value is a `String`: stored, and an apply is scheduled. |
@@ -733,7 +736,7 @@ The inline path resumes the continuation synchronously, which is fine; a complet
 | Foreground notification, Picture in Picture not active | `setProperty("vid", "auto")` |
 | iOS scene activation, Picture in Picture not active | `setProperty("vid", "auto")`, then the paused redraw below when the displayed pause state is paused |
 | Paused redraw | `command(["seek", "0", "relative+exact"])` |
-| `on_preloaded` hook | synchronous `mpv_set_property_string(handle, "aid", <id as decimal string>)` |
+| `on_preloaded` hook | synchronous `mpv_set_property_string(handle, "deinterlace", <mode>)`, then `mpv_set_property_string(handle, "aid", <id as decimal string>)` when a track is chosen |
 | `setPipSubtitleCompositing` (iOS) | `avfoundation-pip-composite-osd` = `yes` or `no` |
 
 ### 6.14 Synchronous reads
@@ -756,8 +759,9 @@ Reads made: `estimated-vf-fps`, `container-fps`, `time-pos` (number); `deinterla
 Purpose: when the playback plan names an audio track, select it inside `on_preloaded`, which mpv runs once the file's tracks are known but before its own default track pick and before the initial seek.
 Selecting it any later makes a resume seek twice.
 
-- The hook is registered only when `selectsAudioWhilePreloading` was true during set-up.
-- On the hook, on the event queue: read `track-list` as a list of maps; ask `preloadedAudioTrackID(tracks:)` for an id; if both succeed and the handle is live, set `aid` synchronously with `mpv_set_property_string` to the id rendered with Swift's default decimal `String` conversion, status through the error check with option name `aid`.
+- The hook is registered for every core (section 6.2); the audio choice runs only when `selectsAudioWhilePreloading` was true during set-up.
+- On the hook, on the event queue, while the handle is live: read `track-list` as a list of maps and set `deinterlace` synchronously to `deinterlaceMode(forTracks:)` of it (`no` when a video track that is not cover art is HEVC, otherwise `auto`), or to `auto` when the read fails, status through the error check with option name `deinterlace` (patch specification 14.1).
+- Then, only for a core that chooses audio and only when the read succeeded: ask `preloadedAudioTrackID(tracks:)` for an id; if it gives one, set `aid` synchronously with `mpv_set_property_string` to the id rendered with Swift's default decimal `String` conversion, status through the error check with option name `aid`.
   Any nil along the way leaves mpv's own choice.
 - The hook is always continued afterwards (section 6.6).
 
@@ -923,6 +927,7 @@ The engine also recovers its own presentation when the app becomes active again;
 
 The bridge handles no memory warnings, thermal state changes, audio session interruptions or route changes, and never touches `AVAudioSession`.
 Do not add any.
+The adapter's cut of the back buffer after a memory warning (section 6.3) is adapter code, written through `setProperty`.
 
 ### 6.19 Audio-output options (set by the adapter, for context)
 
@@ -1049,7 +1054,8 @@ Rotation produces one snap per layout pass, never an animated stretch.
 | `tone-mapping`, `target-peak`, `target-trc`, `target-prim`, `hdr-compute-peak` | The video output passes decoded pixels through with colour tags and does not tone map. HDR is handled by the display (tvOS) or EDR (iOS). |
 | `gpu-api`, `gpu-context` | Not used by this video output. |
 | `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override` | See section 7.2. |
-| `deinterlace`, `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
+| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video, `auto` otherwise (section 6.15, patch specification 14.1). |
+| `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
 | `avfoundation-queue-lead-ms` | Video output default. |
 | `avfoundation-presentation` on iOS | The default `media` is what Picture in Picture needs. |
 | `force-window` | Not set. |
@@ -1089,9 +1095,9 @@ State (under the cache guard): the hold flag (initially held); a source epoch (`
 
 Transitions:
 
-- **Start of file** (`MPV_EVENT_START_FILE`), before anything else for that event: take the source-transition exclusion, then the cache guard; reset the measured cadence to 0; advance the epoch; set "early snapshot wanted"; set held.
+- **Start of file** (`MPV_EVENT_START_FILE`), before anything else for that event: take the source-transition exclusion, then the cache guard; reset the measured cadence to 0 and the deinterlace flag to false; advance the epoch; set "early snapshot wanted"; set held.
   Release the cache guard, then the exclusion.
-- **End of file** (`MPV_EVENT_END_FILE`), before the `end-file` dispatch: the same, except "early snapshot wanted" is cleared and the cadence is left alone.
+- **End of file** (`MPV_EVENT_END_FILE`), before the `end-file` dispatch: the same, except "early snapshot wanted" is cleared and the cadence and the deinterlace flag are left alone.
 - **Playback restart**: the snapshot in section 8.4 releases the hold.
 - **Dispose**: sets the hold and resets the caches (section 6.17.2).
 
@@ -1108,7 +1114,7 @@ On the event queue, in this order:
 
 1. Read synchronously, in any order and holding no bridge guard: `estimated-vf-fps` (number), `container-fps` (number), `deinterlace-active` (flag), `video-params` (map), `current-tracks/video` (map).
 2. Take the exclusion, then the cache guard.
-   Overwrite every cached input from the reads, writing the section 8.2 defaults for anything unavailable.
+   Overwrite every cached input from the reads, writing the section 8.2 defaults for anything unavailable, except the deinterlacer flag: it is true if the read is true or if the deinterlacer was already counted for this file (an observed or early reading since the last start-of-file hold), so once the deinterlacer has run, the field rate stays for the rest of the file (patch specification 14.1).
    Clear the hold and clear "early snapshot wanted", even when every read failed.
    Release both.
 3. Schedule a cached apply (section 8.6).
@@ -1134,7 +1140,8 @@ On each `MPV_EVENT_VIDEO_RECONFIG`, on the event queue:
    If it reports applied (which includes "already applied"), call the delegate's `onEvent` directly with the name `display-criteria-prepared` and nil data, still inside the exclusion, bypassing ordered delivery.
    Release the exclusion.
 
-The early write does not touch the caches and does not release the hold, so partial observer updates cannot clear or change the mode before the restart snapshot reconciles the final cadence.
+When it clears "early snapshot wanted" (step 4), a true `deinterlace-active` read also sets the cached deinterlace flag, which then stays true for the file (patch specification 14.1); a false read leaves it alone.
+Otherwise the early write does not touch the caches, and it does not release the hold, so partial observer updates cannot clear or change the mode before the restart snapshot reconciles the final cadence.
 The adapter uses the event only as a trace mark.
 
 ### 8.6 Cached apply (coalesced)
@@ -1921,7 +1928,8 @@ Vivid-authored (`8268108`), the overridable hooks:
   func preloadedAudioTrackID(tracks: [[String: Any]]) -> Int64? { nil }
 ```
 
-Vivid-authored (`8268108`), during context set-up, after the internal observers:
+Vivid-authored (`8268108`), during context set-up, after the internal observers.
+Superseded since the deinterlace mode (patch specification 14.1): the hook is now registered for every core, and only the audio choice depends on `selectsAudioWhilePreloading` (sections 6.2 and 6.15). The original is kept for the record:
 
 ```swift
       if selectsAudioWhilePreloading {
@@ -1935,7 +1943,7 @@ Vivid-authored (`8268108`), hook events:
     case MPV_EVENT_HOOK:
       guard let hook = event.data?.assumingMemoryBound(to: mpv_event_hook.self).pointee else { break }
       // [not quoted: when the hook's decoded name is on_preloaded:]
-        selectAudioWhilePreloading()
+        selectAudioWhilePreloading()   // now applyPreloadedFileOptions(), section 6.15
       // [not quoted: end of that test]
       // mpv waits for every hook to be continued, so always continue.
       // [not quoted: continue the hook by its id on the live handle]

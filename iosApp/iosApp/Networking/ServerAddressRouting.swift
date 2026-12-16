@@ -472,21 +472,36 @@ final class ServerRouteCoordinator {
     }
 
     /// An Emby or Jellyfin request to `serverURL` failed without a reply.
-    /// When that's where the active server's requests go, the address in use
-    /// is asked again, as for a failed Silo request. Unlike Silo's, these
-    /// failures don't mark the server unreachable, and while any check of
-    /// the active server runs or is scheduled nothing more is queued, so an
-    /// outage doesn't keep one coming.
-    nonisolated static func nativeRequestFailed(_ error: Error, serverURL: String) {
-        guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
-              LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable else { return }
+    /// When that's where the active server's requests go, the connection
+    /// monitor counts the failure, as it does a failed Silo request, and the
+    /// address in use is asked again. Once the monitor has marked the
+    /// server unreachable, nothing more is queued while any check of the
+    /// active server runs or is scheduled, so an outage doesn't keep one
+    /// coming. `askedTwiceSince` is for a GET whose second attempt failed
+    /// too, with the monitor's `failureEpoch` at its first failure.
+    nonisolated static func nativeRequestFailed(_ error: Error, serverURL: String, askedTwiceSince firstFailureEpoch: Int? = nil) {
+        guard !(error is CancellationError), let urlError = error as? URLError, urlError.code != .cancelled else { return }
+        let isUnreachable = LoginPreparationFailure.classify(error, enteredPIN: false) == .unreachable
         let key = ServerRegistry.comparisonKey(for: serverURL)
         Task { @MainActor in
             let coordinator = ServerRouteCoordinator.shared
             guard let routed = coordinator.registry.activeServerRoutingAddress,
-                  ServerRegistry.comparisonKey(for: routed) == key,
-                  coordinator.scheduledCheck == nil, coordinator.runningCheck == nil else { return }
+                  ServerRegistry.comparisonKey(for: routed) == key else { return }
+            ConnectionMonitor.shared.noteServerUnreachable(askedTwiceSince: firstFailureEpoch)
+            guard isUnreachable, coordinator.scheduledCheck == nil, coordinator.runningCheck == nil else { return }
             coordinator.scheduleActiveServerCheck()
+        }
+    }
+
+    /// An Emby or Jellyfin request to `serverURL` got an HTTP reply. When
+    /// that's where the active server's requests go, the server is up
+    /// whatever the status code, as for a Silo request.
+    nonisolated static func nativeRequestAnswered(serverURL: String) async {
+        let key = ServerRegistry.comparisonKey(for: serverURL)
+        await MainActor.run {
+            guard let routed = ServerRouteCoordinator.shared.registry.activeServerRoutingAddress,
+                  ServerRegistry.comparisonKey(for: routed) == key else { return }
+            ConnectionMonitor.shared.noteServerResponded()
         }
     }
 
