@@ -379,9 +379,53 @@ final class HomeRefreshScheduleTests: XCTestCase {
 
         shared.fails = true
         await model.loadSections()
+        // Bounded, so a wait that never wakes fails rather than hangs.
+        for _ in 0..<200 where probe.waits.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        loop.cancel()
         await loop.value
         XCTAssertEqual(probe.waits.count, 2)
         XCTAssertEqual(probe.waits.last, HomeRefreshSchedule.firstRetryDelay)
+    }
+
+    /// Home comes back before the previous loop has finished: the old loop
+    /// ending must leave the new loop's wait wakeable.
+    @MainActor
+    func testEndingLoopLeavesTheNewLoopsWaitWakeable() async throws {
+        let row = try makeRow("latest", itemID: "movie")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let shared = SharedFetch(row)
+        let model = shared.model(fallbackInterval: HomeRefreshSchedule.standardFallbackInterval)
+        await model.loadSections()
+
+        let old = LoopProbe()
+        let oldLoop = Task {
+            await model.refreshWhileInFront({ true }, sleep: { wait in
+                old.waits.append(wait)
+                try await Task.sleep(for: .seconds(3_600))
+            })
+        }
+        while old.waits.isEmpty { await Task.yield() }
+
+        let new = LoopProbe()
+        let newLoop = Task {
+            await model.refreshWhileInFront({ new.waits.count < 2 }, sleep: { wait in
+                new.waits.append(wait)
+                if new.waits.count == 1 { try await Task.sleep(for: .seconds(3_600)) }
+            })
+        }
+        while new.waits.isEmpty { await Task.yield() }
+
+        oldLoop.cancel()
+        await oldLoop.value
+
+        shared.fails = true
+        await model.loadSections()
+        for _ in 0..<200 where new.waits.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        newLoop.cancel()
+        await newLoop.value
+        XCTAssertEqual(new.waits.count, 2)
+        XCTAssertEqual(new.waits.last, HomeRefreshSchedule.firstRetryDelay)
     }
 
     @MainActor

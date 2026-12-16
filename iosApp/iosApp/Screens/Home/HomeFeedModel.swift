@@ -42,8 +42,10 @@ final class HomeViewModel {
     /// change has dropped them, and the next entry reloads.
     @ObservationIgnored private var rowsCacheGeneration: Int?
     /// Ends the fallback loop's current wait, so a failure that brings the
-    /// next try forward is picked up straight away.
-    @ObservationIgnored private var interruptFallbackWait: (() -> Void)?
+    /// next try forward is picked up straight away. The number identifies
+    /// the wait, so a loop that's ending never clears a newer loop's.
+    @ObservationIgnored private var fallbackWait: (id: Int, interrupt: () -> Void)?
+    @ObservationIgnored private var fallbackWaitCount = 0
 
     // The `VividAPI` defaults are `@Sendable` because complete concurrency
     // checking rejects a non-Sendable default that calls another actor from
@@ -149,13 +151,17 @@ final class HomeViewModel {
         while !Task.isCancelled, isInFront() {
             let wait = max(refreshSchedule.delay(at: now()), HomeRefreshSchedule.firstRetryDelay)
             let waiting = Task { @MainActor in try await sleep(wait) }
-            interruptFallbackWait = { waiting.cancel() }
+            fallbackWaitCount &+= 1
+            let id = fallbackWaitCount
+            fallbackWait = (id, { waiting.cancel() })
             await withTaskCancellationHandler {
                 _ = await waiting.result
             } onCancel: {
                 waiting.cancel()
             }
-            interruptFallbackWait = nil
+            if fallbackWait?.id == id {
+                fallbackWait = nil
+            }
             guard !Task.isCancelled, isInFront() else { return }
             if refreshSchedule.delay(at: now()) == .zero {
                 await loadSections()
@@ -213,7 +219,7 @@ final class HomeViewModel {
             // A fetch cut off by an invalidation isn't the server failing.
             if !(error is CancellationError) {
                 refreshSchedule.recordFailure(at: Date())
-                interruptFallbackWait?()
+                fallbackWait?.interrupt()
             }
             guard sections.isEmpty else { return }
             let failure = ErrorState(error)

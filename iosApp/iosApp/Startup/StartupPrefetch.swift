@@ -127,11 +127,14 @@ enum StartupContentPrefetcher {
         #if os(iOS)
         let session = HomeWidgetPublisher.currentSession()
         #endif
-        let flight: HomeFlight
+        var flight: HomeFlight
         do {
-            flight = try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
-                let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
-                return HomeFlight(cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
+            flight = try await joinHomeFlight()
+            // The cached Home rows were dropped while this flight was out,
+            // such as by a watchlist change, so its answer may predate that
+            // change: ask once more rather than hand back the older rows.
+            if flight.cacheGeneration != ResponseCache.shared.removalGeneration(of: CacheKey.homeSections) {
+                flight = try await joinHomeFlight()
             }
         } catch {
             if let requestProfile {
@@ -160,6 +163,15 @@ enum StartupContentPrefetcher {
         }
         warmHomeArtwork(HomeSectionPreferences.shared.arrangedSections(capped.sections))
         return capped
+    }
+
+    /// Joins the running Home request, or starts one that notes the Home
+    /// cache entry's removal generation as it begins.
+    private static func joinHomeFlight() async throws -> HomeFlight {
+        try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
+            let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+            return HomeFlight(cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
+        }
     }
 
     static func fetchUserLibraries() async throws -> LibrariesResponse {
