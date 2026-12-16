@@ -227,7 +227,11 @@ struct PINEntryView: View {
         Button("Cancel") {
             onCancel()
         }
+        #if os(tvOS)
         .vividTextButton()
+        #else
+        .buttonStyle(AuroraGhostButtonStyle())
+        #endif
     }
 
     private func add(_ digit: String) {

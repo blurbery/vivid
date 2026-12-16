@@ -18813,6 +18813,42 @@
         }
       }
     },
+    "Choose where your library lives." : {
+      "comment" : "Subtitle on the first setup page, above the Silo, Emby and Jellyfin cards",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle aus, wo deine Mediathek liegt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige dónde está tu biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez où se trouve votre bibliothèque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリがある場所を選択してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择你的资料库所在的位置。"
+          }
+        }
+      }
+    },
     "Choose which Home rows are visible and the order they appear in." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -20871,6 +20907,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接此 Apple TV"
+          }
+        }
+      }
+    },
+    "Connect to %@" : {
+      "comment" : "Title of the server address page: the server type, such as Emby",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit %@ verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conéctate a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に接続"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接到 %@"
           }
         }
       }
@@ -48211,6 +48283,42 @@
         }
       }
     },
+    "Other server" : {
+      "comment" : "Short label under a round button on the sign-in page that goes back to choose a different server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anderer Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のサーバ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他服务器"
+          }
+        }
+      }
+    },
     "Out %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51775,7 +51883,7 @@
       }
     },
     "Please select a media server to continue." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -65639,7 +65747,7 @@
       }
     },
     "Sign in to start watching." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -81552,7 +81660,7 @@
       }
     },
     "Use a different server" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -84785,7 +84893,7 @@
       }
     },
     "Welcome back" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

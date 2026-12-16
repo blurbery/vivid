@@ -23,6 +23,7 @@ struct TVServerNeedsSetupView: View {
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
+            FirstRunGlow()
             VStack(spacing: 0) {
                 HStack {
                     VividLogoView(size: 96)
@@ -35,6 +36,10 @@ struct TVServerNeedsSetupView: View {
             .padding(.horizontal, 96)
             .padding(.top, 64)
             .padding(.bottom, 64)
+        }
+        .overlay(alignment: .bottom) {
+            VividCopyrightFooter()
+                .padding(.bottom, 40)
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.2), value: message)

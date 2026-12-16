@@ -32,14 +32,15 @@ struct SiloProfileChoiceView: View {
         ZStack {
             TVAppBackdrop()
             VStack(spacing: 28) {
-                VividLogoView(size: 280)
+                VividLogoView(size: 96)
                 VStack(spacing: 10) {
+                    // The saved-profile selector's title.
                     Text("Who’s watching?")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.85))
                     Text(subtitle)
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.vividCaption)
+                        .foregroundStyle(Color.auroraInkSecondary)
                         .multilineTextAlignment(.center)
                 }
                 GeometryReader { viewport in
@@ -90,26 +91,32 @@ struct SiloProfileChoiceView: View {
     }
 
     #if os(iOS)
+    @Environment(\.duoSideStrip) private var duoSideStrip
+
     private var phoneContent: some View {
         VStack(spacing: 28) {
             Spacer()
-            VividLogoView(size: profiles.count > 4 ? 100 : 140)
+            VividMarkView(width: 112)
             VStack(spacing: 8) {
-                Text("Who’s watching?").font(.system(size: 30, weight: .bold, design: .rounded))
+                Text("Who’s watching?")
+                    .font(.vividTitle)
+                    .foregroundStyle(Color.auroraInk)
                 Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.vividBody)
+                    .foregroundStyle(Color.auroraInkSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             }
             cards
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.auroraInk)
             Spacer()
             Button("Cancel", action: onCancel)
-                .vividTextButton()
+                .buttonStyle(AuroraGhostButtonStyle())
             VividCopyrightFooter().padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity)
+        // Centred on the Duo's whole inner screen, as the other pages are.
+        .duoCentredOnScreen(duoSideStrip)
     }
 
     @ViewBuilder
@@ -154,14 +161,14 @@ struct SiloProfileChoiceView: View {
                     Text(profile.name).lineLimit(1)
                     if profile.hasPin {
                         Image(systemName: "lock.fill")
-                            .font(avatarSize > 100 ? .system(size: 15) : .caption2)
+                            .font(avatarSize > 100 ? .system(size: 15) : .vividSmall)
                             .opacity(0.7)
                     }
                 }
                 #if os(tvOS)
                 .font(.system(size: 20, weight: .medium))
                 #else
-                .font(.subheadline.weight(.medium))
+                .font(.vividSubheadline)
                 #endif
             }
         }

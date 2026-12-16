@@ -57,7 +57,13 @@ A restore that finishes after setup has appeared keeps going in the background: 
 Restore from iCloud then shows them in the saved-profile selector, signing in lets sync restore profiles again, and the next launch restores one before routing, as an on-time restore would.
 A fresh Apple TV opens the provider selector directly.
 On iPhone, iPad and Apple TV, Restore from iCloud below the provider cards lets you check for saved accounts manually, retry or go back to server setup.
-The selector uses Vivid branding and three 16:9 provider cards.
+Its sheet uses the first-run design: on Apple TV a glass card with Try Again and Back, with focus starting on Back; on iPhone and iPad the mark, title and message on the sheet's glass, with Try Again and Back in a glass card.
+The selector sits on the theme backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
+On iPhone and iPad the silver mark stands above the title, the three cards are full-width glass, and Restore from iCloud is a glass pill under them; on Apple TV the 96-point logo is at the top left, as on the pages after it, the cards are 16:9, and Restore from iCloud sits in the layout under them, which Down reaches from any card.
+Setup and sign-in wear the look of the rest of Vivid, not a style of their own: the server's own logo heads the address and sign-in pages where a title's logo sits on a detail page, fields and the main button are glass (the main button is the glass of Play on a detail page), and small labels are chips like the genre chips.
+On iPhone and iPad the address page shows Protocol as a row of chips with a small Port field beside them, or under them when larger text leaves no room, with no card around the form; the sign-in page shows the server's address as a chip, and its other actions are round glass buttons under Sign in, like Favourite and Watchlist: the server's code sign-in (Quick Connect, Emby Connect or Device Sign-In) and, on first-run sign-in, Other server, which goes back to choose a different server.
+On iPhone and iPad this text follows Dynamic Type like the rest of the app, including the Port field, whose box grows with its text, and the server-type notice; the device code keeps its fixed size.
+On Apple TV the same pieces sit in the existing cards: fields and buttons are glass until they have focus, when they fill with the bright focus colour as before; Protocol and port stays behind its expander, with the protocol choices as chips; and the sign-in page's actions keep their rows (Use Quick Connect, Use another server).
 Silo opens native server/account setup.
 Emby opens the same form with native Emby authentication on mobile and Apple TV.
 Jellyfin opens the same form with its own native authentication.
@@ -390,6 +396,7 @@ A Silo account can hold several viewing profiles, each with its own watchlist, h
 When Add Profile or the first sign-in reaches a Silo account with more than one, Vivid asks “Who’s watching?” and lists that account's profiles with their Silo profile pictures.
 The primary profile comes first and a lock marks profiles with a PIN.
 Long lists use rows of three on iPhone and iPad, and one row on Apple TV.
+The page uses the first-run design on the theme backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
 Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to the list, and Cancel signs out of the new sign-in without saving anything.
 
 - The primary profile, or an account's only profile, uses the original card, exactly as before.
@@ -687,7 +694,7 @@ When iCloud is available, Vivid stores saved server accounts, login sessions and
 Silo household members' cards go in a second record, `account-vault-profiles-v1` (see [Silo household profiles](#silo-household-profiles)); deletion records and shared preferences stay in the first.
 The same vault is used on iPhone, iPad and Apple TV.
 Sync runs during startup, when the app becomes active, and after account authentication, sign-out, PIN, profile-order or deletion changes.
-After server setup (first run, or Use a different server on the sign-in screen) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.
+After server setup (first run, or Other server on the sign-in screen, which Apple TV calls Use another server) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.
 A relaunch still restores the active saved profile.
 If iCloud is unavailable or the initial restore fails, Vivid continues using local accounts or opens server setup when none are available.
 On a new Apple TV, the server choices open directly.

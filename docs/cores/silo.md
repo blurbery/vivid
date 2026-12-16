@@ -27,7 +27,7 @@ See [Silo household profiles](../server-connections.md#silo-household-profiles).
 
 Accounts without a password, such as ones that sign in to Silo through OIDC with a passkey, sign in with Silo's device sign-in.
 Vivid calls the choice Device Sign-In, and password sign-in stays beside it unless the server takes no passwords (below).
-When the server's capability document (`GET /api/v2/auth/device/capability`) reports `available`, the first-run sign-in form shows Use Device Sign-In on iPhone, iPad and Apple TV, and so does the sign-in page of a server being added on iPhone and iPad.
+When the server's capability document (`GET /api/v2/auth/device/capability`) reports `available`, the first-run sign-in form offers it on iPhone, iPad and Apple TV (a round Device Sign-In button under Sign in on iPhone and iPad, a Use Device Sign-In row on Apple TV), and so does the sign-in page of a server being added on iPhone and iPad.
 Add Profile, Sign In and Update Login on a Silo profile offer it too; there the button shows without asking the server first, and a server without device sign-in shows "Device Sign-In isn’t set up on this Silo server." when the code is requested.
 Those editors still ask the server whether it takes passwords when they open, and again once typing in the address pauses, to decide whether to show the password fields.
 None of them needs the password field filled in.

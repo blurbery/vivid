@@ -103,6 +103,7 @@ struct ServerListView: View {
                     PhoneProviderSelectionView(router: router, addsServer: true)
                         .navigationTitle("Add Server")
                         .navigationBarTitleDisplayMode(.inline)
+                        .duoStripBackButton()
                 } label: {
                     Label("Add Server", systemImage: "plus")
                         .foregroundStyle(Color.vividOnSurface)

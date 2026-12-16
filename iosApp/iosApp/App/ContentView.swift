@@ -203,7 +203,10 @@ struct ContentView: View {
     @ViewBuilder
     private var routedContent: some View {
         if TVLoginPreparation.shared.isPresented {
+            // Outside the signed-out stack, so the Duo's strip is measured
+            // here too, for the profile choice and failure pages.
             TVLoginPreparationView()
+                .duoStripEnvironment()
         } else if TVSavedAccountStore.shared.busy {
             ZStack {
                 VividAppBackdrop()
@@ -246,6 +249,10 @@ struct ContentView: View {
                     signedOutDestination(route)
                 }
         }
+        #if os(iOS)
+        // Outside the main tab shell, so the Duo's strip is measured here.
+        .duoStripEnvironment()
+        #endif
     }
 
     @ViewBuilder

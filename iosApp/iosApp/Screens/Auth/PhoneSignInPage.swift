@@ -23,16 +23,22 @@ struct LoginView: View {
     }
 
     private var serverURL: String { adding?.url ?? AuthService.shared.serverUrl }
+    private var provider: MediaServerProvider { adding?.provider ?? .active }
 
     var body: some View {
         AuroraScreen(variant: .signIn, scrim: .soft) {
-            VividMarkView(width: 112)
+            // Twice the room below as above keeps the logo high on the page,
+            // where a detail page shows a title's logo.
+            Spacer(minLength: 0)
+            ProviderLogo(provider: provider, height: 44)
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 26)
+                .padding(.bottom, 20)
             heading
-            card
+            signInOptions
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
         }
-        .navigationBarBackButtonHidden(adding == nil)
+        .modifier(SignInBackButton(isHidden: adding == nil))
         .onAppear { form.hasLeftPage = false }
         .onDisappear {
             codeSignIn.cancel()
@@ -51,29 +57,20 @@ struct LoginView: View {
     }
 
     private var heading: some View {
-        VStack(spacing: 10) {
-            Text("Welcome back")
-                .vividFont(.title)
+        VStack(spacing: 12) {
+            Text("Sign in")
+                .vividFont(.firstRunTitle)
                 .foregroundStyle(Color.auroraInk)
-            if let host = SignInForm.hostLabel(for: serverURL) {
-                Label(host, systemImage: "server.rack")
-                    .font(.system(size: 13, weight: .regular, design: .monospaced))
-                    .foregroundStyle(Color.auroraInkSecondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Capsule().fill(Color.white.opacity(0.07)))
-                    .overlay(Capsule().stroke(Color.vividOutline, lineWidth: 1))
-            }
-            Text("Sign in to start watching.")
-                .vividFont(.body)
-                .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
+            if let host = SignInForm.hostLabel(for: serverURL) {
+                FirstRunChip(Text(verbatim: host))
+            }
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 24)
+        .padding(.bottom, 26)
     }
 
-    private var card: some View {
+    private var signInOptions: some View {
         VStack(alignment: .leading, spacing: 18) {
             if codeSignIn.isActive {
                 codePanel
@@ -81,8 +78,6 @@ struct LoginView: View {
                 passwordForm
             }
         }
-        .padding(22)
-        .auroraGlass(cornerRadius: 24, emphasized: true)
         .animation(.easeInOut(duration: 0.2), value: form.message)
         .animation(.easeInOut(duration: 0.2), value: codeSignIn.phase)
     }
@@ -94,7 +89,7 @@ struct LoginView: View {
         } else if let service = offer.codeService {
             // The server takes no passwords, so Device Sign-In is the way in.
             Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
-                .vividFont(.body)
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -110,40 +105,39 @@ struct LoginView: View {
             .buttonStyle(AuroraPrimaryButtonStyle())
             .disabled(form.isBusy)
         }
-        if adding == nil {
-            Button("Use a different server") {
-                router.resetToServerSetup()
-            }
-            .buttonStyle(AuroraGhostButtonStyle())
-            .frame(maxWidth: .infinity)
-            .disabled(form.isBusy)
-        }
+        secondaryActions
     }
 
     @ViewBuilder
     private var passwordFields: some View {
-        AuroraTextField(
-            label: "Username",
-            text: $form.username,
-            placeholder: "yourname",
-            focus: $focusedField,
-            equals: .username,
-            contentType: .username,
-            submitLabel: .next,
-            onSubmit: { focusedField = .password }
-        )
-        AuroraTextField(
-            label: Text("Password"),
-            text: $form.password,
-            placeholder: Text(verbatim: "••••••"),
-            focus: $focusedField,
-            equals: .password,
-            isSecure: true,
-            showsRevealToggle: true,
-            contentType: .password,
-            submitLabel: .go,
-            onSubmit: signIn
-        )
+        // One heading for both fields, which name themselves until typed in.
+        VStack(alignment: .leading, spacing: 10) {
+            AuroraFieldLabel("Account")
+            AuroraTextField(
+                label: "Username",
+                text: $form.username,
+                placeholder: "Username",
+                focus: $focusedField,
+                equals: .username,
+                showsCaption: false,
+                contentType: .username,
+                submitLabel: .next,
+                onSubmit: { focusedField = .password }
+            )
+            AuroraTextField(
+                label: "Password",
+                text: $form.password,
+                placeholder: "Password",
+                focus: $focusedField,
+                equals: .password,
+                isSecure: true,
+                showsRevealToggle: true,
+                showsCaption: false,
+                contentType: .password,
+                submitLabel: .go,
+                onSubmit: signIn
+            )
+        }
         if let message = form.message {
             AuroraErrorLabel(message)
         }
@@ -152,15 +146,28 @@ struct LoginView: View {
         }
         .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
         .disabled(form.isBusy)
-        .padding(.top, 4)
-        if let service = offer.codeService {
-            Button {
-                startCodeSignIn(service)
-            } label: {
-                Text("Use \(service.title)")
+    }
+
+    /// The other ways in, as round actions under the main button. A server
+    /// that takes no passwords already has its code sign-in as that button.
+    @ViewBuilder
+    private var secondaryActions: some View {
+        let codeService = offer.passwordSignIn ? offer.codeService : nil
+        if codeService != nil || adding == nil {
+            HStack(alignment: .top, spacing: 24) {
+                if let codeService {
+                    FirstRunRoundAction(title: Text(verbatim: codeService.title), systemImage: "qrcode") {
+                        startCodeSignIn(codeService)
+                    }
+                }
+                if adding == nil {
+                    FirstRunRoundAction(title: Text("Other server"), systemImage: "arrow.left.arrow.right") {
+                        router.resetToServerSetup()
+                    }
+                }
             }
-            .buttonStyle(AuroraGhostButtonStyle())
             .frame(maxWidth: .infinity)
+            .padding(.top, 6)
             .disabled(form.isBusy)
         }
     }
@@ -173,7 +180,7 @@ struct LoginView: View {
                 .vividFont(.headline)
                 .foregroundStyle(Color.auroraInk)
             Text(verbatim: codeSignIn.instructions)
-                .vividFont(.body)
+                .vividFont(size: 15)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,10 +188,12 @@ struct LoginView: View {
         .frame(maxWidth: .infinity)
         if let code = codeSignIn.code {
             Text(verbatim: code)
-                .font(.system(size: 40, weight: .semibold, design: .monospaced))
+                .font(.vividPIN)
                 .tracking(8)
                 .foregroundStyle(Color.auroraInk)
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .firstRunGlass(in: RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius))
                 .textSelection(.enabled)
                 .accessibilityLabel(service.codeAccessibilityLabel(code))
         }
@@ -236,6 +245,24 @@ struct LoginView: View {
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
         form.startCodeSignIn(service, with: codeSignIn, adding: adding, router: router)
+    }
+}
+
+/// First-run sign-in has no way back. Add Server's goes back to the
+/// address, and on the Duo that button stands in the side strip, as on the
+/// app's other pages. `isDuo` never changes, so the branch never swaps the
+/// page's identity.
+private struct SignInBackButton: ViewModifier {
+    let isHidden: Bool
+
+    func body(content: Content) -> some View {
+        if PhoneDuo.isDuo {
+            content
+                .duoStripBackButton()
+                .environment(\.duoStripBackHidden, isHidden)
+        } else {
+            content.navigationBarBackButtonHidden(isHidden)
+        }
     }
 }
 #endif
