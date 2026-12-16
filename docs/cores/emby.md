@@ -142,8 +142,6 @@ Items without a server-provided year have no year caption.
 ## Playback and settings
 
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
-While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
-See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
 `EmbyPlayback` only builds the address when it prepares playback, and nothing is asked of the server until the load's first frame is up.
@@ -171,6 +169,8 @@ The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoTy
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
+While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
+See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
 Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
