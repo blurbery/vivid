@@ -421,9 +421,8 @@ final class LibrarySpotlightIndexer {
             self.retryTask = nil
             self.revalidate()
             // A check that started nothing, as when the Keychain can't answer
-            // yet, didn't use this retry: wait the same time and try again.
+            // yet, still counts as a retry, and the next one waits longer.
             if self.generation == token, self.defaults.bool(forKey: Self.removalPendingKey) {
-                self.retryAttempt -= 1
                 self.scheduleRetry()
             }
         }

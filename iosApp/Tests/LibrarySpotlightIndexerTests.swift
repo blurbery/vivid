@@ -103,6 +103,34 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
     }
 
+    /// A retry whose check can't start, as before the Keychain answers,
+    /// moves on to the next delay, and the retries still stop after the last.
+    func testRetryThatStartsNothingMovesToTheNextDelay() async throws {
+        let harness = try Harness(removalRetryDelays: [.milliseconds(1), .milliseconds(1)])
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+
+        harness.viewerResult = .failure(.keychainUnavailable)
+        harness.index.clearCalls()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.calls, [], "nothing runs while the Keychain can't answer")
+        XCTAssertTrue(harness.indexer.isRetryScheduled, "the second delay is still to come")
+
+        await harness.indexer.waitForRetry()
+        XCTAssertFalse(harness.indexer.isRetryScheduled, "no retries past the last delay")
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+
+        harness.viewerResult = .success(Harness.viewer)
+        harness.index.deleteSucceeds = true
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.batchSizes, [1], "the next check runs it")
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+    }
+
     /// Turning it off saves the choice at once; the removal counts as done
     /// only once Spotlight confirms it, even across a restart.
     func testPendingRemovalIsKeptUntilConfirmedAcrossARestart() async throws {
