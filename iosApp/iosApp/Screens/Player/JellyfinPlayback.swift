@@ -103,7 +103,8 @@ final class JellyfinPlayback {
     /// The `POST /Items/{id}/PlaybackInfo` body.
     nonisolated static func playbackInfoBody(userID: String, sourceID: String, start: Double, audioIndex: Int?,
                                              subtitleIndex: Int?, bitrateKbps: Int?, source: [String: Any],
-                                             quality: String?, device: DeviceProfileVideoLimits) -> [String: Any] {
+                                             quality: String?, device: DeviceProfileVideoLimits,
+                                             transcode: ServerHLSTranscode) -> [String: Any] {
         let deviceProfile: [String: Any] = [
             "Name": "Vivid",
             "MaxStreamingBitrate": (bitrateKbps ?? 200_000) * 1000,
@@ -113,10 +114,7 @@ final class JellyfinPlayback {
                 "VideoCodec": device.videoCodecs.joined(separator: ","),
                 "AudioCodec": "aac,ac3,eac3,flac,alac,mp3,opus,vorbis,truehd,dts,pcm_s16le,pcm_s24le",
             ]],
-            "TranscodingProfiles": [[
-                "Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac",
-                "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": 2, "SegmentLength": 6,
-            ]],
+            "TranscodingProfiles": transcode.profiles(for: .jellyfin, source: source),
             "SubtitleProfiles": [
                 ["Format": "srt", "Method": "External"], ["Format": "ass", "Method": "External"],
                 ["Format": "ssa", "Method": "External"], ["Format": "vtt", "Method": "External"],
@@ -178,10 +176,11 @@ final class JellyfinPlayback {
               let sourceID = source["Id"] as? String else { throw JellyfinError.playbackUnavailable }
         let audioStreams = (source["MediaStreams"] as? [[String: Any]] ?? []).filter { $0["Type"] as? String == "Audio" }
         let audioIndex = audioOrdinal.flatMap { audioStreams.indices.contains($0) ? audioStreams[$0]["Index"] as? Int : nil }
+        let transcode = ServerHLSTranscode.current
 
         let body = playbackInfoBody(userID: connection.userID!, sourceID: sourceID, start: start, audioIndex: audioIndex,
                                     subtitleIndex: subtitleIndex, bitrateKbps: bitrateKbps, source: source,
-                                    quality: quality, device: .current)
+                                    quality: quality, device: .current, transcode: transcode)
         let itemPathID = try JellyfinConnection.id(detail.contentId)
         let infoPath = "/Items/\(itemPathID)/PlaybackInfo"
         // `nonisolated(unsafe)`: `[String: Any]` can't be `Sendable`. This
@@ -210,7 +209,8 @@ final class JellyfinPlayback {
             method = "DirectPlay"
         } else if let rawURL = playable["TranscodingUrl"] as? String,
                   let resolved = Self.transcodeStreamURL(serverURL: connection.serverURL, transcodingURL: rawURL) {
-            url = resolved
+            url = transcode.mayCopyHDR(to: .jellyfin, source: source)
+                ? ServerHLSTranscode.variantPlaylistURL(resolved) : resolved
             method = "Transcode"
         } else {
             throw JellyfinError.playbackUnavailable
@@ -239,8 +239,8 @@ final class JellyfinPlayback {
             playMethod: method, position: start, isPaused: false, streamUrl: url.absoluteString,
             audioTrackIndex: audioOrdinal, durationSeconds: version.duration, subtitleUrls: subtitles,
             playbackInfo: PlaybackInfo(streamType: direct ? "direct" : "hls", transcodeAudio: !direct,
-                                       videoCodec: direct ? version.codecVideo : "h264",
-                                       audioCodec: direct ? version.codecAudio : "aac"))
+                                       videoCodec: direct ? version.codecVideo : nil,
+                                       audioCodec: direct ? version.codecAudio : nil))
         let playback = JellyfinPlayback(
             connection: connection, itemID: detail.contentId, sourceID: sourceID, playSessionID: playSessionID,
             stream: StreamRequest(url: url, headers: connection.headers, serverUrl: connection.serverURL),

@@ -232,7 +232,7 @@ A burn-in the server answers without confirming, or a burned-in stream that fail
 A burn-in request that fails (a dropped connection, a timeout or an HTTP error) plays without it and shows a notice, but the row stays so it can be chosen again, and an open failure caused by the connection (any URL loading error), sign-in, a timeout, rate limiting or the audio session takes the usual failure path without counting against the track.
 Lucid reports a stream that won't open without saying why, so a connection drop at that moment still counts against the burned-in track.
 Text tracks come first, so Auto prefers a text track to a bitmap one of the same kind.
-Auto leaves burn-in rows alone while the transcode only repackages the video: an H.264 source whose `TranscodeReasons` are all audio or container reasons, with Vivid allowing a video copy.
+Auto leaves burn-in rows alone while the transcode only repackages the video: a source whose codec the transcode URL's `VideoCodec` list names (H.264 when it names none), whose `TranscodeReasons` are all audio or container reasons, with Vivid allowing a video copy.
 They can still be chosen by hand.
 A confirmed burn-in counts as the item's pick, even when Auto chose it before a quality change or renewal, so Auto doesn't run again on that load and can't switch it back off.
 A burned-in track takes no subtitle style, so its style controls are hidden as for bitmap tracks Lucid draws, and the subtitle delay has no effect on it.

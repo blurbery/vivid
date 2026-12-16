@@ -1021,6 +1021,46 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(prepared.session.subtitleUrls?.count, 0)
     }
 
+    /// The playback request asks for fragmented MP4 HLS from Emby 4.7.0.16,
+    /// and MPEG-TS from an older server or one whose version can't be read.
+    @MainActor
+    func testPlaybackAsksForFragmentedMP4FromEmby4_7_0_16() async throws {
+        func container(version: String?) async throws -> String? {
+            var bodies: [[String: Any]] = []
+            let media: [String: Any] = ["Id": "source-1", "Container": "mkv", "RunTimeTicks": 6_000_000_000,
+                "SupportsDirectPlay": false, "SupportsTranscoding": true,
+                "MediaStreams": [["Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080],
+                                 ["Type": "Audio", "Index": 1, "Codec": "aac"]]]
+            let adapter = stubbedAdapter { request in
+                if request.url!.path == "/emby/System/Info/Public" {
+                    guard let version else { return (500, [:]) }
+                    return (200, ["Id": "server", "Version": version])
+                }
+                guard request.url!.path.hasSuffix("/PlaybackInfo") else { return (200, [:]) }
+                bodies.append(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]))
+                var playable = media
+                playable["TranscodingUrl"] = "/videos/item-1/master.m3u8?MediaSourceId=source-1"
+                return (200, ["MediaSources": [playable], "PlaySessionId": "session"])
+            }
+            let raw: [String: Any] = ["Id": "item-1", "Name": "Example", "Type": "Movie", "MediaSources": [media]]
+            let detail: WatchDetail = try EmbyAdapter.decode(adapter.watch(raw, preferences: [:]))
+            let metadata = EmbyPlayback.Metadata(connection: adapter.connection, raw: raw, detail: detail)
+            _ = try await EmbyPlayback.prepare(metadata: metadata, detail: detail, version: XCTUnwrap(detail.versions.first),
+                                               start: 0, audioOrdinal: 0, subtitleIndex: nil, bitrateKbps: nil, quality: nil)
+            let profile = try XCTUnwrap(bodies.first?["DeviceProfile"] as? [String: Any])
+            let transcodes = try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
+            XCTAssertEqual(transcodes.count, 1)
+            XCTAssertEqual(transcodes.first?["Protocol"] as? String, "hls")
+            return transcodes.first?["Container"] as? String
+        }
+        let current = try await container(version: "4.9.1.90")
+        XCTAssertEqual(current, "m4s,ts")
+        let older = try await container(version: "4.7.0.15")
+        XCTAssertEqual(older, "ts")
+        let unknown = try await container(version: nil)
+        XCTAssertEqual(unknown, "ts")
+    }
+
     func testQualityAndHDRPreferencesConstrainEmbyNegotiation() {
         let source: [String:Any] = ["MediaStreams":[["Type":"Video","Height":2160,"VideoRange":"HDR10"]]]
         var limited: [String:Any] = ["EnableDirectPlay":true,"DeviceProfile":["TranscodingProfiles":[["Type":"Video"]]]]

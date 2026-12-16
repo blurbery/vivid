@@ -126,7 +126,7 @@ final class ServerSubtitleBurnInTests: XCTestCase {
         XCTAssertFalse(confirms("/videos/1/master.m3u8?SubtitleStreamIndex=3", external))
     }
 
-    func testOnlyAnH264TranscodeForAudioOrContainerReasonsCopiesTheVideo() {
+    func testOnlyATranscodeForAudioOrContainerReasonsCopiesTheVideo() {
         func copies(_ query: String, _ codec: String? = "h264") -> Bool {
             ServerSubtitleBurnIn.copiesVideo(transcodingURL: "/videos/1/master.m3u8?" + query, sourceVideoCodec: codec)
         }
@@ -134,9 +134,25 @@ final class ServerSubtitleBurnInTests: XCTestCase {
         XCTAssertTrue(copies("TranscodeReasons=AudioCodecNotSupported", "H264"))
         XCTAssertFalse(copies("TranscodeReasons=ContainerBitrateExceedsLimit"))
         XCTAssertFalse(copies("TranscodeReasons=ContainerNotSupported,VideoCodecNotSupported"))
-        XCTAssertFalse(copies("TranscodeReasons=ContainerNotSupported", "hevc"), "Vivid's transcoding profile asks for H.264")
+        XCTAssertFalse(copies("TranscodeReasons=ContainerNotSupported", "hevc"), "A URL naming no codec means H.264")
         XCTAssertFalse(copies("TranscodeReasons=ContainerNotSupported&allowVideoStreamCopy=false"))
         XCTAssertFalse(copies("VideoCodec=h264"), "Without reasons the video isn't known to be copied")
+    }
+
+    /// The transcode URL names the codecs it may carry, so an HEVC source
+    /// is copied when the list has HEVC, and only then.
+    func testATranscodeCopiesAnySourceCodecItsURLNames() {
+        func copies(_ query: String, _ codec: String?) -> Bool {
+            ServerSubtitleBurnIn.copiesVideo(transcodingURL: "/videos/1/master.m3u8?" + query, sourceVideoCodec: codec)
+        }
+        XCTAssertTrue(copies("VideoCodec=hevc,h264&TranscodeReasons=AudioCodecNotSupported", "hevc"))
+        XCTAssertTrue(copies("VideoCodec=hevc,h264&TranscodeReasons=AudioChannelsNotSupported", "H265"))
+        XCTAssertTrue(copies("videocodec=h264,hevc&TranscodeReasons=ContainerNotSupported", "h264"))
+        XCTAssertFalse(copies("VideoCodec=h264&TranscodeReasons=AudioCodecNotSupported", "hevc"))
+        XCTAssertFalse(copies("VideoCodec=hevc,h264&TranscodeReasons=ContainerBitrateExceedsLimit", "hevc"))
+        XCTAssertFalse(copies("VideoCodec=hevc,h264&TranscodeReasons=VideoRangeTypeNotSupported", "hevc"))
+        XCTAssertFalse(copies("VideoCodec=hevc,h264&TranscodeReasons=AudioCodecNotSupported", "av1"))
+        XCTAssertFalse(copies("VideoCodec=hevc,h264&TranscodeReasons=AudioCodecNotSupported", nil))
     }
 
     // MARK: - Picks and rows
