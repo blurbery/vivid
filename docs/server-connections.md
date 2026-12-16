@@ -141,9 +141,10 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
 Top Shelf is a carousel, one title at a time across the whole screen: Continue Watching first and then Next Up, up to 10 titles, each of them once.
 Each shows its background, the row it came from, its title, the server's summary when it has one and its length, with Play and More Info buttons that play the title or open its details in Vivid.
 A Continue Watching title that has started and has a known length adds the time left to the row name ("Continue Watching · 23 min left"), because tvOS draws no progress bar on a carousel.
-A film uses its own background, and an episode its series', or the episode's still when the series has none.
+A film uses its own background.
+An episode uses its series' background, or its own still when the series has none; on Emby and Jellyfin a background of the episode's own comes before both.
 On Silo the series background comes from the series' own details, in the same lookup as its poster, and when that lookup fails the episode keeps the background its row sent.
-On Emby and Jellyfin an episode with a background of its own shows that before its series', a film never takes a collection's or folder's, and a background is only used when the server names one.
+On Emby and Jellyfin a film never takes a collection's or folder's background, and a background is only used when the server names one.
 A title with no background is left out of the carousel, and when no title has one Top Shelf shows two rows of posters with progress bars instead, Continue Watching and Next Up.
 Each list keeps the order the server sent: Continue Watching mixes started titles with the next episode of shows in progress, and those episodes have no watch time of their own to sort by.
 In the poster rows episodes show their series' main poster, because an episode's image is a 16:9 still.
