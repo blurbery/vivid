@@ -144,12 +144,17 @@ extension ServerAddressProbe {
     /// Which type of server answers at `address`, asking each type in
     /// `order` its public identity endpoint until one claims it: Jellyfin's
     /// `/System/Info/Public`, the same under Emby's `/emby` prefix, and
-    /// Silo's identity and health. Only `address` is asked, without
-    /// credentials, and nothing is saved. Nothing answering, no type
-    /// claiming the replies, or `timeout` twice over passing, gives nil.
-    static func identify(_ address: String, order: [MediaServerProvider]) async -> MediaServerProvider? {
-        await withTaskGroup(of: MediaServerProvider?.self) { group in
-            group.addTask { await identifyWithoutDeadline(address, order: order) }
+    /// Silo's identity, then health. Only `address` is asked: no redirect is
+    /// followed, no credentials are sent and nothing is saved. A reply that
+    /// could be Emby or Jellyfin, at the path of the type that was `picked`,
+    /// counts as that type, as its own check accepts it. Nothing answering,
+    /// no type claiming the replies, or `timeout` twice over passing, gives
+    /// nil. `session` is for tests.
+    static func identify(_ address: String, order: [MediaServerProvider], picked: MediaServerProvider? = nil,
+                         session: URLSession? = nil) async -> MediaServerProvider? {
+        let session = session ?? nativeSession
+        return await withTaskGroup(of: MediaServerProvider?.self) { group in
+            group.addTask { await identifyWithoutDeadline(address, order: order, picked: picked, session: session) }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeout * 2))
                 return nil
@@ -160,29 +165,47 @@ extension ServerAddressProbe {
         }
     }
 
-    private static func identifyWithoutDeadline(_ address: String, order: [MediaServerProvider]) async -> MediaServerProvider? {
+    private static func identifyWithoutDeadline(_ address: String, order: [MediaServerProvider], picked: MediaServerProvider?,
+                                                session: URLSession) async -> MediaServerProvider? {
         var asked = Set<URL>()
         for provider in order {
             guard !Task.isCancelled else { return nil }
             switch provider {
             case .silo:
-                if case .answered = await checkWithoutDeadline(address, provider: .silo) { return .silo }
+                guard let base = URL(string: ServerRegistry.normalize(url: address)) else { continue }
+                switch await get(base.appendingSiloPath("/api/v2/system/identity"), session: session) {
+                case .transportFailure:
+                    // Nothing answers, so no other path will either.
+                    return nil
+                case .object(let identity):
+                    if let id = identity["server_id"] as? String, !id.isEmpty { return .silo }
+                case .other:
+                    break
+                }
+                guard !Task.isCancelled else { return nil }
+                // A Silo server older than the identity endpoint.
+                if case .object(let health) = await get(base.appendingSiloPath("/api/v1/health"), session: session),
+                   health["status"] != nil {
+                    return .silo
+                }
             case .emby, .jellyfin:
                 let url = provider == .emby
                     ? try? EmbyConnection.url(serverURL: address, path: "/System/Info/Public")
                     : try? JellyfinConnection.url(serverURL: address, path: "/System/Info/Public")
                 // An address already ending in /emby is the same request both ways.
                 guard let url, asked.insert(url).inserted else { continue }
-                switch await get(url, session: nativeSession) {
+                switch await get(url, session: session) {
                 case .transportFailure:
                     return nil
                 case .other:
                     continue
                 case .object(let info):
                     if let product = ServerProduct.provider(forPublicInfo: info) { return product }
+                    guard info["Id"] is String, info["Version"] is String else { continue }
                     // Emby sends no product name, so an answer under its own
-                    // prefix that names none is taken as Emby.
-                    if provider == .emby, info["Id"] is String, info["Version"] is String { return .emby }
+                    // prefix that names none is taken as Emby, and one at the
+                    // picked type's own path is that type.
+                    if provider == .emby || provider == picked { return provider }
                 }
             }
         }

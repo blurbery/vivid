@@ -417,7 +417,9 @@ If nothing has focus 0.8 seconds after a caught press, Menu goes to tvOS until f
 
 The server address page leaves Menu to the navigation stack: Back pops the page, which cancels a connection in progress.
 While it connects, Cancel sits beside Connect.
-When Cancel goes, because the search was cancelled or finished, focus is set back to Connect, the one programmatic move this guide allows (the focused item disappeared).
+When Cancel goes, because the search was cancelled or finished, focus is set back to Connect (or to Continue when the search ended with an offer to carry on as another server type), the one programmatic move this guide allows (the focused item disappeared).
+The same rule covers that offer: it replaces Connect, so focus on Connect moves to Continue when it appears, and focus on Continue or its Cancel moves back to Connect when it goes; focus on any other control stays put.
+In the Settings Add Server and Add Profile form, the submit row keeps focus while the server type is checked, and only focus on that row moves to the offer's Continue row.
 
 ### Home navigation reference
 

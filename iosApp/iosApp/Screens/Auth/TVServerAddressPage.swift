@@ -51,14 +51,19 @@ struct TVServerSetupView: View {
         .onDisappear { form.cancel() }
         .onChange(of: form.isBusy) { _, busy in
             // Cancel goes away with the search, so focus returns to Connect.
-            if !busy, focusedTarget == .cancel { focusedTarget = .connect }
+            // An offer to carry on as another type stands where Connect was.
+            if !busy, focusedTarget == .cancel { focusedTarget = form.detectedServer == nil ? .connect : .continueDetected }
         }
         .onChange(of: form.detectedServer) { _, detected in
-            // The offer replaces Connect, so focus goes to it, and back to
-            // Connect when it goes away.
+            // The offer replaces Connect, so focus on Connect (or on the
+            // busy Cancel, or nowhere) moves to it, and back to Connect when
+            // the offer goes away. Focus elsewhere, such as the address
+            // field, stays put.
             if detected != nil {
-                focusedTarget = .continueDetected
-            } else if [.continueDetected, .dismissDetected].contains(focusedTarget) {
+                if focusedTarget == nil || focusedTarget == .connect || focusedTarget == .cancel {
+                    focusedTarget = .continueDetected
+                }
+            } else if focusedTarget == .continueDetected || focusedTarget == .dismissDetected {
                 focusedTarget = .connect
             }
         }

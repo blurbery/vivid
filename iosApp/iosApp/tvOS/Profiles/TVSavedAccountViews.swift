@@ -169,6 +169,8 @@ struct TVSavedAccountEditor: View {
     @State private var detectedProvider: MediaServerProvider?
     @State private var acceptedProvider: MediaServerProvider?
     @State private var checksServerType = false
+    /// The password sign-in in progress, stopped when the page goes away.
+    @State private var passwordSignInTask: Task<Void, Never>?
     @FocusState private var focusedRow: SignInRow?
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -284,23 +286,22 @@ struct TVSavedAccountEditor: View {
                                     .focused($focusedRow, equals: .password)
                             }
                             Button {
-                                Task { await signInWithPassword() }
+                                startPasswordSignIn()
                             } label: {
                                 TVSettingsRowLabel(title: account?.requiresLogin == true ? "Sign In" : (account == nil ? (addingServer ? "Add Server & Profile" : "Add Profile") : "Update Login"),
                                                    detail: "Validate and save this account’s login on the Apple TV.")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
-                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser)
-                                      || checksServerType)
+                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
                             .focused($focusedRow, equals: .submit)
                             if let detected = detectedProvider {
-                                ServerTypeNotice(detected: detected, chosen: selectedProvider)
+                                ServerTypeNotice(detected: detected, chosen: selectedProvider, font: .tvSettings(21))
                                     .padding(.horizontal, TVSettingsLayout.scaled(24))
                                     .padding(.vertical, TVSettingsLayout.scaled(12))
                                 Button {
                                     acceptedProvider = detected
                                     detectedProvider = nil
-                                    Task { await signInWithPassword() }
+                                    startPasswordSignIn()
                                 } label: {
                                     TVSettingsRowLabel(title: ServerTypeMismatch.continueTitle(for: detected), detail: nil)
                                 }
@@ -431,7 +432,7 @@ struct TVSavedAccountEditor: View {
             pinIsSet = accountID.map { store.hasPIN($0) } ?? false
             store.error = nil
         }
-        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel() }
+        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel() }
         .task {
             // A saved server with extra addresses is signed in to at the one
             // that answers here.
@@ -446,12 +447,16 @@ struct TVSavedAccountEditor: View {
             if account == nil { serverURL = registry.address(serverURL, keptFor: selectedProvider) }
         }
         .onChange(of: serverURL) {
+            // Another address is checked again, whichever type was accepted.
             detectedProvider = nil
+            acceptedProvider = nil
             if codeSignIn.canCancel { codeSignIn.cancel() }
         }
         .onChange(of: detectedProvider) { _, detected in
+            // Only from the row that asked, or from nowhere: focus moved
+            // elsewhere during the check stays put.
             if detected != nil {
-                focusedRow = .continueDetected
+                if focusedRow == nil || focusedRow == .submit { focusedRow = .continueDetected }
             } else if focusedRow == .continueDetected {
                 focusedRow = .submit
             }
@@ -511,13 +516,23 @@ struct TVSavedAccountEditor: View {
     /// asked first which type of server it is, without credentials, so a
     /// wrong pick offers the right type instead of sending the password to
     /// it as the wrong one. A saved server's address isn't asked.
+    /// The submit row stays enabled while the type is checked, so it keeps
+    /// focus; pressing it again meanwhile does nothing.
+    private func startPasswordSignIn() {
+        guard !checksServerType else { return }
+        passwordSignInTask = Task { await signInWithPassword() }
+    }
+
     private func signInWithPassword() async {
         if account == nil, acceptedProvider == nil, !requestAddress.isEmpty,
            registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil {
             let chosen = selectedProvider, address = requestAddress
             checksServerType = true
-            let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen))
+            let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen),
+                                                          picked: chosen)
             checksServerType = false
+            // Menu took the page away meanwhile: nothing more is sent.
+            guard !Task.isCancelled else { return }
             // Nothing answering, or no type claiming it, signs in as before.
             guard address == requestAddress, chosen == selectedProvider else { return }
             if let found, found != chosen {
@@ -525,6 +540,7 @@ struct TVSavedAccountEditor: View {
                 return
             }
         }
+        guard !Task.isCancelled else { return }
         _ = await store.authenticate(id: accountID, serverURL: serverURL,
             username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
         password = ""

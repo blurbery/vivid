@@ -2,15 +2,16 @@ import Foundation
 
 /// Tells Emby and Jellyfin apart from their public `/System/Info/Public`
 /// reply, which both answer without credentials. Jellyfin names itself in
-/// `ProductName`; Emby sends no product name, and its versions are 3.x and
-/// 4.x while Jellyfin's started at 10. Only clear evidence counts, so a
+/// `ProductName`; Emby sends no product name, and its versions are below
+/// 10 (3.x and 4.x so far) while Jellyfin's started at 10. Only clear evidence counts, so a
 /// reply that could be either gives nil.
 enum ServerProduct {
     static func provider(forPublicInfo info: [String: Any]) -> MediaServerProvider? {
         guard info["Id"] is String, let version = info["Version"] as? String else { return nil }
-        if let product = info["ProductName"] as? String {
-            if product.localizedCaseInsensitiveContains("jellyfin") { return .jellyfin }
-            if product.localizedCaseInsensitiveContains("emby") { return .emby }
+        // `lowercased()` isn't locale-sensitive, unlike a localised compare.
+        if let product = (info["ProductName"] as? String)?.lowercased() {
+            if product.contains("jellyfin") { return .jellyfin }
+            if product.contains("emby") { return .emby }
         }
         // A version of 10 or later without a product name could be an early
         // Jellyfin or a future Emby, so it says nothing.

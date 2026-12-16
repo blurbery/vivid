@@ -69,18 +69,18 @@ final class ServerAddressForm {
     /// moves on to sign-in.
     func connect(router: AppRouter) {
         guard !isBusy, let candidates = checkedCandidates() else { return }
-        startConnect(router: router, candidates: candidates)
+        startConnect(router: router, candidates: candidates, provider: provider)
     }
 
     /// Connect again, as the type of server the address turned out to be,
-    /// at the address that answered.
+    /// at the address that answered. The form keeps the type that was
+    /// picked, so a later Connect checks the picked type again.
     func connectToDetectedServer(router: AppRouter) {
-        guard !isBusy, let detected = takeDetectedServer() else { return }
-        startConnect(router: router, candidates: [detected.address])
+        guard !isBusy, let detected = detectedServer else { return }
+        startConnect(router: router, candidates: [detected.address], provider: detected.provider)
     }
 
-    private func startConnect(router: AppRouter, candidates: [String]) {
-        let provider = provider
+    private func startConnect(router: AppRouter, candidates: [String], provider: MediaServerProvider) {
         isBusy = true
         message = nil
         detectedServer = nil
@@ -117,17 +117,16 @@ final class ServerAddressForm {
     /// Add Server: finds the server without saving anything.
     func find() {
         guard !isBusy, let candidates = checkedCandidates() else { return }
-        startFind(candidates: candidates)
+        startFind(candidates: candidates, provider: provider)
     }
 
     /// Find again, as the type of server the address turned out to be.
     func findDetectedServer() {
-        guard !isBusy, let detected = takeDetectedServer() else { return }
-        startFind(candidates: [detected.address])
+        guard !isBusy, let detected = detectedServer else { return }
+        startFind(candidates: [detected.address], provider: detected.provider)
     }
 
-    private func startFind(candidates: [String]) {
-        let provider = provider
+    private func startFind(candidates: [String], provider: MediaServerProvider) {
         isBusy = true
         message = nil
         detectedServer = nil
@@ -166,13 +165,6 @@ final class ServerAddressForm {
         detectedServer = nil
     }
 
-    /// The offer, switching the form to its type.
-    private func takeDetectedServer() -> DetectedServer? {
-        guard let detected = detectedServer else { return nil }
-        provider = detected.provider
-        return detected
-    }
-
     private func checkedCandidates() -> [String]? {
         let result = Self.candidates(
             typed: address, portField: port, choice: protocolChoice, provider: provider,
@@ -189,17 +181,24 @@ final class ServerAddressForm {
 
     /// Tries each address in turn. A server that answered but couldn't be
     /// saved stops the search with that error rather than counting as
-    /// unreachable. A server that answered as another type stops it with
-    /// the offer to carry on as that type, and so does one found to be
-    /// another type once no address answered as the chosen one. Once
-    /// cancelled it tries no more addresses and sets no message.
+    /// unreachable. When no address answers as the chosen type, the first
+    /// that answered as another type, or was found to be one, is offered
+    /// to carry on as that type, unless the address, port or protocol was
+    /// edited meanwhile. Once cancelled it tries no more addresses and sets
+    /// no message.
     private func firstAnswer<Answer>(
         from candidates: [String], provider: MediaServerProvider,
         check: (String) async throws -> Answer
     ) async -> Answer? {
-        let choice = protocolChoice, typed = address
+        let choice = protocolChoice, typed = address, typedPort = port
         var errors: [Error] = []
         var answered: [String] = []
+        var mismatch: DetectedServer?
+        // The offer is for what was typed when the search started.
+        func offer(_ detected: DetectedServer) {
+            guard address == typed, port == typedPort, protocolChoice == choice else { return }
+            detectedServer = detected
+        }
         for candidate in candidates {
             guard !Task.isCancelled else { return nil }
             do {
@@ -210,15 +209,20 @@ final class ServerAddressForm {
                 guard !Task.isCancelled else { return nil }
                 message = error.localizedDescription
                 return nil
-            } catch let mismatch as ServerTypeMismatch {
+            } catch let error as ServerTypeMismatch {
                 guard !Task.isCancelled else { return nil }
-                detectedServer = DetectedServer(provider: mismatch.detected, address: candidate)
-                return nil
+                // A later address may still answer as the chosen type.
+                if mismatch == nil { mismatch = DetectedServer(provider: error.detected, address: candidate) }
+                errors.append(error)
             } catch {
                 guard !Task.isCancelled else { return nil }
                 errors.append(error)
                 if Self.hostAnswered(error) { answered.append(candidate) }
             }
+        }
+        if let mismatch {
+            offer(mismatch)
+            return nil
         }
         // Only addresses whose host answered are asked what they are, so an
         // address with nothing behind it fails as quickly as before.
@@ -227,7 +231,7 @@ final class ServerAddressForm {
             let found = await ServerAddressProbe.identify(candidate, order: ServerProduct.otherTypes(than: provider))
             guard !Task.isCancelled else { return nil }
             if let found, found != provider {
-                detectedServer = DetectedServer(provider: found, address: candidate)
+                offer(DetectedServer(provider: found, address: candidate))
                 return nil
             }
         }

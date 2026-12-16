@@ -91,14 +91,23 @@ A denied Local Network permission also gets the general message: Vivid only uses
 
 When the address answers as a different type of server than the one picked, the form says so ("This is an Emby server.") and offers Continue with Emby, with Cancel beside it, instead of failing.
 Continue carries on as that type at the address that answered: Connect in first-run setup, or opening the sign-in page in Add Server, exactly as if that type had been picked.
-Editing the address, port or protocol, or Cancel, drops the offer; on Apple TV focus moves to Continue when it appears and back to Connect when it goes.
+The form keeps the type that was picked, so a later Connect checks that type again.
+Editing the address, port or protocol, or Cancel, drops the offer, and a search started before such an edit makes no offer.
+VoiceOver reads the offer out when it appears.
+On Apple TV, focus on Connect or the busy Cancel moves to Continue when the offer appears, and back to Connect when it goes; focus anywhere else, such as the address field, stays put.
 Emby and Jellyfin both answer `/System/Info/Public` without credentials, and Emby answers it without its `/emby` prefix too, so before this an Emby server picked as Jellyfin, or a Jellyfin server picked as Emby, could be saved as the wrong type.
-Jellyfin names itself in that reply's `ProductName`; Emby sends none, and its versions are 3.x and 4.x where Jellyfin's started at 10.
+Jellyfin names itself in that reply's `ProductName`; Emby sends none, and its versions are below 10 (3.x and 4.x so far) where Jellyfin's started at 10.
 Each provider's check now turns down a reply that clearly comes from the other one, and a reply that could be either (version 10 or later with no product name) is still accepted as before.
+An address that answers as the other type doesn't stop the search: the remaining addresses are still tried as the type picked, and the offer is made only when none of them answers as it.
 When no address answers as the type picked, each address whose host did reply (an HTTP error or an unusable reply, rather than no connection) is asked what it is: Jellyfin's `/System/Info/Public` at the address as typed, the same under Emby's `/emby` prefix, and Silo's `/api/v2/system/identity` then `/api/v1/health`, Emby and Jellyfin first.
-Only the typed address is asked, no credentials are sent, nothing is saved, and the whole check ends after 10 seconds; an address with nothing behind it fails as quickly as before.
+Only the typed address is asked: no redirect is followed, no credentials are sent and nothing is saved.
+Each address's check stops at the first request that gets no connection, and ends after 10 seconds at most; an address with nothing behind it is never asked, so it fails as quickly as before.
 Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
-When nothing answers there, or no type claims the address, sign-in goes ahead as before.
+There, a reply at the picked type's own path that could be Emby or Jellyfin counts as the picked type.
+The submit row keeps focus while it checks, and pressing it again meanwhile does nothing; Menu leaves the page and cancels the check, and nothing is sent afterwards.
+A type accepted from the offer holds only for that address: editing the address checks it again.
+When nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
+A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.
 Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
 
 The first-run marker belongs to the installation.

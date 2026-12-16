@@ -108,6 +108,73 @@ final class ServerTypeDetectionTests: XCTestCase {
         XCTAssertEqual(asEmby, "Old")
     }
 
+    // MARK: Asking an address what it is
+
+    func testAFailedEmbyPickFindsJellyfinAtTheUnprefixedPath() async {
+        let session = stubbed { path in
+            path == "/System/Info/Public"
+                ? (200, ["Id": "jf", "Version": "10.10.3", "ProductName": "Jellyfin Server"])
+                : (404, [:])
+        }
+        let found = await ServerAddressProbe.identify("https://media.example.test", order: ServerProduct.otherTypes(than: .emby),
+                                                      session: session)
+        XCTAssertEqual(found, .jellyfin)
+        XCTAssertEqual(ServerTypeStub.paths, ["/System/Info/Public"], "Stops at the first type that claims it")
+    }
+
+    func testAFailedJellyfinPickFindsEmbyUnderItsPrefix() async {
+        let session = stubbed { path in
+            path == "/emby/System/Info/Public" ? (200, ["Id": "emby", "Version": "4.9.1.80"]) : (404, [:])
+        }
+        let found = await ServerAddressProbe.identify("https://media.example.test", order: ServerProduct.otherTypes(than: .jellyfin),
+                                                      session: session)
+        XCTAssertEqual(found, .emby)
+    }
+
+    func testAFailedPickFindsSiloByItsIdentityThenHealth() async {
+        let identity = stubbed { path in
+            path == "/api/v2/system/identity" ? (200, ["server_id": "silo-1"]) : (404, [:])
+        }
+        let byIdentity = await ServerAddressProbe.identify("https://media.example.test", order: ServerProduct.otherTypes(than: .jellyfin),
+                                                           session: identity)
+        XCTAssertEqual(byIdentity, .silo)
+
+        let health = stubbed { path in
+            path == "/api/v1/health" ? (200, ["status": "ok"]) : (404, [:])
+        }
+        let byHealth = await ServerAddressProbe.identify("https://media.example.test", order: [.silo], session: health)
+        XCTAssertEqual(byHealth, .silo)
+    }
+
+    func testNothingAnsweringStopsAtTheFirstRequest() async {
+        // A dead host is asked once, not once per type.
+        for order in [[MediaServerProvider.silo, .jellyfin, .emby], [.jellyfin, .emby, .silo]] {
+            let session = stubbed { _ in nil }
+            let found = await ServerAddressProbe.identify("https://media.example.test", order: order, session: session)
+            XCTAssertNil(found)
+            XCTAssertEqual(ServerTypeStub.paths.count, 1, "\(order)")
+        }
+    }
+
+    func testAnAddressEndingInEmbyIsAskedOnce() async {
+        let session = stubbed { _ in (404, [:]) }
+        let found = await ServerAddressProbe.identify("https://media.example.test/emby", order: [.jellyfin, .emby], session: session)
+        XCTAssertNil(found)
+        XCTAssertEqual(ServerTypeStub.paths, ["/emby/System/Info/Public"])
+    }
+
+    func testAnAmbiguousReplyCountsOnlyForThePickedTypesOwnPath() async {
+        let reply: (String) -> (Int, [String: Any])? = { path in
+            path == "/System/Info/Public" ? (200, ["Id": "old", "Version": "10.2.0"]) : (404, [:])
+        }
+        let picked = await ServerAddressProbe.identify("https://media.example.test", order: [.jellyfin, .emby, .silo], picked: .jellyfin,
+                                                       session: stubbed(reply))
+        XCTAssertEqual(picked, .jellyfin, "The Jellyfin check accepts it, so detection must not offer another type")
+        let unpicked = await ServerAddressProbe.identify("https://media.example.test", order: [.jellyfin, .silo],
+                                                         session: stubbed(reply))
+        XCTAssertNil(unpicked, "Not claimed by any type")
+    }
+
     // MARK: Which failures heard from the host
 
     func testOnlyFailuresThatHeardFromTheHostAreAskedWhatTheyAre() {
@@ -136,7 +203,10 @@ final class ServerTypeDetectionTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func stubbed(_ reply: @escaping (String) -> (Int, [String: Any])) -> URLSession {
+    /// `reply` gives the status and JSON body for a path, or nil for no
+    /// connection at all.
+    private func stubbed(_ reply: @escaping (String) -> (Int, [String: Any])?) -> URLSession {
+        ServerTypeStub.paths = []
         ServerTypeStub.reply = { request in reply(request.url?.path ?? "") }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ServerTypeStub.self]
@@ -150,10 +220,16 @@ final class ServerTypeDetectionTests: XCTestCase {
 private final class ServerTypeStub: URLProtocol {
     // Read and written only while `lock` is held.
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var storedReply: ((URLRequest) -> (Int, [String: Any]))?
-    static var reply: ((URLRequest) -> (Int, [String: Any]))? {
+    nonisolated(unsafe) private static var storedReply: ((URLRequest) -> (Int, [String: Any])?)?
+    nonisolated(unsafe) private static var storedPaths: [String] = []
+    static var reply: ((URLRequest) -> (Int, [String: Any])?)? {
         get { lock.lock(); defer { lock.unlock() }; return storedReply }
         set { lock.lock(); defer { lock.unlock() }; storedReply = newValue }
+    }
+    /// Every path asked, in order.
+    static var paths: [String] {
+        get { lock.lock(); defer { lock.unlock() }; return storedPaths }
+        set { lock.lock(); defer { lock.unlock() }; storedPaths = newValue }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -163,7 +239,11 @@ private final class ServerTypeStub: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
-        let (status, body) = reply(request)
+        Self.lock.lock(); Self.storedPaths.append(url.path); Self.lock.unlock()
+        guard let (status, body) = reply(request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
