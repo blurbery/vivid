@@ -340,8 +340,22 @@ actor VividAPI {
     }
 
     func history(offset: Int, limit: Int) async throws -> CatalogResponse {
-        try await http.get("/api/v1/history", query: await withImageSize(page(offset, limit)))
+        let path = MediaServerProvider.active.usesNativeUser ? Self.nativeHistoryPath : "/api/v1/history"
+        return try await http.get(path, query: await withImageSize(page(offset, limit)))
     }
+
+    /// Library's History with the catalogue's filters. Emby and Jellyfin
+    /// answer it on their own route, which lists episodes with their series
+    /// and numbers; Silo through the catalogue.
+    func historyCatalog(query: [String: String]) async throws -> CatalogResponse {
+        let query = query.merging(["source": "history"]) { _, new in new }
+        guard MediaServerProvider.active.usesNativeUser else { return try await catalog(query: query) }
+        return try await http.get(Self.nativeHistoryPath, query: await withImageSize(query))
+    }
+
+    /// Emby's and Jellyfin's History route, kept apart from the catalogue's
+    /// other sources.
+    nonisolated static let nativeHistoryPath = "/api/v1/watch-history"
 
     /// The server answers 204 for a favourite and 404 otherwise.
     func isFavorite(contentId: String) async throws -> Bool {

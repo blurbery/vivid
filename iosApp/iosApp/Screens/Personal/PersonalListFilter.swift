@@ -191,7 +191,7 @@ enum PersonalListLoader {
         historyFilter.namePrefix = nil
         var query = ["source": "history", "offset": "0", "limit": String(limit), "include_total": "false"]
         historyFilter.apply(to: &query)
-        return try await VividAPI.shared.catalog(query: query).items
+        return try await VividAPI.shared.historyCatalog(query: query).items
     }
 
     /// Every title on `source` ("watchlist" or "favorites") that matches the

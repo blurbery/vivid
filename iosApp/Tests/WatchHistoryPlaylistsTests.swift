@@ -133,9 +133,18 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: page.items.first?.posterUrl ?? "")?.path, "/emby/Items/300/Images/Primary")
         }
 
-        // `/api/v1/history`, which Vivid's history call uses, is the same list.
+        // `/api/v1/history` is the same list.
         _ = try await adapter.route(method: "GET", path: "/api/v1/history", query: ["offset": "0", "limit": "100"], body: nil)
         XCTAssertEqual(sent.take().first?.query["SortBy"], "DatePlayed")
+
+        // Vivid's own History route keeps each episode's series and numbers.
+        let page = try Self.decode(CatalogResponse.self, try await adapter.route(
+            method: "GET", path: VividAPI.nativeHistoryPath, query: ["offset": "0", "limit": "100", "type": "series"], body: nil))
+        XCTAssertEqual(sent.take().first?.query["IncludeItemTypes"], "Episode")
+        let episode = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(episode.seriesTitle, "Northern Line")
+        XCTAssertEqual(episode.seasonNumber, 1)
+        XCTAssertEqual(episode.episodeNumber, 2)
     }
 
     // MARK: - Jellyfin playlists
@@ -211,13 +220,22 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         let sent = SentRequests()
         let adapter = jellyfinAdapter { request in
             sent.record(request)
-            return (200, ["Items": [], "TotalRecordCount": 0])
+            return (200, ["Items": [
+                ["Id": "77777777777777777777777777777777", "Name": "Pilot", "Type": "Episode",
+                 "SeriesId": "88888888888888888888888888888888", "SeriesName": "Northern Line",
+                 "ParentIndexNumber": 1, "IndexNumber": 2],
+            ], "TotalRecordCount": 1])
         }
         let cases: [(String?, String)] = [(nil, "Movie,Episode"), ("movie", "Movie"), ("series", "Episode"), ("episode", "Episode")]
         for (type, expected) in cases {
-            var input = ["source": "history", "offset": "0", "limit": "100"]
+            var input = ["offset": "0", "limit": "100"]
             input["type"] = type
-            _ = try await adapter.catalog(input)
+            // Vivid's own History route, which keeps each episode's series and numbers.
+            let page = try Self.decode(CatalogResponse.self, try await adapter.route(
+                method: "GET", path: VividAPI.nativeHistoryPath, query: input, body: nil))
+            XCTAssertEqual(page.items.first?.seriesTitle, "Northern Line")
+            XCTAssertEqual(page.items.first?.seasonNumber, 1)
+            XCTAssertEqual(page.items.first?.episodeNumber, 2)
             let request = try XCTUnwrap(sent.take().first)
             XCTAssertEqual(request.path, "/jellyfin/Items")
             XCTAssertEqual(request.query["IncludeItemTypes"], expected, "type=\(type ?? "none")")

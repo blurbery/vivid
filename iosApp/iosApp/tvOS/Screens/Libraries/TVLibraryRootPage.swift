@@ -373,7 +373,9 @@ extension TVMainTabView {
                     serverHasMore = false
                     total = nil
                 } else {
-                    let response = try await VividAPI.shared.catalog(query: query)
+                    let response = requestTab == .history
+                        ? try await VividAPI.shared.historyCatalog(query: query)
+                        : try await VividAPI.shared.catalog(query: query)
                     pageItems = response.items
                     serverHasMore = response.hasMore
                     total = response.total

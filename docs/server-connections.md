@@ -521,6 +521,7 @@ The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.s
 
 On iPhone, iPad and Apple TV, Library has History and Playlists after Collections, with the same poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
 History lists what the profile watched, most recent first, from its own server.
+On Emby and Jellyfin, Vivid asks for History on its own adapter route, `/api/v1/watch-history`, rather than the catalogue's, so each episode keeps its series title and season and episode numbers.
 Playlists lists the server's video playlists, and only Emby and Jellyfin have them.
 
 <table width="100%">

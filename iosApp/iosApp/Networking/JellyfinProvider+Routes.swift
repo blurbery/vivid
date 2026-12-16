@@ -35,6 +35,11 @@ extension JellyfinAdapter {
         if let library = route.capture("library/*/sections") {
             return try await home(library: library)
         }
+        // Library's History: the catalogue's history source, on a route of its
+        // own so each episode keeps its series and numbers.
+        if method == "GET", path == VividAPI.nativeHistoryPath {
+            return try await catalog(query.merging(["source": "history"]) { _, new in new })
+        }
         switch path {
         case "/api/v1/user/libraries", "/api/v1/libraries":
             return try await libraries()
