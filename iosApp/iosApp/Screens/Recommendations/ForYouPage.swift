@@ -94,7 +94,7 @@ struct RecommendationsView: View {
         case .collections:
             ForYouCollectionsGrid(libraries: libraries, filter: filter(for: .collections), onClearFilters: clearFilters)
         case .playlists:
-            ForYouCollectionsGrid(filter: filter(for: .playlists), showsPlaylists: true, onClearFilters: clearFilters)
+            ForYouCollectionsGrid(libraries: libraries, filter: filter(for: .playlists), showsPlaylists: true, onClearFilters: clearFilters)
         }
     }
 
@@ -161,8 +161,8 @@ struct RecommendationsView: View {
     }
 
     /// The segments split the row evenly while every label fits whole in an
-    /// even share, as on iPad and the Duo's inner screen. Otherwise, as on
-    /// iPhone, the row scrolls sideways with each label at its full width,
+    /// even share, as on iPad and the Duo's inner screen. Otherwise, as can
+    /// happen on iPhone, the row scrolls sideways with each label at its full width,
     /// keeping the selected segment in view.
     private var segments: some View {
         ViewThatFits(in: .horizontal) {

@@ -53,8 +53,9 @@ struct ForYouCollectionsGrid: View {
     }
 
     /// The libraries the page's row already shows. Silo's Collections reads
-    /// each one's collections.
-    var libraries: [Library] = []
+    /// each one's collections. Required, so a caller can't leave them out
+    /// and bring back a library list request on every visit.
+    let libraries: [Library]
     let filter: PersonalListFilter
     var showsPlaylists = false
     /// Clears the filter from the "No collections match" state.

@@ -212,7 +212,7 @@ Accounts use manual server setup and username/password sign-in, [Quick Connect](
 
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
 The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
-When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
+When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as can happen on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
@@ -249,8 +249,9 @@ Collections combines personal collections with movie, series and mixed-library c
 Cached collection sections appear first; library requests run together and publish each completed result instead of leaving the page empty for the slowest response.
 A library the profile can't see counts as empty, and one that fails to load leaves the rest on screen, so the page only shows an error when nothing loads: no library collections and none of the profile's own either.
 This is the same on Apple TV, iPhone and iPad.
-Collections reads the libraries the row above it already shows, and only asks the server for the library list when the row has none yet.
+On iPhone and iPad, Silo's Collections reads the libraries the row above it already shows, as Apple TV's does, and only asks the server for the library list when the row has none yet.
 Silo signs each library's artwork link afresh in every library list, so asking again on each visit made the row load its artwork again.
+A library added on the server shows its collections once the row has it, which is at the next launch or return to the foreground.
 On Apple TV, iPhone and iPad, Library also has Playlists after Collections on Emby and Jellyfin.
 Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
 An episode in a playlist shows its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.

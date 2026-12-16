@@ -162,9 +162,7 @@ struct SavedTitlesList: View {
     }
 }
 
-/// The poster grid For You's lists share, sized like Home's posters. An
-/// episode shows its series' title and its episode line, and opens the
-/// episode.
+/// The poster grid For You's lists share, sized like Home's posters.
 private struct SavedTitlesGrid: View {
     let items: [BrowseItem]
     let onRemovedState: (String, MediaItemUserState) -> Void
@@ -184,19 +182,17 @@ private struct SavedTitlesGrid: View {
         ) {
             ForEach(items) { item in
                 MediaCard(
-                    title: item.posterTitle,
+                    title: item.title,
                     posterUrl: item.posterUrl ?? "",
                     thumbhash: item.posterThumbhash,
                     year: item.year,
                     yearCaption: item.posterYearCaption,
-                    subtitle: EpisodeCardCaption.statusCardLine(for: item),
                     userState: item.userState,
                     overlayData: OverlayData.from(item),
                     usesHomeCaption: true,
                     action: { router.navigate(to: .itemDetail(contentId: item.contentId)) },
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
-                    episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onUserStateChanged: { onRemovedState(item.contentId, $0) }
                 )
                 .frame(maxWidth: .infinity)
