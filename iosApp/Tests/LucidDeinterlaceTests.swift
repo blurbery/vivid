@@ -12,7 +12,8 @@ import XCTest
 /// Deinterlacing through Lucid itself: the shipped mpv and FFmpeg play the
 /// generated fixtures in `Fixtures/Deinterlace` with the player's own video
 /// filter options and its per-file decision, made in mpv's `on_preloaded`
-/// hook as the player makes it, decoding in software as the simulator does.
+/// hook as the player makes it, decoding in software as the simulator does,
+/// and step through them a picture at a time.
 /// Interlaced MPEG-2 and H.264 must be deinterlaced at the field rate;
 /// progressive video and field-coded HEVC must not enter the filter.
 /// VideoToolbox frames take an extra copy on devices, which only a device
@@ -21,11 +22,11 @@ final class LucidDeinterlaceTests: XCTestCase {
     private struct Played {
         var deinterlacedEver = false
         var deinterlacedAtEnd: Bool?
-        var filterFps: Double?
         var containerFps: Double?
-        var droppedFrames: Int64?
+        /// How far `time-pos` moved on each single-frame step.
+        var steps: [Double] = []
         var mode: String?
-        var reachedEnd = false
+        var started = false
         var endFileReason: mpv_end_file_reason?
         var problems: [String] = []
     }
@@ -90,26 +91,30 @@ final class LucidDeinterlaceTests: XCTestCase {
     // MARK: - Harness
 
     private static func assertDeinterlaced(_ played: Played, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(played.reachedEnd, "end of file never reached", file: file, line: line)
-        XCTAssertNil(played.endFileReason, "the file ended instead of holding its last frame", file: file, line: line)
-        XCTAssertEqual(played.problems, [], file: file, line: line)
+        assertPlayed(played, file: file, line: line)
         XCTAssertTrue(played.deinterlacedEver, "deinterlace-active never became true", file: file, line: line)
         XCTAssertEqual(played.deinterlacedAtEnd, true, file: file, line: line)
-        XCTAssertEqual(played.droppedFrames, 0, file: file, line: line)
-        XCTAssertEqual(played.containerFps ?? 0, 25, accuracy: 0.5, file: file, line: line)
-        // bwdif in send_field mode: one output frame per field.
-        XCTAssertEqual(played.filterFps ?? 0, 50, accuracy: 2, file: file, line: line)
+        // bwdif in send_field mode: one picture per field, 20 ms apart.
+        for step in played.steps { XCTAssertEqual(step, 0.02, accuracy: 0.002, file: file, line: line) }
     }
 
     private static func assertUntouched(_ played: Played, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(played.reachedEnd, "end of file never reached", file: file, line: line)
-        XCTAssertNil(played.endFileReason, "the file ended instead of holding its last frame", file: file, line: line)
-        XCTAssertEqual(played.problems, [], file: file, line: line)
+        assertPlayed(played, file: file, line: line)
         XCTAssertFalse(played.deinterlacedEver, "deinterlace-active was true", file: file, line: line)
         XCTAssertEqual(played.deinterlacedAtEnd, false, file: file, line: line)
-        XCTAssertEqual(played.droppedFrames, 0, file: file, line: line)
-        XCTAssertEqual(played.filterFps ?? 0, 25, accuracy: 1, file: file, line: line)
+        // One picture per coded picture, 40 ms apart.
+        for step in played.steps { XCTAssertEqual(step, 0.04, accuracy: 0.002, file: file, line: line) }
     }
+
+    private static func assertPlayed(_ played: Played, file: StaticString, line: UInt) {
+        XCTAssertTrue(played.started, "playback never started", file: file, line: line)
+        XCTAssertNil(played.endFileReason, "the file ended", file: file, line: line)
+        XCTAssertEqual(played.problems, [], file: file, line: line)
+        XCTAssertEqual(played.containerFps ?? 0, 25, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(played.steps.count, stepCount, "single-frame steps", file: file, line: line)
+    }
+
+    private static let stepCount = 6
 
     private static func fixture(_ name: String) throws -> URL {
         let parts = name.split(separator: ".", maxSplits: 1).map(String.init)
@@ -117,20 +122,19 @@ final class LucidDeinterlaceTests: XCTestCase {
                              name)
     }
 
-    /// Plays a fixture to its end with no audio and the null video output, as
-    /// fast as it decodes, with frame dropping off, and holds the last frame
-    /// there (`keep-open`), so the video chain still exists when the rates are
-    /// read. mpv averages `estimated-vf-fps` over the frames it has just shown
-    /// and doesn't announce every change, so it's read once at the end, by
-    /// then over filtered frames only. With `applyPlayerOptions`, the player's
-    /// options are set and its per-file decision is made in `on_preloaded`.
+    /// Opens a fixture paused, with no audio and the null video output, then
+    /// steps through it one picture at a time and records how far `time-pos`
+    /// moves on each step: the time between the pictures mpv presents, which
+    /// halves when the deinterlacer outputs every field. With
+    /// `applyPlayerOptions`, the player's options are set and its per-file
+    /// decision is made in `on_preloaded`.
     private static func play(_ name: String, applyPlayerOptions: Bool = true) throws -> Played {
         let input = try fixture(name)
         let mpv = try XCTUnwrap(mpv_create())
         defer { mpv_terminate_destroy(mpv) }
         var options: [(String, String)] = [
             ("config", "no"), ("terminal", "no"), ("audio", "no"), ("vo", "null"), ("ao", "null"),
-            ("hwdec", "no"), ("untimed", "yes"), ("framedrop", "no"), ("keep-open", "yes"),
+            ("hwdec", "no"), ("pause", "yes"), ("keep-open", "yes"),
         ]
         if applyPlayerOptions { options += VividPlayerCoreBase.videoFilterOptions.map { ($0.name, $0.value) } }
         for (option, value) in options {
@@ -139,7 +143,6 @@ final class LucidDeinterlaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(mpv_request_log_messages(mpv, "warn"), 0)
         XCTAssertGreaterThanOrEqual(mpv_initialize(mpv), 0)
         XCTAssertGreaterThanOrEqual(mpv_observe_property(mpv, 1, "deinterlace-active", MPV_FORMAT_FLAG), 0)
-        XCTAssertGreaterThanOrEqual(mpv_observe_property(mpv, 2, "eof-reached", MPV_FORMAT_FLAG), 0)
         if applyPlayerOptions {
             XCTAssertGreaterThanOrEqual(mpv_hook_add(mpv, 0, "on_preloaded", 0), 0)
         }
@@ -147,19 +150,33 @@ final class LucidDeinterlaceTests: XCTestCase {
 
         var played = Played()
         let deadline = Date().addingTimeInterval(30)
-        while !played.reachedEnd, played.endFileReason == nil, Date() < deadline {
+        // Paused on the first picture.
+        while !played.started, played.endFileReason == nil, Date() < deadline {
             guard let event = mpv_wait_event(mpv, 1)?.pointee else { continue }
+            if event.event_id == MPV_EVENT_PLAYBACK_RESTART { played.started = true }
             record(event, mpv: mpv, into: &played)
         }
-        if played.reachedEnd {
-            played.filterFps = doubleProperty(mpv, "estimated-vf-fps")
-            played.containerFps = doubleProperty(mpv, "container-fps")
-            played.deinterlacedAtEnd = flagProperty(mpv, "deinterlace-active")
-            var dropped: Int64 = 0
-            if mpv_get_property(mpv, "frame-drop-count", MPV_FORMAT_INT64, &dropped) >= 0 {
-                played.droppedFrames = dropped
+        played.containerFps = doubleProperty(mpv, "container-fps")
+        var position = doubleProperty(mpv, "time-pos")
+        // Each step shows exactly one more picture and pauses again.
+        while played.started, played.endFileReason == nil, played.steps.count < stepCount, Date() < deadline,
+              let before = position {
+            XCTAssertGreaterThanOrEqual(command(mpv, ["frame-step"]), 0)
+            var after: Double?
+            while after == nil, played.endFileReason == nil, Date() < deadline {
+                if let event = mpv_wait_event(mpv, 0.05)?.pointee, event.event_id != MPV_EVENT_NONE {
+                    record(event, mpv: mpv, into: &played)
+                }
+                if let now = doubleProperty(mpv, "time-pos"), now > before + 0.0005,
+                   flagProperty(mpv, "pause") == true {
+                    after = now
+                }
             }
+            guard let after else { break }
+            played.steps.append(after - before)
+            position = after
         }
+        played.deinterlacedAtEnd = flagProperty(mpv, "deinterlace-active")
         // Whatever is still queued, log messages included, before asserting.
         while let event = mpv_wait_event(mpv, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             record(event, mpv: mpv, into: &played)
@@ -193,10 +210,8 @@ final class LucidDeinterlaceTests: XCTestCase {
             guard let property = event.data?.load(as: mpv_event_property.self),
                   property.format == MPV_FORMAT_FLAG, let data = property.data else { return }
             let on = data.load(as: Int32.self) != 0
-            switch String(cString: property.name) {
-            case "deinterlace-active": played.deinterlacedEver = played.deinterlacedEver || on
-            case "eof-reached": played.reachedEnd = played.reachedEnd || on
-            default: break
+            if String(cString: property.name) == "deinterlace-active" {
+                played.deinterlacedEver = played.deinterlacedEver || on
             }
         case MPV_EVENT_END_FILE:
             played.endFileReason = event.data?.load(as: mpv_event_end_file.self).reason
