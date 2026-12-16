@@ -392,13 +392,18 @@ final class CalendarStore {
     struct RecentWatch: Hashable, Sendable {
         let seriesId: String
         let watchedAt: Date
+        /// False when the series has nothing left marked watched: Silo keeps
+        /// a play in history after the episode is marked unwatched.
+        var stillWatched = true
     }
 
     /// The series watched in the last `days`, most recent first, once each.
+    /// A series whose watches were all marked unwatched isn't one the
+    /// profile follows.
     nonisolated static func caughtUpSeries(_ watches: [RecentWatch], now: Date, days: Int = caughtUpDays) -> [String] {
         let since = now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
         var seen = Set<String>()
-        return watches.filter { $0.watchedAt >= since }.sorted { $0.watchedAt > $1.watchedAt }.compactMap {
+        return watches.filter { $0.watchedAt >= since && $0.stillWatched }.sorted { $0.watchedAt > $1.watchedAt }.compactMap {
             seen.insert($0.seriesId).inserted ? $0.seriesId : nil
         }
     }
@@ -417,7 +422,10 @@ final class CalendarStore {
     }
 
     /// Silo's `/api/v2/history` cards: an episode's watch is shown as its
-    /// series' card, with the watch's time.
+    /// series' card, with the watch's time. Marking episodes unwatched keeps
+    /// their plays in Silo's history, so the card's own state says whether
+    /// any episode is still watched: not finished and none watched means
+    /// they were all marked unwatched. A card without counts is kept.
     nonisolated static func siloRecentWatches(_ data: Data) -> [RecentWatch] {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rows = object["items"] as? [[String: Any]] else { return [] }
@@ -426,7 +434,9 @@ final class CalendarStore {
                   let series = row["content_id"] as? String, !series.isEmpty,
                   let watched = (row["watch"] as? [String: Any])?["watched_at"] as? String,
                   let date = serverDate(watched) else { return nil }
-            return RecentWatch(seriesId: series, watchedAt: date)
+            let state = row["user_state"] as? [String: Any]
+            let noneWatched = state?["played"] as? Bool == false && (state?["watched_count"] as? Int) == 0
+            return RecentWatch(seriesId: series, watchedAt: date, stillWatched: !noneWatched)
         }
     }
 
