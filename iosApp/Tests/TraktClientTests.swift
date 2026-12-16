@@ -39,27 +39,50 @@ final class TraktClientTests: XCTestCase {
     }
 
     func testAnAppWithoutASecretSignsInRefreshesAndRevokesWithoutOne() async throws {
+        let bodies = try await signInRefreshAndRevokeBodies(secret: nil)
+        for body in bodies {
+            XCTAssertEqual(body["client_id"] as? String, "test-client")
+            XCTAssertNil(body["client_secret"], "A public app sends no secret, not an empty one")
+        }
+        let emptySecret = try await signInRefreshAndRevokeBodies(secret: "")
+        XCTAssertTrue(emptySecret.allSatisfy { $0["client_secret"] == nil }, "An empty secret is treated as none")
+    }
+
+    func testAnAppWithASecretStillSendsItToSignInRefreshAndRevoke() async throws {
+        let bodies = try await signInRefreshAndRevokeBodies(secret: "test-secret")
+        for body in bodies {
+            XCTAssertEqual(body["client_id"] as? String, "test-client")
+            XCTAssertEqual(body["client_secret"] as? String, "test-secret")
+        }
+    }
+
+    /// Polls a device code, refreshes and revokes through a client, and
+    /// returns the three request bodies in that order.
+    private func signInRefreshAndRevokeBodies(secret: String?) async throws -> [[String: Any]] {
         let stub = TraktTestTransport()
         stub.handler = { request in
             switch request.url?.path {
             case "/oauth/device/token": return (400, "{}", [:])
+            case "/oauth/token":
+                return (200, #"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"bearer","expires_in":86400}"#, [:])
             case "/oauth/revoke": return (200, "{}", [:])
             default: XCTFail("Unexpected request \(request.url?.path ?? "")"); return (500, "{}", [:])
             }
         }
         TraktStubProtocol.transport = stub
-        let client = client(secret: nil)
+        let client = client(secret: secret)
         let poll = try await client.pollToken(deviceCode: "device")
         XCTAssertEqual(poll, .pending)
+        let tokens = try await client.refresh(refreshToken: "old-refresh")
+        XCTAssertEqual(tokens.refreshToken, "new-refresh")
         await client.revoke(token: "access")
-        XCTAssertEqual(stub.bodies.count, 2)
-        for body in stub.bodies {
-            let body = try XCTUnwrap(body)
-            XCTAssertEqual(body["client_id"] as? String, "test-client")
-            XCTAssertNil(body["client_secret"], "A public app sends no secret, not an empty one")
-        }
-        XCTAssertNil(TraktClient.refreshBody(refreshToken: "rt", clientID: "id", clientSecret: nil)["client_secret"])
-        XCTAssertNil(TraktClient.refreshBody(refreshToken: "rt", clientID: "id", clientSecret: "")["client_secret"])
+        XCTAssertEqual(stub.requests.map { $0.url?.path ?? "" }, ["/oauth/device/token", "/oauth/token", "/oauth/revoke"])
+        let bodies = try stub.bodies.map { try XCTUnwrap($0) }
+        XCTAssertEqual(bodies[0]["code"] as? String, "device")
+        XCTAssertEqual(bodies[1]["refresh_token"] as? String, "old-refresh")
+        XCTAssertEqual(bodies[1]["redirect_uri"] as? String, "urn:ietf:wg:oauth:2.0:oob")
+        XCTAssertEqual(bodies[2]["token"] as? String, "access")
+        return bodies
     }
 
     // MARK: Sign-in
