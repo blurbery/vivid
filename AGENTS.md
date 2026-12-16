@@ -283,6 +283,27 @@ Include repository-required issue links, validation evidence, risks, and follow-
   Remain quiet when nothing new has appeared.
   Stop when the latest commit is green.
 
+### PR rounds
+
+Use the [round procedure](docs/release/versioning.md#pr-rounds) only when blurbery asks for a round.
+An ordinary PR still runs its own checks.
+
+- “Open this PR for the round” means use a new `ci/round/<description>` branch from this repository before the first push, with the usual PR title, template and reviews.
+  Include proposed release bullets for app changes.
+  Keep each member focused on one concern.
+  Report when reviews and the other checks are clear and `Waiting for combined PR` passes.
+  Leave the required `Player regression result` outstanding, stop watching at that point and never merge the member separately.
+- “List the waiting PRs” means list open `ci/round/` branches targeting `main` with their check and review status.
+  “Prepare the round” means use only the PR numbers blurbery selects, in that order.
+  If the selection is missing, list the candidates and ask.
+  Check each member's latest head, reviews, other required checks and design approvals before preparing the combined branch.
+  Use the helper and compare the recorded revisions with the ones reviewed.
+  Only publish or open a combined PR when requested.
+- A combined PR is the one exception to keeping each concern in a separate PR.
+  Link each member and its tested revision, preserve its evidence and disclosure, and collect its app release bullets.
+  Before an authorised squash merge, verify the combined head and all inputs again, require the combined checks and reviews and include one `Release-Notes:` block for the app changes.
+  Close the included PRs only after confirming the merge, with blurbery's authorisation, and only if their heads still match.
+
 ## Security & Configuration Tips
 
 Do not commit local signing overrides.

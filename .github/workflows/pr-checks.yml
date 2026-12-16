@@ -7,7 +7,7 @@ name: PR checks
 #   [skip release] when nothing in the app changes), the branch name and the
 #   description. Editing the title or description runs it again.
 # - When the release tooling, the release workflow, the diagnostics or TMDb relay,
-#   the PR, docs or action pin checker, the PR template or this workflow
+#   the PR, docs or action pin checker, round preparation, the PR template or this workflow
 #   change, their tests run here before merge.
 #   The release workflow runs only the release tests, and only after merge.
 # - "Docs" runs scripts/ci/check-docs.py: every relative Markdown link and
@@ -77,6 +77,8 @@ jobs:
               scripts/tests/check-action-pins-tests.py|.github/PULL_REQUEST_TEMPLATE.md|\
               scripts/ci/check-silo-direct-upstream.py|\
               scripts/tests/check-silo-direct-upstream-tests.py|\
+              scripts/ci/prepare-round.py|scripts/tests/prepare-round-tests.py|\
+              .github/workflows/player-regression.yml|\
               .github/workflows/release.yml|\
               .github/workflows/pr-checks.yml)
                 echo "Tooling change: $file"
@@ -136,6 +138,7 @@ jobs:
           python3 scripts/tests/check-docs-tests.py
           python3 scripts/tests/check-action-pins-tests.py
           python3 scripts/tests/check-silo-direct-upstream-tests.py
+          python3 scripts/tests/prepare-round-tests.py
 
   docs:
     name: Docs

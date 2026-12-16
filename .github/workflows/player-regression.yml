@@ -1,8 +1,8 @@
 name: Player regression
 
 on:
-  # Every pull request starts this workflow, so "Player regression result",
-  # a required check on main, always reports. The changes job decides whether
+  # Only ci/round/ members leave the required result outstanding. The
+  # combined PR runs the usual checks. The changes job decides whether
   # anything needs building: only changes to the paths in the push filter
   # below do, and everything builds when it can't compare against the base
   # commit.
@@ -67,6 +67,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       app: ${{ steps.app.outputs.app }}
+      round: ${{ steps.app.outputs.round }}
       tvos: ${{ steps.filter.outputs.tvos }}
       ios: ${{ steps.matrix.outputs.ios }}
       device_builds: ${{ steps.devices.outputs.device_builds }}
@@ -104,9 +105,16 @@ jobs:
         id: app
         env:
           EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
         shell: bash
         run: |
           set -euo pipefail
+          # The same output controls both the Mac jobs and the result name.
+          if [[ "$EVENT" == pull_request && "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HEAD_REF" == ci/round/* ]]; then
+            echo "round=true" >> "$GITHUB_OUTPUT"
+            echo "Apple tests will run on the combined PR. Do not merge this member separately." >> "$GITHUB_STEP_SUMMARY"
+          fi
           # Pull requests build and test only when they change a file the push
           # filter above lists, or when the base commit can't be compared; keep
           # the two lists the same. Pushes to main are already filtered by it,
@@ -228,7 +236,7 @@ jobs:
 
   validate:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true'
     runs-on: macos-15
     # The optimised entry's whole-module -O build alone takes 24 to 40
     # minutes, so the job needs more than the 50 minutes the Apple TV job has.
@@ -438,7 +446,7 @@ jobs:
 
   device-builds:
     needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.device_builds == 'true'
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.device_builds == 'true'
     runs-on: macos-15
     timeout-minutes: 45
     strategy:
@@ -528,7 +536,7 @@ jobs:
 
   tvos-tests:
     needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.tvos == 'true' && !inputs.ios_only
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.tvos == 'true' && !inputs.ios_only
     runs-on: macos-15
     timeout-minutes: 50
     steps:
@@ -643,11 +651,10 @@ jobs:
             /tmp/player-validation.xcresult
           retention-days: 7
 
-  # The one job branch protection requires from this workflow. It always runs
-  # and fails when any job above failed or was cancelled; a job skipped
-  # because nothing it covers changed counts as passed.
+  # A skipped required check counts as passing. Give a member a different
+  # check name so it cannot supply the required result without testing.
   result:
-    name: Player regression result
+    name: ${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || 'Player regression result' }}
     if: always()
     needs: [changes, validate, device-builds, tvos-tests]
     runs-on: ubuntu-latest
