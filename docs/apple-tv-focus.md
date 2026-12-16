@@ -419,7 +419,7 @@ The server address page leaves Menu to the navigation stack: Back pops the page,
 While it connects, Cancel sits beside Connect.
 When Cancel goes, because the search was cancelled or finished, focus is set back to Connect (or to Continue when the search ended with an offer to carry on as another server type): a programmatic move this guide allows, because the focused item disappeared.
 The same rule covers that offer: it replaces Connect, so focus on Connect moves to Continue when it appears, and focus on Continue or its Cancel moves back to Connect when it goes; focus on any other control stays put.
-In the Settings Add Server and Add Profile form, the submit row keeps focus while the server type is checked, and only focus on that row, or no focus at all, moves to the offer's Continue row.
+In the Settings Add Server and Add Profile form, the submit row keeps focus while the server type is checked, and only focus on that row, or no focus at all, moves to the offer's Continue row; when the offer goes, focus on its Continue row moves back to the submit row.
 Restore from iCloud starts on Back, the only control while it checks; pressing Try Again moves focus to Back before Try Again goes, for the same reason.
 On the server choice page Restore from iCloud sits under the provider cards in a full-width focus section, so Down from any card reaches it without a programmatic move.
 
