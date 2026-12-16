@@ -78,6 +78,7 @@ struct ProfileBiometricUnlock: Sendable {
 
     /// Asks for Face ID or Touch ID, then checks the kept PIN the way a
     /// typed one is checked.
+    @MainActor
     func unlock(_ accountID: String, reason: String, check: (String) -> SavedProfilePINCheck) async -> Unlock {
         switch await vault.readPIN(for: accountID, reason: reason) {
         case .cancelled:

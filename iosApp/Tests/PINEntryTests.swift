@@ -152,6 +152,7 @@ final class SavedProfilePINChangeTests: XCTestCase {
 #if os(iOS)
 /// Face ID and Touch ID stand in for typing a saved profile's Vivid PIN, so
 /// every unlock still has to pass the profile's own PIN check.
+@MainActor
 final class ProfileBiometricUnlockTests: XCTestCase {
     private final class FakeVault: ProfileBiometricVault, @unchecked Sendable {
         var kind: PINBiometricKind? = .faceID

@@ -330,3 +330,14 @@ struct PINEntryView: View {
         }
     }
 }
+
+#if os(iOS)
+extension View {
+    /// How the PIN pad is shown as a sheet: full height, because the pad
+    /// doesn't fit a half-height sheet on iPhone.
+    func pinEntrySheet() -> some View {
+        presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+    }
+}
+#endif

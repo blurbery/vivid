@@ -137,7 +137,7 @@ extension PhoneSavedProfilesScreen {
                     PINEntryView(profile: profile, onCancel: { household.cancelPIN(for: account) }) { pin in
                         await household.submitPIN(pin, profile: profile, for: account)
                     }
-                    .presentationDetents([.medium, .large])
+                    .pinEntrySheet()
                     .interactiveDismissDisabled()
                 }
             }
@@ -377,7 +377,7 @@ extension PhoneSavedProfilesScreen {
                 confirmsBiometricPIN = false
                 return .accepted
             }
-            .presentationDetents([.medium, .large])
+            .pinEntrySheet()
         }
 
         private func removalSection(_ id: String) -> some View {

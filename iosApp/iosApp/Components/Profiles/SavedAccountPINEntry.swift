@@ -18,7 +18,7 @@ struct SavedAccountPINEntry: View {
             return .accepted
         }
         #if os(iOS)
-        .presentationDetents([.medium, .large])
+        .pinEntrySheet()
         #else
         // The pad's dimmed card sits over the selected theme's canvas.
         .background { TVAppBackdrop() }
