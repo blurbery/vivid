@@ -363,8 +363,9 @@ struct LoadOptions: Equatable, Sendable {
     var managedHTTPReader = false
     /// Adds `VividMPVNetwork`'s reconnect, which brings server HLS in line
     /// with the reconnect mpv already gives files. Off for Silo's direct
-    /// path, which keeps mpv's defaults, so a lost path still goes straight
-    /// to a replan as before.
+    /// path, whose server HLS reconnects as before, so a lost path still
+    /// goes straight to a replan. Only the reconnect is withheld there: a
+    /// stored file on the direct path still gets the shorter timeout.
     var reconnectsDroppedConnections = true
     /// The source is a file exactly as the server stores it, read over the
     /// network, so a stall can be called sooner (`VividMPVNetwork`).

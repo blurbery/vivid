@@ -100,12 +100,12 @@ The EOF confirmation window is bounded; an error arriving after completion or a 
 ### Dropped connections
 
 Lucid's own HTTP reader serves Emby, Jellyfin, plain HTTP and server HLS; Silo's managed reader and downloads don't use it.
-For a file exactly as the server stores it (Emby or Jellyfin direct play, or Silo's original file), it gives a connect or read 30 seconds to stall before it counts as failed (`network-timeout`), instead of mpv's default of a minute, so a connection that dies silently, as on a hand-over from Wi-Fi to cellular, is noticed sooner.
+For a file exactly as the server stores it (Emby or Jellyfin direct play, or Silo's original file when Lucid's reader serves it rather than the managed reader), it gives a connect or read 30 seconds to stall before it counts as failed (`network-timeout`), instead of mpv's default of a minute, so a connection that dies silently, as on a hand-over from Wi-Fi to cellular, is noticed sooner.
 Server streams keep the minute: a transcoder can take a long time to produce a segment after a start or seek, and FFmpeg's HLS demuxer skips a segment whose open times out rather than failing.
 FFmpeg reconnects a response of known length that drops mid-read at the first byte not yet read, straight away and then after 1, 3 and 7 seconds (`reconnect=1,reconnect_delay_max=7`).
 mpv's file reader already sets that for every file it opens, so direct play always had it; FFmpeg's HLS demuxer opens server HLS without mpv's file defaults, and `VividMPVNetwork` adds the same values through `stream-lavf-o`, which reaches the playlist and its kept-alive segment connections.
 A piped stream is never reconnected that way, because it would restart from its first byte, and a source that can't be opened still fails at once.
-Silo's direct path doesn't get the added option, so it reconnects exactly as before and a lost path still goes straight to a replan.
+Silo's direct path doesn't get the added reconnect option, so its server HLS reconnects as before and a lost path still goes straight to a replan; an original file on the direct path does get the 30-second timeout, so a stalled path is called sooner.
 
 When the reader gives up, mpv ends the stream early; it never reports a lost connection as a typed error.
 An Emby, Jellyfin or other URL stream is then opened again with the same URL, headers and server session at the playback position, with the tracks that were playing (`PlayerViewModel+StreamReopen.swift`).
@@ -117,7 +117,7 @@ One reopen runs at a time, and another needs 30 seconds of steady playback since
 A reopen that doesn't play within 12 seconds of opening ends at Retry with the original failure, unless it learned that the server session has gone, which renews the session as any such failure does.
 A typed connection error, which no source reports today, takes the same reopen with its own allowance (`transientRecoveryBudget`), which also comes back after 30 seconds of steady playback rather than once per load.
 
-A Silo plan that ends early reopens its route as before, and server HLS now does too.
+A Silo plan that ends early reopens its route as before (a progressive remux is re-anchored instead, and the direct path replans), and server HLS now reopens too.
 It used to go straight to a replan, which could step down to a lower route, because of an exclusion left from when AVPlayer played server HLS; Lucid now reads HLS itself and reaches the position again segment by segment.
 A reopen that fails still takes the replan, up to 12 seconds later than before, when Silo's transcoder has really stopped.
 
