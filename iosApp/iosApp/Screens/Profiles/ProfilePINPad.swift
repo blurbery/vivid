@@ -95,7 +95,7 @@ struct PINEntryView: View {
         // One element that says how many digits are in, rather than four
         // unlabelled circles.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("PIN"))
+        .accessibilityLabel(Text("PIN", comment: "The profile PIN pad's four dots, read by VoiceOver"))
         .accessibilityValue(Text("\(pin.count) of \(Self.length) digits"))
     }
 

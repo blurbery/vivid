@@ -155,7 +155,7 @@ The tab bar is one continuous glass capsule in the bottom trailing corner on iPh
 It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
 Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title, the player or one of the tab's own sheets.
 Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
-The tabs, Search and the profile are symbols only, so at the larger accessibility text sizes touching and holding one shows its name in the Large Content Viewer, as the system tab bar does.
+The tabs and Search are symbols and the profile is its picture, so at the larger accessibility text sizes touching and holding one shows its name in the Large Content Viewer, as the system tab bar does.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
 Pages keep room under their content for the bar, so the last row scrolls clear of it.

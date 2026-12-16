@@ -45994,7 +45994,7 @@
       }
     },
     "PIN" : {
-      "comment" : "An Emby Connect sign-in PIN",
+      "comment" : "An Emby Connect sign-in PIN\nThe profile PIN pad's four dots, read by VoiceOver",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
