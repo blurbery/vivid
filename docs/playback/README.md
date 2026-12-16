@@ -294,7 +294,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
 - Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
-  On iPhone and iPad the player closing for Picture in Picture doesn't, and the session is left when the window closes.
+  On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when playback ends.
 
 While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
