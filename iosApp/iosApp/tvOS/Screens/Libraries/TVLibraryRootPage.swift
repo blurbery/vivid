@@ -138,6 +138,12 @@ extension TVMainTabView {
                 ResponseCache.shared.remove(pageCacheKey)
                 Task { await reload() }
             }
+            // Playback saved progress, so History shows what was just watched.
+            .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { _ in
+                guard tab == .history else { return }
+                ResponseCache.shared.remove(pageCacheKey)
+                Task { await reload() }
+            }
             .onDisappear { isArrangingLibraries = false }
             .onAppear {
                 // Playlists still selected from an Emby or Jellyfin account, now on Silo.

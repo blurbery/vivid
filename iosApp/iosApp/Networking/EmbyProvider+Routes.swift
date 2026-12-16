@@ -35,8 +35,7 @@ extension EmbyAdapter {
             return try await home(library: library)
         }
         // Library's History, in `EmbyProvider+Playlists.swift`.
-        if method == "GET", path == VividAPI.nativeHistoryPath || path == "/api/v1/history"
-            || (path == "/api/v1/catalog" && query["source"] == "history") {
+        if method == "GET", path == VividAPI.nativeHistoryPath {
             return try await history(query)
         }
         switch path {

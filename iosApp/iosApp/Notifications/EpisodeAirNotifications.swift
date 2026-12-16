@@ -69,8 +69,8 @@ protocol EpisodeAirNotificationScheduling: Sendable {
     /// Clears our alerts already shown for any other profile, whose links
     /// would open a series this profile can't find.
     func removeDeliveredRequests(outside scopeComponent: String?) async
-    /// The episodes our alerts already shown announced.
-    func deliveredEpisodeKeys() async -> Set<String>
+    /// The episodes our alerts already shown announced, with when.
+    func deliveredEpisodeKeys() async -> [String: Date]
     func authorizationStatus() async -> UNAuthorizationStatus
     /// Asks for permission when nobody has been asked yet.
     func requestAuthorization() async -> UNAuthorizationStatus
@@ -113,11 +113,15 @@ struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
-    func deliveredEpisodeKeys() async -> Set<String> {
-        let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
-        return Set(delivered.lazy
-            .filter { $0.request.identifier.hasPrefix(EpisodeAirNotifications.identifierPrefix) }
-            .flatMap { $0.request.content.userInfo[EpisodeAirNotifications.episodesKey] as? [String] ?? [] })
+    func deliveredEpisodeKeys() async -> [String: Date] {
+        var keys: [String: Date] = [:]
+        for notification in await UNUserNotificationCenter.current().deliveredNotifications()
+        where notification.request.identifier.hasPrefix(EpisodeAirNotifications.identifierPrefix) {
+            for key in notification.request.content.userInfo[EpisodeAirNotifications.episodesKey] as? [String] ?? [] {
+                keys[key] = notification.date
+            }
+        }
+        return keys
     }
 
     func removeDeliveredRequests(outside scopeComponent: String?) async {
@@ -160,7 +164,8 @@ final class EpisodeAirNotifications {
             scope: { EpisodeAirNotifications.activeScope() },
             episodes: { CalendarStore.shared.upcomingIsCurrent ? CalendarStore.shared.upcoming : nil },
             refreshCalendar: { await CalendarStore.shared.loadUpcoming() },
-            now: { Date() }
+            now: { Date() },
+            isPrivate: { EpisodeAirNotifications.activeProfileHasPIN() }
         )
         alerts.observeCalendar()
         return alerts
@@ -194,12 +199,19 @@ final class EpisodeAirNotifications {
     @ObservationIgnored private let currentEpisodes: @MainActor () -> [UpcomingEpisode]?
     @ObservationIgnored private let refreshCalendar: @MainActor () async -> Void
     @ObservationIgnored private let now: @MainActor () -> Date
+    /// The profile has a PIN, so alerts don't name what it watches.
+    @ObservationIgnored private let isPrivate: @MainActor () -> Bool
     @ObservationIgnored private var isSignedIn = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lastRefresh: (scope: EpisodeAirScope, at: Date)?
     /// Counts switch changes, so a newer one wins over an older one still
     /// waiting on the permission answer.
     @ObservationIgnored private var switchChanges = 0
+    /// The profile the last reschedule was for.
+    @ObservationIgnored private var lastAppliedScope: EpisodeAirScope?
+    /// The profile signed in last, so a server switch that lands on the
+    /// profile picker still removes the old server's alerts.
+    @ObservationIgnored private var lastSignedInScope: EpisodeAirScope?
 
     init(
         center: any EpisodeAirNotificationScheduling,
@@ -207,7 +219,8 @@ final class EpisodeAirNotifications {
         scope: @escaping @MainActor () -> EpisodeAirScope?,
         episodes: @escaping @MainActor () -> [UpcomingEpisode]?,
         refreshCalendar: @escaping @MainActor () async -> Void,
-        now: @escaping @MainActor () -> Date
+        now: @escaping @MainActor () -> Date,
+        isPrivate: @escaping @MainActor () -> Bool = { false }
     ) {
         self.center = center
         self.defaults = defaults
@@ -215,6 +228,17 @@ final class EpisodeAirNotifications {
         self.currentEpisodes = episodes
         self.refreshCalendar = refreshCalendar
         self.now = now
+        self.isPrivate = isPrivate
+    }
+
+    /// A profile with a PIN, Vivid's own on the saved account or a Silo
+    /// profile PIN, keeps what it watches off the Lock Screen.
+    private static func activeProfileHasPIN() -> Bool {
+        if CurrentProfileStore.shared.profile?.hasPin == true { return true }
+        let store = TVSavedAccountStore.shared
+        guard let account = store.activeAccount else { return false }
+        return store.hasPIN(account.id) || account.pinEnabled == true || account.profile?.hasPin == true
+            || store.savedSession(for: account)?.profile?.hasPin == true
     }
 
     private static func activeScope() -> EpisodeAirScope? {
@@ -231,11 +255,19 @@ final class EpisodeAirNotifications {
     /// profile's alerts and schedules this one's when its switch is on.
     func sessionChanged(isAuthenticated: Bool) async {
         isSignedIn = isAuthenticated
+        if isAuthenticated, let scope = currentScope() { lastSignedInScope = scope }
         lastRefresh = nil
         reloadPreference()
         await center.removeDeliveredRequests(outside: scope?.identifierComponent)
         await reschedule().value
         await refreshCalendarIfDue()
+    }
+
+    /// The profile picker is up. The return lock on the same server keeps
+    /// the alerts; another server's picker removes the old server's.
+    func profilePickerShown(serverID: String?) async {
+        guard let last = lastSignedInScope, last.serverID != serverID else { return }
+        await sessionChanged(isAuthenticated: false)
     }
 
     /// Vivid came to the foreground: picks up a permission change made in
@@ -355,8 +387,10 @@ final class EpisodeAirNotifications {
                 let record = announcedRecord(scope)
                 // Shown alerts, and scheduled ones whose time has passed, even
                 // if they were swiped away.
-                let announced = await center.deliveredEpisodeKeys().union(record.filter { $0.value <= now }.keys)
-                let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced)
+                let announced = record.filter { $0.value <= now }
+                    .merging(await center.deliveredEpisodeKeys()) { _, delivered in delivered }
+                let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced,
+                                        isPrivate: isPrivate())
                 saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
                 diff = Self.diff(planned: planned, pending: pending)
             } else {
@@ -369,6 +403,12 @@ final class EpisodeAirNotifications {
             if let scope { saveAnnouncedRecord(Self.announced(announcedRecord(scope), planned: [], now: now()), scope: scope) }
             diff = Self.diff(planned: [], pending: pending)
         }
+        // Leaving a profile removes its alerts, so its record forgets the
+        // ones that won't fire now.
+        if let previous = lastAppliedScope, previous != scope {
+            saveAnnouncedRecord(Self.announced(announcedRecord(previous), planned: [], now: now()), scope: previous)
+        }
+        lastAppliedScope = scope
         await center.removePendingRequests(withIdentifiers: diff.remove)
         for alert in diff.add { await center.add(alert) }
     }
@@ -395,7 +435,7 @@ final class EpisodeAirNotifications {
     nonisolated static func plan(
         _ episodes: [UpcomingEpisode], scope: EpisodeAirScope, now: Date, calendar: Calendar,
         windowDays: Int = EpisodeAirNotifications.windowDays, limit: Int = EpisodeAirNotifications.limit,
-        announced: Set<String> = []
+        announced: [String: Date] = [:], isPrivate: Bool = false
     ) -> [EpisodeAirAlert] {
         guard limit > 0, let end = calendar.date(byAdding: .day, value: windowDays, to: now) else { return [] }
         struct Moment: Hashable {
@@ -404,10 +444,13 @@ final class EpisodeAirNotifications {
         }
         var groups: [Moment: [UpcomingEpisode]] = [:]
         var seen = Set<String>()
-        // An episode an alert already announced, such as a 9:00 alert for a
-        // day before TVmaze gave its time, isn't announced again.
-        for episode in episodes where seen.insert(episode.id).inserted && !announced.contains(episodeKey(episode) ?? "") {
+        for episode in episodes where seen.insert(episode.id).inserted {
             guard let fireDate = fireDate(for: episode, calendar: calendar), fireDate > now, fireDate <= end else { continue }
+            // An episode an alert already announced around then, such as a
+            // 9:00 alert before TVmaze gave its time, or the same alert seen
+            // from another time zone, isn't announced again. One postponed
+            // by days is.
+            if let key = episodeKey(episode), let at = announced[key], abs(fireDate.timeIntervalSince(at)) < announcedSpan { continue }
             groups[Moment(seriesContentId: episode.seriesContentId, fireDate: fireDate), default: []].append(episode)
         }
         let moments = groups.keys.sorted { lhs, rhs in
@@ -418,7 +461,8 @@ final class EpisodeAirNotifications {
         }
         return moments.prefix(limit).compactMap { moment in
             guard let episodes = groups[moment] else { return nil }
-            return alert(for: episodes, seriesContentId: moment.seriesContentId, fireDate: moment.fireDate, scope: scope)
+            return alert(for: episodes, seriesContentId: moment.seriesContentId, fireDate: moment.fireDate, scope: scope,
+                         isPrivate: isPrivate)
         }
     }
 
@@ -428,13 +472,15 @@ final class EpisodeAirNotifications {
         return calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: episode.day)
     }
 
-    /// A numbered episode on its air day, the same whatever time it's
-    /// listed at. A postponed episode gets a new key, so it's announced on
-    /// its new day.
+    /// A numbered episode, the same whatever day or time it's listed at.
     nonisolated static func episodeKey(_ episode: UpcomingEpisode) -> String? {
         guard let season = episode.season, let number = episode.number else { return nil }
-        return "\(shortHash(episode.seriesContentId)):\(season):\(number):\(Int(episode.day.timeIntervalSince1970))"
+        return "\(shortHash(episode.seriesContentId)):\(season):\(number)"
     }
+
+    /// How near an earlier announcement an episode's new time counts as the
+    /// same airing: a changed time on the day, or a time-zone change.
+    nonisolated static let announcedSpan: TimeInterval = 36 * 60 * 60
 
     /// The same series, profile and moment always give the same ID.
     nonisolated static func identifier(scope: EpisodeAirScope, seriesContentId: String, fireDate: Date) -> String {
@@ -442,21 +488,32 @@ final class EpisodeAirNotifications {
     }
 
     nonisolated private static func alert(
-        for episodes: [UpcomingEpisode], seriesContentId: String, fireDate: Date, scope: EpisodeAirScope
+        for episodes: [UpcomingEpisode], seriesContentId: String, fireDate: Date, scope: EpisodeAirScope,
+        isPrivate: Bool
     ) -> EpisodeAirAlert {
         let ordered = episodes.sorted {
             ($0.season ?? .max, $0.number ?? .max) < ($1.season ?? .max, $1.number ?? .max)
         }
         return EpisodeAirAlert(
             identifier: identifier(scope: scope, seriesContentId: seriesContentId, fireDate: fireDate),
-            title: ordered.first?.seriesTitle ?? "",
-            body: body(for: ordered),
+            // A profile with a PIN gets a plain alert: no series or episode
+            // names on the Lock Screen. It still opens the series once the
+            // profile is unlocked.
+            title: isPrivate ? String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name") : ordered.first?.seriesTitle ?? "",
+            body: isPrivate ? privateBody(count: ordered.count) : body(for: ordered),
             threadIdentifier: identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId))",
             fireDate: fireDate,
             link: link(seriesContentId: seriesContentId),
             episodeKeys: ordered.compactMap(episodeKey),
             isExactTime: ordered.contains { $0.airsAt != nil }
         )
+    }
+
+    nonisolated static func privateBody(count: Int) -> String {
+        guard count > 1 else {
+            return String(localized: "A new episode is out.", comment: "New Episode Alerts: body of an alert for a profile with a PIN, without the series or episode name")
+        }
+        return String(localized: "\(count) new episodes", comment: "New Episode Alerts: several episodes of a series out at once")
     }
 
     nonisolated static func body(for episodes: [UpcomingEpisode]) -> String {
@@ -471,7 +528,7 @@ final class EpisodeAirNotifications {
         }
         let line = episode.episodeLine
         guard !line.isEmpty else {
-            return String(localized: "New episode", comment: "New Episode Alerts: an episode with no number or name")
+            return String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name")
         }
         return String(localized: "New episode: \(line)",
                       comment: "New Episode Alerts: the episode code and name, e.g. New episode: S1 · E2 · Pilot")
@@ -523,7 +580,12 @@ extension AppRootModel {
     /// still signed in, and choosing another profile reschedules then.
     func episodeAlertsSessionChanged() {
         let state = router.authState
-        guard state != .loading, state != .needsProfile else { return }
+        guard state != .loading else { return }
+        guard state != .needsProfile else {
+            let server = ServerRegistry.shared.activeServerId
+            Task { await EpisodeAirNotifications.shared.profilePickerShown(serverID: server) }
+            return
+        }
         Task { await EpisodeAirNotifications.shared.sessionChanged(isAuthenticated: state == .authenticated) }
     }
 }

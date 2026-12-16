@@ -521,7 +521,7 @@ The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.s
 
 On iPhone, iPad and Apple TV, Library has History and Playlists after Collections, with the same poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
 History lists what the profile watched, most recent first, from its own server.
-On Emby and Jellyfin, Vivid asks for History on its own adapter route, `/api/v1/watch-history`, rather than the catalogue's, so each episode keeps its series title and season and episode numbers.
+On Emby and Jellyfin, Vivid asks for History on its own adapter route, `/api/v1/watch-history`, rather than the catalogue's, and that route and the playlist items route add each episode's series title and season and episode numbers as `episodeContext`, which other catalogue answers don't carry.
 Playlists lists the server's video playlists, and only Emby and Jellyfin have them.
 
 <table width="100%">
@@ -800,7 +800,7 @@ Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
 Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
 For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read, or carry no episode counts (as Emby's don't), stays.
-A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day, the status says the Trakt watchlist is full, and they're sent again once the day is up.
+A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.

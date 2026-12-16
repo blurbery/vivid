@@ -262,4 +262,32 @@ final class CalendarListTests: XCTestCase {
         let watches = CalendarStore.siloRecentWatches(Data(json.utf8))
         XCTAssertEqual(watches.map(\.seriesId), ["series:the-bear"])
     }
+
+    func testCaughtUpShowsKeepTheirShareOfContinueWatching() {
+        let watching = (1...60).map { "next-up-\($0)" }
+        let shared = CalendarStore.watchingShare(watching: watching, caughtUp: ["next-up-2", "caught-1", "caught-2"])
+        XCTAssertEqual(shared.caughtUp, ["caught-1", "caught-2"], "Already in Next Up counts once, as Continue Watching")
+        XCTAssertEqual(shared.watching.count + shared.caughtUp.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(shared.watching.first, "next-up-1")
+
+        let many = (1...30).map { "caught-\($0)" }
+        let busy = CalendarStore.watchingShare(watching: watching, caughtUp: many)
+        XCTAssertEqual(busy.caughtUp.count, CalendarStore.caughtUpShare, "A long Next Up still leaves caught-up shows their share")
+        XCTAssertEqual(busy.watching.count, CalendarStore.maxWatchingSeries - CalendarStore.caughtUpShare)
+
+        let quiet = CalendarStore.watchingShare(watching: ["a"], caughtUp: many)
+        XCTAssertEqual(quiet.caughtUp.count, many.count, "With room to spare, every caught-up show fits")
+    }
+
+    func testCarriedOverShowsNeverPushTheWatchlistOut() {
+        typealias C = CalendarStore.Candidate
+        let current = (1...40).map { C(contentId: "now-\($0)", source: .continueWatching) }
+            + (1...30).map { C(contentId: "list-\($0)", source: .watchlist) }
+        let previous = (1...25).map { C(contentId: "caught-\($0)", source: .caughtUp) }
+        let merged = CalendarStore.candidates(current, carryingOver: previous, from: [.caughtUp])
+        let watching = merged.filter { $0.source != .watchlist }
+        XCTAssertEqual(watching.count, CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(merged.filter { $0.source == .watchlist }.count, CalendarStore.maxSeries - CalendarStore.maxWatchingSeries)
+        XCTAssertEqual(UpcomingEpisode.Source.caughtUp.label, UpcomingEpisode.Source.continueWatching.label)
+    }
 }

@@ -7984,6 +7984,42 @@
         }
       }
     },
+    "A new episode is out." : {
+      "comment" : "New Episode Alerts: body of an alert for a profile with a PIN, without the series or episode name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue Folge ist da."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay un episodio nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nouvel épisode est disponible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソードが公開されました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新剧集已上线。"
+          }
+        }
+      }
+    },
     "A series-specific subtitle setting overrides this profile default. Changes here are saved for the profile, but the series override still applies." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -40293,7 +40329,7 @@
       }
     },
     "New episode" : {
-      "comment" : "New Episode Alerts: an episode with no number or name",
+      "comment" : "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {

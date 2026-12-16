@@ -15,10 +15,10 @@ extension EmbyAdapter {
 
     /// A page of a playlist's titles, in the playlist's order.
     func playlistItems(_ playlist: String, offset: String, limit: String) async throws -> [String: Any] {
-        try await seriesPosterItems(
+        EpisodeContext.adding(to: try await seriesPosterItems(
             "/Playlists/\(EmbyConnection.id(playlist))/Items",
             query: Self.playlistItemsQuery(offset: offset, limit: limit)
-        )
+        ))
     }
 
     /// Playlists are few, so unlike collections their title counts come
@@ -73,7 +73,7 @@ extension EmbyAdapter {
     func history(_ input: [String: String]) async throws -> [String: Any] {
         var query = Self.historyQuery(input)
         if let library = input["library_id"] { query["ParentId"] = try await libraryID(library) }
-        return try await seriesPosterItems(query: query)
+        return EpisodeContext.adding(to: try await seriesPosterItems(query: query))
     }
 
     nonisolated static func historyQuery(_ input: [String: String]) -> [String: String] {

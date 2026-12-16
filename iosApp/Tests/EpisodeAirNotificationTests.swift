@@ -342,7 +342,16 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertEqual(first.count, 1)
         let keys = Set(first.flatMap(\.episodeKeys))
         XCTAssertEqual(keys, [EpisodeAirNotifications.episodeKey(listed)!])
-        XCTAssertTrue(EpisodeAirNotifications.plan([listed], scope: scope, now: now, calendar: calendar, announced: keys).isEmpty)
+        let announced = Dictionary(uniqueKeysWithValues: keys.map { ($0, first[0].fireDate) })
+        XCTAssertTrue(EpisodeAirNotifications.plan([listed], scope: scope, now: now, calendar: calendar, announced: announced).isEmpty)
+        // Postponed by a week, it's a new airing and is announced.
+        let postponed = UpcomingEpisode(seriesContentId: "show", seriesTitle: "Show", posterUrl: nil, posterThumbhash: nil,
+                                        season: 2, number: 3, name: nil, day: tomorrow.addingTimeInterval(7 * 86_400),
+                                        airsAt: nil, source: .watchlist)
+        let later = EpisodeAirNotifications.plan([postponed], scope: scope, now: now, calendar: calendar, announced: announced)
+        XCTAssertEqual(later.count, 1)
+        XCTAssertFalse(later[0].isExactTime, "A day-only alert floats at 9:00 local")
+        XCTAssertTrue(first[0].isExactTime)
     }
 
     func testAnAlertSwipedAwayIsntRepeatedWhenTheEpisodesTimeChanges() async {
@@ -371,6 +380,29 @@ final class EpisodeAirNotificationTests: XCTestCase {
         let afterMove = await center.ourTitles()
         XCTAssertEqual(afterMove, [], "Already announced, so not announced again")
         XCTAssertNotNil(defaults.dictionary(forKey: scope.announcedKey))
+    }
+
+    func testAProfileWithAPINGetsAlertsThatDontNameTheShow() {
+        let now = Date()
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        func listed(_ number: Int) -> UpcomingEpisode {
+            UpcomingEpisode(seriesContentId: "secret-show", seriesTitle: "Secret Show", posterUrl: nil, posterThumbhash: nil,
+                            season: 1, number: number, name: "Private Episode", day: tomorrow,
+                            airsAt: tomorrow.addingTimeInterval(20 * 3600), source: .watchlist)
+        }
+        let open = EpisodeAirNotifications.plan([listed(1)], scope: scope, now: now, calendar: calendar)
+        let locked = EpisodeAirNotifications.plan([listed(1)], scope: scope, now: now, calendar: calendar, isPrivate: true)
+        XCTAssertEqual(open.first?.title, "Secret Show")
+        let alert = try? XCTUnwrap(locked.first)
+        XCTAssertFalse(alert?.title.contains("Secret Show") ?? true)
+        XCTAssertFalse(alert?.body.contains("Private Episode") ?? true)
+        XCTAssertEqual(alert?.body, EpisodeAirNotifications.privateBody(count: 1))
+        XCTAssertEqual(alert?.link, open.first?.link, "Tapping it still opens the series once the profile is unlocked")
+        XCTAssertNotEqual(alert?.fingerprint, open.first?.fingerprint, "Adding or removing a PIN replaces pending alerts")
+        let drop = EpisodeAirNotifications.plan([listed(1), listed(2)], scope: scope, now: now, calendar: calendar, isPrivate: true)
+        XCTAssertEqual(drop.first?.body, EpisodeAirNotifications.privateBody(count: 2))
+        XCTAssertFalse(drop.first?.body.contains("Season") ?? true)
     }
 
     func testIdentifiersOutsideAScopeLeaveItsOwnAndForeignOnesAlone() {
@@ -412,7 +444,7 @@ private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
         }
     }
 
-    func deliveredEpisodeKeys() -> Set<String> { [] }
+    func deliveredEpisodeKeys() -> [String: Date] { [:] }
 
     func removeDeliveredRequests(outside scopeComponent: String?) {
         deliveredRemovals.append(scopeComponent)

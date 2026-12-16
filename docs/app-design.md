@@ -271,11 +271,12 @@ On Emby and Jellyfin, the Calendar asks the server for up to 50 episodes in prog
 Next Up is ordered with the most recently added episode first, so a finished show whose new season has reached the server is found even when the server lists it far down Next Up.
 Silo's Continue Watching and Next Up come from Home.
 A series the profile has watched every available episode of leaves Next Up, so Upcoming also reads the server's watch history (Emby's and Jellyfin's played episodes, newest first, and Silo's `/api/v2/history`) and adds the series watched in the last 60 days, labelled Continue Watching.
-One with nothing coming in the next 90 days simply lists nothing, and a Silo server without the v2 history list adds none.
-Up to 40 Continue Watching series are kept, caught-up ones included, leaving at least 20 of the Calendar's 60 places for the Watchlist.
+History is read a page at a time until it reaches past 60 days, up to four pages (800 played episodes on Emby and Jellyfin, or four of Silo's pages), so a very busy profile can look back less far.
+One with nothing coming in the next 90 days simply lists nothing, and a Silo server without the v2 history list, or one that refuses it, adds none.
+Up to 40 Continue Watching series are kept, carried-over and caught-up ones included, with up to 15 of those places kept for caught-up shows so a long Next Up doesn't leave none, and at least 20 of the Calendar's 60 places stay for the Watchlist.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
-If one of those reads fails, that source's series from the last visit stay rather than dropping out.
+If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
@@ -297,13 +298,15 @@ Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Up
 It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
 Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
 An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
-An episode that has already notified, even if the notification was swiped away, isn't announced again on the same day if its time changes, such as when TVmaze adds a time to a day-only date; a postponed episode is announced on its new day.
+An episode that has already notified, even if the notification was swiped away, isn't announced again if its time moves by less than 36 hours, such as when TVmaze adds a time to a day-only date or after a time-zone change; a postponed episode is announced on its new day.
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
 Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
 Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
+For a profile with a PIN, Vivid's own or a Silo profile PIN, it says only "New episode" and "A new episode is out." (or how many), so nothing about what the profile watches shows on the Lock Screen; tapping it still opens the series once the profile is unlocked.
 Only the next 14 days are scheduled, at most 20 notifications, leaving room within iOS's 64 pending notifications for downloads.
 Rescheduling compares Vivid's pending episode notifications with the list, so nothing is duplicated, and download notifications are never touched.
-Signing out, deleting the saved profile, switching server or profile and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
+Signing out, deleting the saved profile, switching server or profile (including a switch that lands on the profile picker) and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
+The return lock's profile picker on the same server leaves them, since that profile is still signed in.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
 While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.

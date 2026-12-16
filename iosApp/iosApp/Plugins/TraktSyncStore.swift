@@ -53,10 +53,9 @@ final class TraktSession {
 
     func authorised<T>(_ call: (String) async throws -> T) async throws -> T {
         guard !isClosed else { throw CancellationError() }
-        if needsSave {
-            guard vault.write(tokens, scope: scope) else { throw TraktFailure.storage }
-            needsSave = false
-        }
+        // Keychain refused the last pair: try saving it again, but the pair
+        // in memory works, so the request goes ahead either way.
+        if needsSave, vault.write(tokens, scope: scope) { needsSave = false }
         var current = tokens
         if current.expiresAt.timeIntervalSinceNow < Self.refreshMargin { current = try await refresh() }
         do { return try await call(current.accessToken) }
@@ -202,6 +201,9 @@ final class TraktSyncStore {
         /// Trakt turned additions down for the account's list limit (a 420),
         /// so none are sent before this. They stay queued meanwhile.
         var watchlistAddsHeldUntil: Date?
+        /// The additions waiting on that hold, left out of the check for
+        /// changes so the hold doesn't make every pass compare everything.
+        var heldAdds: Set<String>?
     }
     struct PendingCompletion: Codable {
         var watchedAt: String
@@ -467,6 +469,10 @@ final class TraktSyncStore {
         // waits out a failure's backoff.
         if force {
             guard now >= (state.lastAttempt ?? .distantPast).addingTimeInterval(60) else { return }
+            // Sync now tries held additions again, for someone who just made
+            // room on Trakt.
+            state.watchlistAddsHeldUntil = nil
+            state.heldAdds = nil
         } else {
             guard now >= nextSync, now >= (state.backoffUntil ?? .distantPast) else { return }
         }
@@ -501,6 +507,8 @@ final class TraktSyncStore {
             state.failures = 0
             state.backoffUntil = nil
             try save()
+            // The rest of the waiting watches go soon, whatever the status.
+            if moreHistoryWork { nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay)) }
             if watchlistFull {
                 status = String(localized: "Sync finished. Your Trakt watchlist is full, so some titles weren’t added. Make room on Trakt or upgrade your Trakt account.")
             } else if unconfirmed > 0 {
@@ -509,7 +517,6 @@ final class TraktSyncStore {
                 status = String(localized: "Sync finished. \(unresolved) watched items could not be matched or confirmed and will be retried.")
             } else if moreHistoryWork {
                 status = TraktFailure.incomplete.localizedDescription
-                nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
             } else {
                 status = moreWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlist are synced.")
             }
@@ -684,7 +691,8 @@ final class TraktSyncStore {
         let confirmedLocal = Set(state.watchlist.filter { $0.value.local }.keys)
         let fullCheckDue = now >= (state.lastFullWatchlistCheck ?? .distantPast).addingTimeInterval(24 * 3600)
         // Nothing moved on either side: no server lookups and no writes.
-        guard changed || local.subtracting(state.skipped).subtracting(state.unmapped) != confirmedLocal || fullCheckDue
+        let held = (state.watchlistAddsHeldUntil ?? .distantPast) > now ? state.heldAdds ?? [] : []
+        guard changed || local.subtracting(state.skipped).subtracting(state.unmapped).subtracting(held) != confirmedLocal || fullCheckDue
                 || state.watchlistWorkPending else { return }
         syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Checking watchlist matches"))
 
@@ -799,6 +807,7 @@ final class TraktSyncStore {
             // so they're sent once the hold ends.
             if action == .addRemote, let held = state.watchlistAddsHeldUntil, held > Date() {
                 watchlistFull = true
+                state.heldAdds = (state.heldAdds ?? []).union([id])
                 continue
             }
             if action != .none {
@@ -844,10 +853,12 @@ final class TraktSyncStore {
                 try await validateContext()
                 for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
                 state.watchlistAddsHeldUntil = nil
+                state.heldAdds = nil
             } catch TraktFailure.accountLimit {
                 try await validateContext()
                 watchlistFull = true
                 state.watchlistAddsHeldUntil = Date().addingTimeInterval(24 * 60 * 60)
+                state.heldAdds = Set(remoteAdds.map(\.0))
             }
             try save()
         }

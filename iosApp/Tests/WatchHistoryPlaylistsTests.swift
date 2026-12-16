@@ -119,9 +119,10 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         for (type, expected) in cases {
             var input = ["source": "history", "offset": "0", "limit": "100"]
             input["type"] = type
-            // Through the route, as the app asks: History has its own handler.
+            // Through Vivid's History route, as the app asks.
+            input.removeValue(forKey: "source")
             let page = try Self.decode(CatalogResponse.self,
-                                       try await adapter.route(method: "GET", path: "/api/v1/catalog", query: input, body: nil))
+                                       try await adapter.route(method: "GET", path: VividAPI.nativeHistoryPath, query: input, body: nil))
             let request = try XCTUnwrap(sent.take().first)
             XCTAssertEqual(request.path, "/emby/Users/user-1/Items")
             XCTAssertEqual(request.query["IncludeItemTypes"], expected, "type=\(type ?? "none")")
@@ -132,10 +133,6 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
             XCTAssertEqual(request.query["Limit"], "100")
             XCTAssertEqual(URLComponents(string: page.items.first?.posterUrl ?? "")?.path, "/emby/Items/300/Images/Primary")
         }
-
-        // `/api/v1/history` is the same list.
-        _ = try await adapter.route(method: "GET", path: "/api/v1/history", query: ["offset": "0", "limit": "100"], body: nil)
-        XCTAssertEqual(sent.take().first?.query["SortBy"], "DatePlayed")
 
         // Vivid's own History route keeps each episode's series and numbers.
         let page = try Self.decode(CatalogResponse.self, try await adapter.route(
@@ -262,7 +259,7 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
     func testAnEpisodeReadsAsItsSeriesWithItsEpisodeLine() throws {
         let episode = try Self.decode(BrowseItem.self, [
             "contentId": "202", "type": "episode", "title": "Pilot", "year": 2024,
-            "seriesTitle": "Northern Line", "seasonNumber": 1, "episodeNumber": 2,
+            "episodeContext": ["seriesTitle": "Northern Line", "seasonNumber": 1, "episodeNumber": 2],
         ])
         XCTAssertEqual(episode.posterTitle, "Northern Line")
         XCTAssertEqual(episode.posterCaption, "S1 E2 \u{00B7} Pilot")
@@ -270,9 +267,18 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
 
         let sameName = try Self.decode(BrowseItem.self, [
             "contentId": "203", "type": "episode", "title": "Northern Line",
-            "seriesTitle": "Northern Line", "seasonNumber": 0, "episodeNumber": 1,
+            "episodeContext": ["seriesTitle": "Northern Line", "seasonNumber": 0, "episodeNumber": 1],
         ])
         XCTAssertEqual(sameName.posterCaption, "S0 E1", "A title that repeats the series is left out")
+
+        // Other catalogue answers carry the series and numbers at the top
+        // level, as they always have; they aren't read, so those pages
+        // decode exactly as before.
+        let catalogue = try Self.decode(BrowseItem.self, [
+            "contentId": "204", "type": "episode", "title": "Pilot",
+            "seriesTitle": "Northern Line", "seasonNumber": 1, "episodeNumber": 2,
+        ])
+        XCTAssertNil(catalogue.episodeContext)
 
         let movie = try Self.decode(BrowseItem.self, ["contentId": "201", "type": "movie", "title": "Heat", "year": 1995])
         XCTAssertEqual(movie.posterTitle, "Heat")

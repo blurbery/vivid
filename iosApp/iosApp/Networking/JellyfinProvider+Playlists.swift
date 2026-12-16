@@ -14,10 +14,10 @@ extension JellyfinAdapter {
 
     /// A page of a playlist's titles, in the playlist's order.
     func playlistItems(_ playlist: String, offset: String, limit: String) async throws -> [String: Any] {
-        try await items(
+        EpisodeContext.adding(to: try await items(
             "/Playlists/\(JellyfinConnection.id(playlist))/Items",
             query: Self.playlistItemsQuery(offset: offset, limit: limit)
-        )
+        ))
     }
 
     nonisolated static func playlistListQuery(userID: String) -> [String: String] {

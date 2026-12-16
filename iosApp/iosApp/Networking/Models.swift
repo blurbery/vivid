@@ -28,11 +28,14 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     let lastAirDate: String?
     /// When a series ended, from Emby and Jellyfin (`EndDate`).
     let endDate: String?
-    /// An episode's series and numbers. Only Emby and Jellyfin's History and
-    /// playlists list episodes in a poster grid.
-    var seriesTitle: String? = nil
-    var seasonNumber: Int? = nil
-    var episodeNumber: Int? = nil
+    /// An episode's series and numbers, sent only by Emby's and Jellyfin's
+    /// History and playlist routes, the poster grids that list episodes.
+    /// It has a key of its own, so every other catalogue answer decodes as
+    /// it always has.
+    var episodeContext: EpisodeContext? = nil
+    var seriesTitle: String? { episodeContext?.seriesTitle }
+    var seasonNumber: Int? { episodeContext?.seasonNumber }
+    var episodeNumber: Int? { episodeContext?.episodeNumber }
     let userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
     var id: String { contentId }
@@ -63,12 +66,48 @@ struct BrowseItem: Codable, Identifiable, Hashable {
         releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate)
         lastAirDate = try c.decodeIfPresent(String.self, forKey: .lastAirDate)
         endDate = try c.decodeIfPresent(String.self, forKey: .endDate)
-        // Optional extras, so an unexpected shape never drops the title.
+        // Optional, so an unexpected shape never drops the title.
+        episodeContext = try? c.decodeIfPresent(EpisodeContext.self, forKey: .episodeContext)
+        userState = try c.decodeIfPresent(MediaItemUserState.self, forKey: .userState)
+        overlaySummary = try c.decodeIfPresent(OverlaySummary.self, forKey: .overlaySummary)
+    }
+}
+
+/// An episode's series title and numbers on a poster card.
+struct EpisodeContext: Codable, Hashable, Sendable {
+    var seriesTitle: String?
+    var seasonNumber: Int?
+    var episodeNumber: Int?
+
+    init(seriesTitle: String?, seasonNumber: Int?, episodeNumber: Int?) {
+        self.seriesTitle = seriesTitle
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
         seriesTitle = try? c.decodeIfPresent(String.self, forKey: .seriesTitle)
         seasonNumber = try? c.decodeIfPresent(Int.self, forKey: .seasonNumber)
         episodeNumber = try? c.decodeIfPresent(Int.self, forKey: .episodeNumber)
-        userState = try c.decodeIfPresent(MediaItemUserState.self, forKey: .userState)
-        overlaySummary = try c.decodeIfPresent(OverlaySummary.self, forKey: .overlaySummary)
+    }
+
+    /// A route's page with each episode's context added from the series
+    /// title and numbers the item converters already write.
+    static func adding(to page: [String: Any]) -> [String: Any] {
+        guard let items = page["items"] as? [[String: Any]] else { return page }
+        var page = page
+        page["items"] = items.map { item -> [String: Any] in
+            guard (item["type"] as? String)?.lowercased() == "episode" else { return item }
+            var item = item
+            var context: [String: Any] = [:]
+            if let series = item["seriesTitle"] { context["seriesTitle"] = series }
+            if let season = item["seasonNumber"] { context["seasonNumber"] = season }
+            if let episode = item["episodeNumber"] { context["episodeNumber"] = episode }
+            if !context.isEmpty { item["episodeContext"] = context }
+            return item
+        }
+        return page
     }
 }
 
