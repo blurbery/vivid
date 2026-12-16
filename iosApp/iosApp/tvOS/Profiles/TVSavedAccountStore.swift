@@ -58,8 +58,9 @@ final class TVSavedAccountStore {
     @ObservationIgnored private var keptAccessToken: String?
     /// The saved profile whose PIN was just entered, until it is selected.
     private var unlockedID: String?
-    private let defaults = SharedDefaults.shared
-    private let keychain = SharedKeychain(audience: .currentUser)
+    private let defaults: SharedDefaults
+    private let keychain: SharedKeychain
+    private let collaborators: Collaborators
     private let listKey = SharedStorage.savedAccountsKey
     private let activeKey = SharedStorage.activeSavedAccountKey
     private let modificationDatesKey = "vivid.accountModificationDates.v1"
@@ -68,7 +69,72 @@ final class TVSavedAccountStore {
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
 
-    init() {
+    /// The shared services the saved-profile rules below call, besides the
+    /// store's own defaults and Keychain, so a test can stand in for every
+    /// one of them. ``live`` calls exactly what those rules called before
+    /// this existed. Signing in, switching, capturing the live session,
+    /// signing out and deleting still call the shared services directly.
+    struct Collaborators: Sendable {
+        var activeServerID: @MainActor @Sendable () -> String?
+        var serverEntry: @MainActor @Sendable (_ serverID: String) -> ServerEntry?
+        var saveServer: @MainActor @Sendable (ServerEntry) -> ServerEntry?
+        var restoreServer: @MainActor @Sendable (_ serverID: String) -> Void
+        var adoptNewerAddresses: @MainActor @Sendable (ServerEntry) -> Void
+        var removeServer: @MainActor @Sendable (_ serverID: String) async -> Bool
+        var isLoggedIn: @MainActor @Sendable () -> Bool
+        var signOut: @MainActor @Sendable () async -> Bool
+        var restoreSession: @MainActor @Sendable (TVSavedAccountSession, _ serverID: String, _ accountID: String) async throws -> Void
+        var resetLaunchBehavior: @MainActor @Sendable () -> Void
+        var signedInAfterDeletion: @MainActor @Sendable (_ identity: String, VividCloudAccountVault) -> Bool
+        var noteExplicitAuthentication: @MainActor @Sendable (TVSavedAccount) -> Void
+        var synchronize: @MainActor @Sendable () async -> Void
+        /// Clears what this device keeps for a deleted profile. Only the
+        /// last step, the Home cache, can fail.
+        var deleteLocalData: @MainActor @Sendable (TVSavedAccount) async throws -> Void
+        /// Tells Top Shelf, or the Home Screen widgets and Spotlight, that
+        /// who's watching may have changed.
+        var savedProfilesDidChange: @MainActor @Sendable () -> Void
+
+        static let live = Collaborators(
+            activeServerID: { ServerRegistry.shared.activeServerId },
+            serverEntry: { ServerRegistry.shared.entry(with: $0) },
+            saveServer: { ServerRegistry.shared.addOrUpdate($0) },
+            restoreServer: { serverID in _ = ServerRegistry.shared.restoreEntry(forServerID: serverID) },
+            adoptNewerAddresses: { server in _ = ServerRegistry.shared.adoptNewerAddresses(from: server) },
+            removeServer: { await ServerRegistry.shared.remove(serverId: $0) },
+            isLoggedIn: { AuthService.shared.isLoggedIn },
+            signOut: { await AuthService.shared.signOut() },
+            restoreSession: { session, serverID, accountID in
+                try await AuthService.shared.restoreTVAccount(session, serverID: serverID, accountID: accountID)
+            },
+            resetLaunchBehavior: { ProfileLaunchPreferences.shared.behavior = .automatic },
+            signedInAfterDeletion: { VividCloudAccountSync.shared.signedInAfterDeletion($0, in: $1) },
+            noteExplicitAuthentication: { VividCloudAccountSync.shared.noteExplicitAuthentication($0) },
+            synchronize: { await VividCloudAccountSync.shared.synchronize() },
+            deleteLocalData: { account in
+                CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID)
+                #if os(iOS)
+                EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "")
+                #endif
+                await TVPosterWallStore.delete(for: account)
+                try await TVHomeMetadataCache.shared.deleteAccountCache(account)
+            },
+            savedProfilesDidChange: {
+                #if os(tvOS)
+                TVTopShelfContentProvider.topShelfContentDidChange()
+                #else
+                HomeScreenSurfaces.viewerMayHaveChanged()
+                #endif
+            }
+        )
+    }
+
+    init(defaults: SharedDefaults = .shared,
+         keychain: SharedKeychain = SharedKeychain(audience: .currentUser),
+         collaborators: Collaborators = .live) {
+        self.defaults = defaults
+        self.keychain = keychain
+        self.collaborators = collaborators
         if let data = defaults.data(forKey: listKey),
            let values = try? JSONDecoder().decode([TVSavedAccount].self, from: data) {
             accounts = values
@@ -94,7 +160,7 @@ final class TVSavedAccountStore {
 
     /// The person chose the registry's active server, to sign in to or to use.
     func noteChosenServer() {
-        let server = ServerRegistry.shared.activeServerId
+        let server = collaborators.activeServerID()
         // The active saved profile is already on it, so there's nothing for
         // sync to keep, and a note left set would outlive a later sign-out.
         chosenServerID = activeAccount?.serverID == server ? nil : server
@@ -108,7 +174,7 @@ final class TVSavedAccountStore {
 
     private var keepsChosenServer: Bool {
         VividCloudRestorePolicy.keepsChosenServer(chosenServerID: chosenServerID,
-                                                  activeServerID: ServerRegistry.shared.activeServerId,
+                                                  activeServerID: collaborators.activeServerID(),
                                                   activeAccountServerID: activeAccount?.serverID)
     }
 
@@ -149,11 +215,7 @@ final class TVSavedAccountStore {
             defaults.set(data, forKey: modificationDatesKey)
         }
         defaults.set(activeID, forKey: activeKey)
-        #if os(tvOS)
-        TVTopShelfContentProvider.topShelfContentDidChange()
-        #else
-        HomeScreenSurfaces.viewerMayHaveChanged()
-        #endif
+        collaborators.savedProfilesDidChange()
     }
 
     private func markAccountChanged(_ id: String, at date: Date = Date()) {
@@ -164,7 +226,7 @@ final class TVSavedAccountStore {
     private func commitChange(to id: String) {
         markAccountChanged(id)
         persist()
-        Task { await VividCloudAccountSync.shared.synchronize() }
+        Task { await collaborators.synchronize() }
     }
 
     // MARK: PIN
@@ -191,7 +253,7 @@ final class TVSavedAccountStore {
 
     /// Only the signed-in active profile can change its own PIN.
     private func canChangePIN(of id: String) -> Bool {
-        activeID == id && !showsSelector && AuthService.shared.isLoggedIn
+        activeID == id && !showsSelector && collaborators.isLoggedIn()
     }
 
     func setPIN(_ pin: String, accountID: String) -> Bool {
@@ -263,7 +325,7 @@ final class TVSavedAccountStore {
     }
 
     func prepareColdLaunch() {
-        ProfileLaunchPreferences.shared.behavior = .automatic
+        collaborators.resetLaunchBehavior()
         unlockedID = nil
         showsAnimation = false
         defaults.removeObject(forKey: backgroundedAtKey)
@@ -303,7 +365,7 @@ final class TVSavedAccountStore {
         #if os(tvOS)
         guard !busy else { return }
         for serverID in Set(accounts.map(\.serverID)) {
-            ServerRegistry.shared.restoreEntry(forServerID: serverID)
+            collaborators.restoreServer(serverID)
         }
         #endif
     }
@@ -435,7 +497,7 @@ final class TVSavedAccountStore {
     /// Hold the live Silo session for a profile choice. No saved profile owns
     /// it meanwhile, and iCloud sync waits so it can't restore another one.
     func beginProfileChoice() {
-        guard pendingProfileChoice == nil, let server = ServerRegistry.shared.activeServerId else { return }
+        guard pendingProfileChoice == nil, let server = collaborators.activeServerID() else { return }
         pendingProfileChoice = PendingSiloProfileChoice(serverID: server)
         if activeID != nil {
             activeID = nil
@@ -494,8 +556,8 @@ final class TVSavedAccountStore {
         accounts.append(added)
         markAccountChanged(added.id)
         persist()
-        VividCloudAccountSync.shared.noteExplicitAuthentication(added)
-        Task { await VividCloudAccountSync.shared.synchronize() }
+        collaborators.noteExplicitAuthentication(added)
+        Task { await collaborators.synchronize() }
         return true
     }
 
@@ -942,7 +1004,7 @@ final class TVSavedAccountStore {
         let now = Date()
         for id in affected { markAccountChanged(id, at: now) }
         persist()
-        Task { await VividCloudAccountSync.shared.synchronize() }
+        Task { await collaborators.synchronize() }
     }
 
     @discardableResult
@@ -982,7 +1044,7 @@ final class TVSavedAccountStore {
         restoreMissingServers()
         var snapshot: [String: VividCloudAccountEnvelope] = [:]
         for account in accounts {
-            guard let server = ServerRegistry.shared.entry(with: account.serverID) else { continue }
+            guard let server = collaborators.serverEntry(account.serverID) else { continue }
             let envelope = VividCloudAccountEnvelope(
                 account: account,
                 session: session(account.id),
@@ -1031,11 +1093,11 @@ final class TVSavedAccountStore {
             contentRevision = UUID()
         }
         if losesActiveSession {
-            _ = await AuthService.shared.signOut()
+            _ = await collaborators.signOut()
         }
         for serverID in result.orphanedServerIDs
         where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts) {
-            _ = await ServerRegistry.shared.remove(serverId: serverID)
+            _ = await collaborators.removeServer(serverID)
         }
         return result
     }
@@ -1045,18 +1107,13 @@ final class TVSavedAccountStore {
     /// profiles stay as signed out so the next sync retries.
     private func applyTombstone(_ identity: String, in vault: VividCloudAccountVault, previousActiveID: String?,
                                 result: inout VividCloudApplyResult) async {
-        if VividCloudAccountSync.shared.signedInAfterDeletion(identity, in: vault) { return }
+        if collaborators.signedInAfterDeletion(identity, vault) { return }
         let matches: (TVSavedAccount) -> Bool = { VividCloudAccountIdentity.key(for: $0) == identity }
         let matching = accounts.filter(matches)
         var cacheCleanupFailed = false
         for account in matching {
-            CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID)
-            #if os(iOS)
-            EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "")
-            #endif
-            await TVPosterWallStore.delete(for: account)
             do {
-                try await TVHomeMetadataCache.shared.deleteAccountCache(account)
+                try await collaborators.deleteLocalData(account)
             } catch {
                 cacheCleanupFailed = true
                 self.error = String(localized: "Couldn’t clear a deleted account’s cache. Vivid will retry on the next sync.")
@@ -1114,7 +1171,7 @@ final class TVSavedAccountStore {
         } else {
             _ = keychain.delete(pinKey(localID))
         }
-        guard ServerRegistry.shared.addOrUpdate(envelope.server) != nil else { return }
+        guard collaborators.saveServer(envelope.server) != nil else { return }
         if let existingIndex { accounts[existingIndex] = imported } else { accounts.append(imported) }
         modificationDates[localID] = envelope.updatedAt
         if localID == previousActiveID, imported.requiresLogin || envelope.session == nil {
@@ -1129,7 +1186,7 @@ final class TVSavedAccountStore {
     func adoptNewerAddresses(from server: ServerEntry) {
         // Not marked as changed here: it came from iCloud, so there's
         // nothing new to send back.
-        ServerRegistry.shared.adoptNewerAddresses(from: server)
+        collaborators.adoptNewerAddresses(server)
     }
 
     /// Restores the active saved profile's session after a sync, unless it's
@@ -1137,15 +1194,15 @@ final class TVSavedAccountStore {
     func restoreActiveCloudSessionIfNeeded() async -> Bool {
         guard let account = activeAccount, !account.requiresLogin,
               let saved = session(account.id),
-              ServerRegistry.shared.entry(with: account.serverID) != nil else { return false }
-        if AuthService.shared.isLoggedIn, ServerRegistry.shared.activeServerId == account.serverID {
+              collaborators.serverEntry(account.serverID) != nil else { return false }
+        if collaborators.isLoggedIn(), collaborators.activeServerID() == account.serverID {
             return true
         }
         guard !keepsChosenServer, !holdsCloudRestore else { return false }
         isRestoringCloudSession = true
         defer { isRestoringCloudSession = false }
         do {
-            try await AuthService.shared.restoreTVAccount(saved, serverID: account.serverID, accountID: account.userID)
+            try await collaborators.restoreSession(saved, account.serverID, account.userID)
             return true
         } catch {
             return false

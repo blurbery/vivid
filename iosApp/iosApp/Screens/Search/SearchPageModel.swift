@@ -79,16 +79,21 @@ final class SearchViewModel {
     @ObservationIgnored private var peopleSearch: Task<Void, Never>?
     private let fetchCatalog: CatalogFetch
     private let fetchPeople: PeopleFetch
+    /// Whether the other saved profiles are searched too. The app's own
+    /// setting unless a test supplies one.
+    private let otherProfileSettings: OtherProfileSearchSettings
 
     // The defaults are `@Sendable`, as `PersonPageModel`'s are, because
     // complete concurrency checking rejects a non-Sendable default that
     // calls another actor from a main-actor initialiser.
     init(
         fetchCatalog: @escaping CatalogFetch = { @Sendable in try await VividAPI.shared.catalog(query: $0) },
-        fetchPeople: @escaping PeopleFetch = { @Sendable in try await VividAPI.shared.searchPeople($0) }
+        fetchPeople: @escaping PeopleFetch = { @Sendable in try await VividAPI.shared.searchPeople($0) },
+        otherProfileSettings: OtherProfileSearchSettings = .shared
     ) {
         self.fetchCatalog = fetchCatalog
         self.fetchPeople = fetchPeople
+        self.otherProfileSettings = otherProfileSettings
     }
 
     private static let pageSize = 60
@@ -292,7 +297,7 @@ final class SearchViewModel {
         otherProfileSearch = nil
         otherProfiles = []
         otherProfilesQuery = text
-        guard OtherProfileSearchSettings.shared.isEnabled else { return }
+        guard otherProfileSettings.isEnabled else { return }
         otherProfileSearch = Task { [weak self] in
             await OtherProfileSearch.searchAll(query: text, type: type) { row in
                 guard let self, self.isCurrent(token), let row = Self.withoutRepeats(row) else { return }
