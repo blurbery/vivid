@@ -272,7 +272,7 @@ Include repository-required issue links, validation evidence, risks, and follow-
   GitHub deletes the head branch after the merge.
 - Name branches `<type>/<short-description>` with a Conventional Commit type (or `release/`, `experiment/`; GitHub's own `revert-<number>-` branches are accepted), never after a tool.
   PR checks fail a branch in this repository that doesn't follow this (branches in forks aren't checked, and bot PRs skip the branch and description checks), a title that isn't a Conventional Commit, a PR that changes nothing shipped in the app without `[skip release]` in its title, and a ready PR whose template sections aren't all filled in.
-- Branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass.
+- Branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass, and the branch to be up to date with `main`, so rebase it and let the checks run again after another pull request merges.
   Don't merge past a failing check unless blurbery explicitly asks.
 - Include before-and-after images for UI changes.
   Include a short video when motion or timing matters.
