@@ -249,11 +249,11 @@ extension DownloadScreens {
                     .controlSize(.small)
             } else if let record = manager.record(forContentId: episode.contentId) {
                 Image(systemName: Self.statusSymbol(record.localStatus))
-                    .vividFont(size: 20, weight: .semibold)
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(tint)
             } else if manager.isWaiting(contentId: episode.contentId) {
                 Image(systemName: "arrow.down.circle")
-                    .vividFont(size: 20, weight: .semibold)
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(tint)
             } else {
                 SelectionCircle(isSelected: isSelected)

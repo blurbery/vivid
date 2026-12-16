@@ -22,7 +22,7 @@ struct MetadataPillRow<Trailing: View>: View {
         if VividTextStyle.textIsGrown(dynamicTypeSize) {
             FlowLayout(spacing: 6, centresLines: centresLines) {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                    pill(token)
+                    pill(token, holdsItsWidth: false)
                 }
                 trailing()
             }
@@ -44,12 +44,14 @@ struct MetadataPillRow<Trailing: View>: View {
         }
     }
 
-    private func pill(_ token: String) -> some View {
+    /// `holdsItsWidth` false lets a pill wider than the whole row truncate
+    /// inside it, for the wrapping layout.
+    private func pill(_ token: String, holdsItsWidth: Bool = true) -> some View {
         Text(verbatim: token)
             .vividFont(size: 12, weight: .medium)
             .foregroundStyle(Color.vividOnSurface.opacity(0.9))
             .lineLimit(1)
-            .fixedSize()
+            .fixedSize(horizontal: holdsItsWidth, vertical: true)
             .padding(.horizontal, 8)
             .frame(minHeight: 22)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.08)))
