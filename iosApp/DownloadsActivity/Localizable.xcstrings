@@ -170,7 +170,7 @@
       }
     },
     "%lld of %lld" : {
-      "comment" : "Position of the current download in the queue, e.g. 2 of 5",
+      "comment" : "A paging widget: which card is shown, of how many\nPosition of the current download in the queue, e.g. 2 of 5",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -246,6 +246,9 @@
           }
         }
       }
+    },
+    "Card" : {
+      "extractionState" : "manual"
     },
     "Complete" : {
       "comment" : "Downloads Live Activity status",
@@ -426,6 +429,9 @@
         }
       }
     },
+    "First Card" : {
+      "extractionState" : "manual"
+    },
     "New episodes of the series you watch, from Vivid's Calendar." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -460,6 +466,9 @@
           }
         }
       }
+    },
+    "Next" : {
+      "extractionState" : "manual"
     },
     "No new episodes coming up." : {
       "extractionState" : "manual",
@@ -708,6 +717,9 @@
         }
       }
     },
+    "Previous" : {
+      "extractionState" : "manual"
+    },
     "S%@ E%@" : {
       "comment" : "Season and episode numbers on a widget card",
       "extractionState" : "manual",
@@ -749,6 +761,9 @@
           }
         }
       }
+    },
+    "Show Another Card" : {
+      "extractionState" : "manual"
     },
     "Today" : {
       "comment" : "An Upcoming widget card: the episode airs today",
@@ -891,6 +906,9 @@
           }
         }
       }
+    },
+    "Widget" : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.0"

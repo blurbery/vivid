@@ -249,6 +249,7 @@ Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhon
 
 The widgets never contact the server and have no credentials.
 Vivid saves what they show in the App Group container (`Library/Application Support/HomeWidgets`): the titles, episode numbers, progress and air dates of the first few Continue Watching, Next Up and Upcoming entries, their item IDs, and their artwork, fetched by Vivid and saved as small JPEGs with hashed file names.
+The extension writes one file there itself, `selection.json`: for each Home Screen widget, the item ID of the card it was paged to and of the card that led its list at the time, saved only while a snapshot exists and deleted with it.
 The snapshot names the server, saved profile, profile and sign-in it belongs to only as SHA-256 hashes, because an Emby or Jellyfin server ID carries the server's address, and holds no token, server address, image link or user name.
 Vivid checks the rules in full, including the PINs kept in the Keychain, before it saves the snapshot.
 It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, a launch setting that asks every time, or a server's removal.
