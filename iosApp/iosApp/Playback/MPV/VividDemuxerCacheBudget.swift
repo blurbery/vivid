@@ -79,16 +79,27 @@ struct VividDemuxerCacheBudget: Equatable, Sendable {
     /// The device's target, shrunk in proportion when it's more than a third
     /// of `availableMemory`, the bytes `os_proc_available_memory` reports.
     /// Nil means unknown and leaves the target as it is. Neither side drops
-    /// below `floor`.
+    /// below `floor`; when one side is raised to it, the other gives up the
+    /// difference, so the total stays within the allowance while the floor fits.
     static func make(platform: Platform, physicalMemory: UInt64, availableMemory: UInt64?) -> VividDemuxerCacheBudget {
         let target = target(platform: platform, physicalMemory: physicalMemory)
         guard let availableMemory else { return target }
         let allowed = availableMemory / UInt64(availableMemoryDivisor)
         guard UInt64(target.totalBytes) > allowed else { return target }
         let scale = Double(allowed) / Double(target.totalBytes)
-        return VividDemuxerCacheBudget(
-            forwardBytes: max(floor.forwardBytes, roundedToMebibytes(Double(target.forwardBytes) * scale)),
-            backBytes: max(floor.backBytes, roundedToMebibytes(Double(target.backBytes) * scale)))
+        var forward = roundedToMebibytes(Double(target.forwardBytes) * scale)
+        var back = roundedToMebibytes(Double(target.backBytes) * scale)
+        // A side raised to its floor takes its extra from the other side, so
+        // the total stays within the allowance whenever both floors fit.
+        let room = Int(clamping: allowed)
+        if forward < floor.forwardBytes {
+            forward = floor.forwardBytes
+            back = max(floor.backBytes, min(back, roundedToMebibytes(Double(room - forward))))
+        } else if back < floor.backBytes {
+            back = floor.backBytes
+            forward = max(floor.forwardBytes, min(forward, roundedToMebibytes(Double(room - back))))
+        }
+        return VividDemuxerCacheBudget(forwardBytes: forward, backBytes: back)
     }
 
     /// The memory this process can still use, or nil in the Simulator,

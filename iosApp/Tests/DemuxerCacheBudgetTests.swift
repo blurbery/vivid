@@ -101,6 +101,27 @@ final class DemuxerCacheBudgetTests: XCTestCase {
         XCTAssertEqual(VividDemuxerCacheBudget.floor.backBytes, 16 * mib)
     }
 
+    func testASideRaisedToTheFloorComesOutOfTheOtherSide() {
+        // An 8 GB iPhone with 300 MiB left may use 100 MiB. Shrinking 256/256
+        // in proportion gives 50/50, below the 64 MiB read-ahead floor, so the
+        // back buffer gives up the difference.
+        let budget = VividDemuxerCacheBudget.make(platform: .iOS, physicalMemory: 7_900_000_000,
+                                                  availableMemory: UInt64(300 * mib))
+        XCTAssertEqual(budget, VividDemuxerCacheBudget(forwardBytes: 64 * mib, backBytes: 36 * mib))
+        // Every split stays within a third of what's left whenever the floor fits in it.
+        for platform in [VividDemuxerCacheBudget.Platform.iOS, .tvOS] {
+            for memory: UInt64 in [2_000_000_000, 3_000_000_000, 3_900_000_000, 5_900_000_000, 7_900_000_000] {
+                for availableMiB in stride(from: 240, through: 1_600, by: 7) {
+                    let budget = VividDemuxerCacheBudget.make(platform: platform, physicalMemory: memory,
+                                                              availableMemory: UInt64(availableMiB * mib))
+                    XCTAssertLessThanOrEqual(budget.totalBytes, availableMiB * mib / 3, "\(platform) \(memory) \(availableMiB)")
+                    XCTAssertGreaterThanOrEqual(budget.forwardBytes, VividDemuxerCacheBudget.floor.forwardBytes)
+                    XCTAssertGreaterThanOrEqual(budget.backBytes, VividDemuxerCacheBudget.floor.backBytes)
+                }
+            }
+        }
+    }
+
     func testNoMemoryLeftOnADeviceMeansTheFloor() {
         // os_proc_available_memory reports 0 once a process is over its limit.
         for platform in [VividDemuxerCacheBudget.Platform.iOS, .tvOS] {

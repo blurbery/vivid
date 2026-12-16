@@ -316,7 +316,7 @@ Apple TV HD and 3 GB iPhones and iPads keep the 272 MiB ceiling they already had
 Larger devices get a back buffer that holds a 10 second skip back of an 80 Mbps remux, including the keyframe before the target.
 Read-ahead stays at 256 MiB on 4 GB devices and up; on Apple TV HD, the first two Apple TV 4K generations and 3 GB iPhones and iPads it drops to 192 MiB, still 20 seconds of an 80 Mbps stream.
 The split is also checked against the memory the process has left, from `os_proc_available_memory`: the cache may take at most a third of it, because decoders, the video output's pools and subtitles allocate after the load.
-Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB behind.
+Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB behind; a side held at that floor takes the difference from the other, so the total stays within the third whenever the floor fits.
 On a device a report of 0 means the process is already over its limit, so the split drops to that floor; the Simulator reports 0 because it has no limit, so there the device's split always applies.
 On a reload the previous load's cache may not be freed yet when the split is chosen, so a reload on a device short of memory can get a smaller split than the first load.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
