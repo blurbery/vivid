@@ -10,9 +10,9 @@ VIVID_USER_INDEPENDENT_KEYCHAIN = YES
 PRODUCT_BUNDLE_IDENTIFIER = $(VIVID_TV_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS = $(VIVID_TV_ENTITLEMENTS)
 
-// Trakt app registration. Trakt's device sign-in needs a client secret, so
-// neither value is committed: both stay empty here, which hides the Trakt
-// plugin. Set both in the ignored Local.xcconfig to build with Trakt.
+// Trakt app registration. Both stay empty here, which hides the Trakt
+// plugin. Set the client ID in the ignored Local.xcconfig to build with
+// Trakt; the secret is only for an older Trakt app that has one.
 VIVID_TRAKT_CLIENT_ID =
 VIVID_TRAKT_CLIENT_SECRET =
 

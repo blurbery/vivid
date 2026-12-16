@@ -1,34 +1,36 @@
 import Foundation
 
-/// Vivid's Trakt app registration. Trakt's device sign-in needs a client
-/// secret, so neither value is committed: both come from the
-/// `VIVID_TRAKT_CLIENT_ID` and `VIVID_TRAKT_CLIENT_SECRET` build settings
-/// (set in the ignored `Signing/Local.xcconfig`) through Info.plist. While
-/// either is empty the plugin stays hidden and every Trakt hook does nothing.
+/// Vivid's Trakt app registration, from the `VIVID_TRAKT_CLIENT_ID` and
+/// optional `VIVID_TRAKT_CLIENT_SECRET` build settings (set in the ignored
+/// `Signing/Local.xcconfig`) through Info.plist. Trakt's current apps sign
+/// people in with a client ID alone and get no secret; an older app's secret
+/// is still sent when it's set. While the client ID is empty the plugin stays
+/// hidden and every Trakt hook does nothing.
 enum TraktApp {
     struct Credentials: Equatable, Sendable {
         let clientID: String
-        let clientSecret: String
+        let clientSecret: String?
     }
 
     static let credentials = parse(info: Bundle.main.infoDictionary ?? [:])
     static var clientID: String { credentials?.clientID ?? "" }
-    static var clientSecret: String { credentials?.clientSecret ?? "" }
+    static var clientSecret: String? { credentials?.clientSecret }
     static var isAvailable: Bool { credentials != nil }
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 
-    /// Nil unless both keys hold a usable value. An unset build setting
-    /// arrives empty, and a value Xcode didn't expand is ignored too.
+    /// Nil unless the client ID holds a usable value; the secret is kept only
+    /// when it does too. An unset build setting arrives empty, and a value
+    /// Xcode didn't expand is ignored.
     static func parse(info: [String: Any]) -> Credentials? {
         func value(_ key: String) -> String? {
             guard let raw = (info[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
                   !raw.contains("$("), raw.allSatisfy({ $0.isASCII && !$0.isWhitespace }) else { return nil }
             return raw
         }
-        guard let id = value("VividTraktClientID"), let secret = value("VividTraktClientSecret") else { return nil }
-        return Credentials(clientID: id, clientSecret: secret)
+        guard let id = value("VividTraktClientID") else { return nil }
+        return Credentials(clientID: id, clientSecret: value("VividTraktClientSecret"))
     }
 }
 
@@ -250,14 +252,14 @@ final class TraktClient: @unchecked Sendable {
     static let redirectURI = "urn:ietf:wg:oauth:2.0:oob"
     private let session: URLSession
     private let clientID: String
-    private let clientSecret: String
+    private let clientSecret: String?
     private let lock = NSLock()
     private var lastPost = Date.distantPast
 
     init(configuration: URLSessionConfiguration = .ephemeral, clientID: String = TraktApp.clientID,
-         clientSecret: String = TraktApp.clientSecret) {
+         clientSecret: String? = TraktApp.clientSecret) {
         self.clientID = clientID
-        self.clientSecret = clientSecret
+        self.clientSecret = clientSecret.flatMap { $0.isEmpty ? nil : $0 }
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -276,8 +278,8 @@ final class TraktClient: @unchecked Sendable {
     }
 
     func pollToken(deviceCode: String) async throws -> TraktTokenPoll {
-        let (status, json, _) = try await send("/oauth/device/token", method: "POST", body: [
-            "code": deviceCode, "client_id": clientID, "client_secret": clientSecret])
+        let (status, json, _) = try await send("/oauth/device/token", method: "POST",
+                                               body: withSecret(["code": deviceCode, "client_id": clientID]))
         return try Self.parsePoll(status: status, json: json, now: Date())
     }
 
@@ -298,7 +300,7 @@ final class TraktClient: @unchecked Sendable {
     func revoke(token: String) async {
         await Task {
             _ = try? await self.send("/oauth/revoke", method: "POST",
-                                     body: ["token": token, "client_id": self.clientID, "client_secret": self.clientSecret])
+                                     body: self.withSecret(["token": token, "client_id": self.clientID]))
         }.value
     }
 
@@ -404,7 +406,7 @@ final class TraktClient: @unchecked Sendable {
     private func send(_ path: String, method: String = "GET", query: [String: String] = [:],
                       body: [String: Any]? = nil, token: String? = nil,
                       flagsUncertainDelivery: Bool = false) async throws -> (Int, Any?, HTTPURLResponse) {
-        guard !clientID.isEmpty, !clientSecret.isEmpty else { throw TraktFailure.notConfigured }
+        guard !clientID.isEmpty else { throw TraktFailure.notConfigured }
         try Task.checkCancellation()
         if method == "POST" {
             let wait = lock.withLock { () -> TimeInterval in
@@ -488,9 +490,18 @@ final class TraktClient: @unchecked Sendable {
 
     static func int(_ value: Any?) -> Int? { string(value).flatMap { Int($0) } }
 
-    static func refreshBody(refreshToken: String, clientID: String, clientSecret: String) -> [String: Any] {
-        ["refresh_token": refreshToken, "client_id": clientID, "client_secret": clientSecret,
-         "redirect_uri": redirectURI, "grant_type": "refresh_token"]
+    static func refreshBody(refreshToken: String, clientID: String, clientSecret: String?) -> [String: Any] {
+        var body: [String: Any] = ["refresh_token": refreshToken, "client_id": clientID,
+                                   "redirect_uri": redirectURI, "grant_type": "refresh_token"]
+        if let clientSecret, !clientSecret.isEmpty { body["client_secret"] = clientSecret }
+        return body
+    }
+
+    /// Adds the client secret to a body only for an app that has one; a
+    /// public (PKCE) app has none and must not send an empty one.
+    private func withSecret(_ body: [String: Any]) -> [String: Any] {
+        guard let clientSecret else { return body }
+        return body.merging(["client_secret": clientSecret]) { current, _ in current }
     }
 
     static func parseDeviceAuthorization(_ json: Any?, now: Date) throws -> TraktDeviceAuthorization {
