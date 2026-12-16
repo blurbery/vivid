@@ -176,9 +176,11 @@ extension PlayerViewModel {
     /// before a live track with no lines is given up.
     private static let siloTranslationResultWait: Duration = .seconds(20)
 
-    /// Asks Silo for the job's state until it ends. Events usually say first;
-    /// this covers a job another session started, a replacement load and a
-    /// dropped channel. A read that fails (offline, a timeout, a busy or
+    /// Asks Silo for the job's state until it ends: its progress and how it
+    /// ended. Events usually say first; this covers a replacement load and a
+    /// dropped channel, and for a job another session started, which sends
+    /// this one no lines, it's all the row has until the stored subtitle
+    /// arrives. A read that fails (offline, a timeout, a busy or
     /// restarting server) is simply asked again, because the job carries on
     /// at the server and its lines may still be arriving. Only Silo saying
     /// it no longer has the job (404) ends it: a live track with lines
@@ -190,8 +192,11 @@ extension PlayerViewModel {
             guard !Task.isCancelled, siloTranslationGeneration == generation else { return }
             let job: SiloSubtitleTranslation.Job
             do {
-                // Nil: the account is no longer this Silo server's.
-                guard let answer = try await VividAPI.shared.siloSubtitleTranslationJob(id: jobID) else { return }
+                // Nil: the account is no longer this Silo server's, which
+                // ends it like a job Silo no longer has.
+                guard let answer = try await VividAPI.shared.siloSubtitleTranslationJob(id: jobID) else {
+                    throw HTTPError.http(statusCode: 404, body: nil)
+                }
                 job = answer.job
             } catch HTTPError.http(let statusCode, _) where statusCode == 404 {
                 guard !Task.isCancelled, siloTranslationGeneration == generation, var current = siloTranslation else { return }

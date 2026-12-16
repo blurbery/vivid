@@ -165,7 +165,8 @@ Silo then stores the subtitle and names it in the completed event, and that stor
 Silo sends lines only to the session that asked, so Vivid also asks for the job's state every five seconds (`GET /api/v2/subtitles/ai/jobs/{id}`), which gives its progress and how it ended.
 When Silo joins the request onto a job another session already started (`live_delivery_attached` is false), this session gets no lines: the row shows the job's progress, and the subtitle appears when the stored one arrives.
 The same goes for a dropped channel, and after a replacement load the live track keeps the lines it has until the stored subtitle arrives.
-A job read that fails (offline, a timeout, a restarting server) is asked again without ending anything; only Silo no longer having the job ends it, and then a live track with lines stays as it is.
+A job read that fails (offline, a timeout, a restarting server) is asked again without ending anything.
+Only Silo no longer having the job ends it: a live track with lines stays as it is and stops showing progress, and an empty one is removed with the failure notice and the earlier subtitle put back.
 The job works forward from where it started and then wraps round to the beginning, so a seek to a part Silo hasn't reached shows no lines until it gets there.
 A request Silo turns down (the account's translation limit, translation turned off or not set up) or a job that fails puts back the subtitle that was showing and says why in a notice.
 Picking another subtitle, or Off, leaves the job running on the server, and its subtitle is still stored and offered when it's done.
