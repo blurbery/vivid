@@ -1059,7 +1059,8 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(older, "ts")
         let unknown = try await container(version: nil)
         XCTAssertEqual(unknown, "ts")
-        // A proxy refusing the optional lookup doesn't stop playback.
+        // A proxy refusing the lookup doesn't stop playback; that the sign-in
+        // survives is checked in `testRefusedVersionLookupKeepsTheSignIn`.
         let refused = try await container(version: nil, refusal: 401)
         XCTAssertEqual(refused, "ts")
     }
@@ -1596,6 +1597,32 @@ final class EmbyAdapterTests: XCTestCase {
         let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
         XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
         try await adapter.connection.validate()
+    }
+
+    /// The version lookup that picks the HLS container carries a real
+    /// captured sign-in. A 401 from a proxy there must not retire it or post
+    /// a session expiry; playback just keeps MPEG-TS.
+    func testRefusedVersionLookupKeepsTheSignIn() async throws {
+        let identity = try await installThemeTestSession(serverID: "emby:version-test-\(UUID().uuidString)", token: "secret-token")
+        let paths = LoadedRows()
+        let stub = stubbedAdapter { request in
+            paths.append(request.url!.path)
+            return (401, [:])
+        }
+        let connection = EmbyConnection(
+            serverURL: "https://media.example.test", token: identity.accessToken, userID: "user-1",
+            identity: identity, sessionOverride: stub.connection.sessionOverride)
+        let expired = expectation(forNotification: .vividSessionExpired, object: nil)
+        expired.isInverted = true
+
+        let version = await EmbyPlayback.hlsServerVersion(connection)
+        XCTAssertEqual(version, "")
+        XCTAssertEqual(paths.take(), ["/emby/System/Info/Public"])
+
+        await fulfillment(of: [expired], timeout: 0.5)
+        let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
+        XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
+        try await connection.validate()
     }
 
     // MARK: Theme music
