@@ -275,7 +275,8 @@ Dependabot updates the version comment with the SHA.
 
 Branch protection on `main` requires a pull request and these checks from GitHub Actions: `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result`.
 Every workflow behind them starts on every pull request, and a job skipped because nothing it covers changed counts as passed.
-The branch doesn't need to be up to date with `main`.
+The branch must be up to date with `main`, so the checks have run on what `main` will hold after the merge.
+Two pull requests that each passed alone can still break each other once both are in `main`, as #425 and #434 did with the stream reopen tests, so after one merges, the next is rebased and its checks run again before it can merge.
 Linear history is required, conversations must be resolved before merging, new commits dismiss earlier approvals, and no approving review is needed.
 Administrators aren't held to these rules, so blurbery can merge past a failing check in an emergency.
 Workflow runs on pull requests from outside contributors' forks wait for blurbery's approval, so their checks stay pending until then.
