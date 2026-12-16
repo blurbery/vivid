@@ -215,6 +215,9 @@ They seek back to the start to discard samples buffered with the old settings, t
 They cover Volume Boost and Enhanced Dialogue, and turn Night Mode on and off when the engine has the compressor and limiter.
 With Lucid Engine 0.3.0 linked, the class passed on iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2) before the live-change harness was revised.
 CI runs the class on both platforms.
+Before that seek was added, the live-change tests failed intermittently in CI: the tvOS failure read the level from before the change on both channels, and it wasn't reproduced on a Mac, under CPU load included.
+It isn't confirmed yet that the seek ends those failures.
+When one of them reads the wrong level, it prints and attaches what the render did: the first channel's level in each quarter second of the output, each property it set, the seek and the unpause with the status each returned, where playback was and what was set when the file loaded, at each playback restart and seek and at the end, and the newest 400 lines of the engine's events and log, timed from the load.
 `AudioEngineOptionsTests` covers the option strings and the live-change plans for engines with and without the two filters, without an mpv context.
 Listening tests on Apple devices, receivers, AirPlay and Bluetooth have not been run for Volume Boost with the limiter, Night Mode, Audio Delay or changes during playback.
 
