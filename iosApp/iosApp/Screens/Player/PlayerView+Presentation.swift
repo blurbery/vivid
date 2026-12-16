@@ -135,10 +135,17 @@ extension PlayerView {
     /// in the window: `playerPresentationDidDisappear` sees the engagement
     /// and puts `cleanup()` off until the window closes.
     func minimiseForPictureInPicture() {
-        // Only for the start that asked for it: a cover adopting this session
-        // after a restore sees the token change from its placeholder model's.
-        guard player.closedForPictureInPictureStart,
-              PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
+        // Only for the start that asked for it and is still under way: a
+        // cover adopting this session after a restore sees the token change
+        // from its placeholder model's, and a start that has already failed
+        // leaves the player up for its notice.
+        guard player.pictureInPictureMinimisePending else { return }
+        guard PictureInPictureCoordinator.shared.ownsEngagedSession(player) else {
+            // PiP ended before the cover could close, so it stays.
+            player.pictureInPictureMinimisePending = false
+            return
+        }
+        player.pictureInPictureCoverWillClose()
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         UIView.performWithoutAnimation {

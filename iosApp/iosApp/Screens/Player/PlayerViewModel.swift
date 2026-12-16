@@ -575,6 +575,9 @@ class PlayerViewModel {
     /// the full-screen player closes and leaves the session playing in the
     /// window. See `pictureInPictureWillStartFromPlayer`.
     var pictureInPictureMinimiseToken: UUID?
+    /// A PiP start from the button has asked the cover to close, and it
+    /// hasn't yet. A start failure in that gap leaves the cover where it is.
+    @ObservationIgnored var pictureInPictureMinimisePending = false
     /// The cover closed for a PiP start that hasn't landed yet. If AVKit
     /// then fails to start, the player comes back instead of the session
     /// ending out of sight.

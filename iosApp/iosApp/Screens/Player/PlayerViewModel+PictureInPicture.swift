@@ -13,6 +13,7 @@ extension PlayerViewModel {
     func playerPresentationDidAppear() {
         isPlayerPresentationVisible = true
         closedForPictureInPictureStart = false
+        pictureInPictureMinimisePending = false
         // A cover that adopts this session after a restore must not take the
         // token left from the start that closed the last one as a new request.
         pictureInPictureMinimiseToken = nil
@@ -119,11 +120,17 @@ extension PlayerViewModel {
     func pictureInPictureWillStartFromPlayer() {
         guard !isDisposed, isPlayerPresentationVisible,
               PictureInPictureCoordinator.shared.ownsEngagedSession(self) else { return }
-        // A restore tapped while the cover is still going away must
-        // re-present the player rather than count the closing cover as shown.
+        pictureInPictureMinimisePending = true
+        pictureInPictureMinimiseToken = UUID()
+    }
+
+    /// The cover is closing for the PiP start now. Only from here does the
+    /// session count as having no player on screen: a restore tapped while
+    /// the cover goes re-presents it, and a start failure brings it back.
+    func pictureInPictureCoverWillClose() {
+        pictureInPictureMinimisePending = false
         isPlayerPresentationVisible = false
         closedForPictureInPictureStart = true
-        pictureInPictureMinimiseToken = UUID()
     }
 
     /// The coordinator stopped the window to rebuild its controller for a new
@@ -156,7 +163,11 @@ extension PlayerViewModel {
     /// like a refused replan.
     func reportPictureInPictureStartFailure(_ failure: PictureInPictureCoordinator.StartFailure) {
         guard !isDisposed else { return }
-        if closedForPictureInPictureStart, !isPlayerPresentationVisible {
+        if pictureInPictureMinimisePending {
+            // The failure beat the cover's close, so the player never left
+            // and shows the notice where it is. Its close request is dropped.
+            pictureInPictureMinimisePending = false
+        } else if closedForPictureInPictureStart, !isPlayerPresentationVisible {
             // The cover already closed for this start. Bring the same session
             // back through the restore path, which also holds off the
             // cleanup the failed engagement is about to ask for.
