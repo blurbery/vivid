@@ -1202,9 +1202,9 @@ class PlayerViewModel {
                 // report, which can clear or finish what the progress write
                 // just put in Continue Watching. Apple TV reloads Home once
                 // cleanup ends; iPhone and iPad ask again here, as Home no
-                // longer polls.
-                if progressResult == .success, stopProgressResult == .success,
-                   MediaServerProvider.active != .silo {
+                // longer polls. `stopProgressResult` also covers the watched
+                // write after Stop, so it isn't a sign Stop was refused.
+                if progressResult == .success, MediaServerProvider.active != .silo {
                     refreshHome?()
                 }
                 #endif

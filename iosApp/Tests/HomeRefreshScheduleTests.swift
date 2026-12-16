@@ -57,6 +57,13 @@ final class HomeRefreshScheduleTests: XCTestCase {
         }
     }
 
+    /// Records the fallback loop's waits and how often it checks the front.
+    @MainActor
+    private final class LoopProbe {
+        var waits: [Duration] = []
+        var checks = 0
+    }
+
     // MARK: Schedule
 
     func testNothingFetchedYetIsDueAtOnce() {
@@ -300,25 +307,23 @@ final class HomeRefreshScheduleTests: XCTestCase {
         let fetchedAt = try XCTUnwrap(model.refreshSchedule.lastSuccessAt)
 
         // A hundred seconds on, it waits out the rest and doesn't ask.
-        var waits: [Duration] = []
-        var checks = 0
+        let waiting = LoopProbe()
         await model.refreshWhileInFront(
-            { checks += 1; return checks <= 2 },
+            { waiting.checks += 1; return waiting.checks <= 2 },
             now: { fetchedAt.addingTimeInterval(100) },
-            sleep: { waits.append($0) }
+            sleep: { waiting.waits.append($0) }
         )
-        XCTAssertEqual(waits.map { seconds($0) }, [200])
+        XCTAssertEqual(waiting.waits.map { seconds($0) }, [200])
         XCTAssertEqual(shared.requests, 1)
 
         // Once due, it waits the shortest pause and asks.
-        waits = []
-        checks = 0
+        let due = LoopProbe()
         await model.refreshWhileInFront(
-            { checks += 1; return checks <= 2 },
+            { due.checks += 1; return due.checks <= 2 },
             now: { fetchedAt.addingTimeInterval(301) },
-            sleep: { waits.append($0) }
+            sleep: { due.waits.append($0) }
         )
-        XCTAssertEqual(waits, [HomeRefreshSchedule.firstRetryDelay])
+        XCTAssertEqual(due.waits, [HomeRefreshSchedule.firstRetryDelay])
         XCTAssertEqual(shared.requests, 2)
     }
 
@@ -335,16 +340,68 @@ final class HomeRefreshScheduleTests: XCTestCase {
         let failedAt = try XCTUnwrap(model.refreshSchedule.lastFailureAt)
 
         shared.fails = false
-        var waits: [Duration] = []
-        var checks = 0
+        let probe = LoopProbe()
         await model.refreshWhileInFront(
-            { checks += 1; return checks <= 2 },
+            { probe.checks += 1; return probe.checks <= 2 },
             now: { failedAt.addingTimeInterval(10) },
-            sleep: { waits.append($0) }
+            sleep: { probe.waits.append($0) }
         )
-        XCTAssertEqual(waits, [HomeRefreshSchedule.firstRetryDelay])
+        XCTAssertEqual(probe.waits, [HomeRefreshSchedule.firstRetryDelay])
         XCTAssertEqual(shared.requests, 2)
         XCTAssertEqual(model.refreshSchedule.consecutiveFailures, 0)
+    }
+
+    /// Pull to refresh or a playback refresh failing while the loop waits
+    /// out the five minutes ends that wait, so the retry comes in ten
+    /// seconds.
+    @MainActor
+    func testFailureElsewhereWakesTheFallbackWait() async throws {
+        let row = try makeRow("latest", itemID: "movie")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let shared = SharedFetch(row)
+        let model = shared.model(fallbackInterval: HomeRefreshSchedule.standardFallbackInterval)
+        await model.loadSections()
+
+        let probe = LoopProbe()
+        let loop = Task {
+            await model.refreshWhileInFront(
+                { probe.waits.count < 2 },
+                sleep: { wait in
+                    probe.waits.append(wait)
+                    // The first, long wait lasts until it's interrupted.
+                    if probe.waits.count == 1 { try await Task.sleep(for: .seconds(3_600)) }
+                }
+            )
+        }
+        while probe.waits.isEmpty { await Task.yield() }
+        XCTAssertGreaterThan(probe.waits[0], Duration.seconds(290))
+
+        shared.fails = true
+        await model.loadSections()
+        await loop.value
+        XCTAssertEqual(probe.waits.count, 2)
+        XCTAssertEqual(probe.waits.last, HomeRefreshSchedule.firstRetryDelay)
+    }
+
+    @MainActor
+    func testDroppedHomeCacheBeatsAppleTVsQuickReturn() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("latest", itemID: "before"), try makeRow("latest", itemID: "after"))
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil)
+        XCTAssertEqual(shared.requests, 1)
+        // A quick return keeps the rows.
+        shared.dropCache()
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
+        XCTAssertEqual(shared.requests, 1)
+
+        // A watchlist or favourite change drops the Home cache entry.
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
+        XCTAssertEqual(shared.requests, 2)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["after"])
     }
 
     // MARK: Shared fetch record
@@ -370,6 +427,14 @@ final class HomeRefreshScheduleTests: XCTestCase {
         ResponseCache.shared.set(response, for: CacheKey.homeSections)
         XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
 
+        // A removal while the fetch was still in flight counts against it.
+        let generationAtStart = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        StartupContentPrefetcher.rememberHomeSections(
+            RecentHomeSections(response: response, fetchedAt: Date()), cacheGenerationAtStart: generationAtStart
+        )
+        XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
+
         StartupContentPrefetcher.rememberHomeSections(RecentHomeSections(response: response, fetchedAt: Date()))
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
         XCTAssertNil(StartupContentPrefetcher.currentHomeSections)
@@ -392,6 +457,9 @@ final class HomeRefreshScheduleTests: XCTestCase {
             last = cache.removalGeneration(of: key)
             cache.remove(CacheKey.recommendations)
             XCTAssertEqual(cache.removalGeneration(of: key), last, "another key's removal leaves it alone")
+            let untracked = cache.removalGeneration(of: CacheKey.recommendations)
+            cache.remove(CacheKey.recommendations)
+            XCTAssertEqual(cache.removalGeneration(of: CacheKey.recommendations), untracked, "only tracked keys keep a history")
         }
     }
 }

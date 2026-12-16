@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 enum StartupContentPrefetcher {
     private static let profileFetches = SharedFetches<[UserProfile]>()
-    private static let homeFetches = SharedFetches<SectionsResponse>()
+    private static let homeFetches = SharedFetches<HomeFlight>()
     private static let libraryFetches = SharedFetches<LibrariesResponse>()
     private static let browseFetches = SharedFetches<CatalogResponse>()
 
@@ -42,12 +42,22 @@ enum StartupContentPrefetcher {
         return latestHomeSections
     }
 
+    /// A Home answer and the Home cache entry's removal generation when its
+    /// request started, so a removal while it was in flight, such as a
+    /// watchlist change, still counts against it.
+    private struct HomeFlight: Sendable {
+        let cacheGeneration: Int
+        let response: SectionsResponse
+    }
+
     /// Stores rows a Home fetch returned in the response cache and keeps
-    /// them as the latest shared fetch.
-    static func rememberHomeSections(_ recent: RecentHomeSections) {
-        ResponseCache.shared.set(recent.response, for: CacheKey.homeSections)
+    /// them as the latest shared fetch. `cacheGenerationAtStart` is the Home
+    /// entry's removal generation when that fetch started; nil means now.
+    static func rememberHomeSections(_ recent: RecentHomeSections, cacheGenerationAtStart: Int? = nil) {
+        let cache = ResponseCache.shared
+        cache.set(recent.response, for: CacheKey.homeSections)
         latestHomeSections = recent
-        latestHomeCacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+        latestHomeCacheGeneration = cacheGenerationAtStart ?? cache.removalGeneration(of: CacheKey.homeSections)
     }
 
     /// The resets that cut a fetch off.
@@ -117,10 +127,11 @@ enum StartupContentPrefetcher {
         #if os(iOS)
         let session = HomeWidgetPublisher.currentSession()
         #endif
-        let response: SectionsResponse
+        let flight: HomeFlight
         do {
-            response = try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
-                try await VividAPI.shared.homeSections()
+            flight = try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
+                let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+                return HomeFlight(cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
             }
         } catch {
             if let requestProfile {
@@ -133,12 +144,13 @@ enum StartupContentPrefetcher {
             throw error
         }
 
-        let capped = TVHomeMetadataCache.capped(response)
+        let capped = TVHomeMetadataCache.capped(flight.response)
         #if os(iOS)
-        rememberHomeSections(RecentHomeSections(response: capped, fetchedAt: Date(), session: session))
+        let recent = RecentHomeSections(response: capped, fetchedAt: Date(), session: session)
         #else
-        rememberHomeSections(RecentHomeSections(response: capped, fetchedAt: Date()))
+        let recent = RecentHomeSections(response: capped, fetchedAt: Date())
         #endif
+        rememberHomeSections(recent, cacheGenerationAtStart: flight.cacheGeneration)
         TVHomeMetadataCache.shared.store(capped)
         let seriesRowItems = capped.sections
             .filter { HomeSeriesBackdrops.applies(toSectionType: $0.sectionType) }

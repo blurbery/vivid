@@ -37,6 +37,13 @@ final class HomeViewModel {
     #endif
     /// When the fallback refresh is due; see `HomeRefreshSchedule`.
     @ObservationIgnored private(set) var refreshSchedule = HomeRefreshSchedule()
+    /// The Home cache entry's removal generation when the rows on screen
+    /// were asked for. Once it moves on, something such as a watchlist
+    /// change has dropped them, and the next entry reloads.
+    @ObservationIgnored private var rowsCacheGeneration: Int?
+    /// Ends the fallback loop's current wait, so a failure that brings the
+    /// next try forward is picked up straight away.
+    @ObservationIgnored private var interruptFallbackWait: (() -> Void)?
 
     // The `VividAPI` defaults are `@Sendable` because complete concurrency
     // checking rejects a non-Sendable default that calls another actor from
@@ -97,15 +104,18 @@ final class HomeViewModel {
 
     /// Coming to Home, or back to it. Rows a Home fetch got in the last
     /// `HomeRefreshSchedule.freshFor` seconds, here or by the launch
-    /// prefetch, are used as they are, while the Home cache still holds them;
-    /// anything that drops that cache, such as a watchlist change, makes the
-    /// next entry ask. Otherwise the first entry reloads, and so does a
-    /// return after `minimumTimeAway` or more. Apple TV waits a minute, so
-    /// rows don't change under focus after a quick look at a detail page;
-    /// iPhone and iPad pass zero and reload on every return. A queued refresh
-    /// or a showing error always reloads.
+    /// prefetch, are used as they are, while the Home cache still holds them.
+    /// Otherwise the first entry reloads, and so does a return after
+    /// `minimumTimeAway` or more. Apple TV waits a minute, so rows don't
+    /// change under focus after a quick look at a detail page; iPhone and
+    /// iPad pass zero and reload on every return. A queued refresh, a showing
+    /// error, or a dropped Home cache (such as after a watchlist change)
+    /// always reloads.
     func refreshForHomeEntry(sinceLastHidden hiddenAt: Date?, minimumTimeAway: TimeInterval = 60, now: Date = Date()) async {
-        if !refreshPending, error == nil {
+        let cacheDropped = rowsCacheGeneration.map {
+            $0 != ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+        } ?? false
+        if !refreshPending, error == nil, !cacheDropped {
             if let recent = recentHomeSections(),
                HomeRefreshSchedule.isFresh(recent.fetchedAt, at: now),
                recent.fetchedAt >= refreshSchedule.lastFailureAt ?? .distantPast {
@@ -129,18 +139,23 @@ final class HomeViewModel {
     /// reloads. Any refresh in the meantime, such as one after playback,
     /// moves the next one back. Returns when the task is cancelled or
     /// `isInFront` stops holding.
+    /// A failed refresh from elsewhere, such as pull to refresh or a
+    /// playback refresh, ends the current wait, so its retry comes on time.
     func refreshWhileInFront(
         _ isInFront: () -> Bool,
         now: () -> Date = Date.init,
-        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async {
         while !Task.isCancelled, isInFront() {
             let wait = max(refreshSchedule.delay(at: now()), HomeRefreshSchedule.firstRetryDelay)
-            do {
-                try await sleep(wait)
-            } catch {
-                return
+            let waiting = Task { @MainActor in try await sleep(wait) }
+            interruptFallbackWait = { waiting.cancel() }
+            await withTaskCancellationHandler {
+                _ = await waiting.result
+            } onCancel: {
+                waiting.cancel()
             }
+            interruptFallbackWait = nil
             guard !Task.isCancelled, isInFront() else { return }
             if refreshSchedule.delay(at: now()) == .zero {
                 await loadSections()
@@ -160,6 +175,7 @@ final class HomeViewModel {
             sections = rows
         }
         refreshSchedule.recordSuccess(at: recent.fetchedAt)
+        rowsCacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
     }
 
     func refreshPlaybackSections(refreshImmediately: Bool = true) async {
@@ -197,6 +213,7 @@ final class HomeViewModel {
             // A fetch cut off by an invalidation isn't the server failing.
             if !(error is CancellationError) {
                 refreshSchedule.recordFailure(at: Date())
+                interruptFallbackWait?()
             }
             guard sections.isEmpty else { return }
             let failure = ErrorState(error)
@@ -223,8 +240,10 @@ final class HomeViewModel {
         #if os(iOS)
         let session = HomeWidgetPublisher.currentSession()
         #endif
+        let cacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
         let response = try await fetchHomeSections()
         refreshSchedule.recordSuccess(at: Date())
+        rowsCacheGeneration = cacheGeneration
         // A playback refresh, dismissal or watched change while this was in
         // flight makes the answer stale.
         guard generation == fetchGeneration else { return }
