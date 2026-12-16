@@ -184,8 +184,8 @@ struct LibraryCollectionDetailView: View {
             nextOffset += page.items.count
             if snapshot == nil { snapshot = page.snapshot }
             // A page that was all repeats adds no card to scroll to, so the
-            // next one is fetched straight away (a few times at most).
-            if fresh.isEmpty, !page.items.isEmpty, hasMore, repeatPages < 3 {
+            // next one is fetched straight away, while paging still moves on.
+            if fresh.isEmpty, !page.items.isEmpty, hasMore, repeatPages < 10, !Task.isCancelled {
                 isLoading = false
                 await load(reset: false, repeatPages: repeatPages + 1)
             }

@@ -39,6 +39,9 @@ struct EpisodeAirAlert: Hashable, Sendable {
     /// The numbered episodes it announces, so one already announced isn't
     /// announced again when its time changes.
     var episodeKeys: [String] = []
+    /// False for 9:00 on a day-only date, which stays 9:00 local wherever
+    /// the device is.
+    var isExactTime = true
 
     /// Saved with the request, so a pending one whose text changed is replaced.
     var fingerprint: String { [title, body, link].joined(separator: "\n") }
@@ -94,11 +97,11 @@ struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
             EpisodeAirNotifications.fingerprintKey: alert.fingerprint,
             EpisodeAirNotifications.episodesKey: alert.episodeKeys,
         ]
-        // With its time zone, the trigger fires at that moment wherever the
-        // device is, rather than at the same clock time after travelling.
-        let parts = Calendar.current.dateComponents(
-            [.timeZone, .year, .month, .day, .hour, .minute, .second], from: alert.fireDate
-        )
+        // An exact time keeps its time zone, so it fires at that moment
+        // wherever the device is; a day-only alert stays 9:00 local.
+        var units: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        if alert.isExactTime { units.insert(.timeZone) }
+        let parts = Calendar.current.dateComponents(units, from: alert.fireDate)
         let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: alert.identifier, content: content, trigger: trigger)
@@ -194,6 +197,9 @@ final class EpisodeAirNotifications {
     @ObservationIgnored private var isSignedIn = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lastRefresh: (scope: EpisodeAirScope, at: Date)?
+    /// Counts switch changes, so a newer one wins over an older one still
+    /// waiting on the permission answer.
+    @ObservationIgnored private var switchChanges = 0
 
     init(
         center: any EpisodeAirNotificationScheduling,
@@ -249,6 +255,8 @@ final class EpisodeAirNotifications {
 
     func setEnabled(_ enabled: Bool) async {
         guard let scope else { return }
+        switchChanges += 1
+        let change = switchChanges
         guard enabled else {
             defaults.removeObject(forKey: scope.preferenceKey)
             isEnabled = false
@@ -259,7 +267,8 @@ final class EpisodeAirNotifications {
         isEnabled = true
         let status = await center.requestAuthorization()
         authorization = status
-        guard self.scope == scope else {
+        // Another profile, or the switch turned off again, while iOS asked.
+        guard self.scope == scope, switchChanges == change else {
             reloadPreference()
             return
         }
@@ -445,7 +454,8 @@ final class EpisodeAirNotifications {
             threadIdentifier: identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId))",
             fireDate: fireDate,
             link: link(seriesContentId: seriesContentId),
-            episodeKeys: ordered.compactMap(episodeKey)
+            episodeKeys: ordered.compactMap(episodeKey),
+            isExactTime: ordered.contains { $0.airsAt != nil }
         )
     }
 

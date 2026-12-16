@@ -121,7 +121,7 @@ final class TraktClientTests: XCTestCase {
     @MainActor
     func testARefreshStillRunningWhenTheProfileChangesKeepsTheNewPair() async throws {
         let stub = TraktTestTransport()
-        stub.delay = 0.3
+        stub.tokenGate = DispatchSemaphore(value: 0)
         stub.handler = { request in
             switch request.url?.path {
             case "/oauth/token":
@@ -136,9 +136,11 @@ final class TraktClientTests: XCTestCase {
         XCTAssertTrue(vault.write(old, scope: "scope-a"))
         let session = TraktSession(scope: "scope-a", tokens: old, vault: vault, client: client())
         let refresh = Task { try await session.refresh() }
-        try await Task.sleep(for: .milliseconds(50))
+        // Wait until the refresh is with Trakt, then close while it waits.
+        await Task.detached { stub.waitForTokenRequest() }.value
         // Another profile became active, which closes this one's session.
         session.close()
+        stub.tokenGate?.signal()
         do {
             _ = try await refresh.value
             XCTFail("A closed session doesn't hand out tokens")
@@ -151,7 +153,7 @@ final class TraktClientTests: XCTestCase {
     @MainActor
     func testARefreshStillRunningAfterDisconnectEndsTheNewGrant() async throws {
         let stub = TraktTestTransport()
-        stub.delay = 0.3
+        stub.tokenGate = DispatchSemaphore(value: 0)
         stub.handler = { request in
             switch request.url?.path {
             case "/oauth/token":
@@ -166,10 +168,11 @@ final class TraktClientTests: XCTestCase {
         XCTAssertTrue(vault.write(old, scope: "scope-a"))
         let session = TraktSession(scope: "scope-a", tokens: old, vault: vault, client: client())
         let refresh = Task { try await session.refresh() }
-        try await Task.sleep(for: .milliseconds(50))
+        await Task.detached { stub.waitForTokenRequest() }.value
         // Disconnect deletes the sign-in, then closes the session.
         XCTAssertTrue(vault.delete(scope: "scope-a"))
         session.close()
+        stub.tokenGate?.signal()
         _ = try? await refresh.value
         XCTAssertNil(vault.read(scope: "scope-a"), "Disconnect isn't undone")
         XCTAssertTrue(stub.requests.contains { $0.url?.path == "/oauth/revoke" })
@@ -459,7 +462,7 @@ final class TraktClientTests: XCTestCase {
     }
 }
 
-private final class TraktTestTransport {
+private final class TraktTestTransport: @unchecked Sendable {
     var handler: ((URLRequest) -> (Int, String, [String: String]))!
     var requests: [URLRequest] = []
     /// Each request's JSON body, in order. URLProtocol only sees it as a stream.
@@ -468,6 +471,15 @@ private final class TraktTestTransport {
     var failure: URLError?
     /// Seconds each answer waits, to keep a request in flight.
     var delay: TimeInterval = 0
+    /// Holds `/oauth/token` answers until the test signals it.
+    var tokenGate: DispatchSemaphore?
+    /// Signalled when a `/oauth/token` request arrives.
+    let tokenArrived = DispatchSemaphore(value: 0)
+
+    /// Blocks its thread until the refresh reaches the stub, or 5 seconds.
+    func waitForTokenRequest() {
+        _ = tokenArrived.wait(timeout: .now() + 5)
+    }
 }
 
 private final class TraktStubProtocol: URLProtocol {
@@ -481,6 +493,10 @@ private final class TraktStubProtocol: URLProtocol {
         transport.requests.append(request)
         transport.bodies.append(Self.body(of: request).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
         if transport.delay > 0 { Thread.sleep(forTimeInterval: transport.delay) }
+        if request.url?.path == "/oauth/token", let gate = transport.tokenGate {
+            transport.tokenArrived.signal()
+            gate.wait()
+        }
         if let failure = transport.failure {
             client?.urlProtocol(self, didFailWithError: failure)
             return

@@ -293,9 +293,13 @@ final class TraktClient: @unchecked Sendable {
     }
 
     /// Ends the grant on Trakt. Best effort: the sign-in is already gone here.
+    /// Best effort, and never skipped because the caller was cancelled, such
+    /// as a sign-in the person cancelled after approving it.
     func revoke(token: String) async {
-        _ = try? await send("/oauth/revoke", method: "POST",
-                            body: ["token": token, "client_id": clientID, "client_secret": clientSecret])
+        await Task {
+            _ = try? await self.send("/oauth/revoke", method: "POST",
+                                     body: ["token": token, "client_id": self.clientID, "client_secret": self.clientSecret])
+        }.value
     }
 
     // MARK: Reads
@@ -346,7 +350,12 @@ final class TraktClient: @unchecked Sendable {
             // record each one twice: count them as unconfirmed instead.
             return TraktHistoryResult(accepted: Set(entries.indices), unconfirmed: entries.count)
         }
-        return try Self.historyResult(json, entries: entries)
+        // Trakt answered success, so the plays are in; a reply that can't be
+        // read only means Vivid can't tell which, so none are sent again.
+        guard let result = try? Self.historyResult(json, entries: entries) else {
+            return TraktHistoryResult(accepted: Set(entries.indices), unconfirmed: entries.count)
+        }
+        return result
     }
 
     func addToWatchlist(_ items: [TraktListItem], token: String) async throws -> Set<Int> {
@@ -433,6 +442,12 @@ final class TraktClient: @unchecked Sendable {
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw TraktFailure.invalidResponse }
         let json = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        // A successful reply that isn't readable JSON, such as one cut short,
+        // is never read as an empty list.
+        if json == nil, !data.isEmpty, (200..<300).contains(http.statusCode) {
+            if flagsUncertainDelivery { throw TraktUncertainDelivery() }
+            throw TraktFailure.invalidResponse
+        }
         return (http.statusCode, json, http)
     }
 

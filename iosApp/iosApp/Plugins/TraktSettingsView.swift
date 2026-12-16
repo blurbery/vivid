@@ -40,6 +40,9 @@ struct TraktSettingsView: View {
         }
         .background(SettingsBackdrop())
         .task { store.reload() }
+        // A newer sign-in message or connection change replaces an old Disconnect error.
+        .onChange(of: store.signInMessage) { message = nil }
+        .onChange(of: store.isConnected) { message = nil }
         #else
         List {
             header
@@ -73,6 +76,8 @@ struct TraktSettingsView: View {
                 if let notice = message ?? store.signInMessage { Text(notice).font(.footnote).foregroundStyle(.secondary) }
             } footer: { Text(privacy) }
         }.settingsListChrome().listSectionSpacing(8).navigationTitle("").task { store.reload() }
+            .onChange(of: store.signInMessage) { message = nil }
+            .onChange(of: store.isConnected) { message = nil }
         #endif
     }
 

@@ -119,7 +119,9 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         for (type, expected) in cases {
             var input = ["source": "history", "offset": "0", "limit": "100"]
             input["type"] = type
-            let page = try Self.decode(CatalogResponse.self, try await adapter.catalog(input))
+            // Through the route, as the app asks: History has its own handler.
+            let page = try Self.decode(CatalogResponse.self,
+                                       try await adapter.route(method: "GET", path: "/api/v1/catalog", query: input, body: nil))
             let request = try XCTUnwrap(sent.take().first)
             XCTAssertEqual(request.path, "/emby/Users/user-1/Items")
             XCTAssertEqual(request.query["IncludeItemTypes"], expected, "type=\(type ?? "none")")

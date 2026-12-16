@@ -136,7 +136,10 @@ final class CalendarStore {
     @ObservationIgnored private var trendingLoadedAt: Date?
     private let session = URLSession(configuration: .ephemeral)
 
-    private var context: String { TVTMDbStore.shared.contextKey }
+    /// The server, profile, TMDb revision and language, plus the time zone:
+    /// days are saved as local midnights, so a list built in another zone
+    /// starts again, as the saved file already does.
+    private var context: String { TVTMDbStore.shared.contextKey + "|" + TimeZone.current.identifier }
 
     /// Picks up a server or profile switch: drops the old lists and any load
     /// still on its way, and shows what's saved for the new profile.

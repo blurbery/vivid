@@ -298,13 +298,20 @@ private struct PosterRow: View, Equatable {
             && lhs.scope == rhs.scope
     }
 
+    static func title(for item: BrowseItem, showsMetadata: Bool) -> String {
+        guard !showsMetadata, item.isEpisode, let caption = item.posterCaption else { return item.posterTitle }
+        return "\(item.posterTitle) \u{00B7} \(caption)"
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 40) {
             ForEach(Array(items.enumerated()), id: \.element.contentId) { offset, item in
                 TVMediaCard(
                     // An episode (History, playlists) shows its series and
-                    // episode line.
-                    title: item.posterTitle,
+                    // episode line; with Title Only, which hides the second
+                    // line, the episode line joins the title so episodes of
+                    // one series still read apart.
+                    title: Self.title(for: item, showsMetadata: TVHomeCardPreferences.shared.presentation.caption.showsMetadata),
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,

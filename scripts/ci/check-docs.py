@@ -84,6 +84,7 @@ DOC_MAP = [
           "iosApp/iosApp/Plugins/MDBListClient.swift",
           "iosApp/iosApp/Plugins/SimklClient.swift",
           "iosApp/iosApp/Plugins/TraktClient.swift",
+          "iosApp/iosApp/Plugins/TraktSyncStore.swift",
           "iosApp/iosApp/Plugins/OpenSubtitlesClient.swift",
           "iosApp/iosApp/tvOS/TVTMDbStore.swift",
           "iosApp/iosApp/tvOS/Requests/TVSeerrConnection.swift",

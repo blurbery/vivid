@@ -356,7 +356,7 @@ The code stops working after the time Trakt gives it, usually 10 minutes.
     <tr><td><strong>Watched history</strong></td><td>When you finish a movie or episode, or mark one as watched, Vivid sends it to Trakt once your server has saved it, with the time you finished. Downloads you watch offline are sent once your server catches up. Episodes are sent with the show's IDs and their season and episode numbers, numbered the way your server numbers them.</td></tr>
     <tr><td><strong>Watchlist sync</strong></td><td>Movies and series you add to or remove from your Vivid watchlist change on your Trakt watchlist too, and titles you add to your Trakt watchlist come to your Vivid watchlist when they're on the server you're using. The first sync combines both lists, except titles you removed from Vivid's watchlist on Emby or Jellyfin, which are left alone. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites, and it also syncs between your devices through iCloud.</td></tr>
     <tr><td><strong>Once you start watching</strong></td><td>Trakt takes a title off its watchlist by itself once you watch it, and Vivid keeps it on your watchlist. Removing a title from your Trakt watchlist takes it off your Vivid watchlist only while your server shows none of it watched.</td></tr>
-    <tr><td><strong>Background sync</strong></td><td>Vivid checks Trakt when you open it, a minute or two after you finish something or change your watchlist, and about once an hour while it stays open. <strong>Sync now</strong> runs a check straight away, and the Trakt page shows its progress. Most checks only ask Trakt whether your watchlist has changed. If a check fails, the next automatic one waits, 5 minutes at first and longer each time up to 2 hours, even if you open Vivid again. <strong>Sync now</strong> doesn't wait, except while Trakt is refusing Vivid's requests or your Trakt account is locked.</td></tr>
+    <tr><td><strong>Background sync</strong></td><td>Vivid checks Trakt when you open it (once 15 minutes have passed since the last check), a minute or two after you finish something or change your watchlist, and about once an hour while it stays open. <strong>Sync now</strong> runs a check straight away, unless one started in the last minute, and the Trakt page shows its progress. Most checks only ask Trakt whether your watchlist has changed. If a check fails, the next automatic one waits, 5 minutes at first and longer each time up to 2 hours, even if you open Vivid again. <strong>Sync now</strong> doesn't wait, except while Trakt is refusing Vivid's requests or your Trakt account is locked.</td></tr>
   </tbody>
 </table>
 
@@ -413,8 +413,10 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   Sync will try again shortly."**
   Trakt asked Vivid to slow down.
   It checks again in 5 minutes, or later if Trakt asks for longer.
-- **"Sync finished. Trakt didn't confirm … watched items. Check them on Trakt."**
-  Trakt accepted the watches but counted fewer than Vivid sent.
+- **"Sync finished.
+  Trakt didn't confirm … watched items.
+  Check them on Trakt."**
+  Trakt may have recorded those watches but didn't confirm them: it counted fewer than Vivid sent, or the connection broke after they were sent.
   Trakt keeps every play it's sent, so Vivid doesn't send them again in case they'd show up twice.
 - **"Sync finished. … watched items could not be matched or confirmed and will be retried."**
   Vivid matches by TMDb, IMDb or TVDB ID, so titles your server hasn't identified, or that Trakt can't find, stay unmatched.

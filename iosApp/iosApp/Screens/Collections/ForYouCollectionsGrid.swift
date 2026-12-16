@@ -280,7 +280,9 @@ struct ForYouCollectionsGrid: View {
         }
         do {
             let playlists = try await VividAPI.shared.playlists()
-            guard load > shownNativeLoad else { return }
+            // A server or account switch cancels this view's task, so an
+            // answer from the account before it never fills the cache.
+            guard load > shownNativeLoad, !Task.isCancelled else { return }
             shownNativeLoad = load
             ResponseCache.shared.set(playlists, for: CacheKey.playlists)
             entries = playlists.map { Entry(libraryID: 0, collection: $0) }

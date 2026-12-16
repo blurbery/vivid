@@ -304,7 +304,8 @@ Rescheduling compares Vivid's pending episode notifications with the list, so no
 Signing out, deleting the saved profile, switching server or profile and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
 While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
-There is no background refresh: when Vivid opens or comes back to the foreground, at most every 30 minutes, it refreshes Upcoming the same way a Calendar visit does, so times that change while Vivid stays closed aren't picked up until then.
+There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
+It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
 Notification content is built on the device from the saved Calendar, and nothing new is sent anywhere.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 

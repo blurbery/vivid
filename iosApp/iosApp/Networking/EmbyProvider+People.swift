@@ -7,7 +7,11 @@ extension EmbyAdapter {
     func searchPeople(_ input: [String: String]) async throws -> [String: Any] {
         let text = (input["q"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return ["items": [[String: Any]]()] }
-        let raw = try await connection.object("GET", "/Persons", query: Self.peopleSearchQuery(text, limit: input["limit"], userID: userID))
+        // An optional read: a refused or failed search shows no People row
+        // and never ends the sign-in, since titles may still load fine.
+        guard let data = await connection.optionalData("/Persons", query: Self.peopleSearchQuery(text, limit: input["limit"], userID: userID)),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return ["items": [[String: Any]]()] }
         return ["items": personSearchRows(raw["Items"] as? [[String: Any]] ?? [])]
     }
 
