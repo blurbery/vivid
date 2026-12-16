@@ -516,6 +516,8 @@ final class KeyframeStillServiceTests: XCTestCase {
             ("handed off", true, { $0.state?.isHandedOff = true }, { $0.state?.isHandedOff = false }),
             ("software decoding", true, { $0.state?.decodesInSoftware = true }, { $0.state?.decodesInSoftware = false }),
             ("decoding unknown", true, { $0.state?.decodesInSoftware = nil }, { $0.state?.decodesInSoftware = false }),
+            ("a hot device", true, { $0.state?.heatHold = "thermal" }, { $0.state?.heatHold = nil }),
+            ("Low Power Mode", true, { $0.state?.heatHold = "lowPower" }, { $0.state?.heatHold = nil }),
             ("mobile data", false, { $0.watch.allows = false }, { $0.watch.allows = true }),
             ("another load", true, { rig in rig.held = rig.state; rig.state = nil }, { rig in rig.state = rig.held }),
             ("no headers", false, { $0.headers = nil }, { $0.headers = [:] }),

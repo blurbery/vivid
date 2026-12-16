@@ -234,6 +234,12 @@ class PlayerViewModel {
     var playbackFallbackMode: PlaybackFallbackMode?
     var playbackFallbackGate = PlaybackFallbackGate()
     var qualityFallbackTask: Task<Void, Never>?
+    /// The device's heat and power state. Tests replace it.
+    @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
+    /// The transcode a hot device asked for, kept so it's asked once per
+    /// item and doesn't become the next episode's quality (see
+    /// `respondToDeviceHeat`).
+    @ObservationIgnored var heatTranscode: PlaybackHeatPolicy.Asked?
     /// Runs while a plan on Silo's direct path is buffering; see
     /// `updateDirectStallWatch`.
     @ObservationIgnored
@@ -1045,6 +1051,8 @@ class PlayerViewModel {
         #endif
         qualityFallbackTask?.cancel()
         qualityFallbackTask = nil
+        // A next episode prepared for Next Up is never going to start.
+        Task { [sessionBridge] in await sessionBridge.discardPreparedStart() }
         directStallTask?.cancel()
         directStallTask = nil
         directStartWatchTask?.cancel()

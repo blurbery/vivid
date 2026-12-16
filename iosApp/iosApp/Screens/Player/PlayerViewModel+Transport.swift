@@ -58,6 +58,18 @@ extension PlayerViewModel {
     // MARK: - Quality
 
     func switchQuality(_ qualityId: String) {
+        // From here the quality is the viewer's, whatever heat asked for.
+        // Picking the capped mode heat's transcode is already playing changes
+        // no stream, so the switch below does nothing: the mode's buffering
+        // fallback is armed here, as picking it would have, in place of
+        // whichever mode the viewing had before heat stepped in.
+        if let asked = heatTranscode, asked.isStillHeatsChoice,
+           asked.contentId == currentWatchDetail?.contentId,
+           let mode = PlaybackFallbackMode(rawValue: qualityId), mode.rawValue == activeQualityId {
+            playbackFallbackMode = mode
+            playbackFallbackGate = PlaybackFallbackGate()
+        }
+        heatTranscode?.isStillHeatsChoice = false
         performQualitySwitch(qualityId, isFallback: false)
     }
 
@@ -232,6 +244,84 @@ extension PlayerViewModel {
             && !hasReachedEndOfFile && !showNextUpScreen
             && (duration <= 0 || duration - currentTime > 10)
             && bufferedAheadSeconds < 1
+    }
+
+    // MARK: - Device heat
+
+    /// Asks for a 1080p transcode when the device is hot (`.serious` or
+    /// worse) and a larger picture is being decoded on the processor, which
+    /// is the work heating it. Once per item, and only for a stream with a
+    /// lower quality to go to; `PlaybackHeatPolicy` has the rule. The file
+    /// stays the one playing, as in a buffering fallback, and the change
+    /// isn't carried to the next episode. Called on the progress tick, so
+    /// it answers within ten seconds.
+    ///
+    /// The change is an ordinary quality change once asked for: if the
+    /// server can't deliver it, playback ends as a failed quality change
+    /// does.
+    func respondToDeviceHeat() {
+        let reading = heatReading()
+        guard reading.isHot else { return }
+        let contentId = currentWatchDetail?.contentId
+        let engine = vividEngine
+        let playback = PlaybackHeatPolicy.Playback(
+            videoDecoder: engine.activeVideoDecoder,
+            videoWidth: Int(engine.sourceVideoWidth),
+            videoHeight: Int(engine.sourceVideoHeight),
+            canChangeQuality: canChangeQualityForHeat,
+            remainingSeconds: duration.isFinite && duration > 0 ? duration - currentTime : nil,
+            alreadyAsked: contentId != nil && heatTranscode?.contentId == contentId
+        )
+        guard let contentId, PlaybackHeatPolicy.action(reading: reading, playback: playback) == .requestTranscode else {
+            return
+        }
+        heatTranscode = PlaybackHeatPolicy.Asked(
+            contentId: contentId, priorQualityId: activeQualityId, priorBandwidthCap: activeBandwidthCap)
+        Self.logger.warning(
+            "Device is hot (\(reading.thermalToken, privacy: .public)); asking for a 1080p transcode of a software-decoded \(playback.videoWidth)x\(playback.videoHeight) picture"
+        )
+        #if os(iOS) || os(tvOS)
+        DiagTrace.breadcrumb(
+            .essential,
+            level: .warning,
+            category: .playback,
+            tag: "Player",
+            message: "device heat asked for a transcode",
+            attrs: [
+                "thermal_state": .string(reading.thermalToken),
+                "low_power": .bool(reading.isLowPowerModeEnabled),
+                "video_width": .int(playback.videoWidth),
+                "video_height": .int(playback.videoHeight),
+                "play_method": .string(activeRouteLabel),
+                "quality": .string(PlaybackHeatPolicy.transcodeQualityId),
+            ]
+        )
+        #endif
+        performQualitySwitch(PlaybackHeatPolicy.transcodeQualityId, isFallback: true)
+        // The viewer didn't ask for this, so a change refused on the spot
+        // isn't left in the quality menu as theirs to try again.
+        if !isQualitySwitching { qualitySwitchError = nil }
+    }
+
+    /// A stream that has shown its picture, with a lower quality to go to
+    /// and nothing else in flight: no load, seek, quality change, replan,
+    /// session renewal or credential reload, and not while buffering. A
+    /// download, an AirPlay receiver's own stream and audio-only playback
+    /// have no transcode to ask for. Nor has a viewing already on the 1080p
+    /// or 720p mode: the server was asked for that size and has answered,
+    /// so asking again would change nothing.
+    var canChangeQualityForHeat: Bool {
+        let cappedAtOrBelowTarget = [PlaybackFallbackMode.fullHD, .hd]
+            .contains { $0.isActive(qualityID: activeQualityId) }
+        return !isDisposed && isPlaying && !isBuffering && !cappedAtOrBelowTarget
+            && staleSessionRecoveryTask == nil && authenticationReloadGeneration == nil
+            && !vividPlaybackController.isAirPlayHandOffEngaged
+            && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch
+            && !isAudioOnlyVividLoad && lastLoadRequest?.offlineDownloadId == nil
+            && qualityOptions.contains(where: { !$0.isAuto && !$0.isOriginal })
+            && !isLoading && !isScrubbing && seekTargetTime == nil && !isQualitySwitching
+            && protocolV3ReplanTask == nil && error == nil
+            && !hasReachedEndOfFile && !showNextUpScreen
     }
 
     /// Silo asks the server for a replan at the new quality. Emby, Jellyfin

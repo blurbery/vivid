@@ -168,6 +168,7 @@ Overlapping playback starts use an attempt identity so an older Jellyfin respons
 Progress reporting and retirement are serialised during Jellyfin replacement.
 Validation failure before retirement preserves the previous session; cancellation after retirement leaves no stopped session referenced by the bridge.
 PlaybackInfo uses `AutoOpenLiveStream=false`, so cancelled or superseded negotiations are discarded locally without sending a stop that could clear current server playback.
+While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start and dropped the same way when they no longer apply; see [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 The player's Stream badge on Apple TV reads each video stream's `VideoRangeType`, `DvProfile`, `DvBlSignalCompatibilityId` and `Hdr10PlusPresentFlag` to show the Dolby Vision profile (for example DV P8.1), HDR10+, HDR10 or HLG; `DOVIInvalid` streams aren't labelled as Dolby Vision.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` and Vivid's old per-series audio picks aren't used, and picks aren't saved.
@@ -345,7 +346,8 @@ These checks did not submit watched-progress changes.
 - Fifty-four deterministic lifecycle checks execute the complete production start, stop and progress methods with instrumented server/settings boundaries.
   They cover overlapping starts, cancellation, pending-start invalidation, progress ordering, validation failure and completion after a failed stop.
   Removing either production start/stop invalidation caused a runtime test failure.
-  These checks do not exercise the media engine or real network timing.
+  The harness includes both start overloads, resolution and the production request/route types; it bypasses the preparation cache and diagnostic timing.
+  These checks do not exercise prepared-cache reuse, the media engine or real network timing.
 - The [full iOS simulator test suite and tvOS simulator build](https://github.com/blurbery/vivid/actions/runs/35497384531) passed for application revision `04910755d2f6c0f22ff2b8976ba6b7eb58b074fe`, including the final review fixes.
   Focused playback end/recovery, early-display, auth-refresh and native-profile checks also passed.
 - The signed iPhone Debug build was installed in place on iPhone 16 Pro Max, with app/extension versions, signing, provisioning and the patched media-library marker verified.

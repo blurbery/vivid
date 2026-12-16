@@ -184,6 +184,16 @@ actor PlaybackSessionBridge {
     var protocolV3FirstFramePlanIds: Set<String> = []
     var pendingProtocolV3Transition: PendingDecision?
 
+    // MARK: - Prepared start
+
+    /// The next episode's start, worked out while Next Up shows (see
+    /// `+PreparedStart`). The next start takes it, used or not.
+    var preparedStart: PreparedStart?
+    /// The preparation under way and the request it's for.
+    var startPreparation: StartPreparationTask?
+    /// How much of the last start came from a prepared one.
+    var lastPreparedStartUse = PreparedStartUse.none
+
     // MARK: - Emby and Jellyfin sessions
 
     var embyPlayback: EmbyPlayback?

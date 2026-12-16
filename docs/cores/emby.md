@@ -161,7 +161,7 @@ Items without a server-provided year have no year caption.
 A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
-`EmbyPlayback` only builds the address when it prepares playback, and nothing is asked of the server until the load's first frame is up.
+`EmbyPlayback` builds the BIF address when it prepares playback, but no BIF request is sent until the load's first frame is up.
 Then [EmbyScrubPreviews](../../iosApp/iosApp/Screens/Player/EmbyScrubPreviews.swift) reads the file's header and index with one `Range` request for its first 64 KiB (a second only when the index is longer, past about 8,000 stills), and stills are fetched by `Range` as a scrub needs them; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
 Every request carries the account's request headers and never follows a redirect.
 A 404 means the item has no previews and isn't asked again for that load.
@@ -200,6 +200,9 @@ Vivid's separate completion policy still marks a title played at 90%, at a credi
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
 The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoType` and `ExtendedVideoSubtype` (for example `DoviProfile81`) to show the Dolby Vision profile (DV P8.1), HDR10+, HDR10 or HLG, and falls back to `VideoRange` on servers that don't send them.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
+
+While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
+See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.

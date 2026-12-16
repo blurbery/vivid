@@ -369,14 +369,23 @@ extension PlayerViewModel {
             // session; a user's own pick doesn't. A slow manual pick is only
             // annoying, but a hung autoplay leaves the viewer stuck on a
             // half-faded Next Up screen with no obvious way out.
+            let began = ProcessInfo.processInfo.systemUptime
             let prepared = try await runStartSession(
                 request: request,
                 resumePosition: resumePositionOverride,
                 allowNearEndResume: allowNearEndResume,
                 timeout: origin == .userInitiated ? nil : Self.autoplayStartSessionTimeout
             )
+            // On the load's trace, so a start prepared while Next Up showed
+            // can be compared with one made from cold.
+            PlaybackTrialTrace.sessionResolved(
+                milliseconds: Int((ProcessInfo.processInfo.systemUptime - began) * 1000),
+                prepared: await sessionBridge.lastPreparedStartUse.token
+            )
             return FreshPreparation(prepared: prepared)
         }
+        // A download starts no server session, so none is traced for it.
+        PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while
         // `offlinePlaybackContext` is set) may need the server.
@@ -462,28 +471,10 @@ extension PlayerViewModel {
         allowNearEndResume: Bool,
         timeout: TimeInterval?
     ) async throws -> PreparedPlayback {
-        // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
-        let serverBurnInSubtitleIndex = serverBurnInCandidate(for: request)
-        let viewingAudioLanguage = viewingAudioLanguage
+        let startRequest = sessionStartRequest(
+            for: request, resumePosition: resumePosition, allowNearEndResume: allowNearEndResume)
         let start = { [sessionBridge] () async throws -> PreparedPlayback in
-            // Subtitles are never asked of the server at start: Vivid picks
-            // and draws them itself once the engine lists its tracks.
-            try await sessionBridge.startSession(
-                contentId: request.contentId,
-                preferredFileId: request.preferredFileId,
-                preferredAudioTrackIndex: request.preferredAudioTrackIndex,
-                viewingAudioLanguage: viewingAudioLanguage,
-                preferredSubtitleTrackIndex: -1,
-                preferredProtocolV3SubtitleIndex: -1,
-                initialSubtitlePreferences: nil,
-                startFromBeginning: request.startFromBeginning,
-                resumePosition: resumePosition,
-                allowNearEndResume: allowNearEndResume,
-                prefersLastUsedVersion: request.prefersLastUsedVersion,
-                preferredQualityOverride: request.preferredQualityOverride,
-                carriedBandwidthCap: request.carriedBandwidthCap,
-                serverBurnInSubtitleIndex: serverBurnInSubtitleIndex
-            )
+            try await sessionBridge.startSession(startRequest)
         }
         guard let timeout else { return try await start() }
 
@@ -499,6 +490,35 @@ extension PlayerViewModel {
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
         }
+    }
+
+    /// What the bridge is asked for when `request` starts. Next Up prepares
+    /// the next episode's start from the same function, so what it prepares
+    /// is what the start then asks for.
+    func sessionStartRequest(
+        for request: LoadRequest,
+        resumePosition: Double?,
+        allowNearEndResume: Bool
+    ) -> PlaybackSessionBridge.StartRequest {
+        PlaybackSessionBridge.StartRequest(
+            contentId: request.contentId,
+            preferredFileId: request.preferredFileId,
+            preferredAudioTrackIndex: request.preferredAudioTrackIndex,
+            viewingAudioLanguage: viewingAudioLanguage,
+            // Subtitles are never asked of the server at start: Vivid picks
+            // and draws them itself once the engine lists its tracks.
+            preferredSubtitleTrackIndex: -1,
+            preferredProtocolV3SubtitleIndex: -1,
+            initialSubtitlePreferences: nil,
+            startFromBeginning: request.startFromBeginning,
+            resumePosition: resumePosition,
+            allowNearEndResume: allowNearEndResume,
+            prefersLastUsedVersion: request.prefersLastUsedVersion,
+            preferredQualityOverride: request.preferredQualityOverride,
+            carriedBandwidthCap: request.carriedBandwidthCap,
+            // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
+            serverBurnInSubtitleIndex: serverBurnInCandidate(for: request)
+        )
     }
 
     /// Shows a failed load according to what started it. A viewer's own pick
@@ -671,6 +691,9 @@ extension PlayerViewModel {
                 allowNearEndResume: true,
                 origin: .recovery
             )
+            // The renewal is the load's from here. A newer renewal cancels
+            // this task before taking the handle, so only its owner clears it.
+            if !Task.isCancelled { self.staleSessionRecoveryTask = nil }
         }
         return true
     }
