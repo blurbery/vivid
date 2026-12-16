@@ -204,6 +204,37 @@ final class ServerArtworkSizingTests: XCTestCase {
         XCTAssertNotNil(display.warmed)
     }
 
+    /// Artwork an earlier build saved at full width still shows: a card
+    /// whose own width isn't on disk loads a wider copy that is.
+    func testWiderCopyOnDiskIsLoadedInsteadOfTheDrawnWidth() {
+        let wanted = ServerArtworkSizing.url(poster, width: 500)
+        // Only the full width is on disk.
+        XCTAssertEqual(PosterImageCache.cachedWiderURL(for: poster, wanted: wanted) { $0 == self.poster }, poster)
+        // The narrowest wider copy wins.
+        let at780 = ServerArtworkSizing.url(backdrop, width: 780)
+        let wantedStill = ServerArtworkSizing.url(backdrop, width: 500)
+        XCTAssertEqual(
+            PosterImageCache.cachedWiderURL(for: backdrop, wanted: wantedStill) { $0 == at780 || $0 == self.backdrop },
+            at780
+        )
+        // The drawn width on disk, nothing wider, or a full-width link: load as drawn.
+        XCTAssertNil(PosterImageCache.cachedWiderURL(for: poster, wanted: wanted) { _ in true })
+        XCTAssertNil(PosterImageCache.cachedWiderURL(for: poster, wanted: wanted) { _ in false })
+        XCTAssertNil(PosterImageCache.cachedWiderURL(for: poster, wanted: poster) { _ in true })
+        // Another item's artwork never stands in.
+        let other = URL(string: "https://media.example/emby/Items/zzz/Images/Primary?tag=t1&maxWidth=500&quality=90")!
+        XCTAssertNil(PosterImageCache.cachedWiderURL(for: poster, wanted: other) { _ in true })
+    }
+
+    func testOnlyAWiderCopyOfTheSameArtworkReplacesTheDrawnWidth() {
+        let wanted = ServerArtworkSizing.url(poster, width: 500)
+        XCTAssertEqual(PosterImageCache.preferring(poster, over: wanted), poster)
+        XCTAssertEqual(PosterImageCache.preferring(nil, over: wanted), wanted)
+        XCTAssertEqual(PosterImageCache.preferring(ServerArtworkSizing.url(poster, width: 300), over: wanted), wanted)
+        let other = URL(string: "https://media.example/emby/Items/zzz/Images/Primary?tag=t1&maxWidth=780&quality=90")!
+        XCTAssertEqual(PosterImageCache.preferring(other, over: wanted), wanted)
+    }
+
     func testAppleTVLoadsTheLinkAsGiven() {
         let scope = "sizing-" + UUID().uuidString
         warm(poster, scope: scope)

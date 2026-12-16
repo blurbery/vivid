@@ -39,6 +39,9 @@ struct CachedAsyncImage: View {
     /// Bumped when a decoded image turns out wider than its kind suggested,
     /// so the box asks again for a width that covers it.
     @State private var aspectRevision = 0
+    /// A wider copy of the artwork already on disk, which loads in place of
+    /// the drawn width: it costs no download and still shows offline.
+    @State private var cachedWider: URL?
     #if os(tvOS)
     @Environment(\.tvHomeStableRows) private var inStableRows
     @Environment(\.tvHomeRowArtworkGate) private var rowGate
@@ -130,7 +133,10 @@ struct CachedAsyncImage: View {
             )
         }
         let cardImage = softening == nil ? display?.warmed : nil
-        let request = display?.url.map {
+        let loadURL = display?.warmed == nil
+            ? display?.url.map { PosterImageCache.preferring(cachedWider, over: $0) }
+            : display?.url
+        let request = loadURL.map {
             PosterImageCache.displayRequest(
                 url: $0,
                 pixelSize: pixelSize,
@@ -180,6 +186,18 @@ struct CachedAsyncImage: View {
                     }
             }
         }
+        #if !os(tvOS)
+        .task(id: display?.warmed == nil ? display?.url : nil) {
+            // Off the main thread: it reads the disk cache's index.
+            guard let wanted = display?.url, display?.warmed == nil, let original = source.url,
+                  ServerArtworkSizing.platformSizesArtwork else { return }
+            let scope = source.scope
+            let wider = await Task.detached(priority: .userInitiated) {
+                PosterImageCache.cachedWiderURL(for: original, wanted: wanted, cacheScope: scope)
+            }.value
+            if !Task.isCancelled, wider != cachedWider { cachedWider = wider }
+        }
+        #endif
         #if os(tvOS)
         .onChange(of: request) { previous, _ in
             // Home rows let go of decodes they no longer show, so browsing

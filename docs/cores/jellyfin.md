@@ -229,7 +229,8 @@ A filled box can need more width than it has: until an image has been seen, a ba
 Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
 The Home widget, the profile poster wall and the background tint sample keep full widths.
 A box that crosses a width step, after a rotation or a fold, loads the new width from the server and keeps the old image up meanwhile.
-Apple TV keeps the full widths, as it asks Silo for large artwork.
+When a card's own width isn't saved on disk but a wider copy of the same artwork is, the card loads that copy, so artwork saved by an earlier build still shows offline.
+Apple TV keeps the links exactly as the Jellyfin core builds them.
 
 Jellyfin series discovery cards use portrait posters on iOS and tvOS, including newly added episodes or seasons.
 Series posters request the main series artwork rather than episode or season artwork.

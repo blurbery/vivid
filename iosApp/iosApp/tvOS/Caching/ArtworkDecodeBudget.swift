@@ -129,6 +129,47 @@ enum PosterImageCache {
         return (sized, nil)
     }
 
+    /// A wider copy of `original`'s artwork already saved on disk, when the
+    /// width `wanted` asks for isn't: loading it costs no download and still
+    /// works offline, such as after an update when the disk holds only the
+    /// widths an earlier build asked for. Reads the disk cache's index, so
+    /// call it off the main thread.
+    static func cachedWiderURL(for original: URL, wanted: URL, cacheScope: String) -> URL? {
+        let cache = VividImagePipeline.shared.cache
+        return cachedWiderURL(for: original, wanted: wanted) { url in
+            cache.containsData(for: VividImageRequest(url: url, cacheScope: cacheScope))
+        }
+    }
+
+    /// ``cachedWiderURL(for:wanted:cacheScope:)`` with the disk check passed
+    /// in. Nil when `wanted` is on disk, isn't a width of `original`, or no
+    /// wider width is.
+    static func cachedWiderURL(for original: URL, wanted: URL, isOnDisk: (URL) -> Bool) -> URL? {
+        guard let artwork = ServerArtworkSizing.artwork(in: original),
+              let wantedWidth = ServerArtworkSizing.artwork(in: wanted)?.maxWidth,
+              artwork.identity == ServerArtworkSizing.identity(of: wanted),
+              wantedWidth < artwork.maxWidth,
+              !isOnDisk(wanted)
+        else { return nil }
+        for width in artwork.availableWidths where width > wantedWidth {
+            let wider = artwork.url(width: width)
+            if isOnDisk(wider) { return wider }
+        }
+        return nil
+    }
+
+    /// `cachedWider` in place of `url` when it's a wider copy of the same
+    /// artwork; `url` otherwise.
+    static func preferring(_ cachedWider: URL?, over url: URL) -> URL {
+        guard let cachedWider,
+              let wider = ServerArtworkSizing.artwork(in: cachedWider),
+              let wanted = ServerArtworkSizing.artwork(in: url),
+              wider.maxWidth > wanted.maxWidth,
+              wider.identity == wanted.identity
+        else { return url }
+        return cachedWider
+    }
+
     #if os(iOS)
     /// The link a warm loads so the card that draws it finds it: Emby and
     /// Jellyfin artwork sized for a card `width` points wide, a 16:9 still
