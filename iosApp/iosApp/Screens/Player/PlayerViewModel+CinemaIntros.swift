@@ -14,6 +14,20 @@ import OSLog
 /// one, and the last one to the movie, so an intro can never keep the movie
 /// from playing.
 extension PlayerViewModel {
+    /// Where a movie's intros come from: the signed-in server. Tests replace
+    /// it, so no server is asked.
+    struct CinemaIntroSource: Sendable {
+        var provider: @MainActor @Sendable () -> MediaServerProvider
+        var plan: @Sendable (_ contentId: String, _ startFromBeginning: Bool, _ provider: MediaServerProvider) async -> CinemaIntroPlan?
+
+        static let live = CinemaIntroSource(
+            provider: { MediaServerProvider.active },
+            plan: { contentId, startFromBeginning, provider in
+                await CinemaIntroLookup.plan(contentId: contentId, startFromBeginning: startFromBeginning, provider: provider)
+            }
+        )
+    }
+
     /// The intros before a movie and the movie's own start, kept while they
     /// play.
     struct CinemaIntroQueue {
@@ -74,8 +88,9 @@ extension PlayerViewModel {
         )
     }
 
-    /// Whether the Skip prompt shows. It stays up while an intro loads, so
-    /// one that is slow to open can still be skipped.
+    /// Whether the Skip prompt shows. iPhone and iPad keep it up while an
+    /// intro loads, so one that is slow to open can still be skipped; Apple
+    /// TV mounts its controls once the intro has loaded.
     var showCinemaIntroSkip: Bool { cinemaIntroPrompt != nil && error == nil }
 
     // MARK: Starting
@@ -90,7 +105,7 @@ extension PlayerViewModel {
         #endif
         return CinemaIntroPolicy.mayAsk(
             enabled: settings.cinemaIntrosEnabled,
-            provider: MediaServerProvider.active,
+            provider: cinemaIntroSource.provider(),
             isDownload: request.offlineDownloadId != nil,
             // A Play from Beginning ignores any resume override.
             resumePositionOverride: request.startFromBeginning ? nil : resumePositionOverride,
@@ -109,12 +124,11 @@ extension PlayerViewModel {
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
             return false
         }
-        let provider = MediaServerProvider.active
+        let source = cinemaIntroSource
+        let provider = source.provider()
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = Task { @MainActor [weak self] in
-            let plan = await CinemaIntroLookup.plan(
-                contentId: request.contentId, startFromBeginning: request.startFromBeginning, provider: provider
-            )
+            let plan = await source.plan(request.contentId, request.startFromBeginning, provider)
             // A load that began meanwhile cancelled this one.
             guard let self, !Task.isCancelled, !self.isDisposed else { return }
             self.cinemaIntroLookupTask = nil
@@ -162,6 +176,11 @@ extension PlayerViewModel {
     func skipCinemaIntro(all: Bool = false) {
         guard !isDisposed, isPlayingCinemaIntro, var queue = cinemaIntroQueue else { return }
         let position = completionProgressPositionForCurrentItem()
+        // The intro's position is nothing the next item played. Left in
+        // place, a Retry of a movie whose first load failed would start the
+        // movie that far in.
+        currentTime = 0
+        duration = 0
         queue.index += 1
         if !all, queue.intros.indices.contains(queue.index) {
             cinemaIntroQueue = queue
@@ -181,12 +200,14 @@ extension PlayerViewModel {
         )
     }
 
-    /// An intro that can't play is passed over instead of ending at Retry.
+    /// An intro that can't play goes straight to the movie instead of ending
+    /// at Retry. The intros after it are left out too: each could take its
+    /// own time to fail, and Apple TV shows no Skip while one loads.
     /// Returns false when the item that failed isn't an intro.
     func skipFailedCinemaIntro(_ message: String) -> Bool {
         guard isPlayingCinemaIntro, cinemaIntroQueue != nil else { return false }
-        Self.logger.warning("Cinema intro failed; moving on: \(MediaLogRedactor.sanitize(message), privacy: .public)")
-        skipCinemaIntro()
+        Self.logger.warning("Cinema intro failed; playing the movie: \(MediaLogRedactor.sanitize(message), privacy: .public)")
+        skipCinemaIntro(all: true)
         return true
     }
 }

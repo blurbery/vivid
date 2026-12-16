@@ -306,20 +306,41 @@ final class CinemaIntrosTests: XCTestCase {
         XCTAssertEqual(model.sleepTimer.choice, .endOfEpisode)
     }
 
-    func testAFailedIntroIsPassedOver() throws {
+    func testAFailedIntroGoesStraightToTheMovie() throws {
         let (model, recorder) = try playerOnFirstIntro()
-        model.finalizeTerminalPlaybackError("The media could not be opened.")
-        XCTAssertNil(model.error)
-        XCTAssertEqual(model.lastLoadRequest?.contentId, "preroll1")
-        XCTAssertEqual(recorder.entries, [])
-
+        // The first of two fails: the second isn't tried.
         model.finalizeTerminalPlaybackError("The media could not be opened.")
         XCTAssertNil(model.error)
         XCTAssertEqual(model.lastLoadRequest?.contentId, movie)
+        XCTAssertNil(model.cinemaIntroQueue)
+        XCTAssertEqual(recorder.entries, [])
 
         // The movie's own failure still ends at Retry.
         model.finalizeTerminalPlaybackError("The media could not be opened.")
         XCTAssertEqual(model.error, "The media could not be opened.")
+    }
+
+    func testTheMovieStartsFromItsOwnPositionAndReportsAgain() throws {
+        let (model, _) = try playerOnFirstIntro()
+        model.currentTime = 140
+        model.skipCinemaIntro(all: true)
+        // A Retry of a movie whose first load failed resumes at `currentTime`,
+        // which mustn't still be the intro's.
+        XCTAssertEqual(model.currentTime, 0)
+        XCTAssertEqual(model.duration, 0)
+        XCTAssertFalse(model.hasStartedPlayback)
+        XCTAssertFalse(model.progressIsEligible)
+        // At the movie's first frame its reports are eligible as usual.
+        model.hasStartedPlayback = true
+        XCTAssertTrue(model.progressIsEligible)
+    }
+
+    func testRetryOfAnIntroStaysAnIntro() throws {
+        let (model, _) = try playerOnFirstIntro()
+        model.retry()
+        XCTAssertEqual(model.lastLoadRequest?.cinemaIntro, intros[0])
+        XCTAssertEqual(model.cinemaIntroQueue?.index, 0)
+        XCTAssertFalse(model.progressIsEligible)
     }
 
     func testAnyOtherLoadEndsTheIntros() throws {
@@ -341,21 +362,96 @@ final class CinemaIntrosTests: XCTestCase {
         XCTAssertEqual(recovered.cinemaIntro, intros[0])
     }
 
-    func testWithTheSettingOffAStartLoadsTheTitleAtOnce() throws {
+    // MARK: The lookup at the start
+
+    /// A fresh player on an Emby server whose lookup answers `plan`, with
+    /// the setting as given for the test and put back afterwards.
+    private func freshPlayer(settingOn: Bool, plan: CinemaIntroPlan?) -> (model: PlayerViewModel, asked: AskCount) {
         let settings = PlayerSettings.shared
         let saved = settings.cinemaIntrosEnabled
-        defer { settings.cinemaIntrosEnabled = saved }
-        settings.cinemaIntrosEnabled = false
-
+        settings.cinemaIntrosEnabled = settingOn
         let model = PlayerViewModel()
         model.testRecorder = PlayerTestRecorder()
+        let asked = AskCount()
+        model.cinemaIntroSource = PlayerViewModel.CinemaIntroSource(
+            provider: { .emby },
+            plan: { _, _, _ in
+                asked.increment()
+                return plan
+            }
+        )
         addTeardownBlock { @MainActor in
             model.cleanup()
             await model.waitForCleanupCompletion()
+            settings.cinemaIntrosEnabled = saved
         }
+        return (model, asked)
+    }
+
+    private var twoIntroPlan: CinemaIntroPlan { CinemaIntroPlan(featureTitle: "Arrival", intros: intros) }
+
+    func testWithTheSettingOffAStartLoadsTheTitleAtOnce() {
+        let (model, asked) = freshPlayer(settingOn: false, plan: twoIntroPlan)
         model.loadAndPlay(contentId: movie, startFromBeginning: true)
         XCTAssertNil(model.cinemaIntroLookupTask)
         XCTAssertEqual(model.lastLoadRequest?.contentId, movie)
+        XCTAssertNil(model.cinemaIntroQueue)
+        XCTAssertEqual(asked.value, 0)
+    }
+
+    func testAStartAtAPositionLoadsTheTitleAtOnce() {
+        let (model, asked) = freshPlayer(settingOn: true, plan: twoIntroPlan)
+        model.loadAndPlay(contentId: movie, startFromBeginning: false, resumePositionOverride: 900)
+        XCTAssertNil(model.cinemaIntroLookupTask)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, movie)
+        XCTAssertEqual(asked.value, 0)
+    }
+
+    func testWithTheSettingOnAMovieWaitsForItsIntrosAndPlaysTheFirst() async throws {
+        let (model, asked) = freshPlayer(settingOn: true, plan: twoIntroPlan)
+        model.loadAndPlay(contentId: movie, preferredFileId: 7, startFromBeginning: true)
+        // Nothing loads until the server has answered.
+        XCTAssertNil(model.lastLoadRequest)
+        let lookup = try XCTUnwrap(model.cinemaIntroLookupTask)
+        await lookup.value
+
+        XCTAssertEqual(asked.value, 1)
+        XCTAssertNil(model.cinemaIntroLookupTask)
+        XCTAssertEqual(model.lastLoadRequest?.cinemaIntro, intros[0])
+        XCTAssertEqual(model.cinemaIntroQueue?.feature.contentId, movie)
+        XCTAssertEqual(model.cinemaIntroQueue?.feature.preferredFileId, 7)
+        XCTAssertEqual(model.cinemaIntroPrompt?.upNextLabel, "Up next: Arrival")
+        XCTAssertFalse(model.contentIdsNeedingDetailRefresh.contains("trailer1"))
+    }
+
+    func testWithNoIntrosTheTitleLoadsAsItWasAskedFor() async throws {
+        let (model, _) = freshPlayer(settingOn: true, plan: nil)
+        model.loadAndPlay(contentId: movie, preferredFileId: 7, startFromBeginning: false)
+        let lookup = try XCTUnwrap(model.cinemaIntroLookupTask)
+        await lookup.value
+        XCTAssertEqual(model.lastLoadRequest?.contentId, movie)
+        XCTAssertNil(model.lastLoadRequest?.cinemaIntro)
+        XCTAssertEqual(model.lastLoadRequest?.preferredFileId, 7)
+        XCTAssertNil(model.cinemaIntroQueue)
+    }
+
+    func testClosingThePlayerDuringTheLookupLoadsNothing() async throws {
+        let (model, _) = freshPlayer(settingOn: true, plan: twoIntroPlan)
+        model.loadAndPlay(contentId: movie, startFromBeginning: true)
+        let lookup = try XCTUnwrap(model.cinemaIntroLookupTask)
+        model.cleanup()
+        await lookup.value
+        XCTAssertNil(model.lastLoadRequest)
+        XCTAssertNil(model.cinemaIntroQueue)
+    }
+
+    func testAnotherLoadDuringTheLookupWins() async throws {
+        let (model, _) = freshPlayer(settingOn: true, plan: twoIntroPlan)
+        model.loadAndPlay(contentId: movie, startFromBeginning: true)
+        let lookup = try XCTUnwrap(model.cinemaIntroLookupTask)
+        model.prismLoad(contentId: "group-title", fileId: nil, position: 30)
+        await lookup.value
+        XCTAssertEqual(model.lastLoadRequest?.contentId, "group-title")
         XCTAssertNil(model.cinemaIntroQueue)
     }
 
@@ -368,6 +464,14 @@ final class CinemaIntrosTests: XCTestCase {
         settings.cinemaIntrosEnabled = true
         XCTAssertTrue(PlayerSettings(defaults: defaults).cinemaIntrosEnabled)
     }
+}
+
+/// Counts the lookups a test's player asked for.
+private final class AskCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func increment() { lock.lock(); count += 1; lock.unlock() }
 }
 
 /// The server's list for the lookup tests: a trailer, then a custom intro.

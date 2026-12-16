@@ -315,9 +315,10 @@ Jellyfin users are server accounts, not Silo household viewing profiles.
 
 ## Cinema intros
 
-With Settings > Playback > Cinema Intros on, a movie that starts from its beginning asks for the item and for `GET /Items/{id}/Intros` together (`GET /Users/{userId}/Items/{id}/Intros` on a server seen to need the routes from before 10.9), through the connection's optional GET, which adds the account's `UserId`.
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for the item and for `GET /Items/{id}/Intros` together (`GET /Users/{userId}/Items/{id}/Intros` on a server seen to need the routes from before 10.9), through the connection's optional GET, which adds the account's `UserId`.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
 Jellyfin answers with whatever its intro providers supply, so a server without one, such as a cinema mode plugin, returns an empty list and the movie plays straight away.
-Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no playback report: only the ping, and the transcode cleanup when it was transcoded.
+Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no start or progress report: only the ping, and then the `/Sessions/Playing/Stopped` marked `Failed` that ends a load which never reached its first frame, which carries no position and saves no watch state.
 The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
 The requests are covered by tests on stubbed replies only; they haven't been checked against a live Jellyfin server with an intro provider.
 

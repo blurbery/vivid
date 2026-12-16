@@ -352,6 +352,10 @@ extension PlayerViewModel {
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible, completedContentId: self.completedPlaybackContentId
                 )
+                // An intro skipped while its failed load was being stopped
+                // has already been left: its failure mustn't skip what
+                // replaced it, or be shown over the movie.
+                if request.cinemaIntro != nil, freshGeneration != self.freshLoadGeneration { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {

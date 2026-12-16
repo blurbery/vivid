@@ -176,18 +176,22 @@ It is a toggle in Settings > Playback, in the first group, off by default and sa
 The toggle only shows while the signed-in server is Emby or Jellyfin: Silo has no intros to play.
 blurbery approved the setting, the badge and the Skip controls on 16 December 2026.
 
-While it is on, opening the player on a streamed movie that will start from its beginning first asks the server for the movie and its intros, with three seconds for both answers.
+While it is on, opening the player on a streamed title first asks the server for the item and its intros, with three seconds for both answers.
+Vivid doesn't know what kind of title it is until the item answers, so every such start waits for that one request, episodes and extras included, and anything that isn't a movie about to start from its beginning then loads as usual.
 A movie with intros plays them in the server's order, at most ten, and then starts as it was asked to, with the file, audio and subtitle picks from its detail page.
-No answer in time, an error, an empty list, an episode or anything else that isn't a movie goes straight to the title.
-Intros never play before a resume (a saved resume point, unless Play from Beginning was chosen), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
+No answer in time, an error or an empty list goes straight to the title.
+Nothing is asked, and no intros play, before a start at a given position (Continue Watching), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
+A movie with a saved resume point plays without intros unless Play from Beginning was chosen.
 
 While an intro plays, a badge sits bottom right where Skip Intro does, reading "Trailer 1 of 2" or "Pre-roll 2 of 2" (just "Trailer" or "Pre-roll" for a single intro) and "Up next:" with the movie's title.
 Skip moves to the next intro, or to the movie after the last one, and Skip All, shown while another intro follows, goes straight to the movie.
 On Apple TV Skip takes focus as Skip Intro does, so Select skips; on iPhone and iPad the buttons also show while an intro is loading.
-An intro that ends moves on by itself, and one that fails to load or play is passed over without an error, so an intro can't keep the movie from playing; an intro's session start is given 15 seconds.
+An intro that ends moves on by itself.
+One that fails to load or play goes straight to the movie without an error, leaving out the intros after it, so intros can't keep the movie from playing; an intro's session start is given 15 seconds.
 
 An intro is never reported.
-Its session is only kept alive (`/Sessions/Playing/Ping`) and then ended without a position, clearing a transcode, so it writes no progress, no resume point and no watched state for the intro or the movie, and sends nothing to MDBList, Simkl or Trakt.
+Its session is only kept alive (`/Sessions/Playing/Ping`) and then ended the way a load that never reached its first frame is: Emby gets no report and only has a transcode cleared, and Jellyfin gets a `/Sessions/Playing/Stopped` marked `Failed`, with no position, which retires the session without saving watch state.
+So an intro writes no progress, no resume point and no watched state for the intro or the movie, and sends nothing to MDBList, Simkl or Trakt.
 The movie's own reports start at its first frame as usual.
 Next Up, On Deck, skip markers and the AirPlay button are left out during an intro, and an intro's end isn't the end the sleep timer's End of Episode waits for.
 Choosing an AirPlay route during an intro skips the rest and hands the movie over as usual, and a Prism session that arrives loads the group's title over the intro; Watch with Prism during an intro answers with the "Can't Share This" notice.

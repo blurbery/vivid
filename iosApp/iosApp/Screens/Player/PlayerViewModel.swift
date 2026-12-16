@@ -320,6 +320,7 @@ class PlayerViewModel {
     var cinemaIntroQueue: CinemaIntroQueue?
     /// Asks the server for a movie's intros before its first load.
     @ObservationIgnored var cinemaIntroLookupTask: Task<Void, Never>?
+    @ObservationIgnored var cinemaIntroSource = CinemaIntroSource.live
     var nextUpOnDeckItems: [PlayerOnDeckItem] = []
     /// Nil until the catalogue answers, and when it has no artwork to give.
     var nextUpTitleArtwork: PlayerNextUpTitleArtwork?

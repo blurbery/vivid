@@ -38,6 +38,7 @@ Use this for ordinary rows, grids, button groups, sheets, and menus where each a
 
 Player skip prompts claim initial focus after mounting when the transport is hidden, so Select activates the skip directly.
 A directional move reveals and focuses the timeline; during an intro countdown, Left/Right stays within the Cancel/Skip row and Up/Down opens the timeline.
+The cinema intro prompt uses the same focus state: Skip claims focus, and while Skip All shows, Left/Right stays within the Skip All/Skip row.
 Once controls are visible, normal focus movement owns navigation.
 Revealing controls must not seed Skip again, and skip focus sections must wrap the buttons rather than their full-screen positioning frames.
 Visible skip prompts sit above the measured transport stack with a 32-point gap, clearing the title, shortcuts and timeline.

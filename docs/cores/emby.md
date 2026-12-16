@@ -385,7 +385,8 @@ Use these limits when planning further TestFlight checks.
 
 ## Cinema intros
 
-With Settings > Playback > Cinema Intros on, a movie that starts from its beginning asks for `GET /Users/{userId}/Items/{id}` and `GET /Users/{userId}/Items/{id}/Intros` together, through the connection's optional GET, so a refusal or an account switch leaves the movie to play straight away.
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for `GET /Users/{userId}/Items/{id}` and `GET /Users/{userId}/Items/{id}/Intros` together, through the connection's optional GET, so a refusal or an account switch leaves the title to play straight away.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
 The first answer says whether the item is a movie and whether it has a resume point (`UserData.PlaybackPositionTicks`); the second lists the intros Emby's Cinema Intros feature chose.
 Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no `/Sessions/Playing` report: only the ping, and the active-encoding cleanup when it was transcoded.
 An item whose `Type` or `ExtraType` is `Trailer` is labelled a trailer and anything else a pre-roll.
