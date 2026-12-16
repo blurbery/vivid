@@ -53,8 +53,10 @@ extension VividMPVPlayer {
         case "video-out-params":
             let info = value as? [String: Any] ?? [:]
             videoFormat = Self.format(info, dolbyVision: sourceDVProfile != nil && core?.hdrEnabled == true)
-            let output = Self.dynamicRangeToken(videoFormat)
-            PlaybackSessionRecorder.shared.updateMedia { $0.outputDynamicRange = output }
+            // The record corrects this label by what the display can show.
+            PlaybackSessionRecorder.shared.setOutputDynamicRange(
+                Self.dynamicRangeToken(videoFormat),
+                base: Self.dynamicRangeToken(Self.format(info, dolbyVision: false)))
         case "audio-out-params":
             readAudioOutput(value as? [String: Any] ?? [:])
         case "audio-codec-name":

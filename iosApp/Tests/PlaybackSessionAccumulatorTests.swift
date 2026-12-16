@@ -263,6 +263,89 @@ final class PlaybackSessionAccumulatorTests: XCTestCase {
         }
     }
 
+    func testDolbyVisionOutputIsReportedAsWhatTheDisplayCanShow() {
+        func shown(_ output: String, base: String, _ display: [String]?) -> String {
+            PlaybackSessionRecorder.shownDynamicRange(output: output, base: base, displayHDR: display)
+        }
+        // A Dolby Vision display shows Dolby Vision.
+        XCTAssertEqual(shown("dolby_vision", base: "hdr10", ["hdr10", "dolby_vision", "hlg"]), "dolby_vision")
+        // An HDR10-only display shows the HDR10 base picture.
+        XCTAssertEqual(shown("dolby_vision", base: "hdr10", ["hdr10"]), "hdr10")
+        // Profile 8.4 has an HLG base.
+        XCTAssertEqual(shown("dolby_vision", base: "hlg", ["hdr10", "hlg"]), "hlg")
+        // A display without the base picture's range, or without HDR, shows SDR.
+        XCTAssertEqual(shown("dolby_vision", base: "hlg", ["hdr10"]), "sdr")
+        XCTAssertEqual(shown("dolby_vision", base: "hdr10", []), "sdr")
+        // Unknown display formats leave the player's label alone.
+        XCTAssertEqual(shown("dolby_vision", base: "hdr10", nil), "dolby_vision")
+        // Only Dolby Vision is corrected.
+        XCTAssertEqual(shown("hdr10", base: "hdr10", ["hlg"]), "hdr10")
+        XCTAssertEqual(shown("sdr", base: "sdr", []), "sdr")
+    }
+
+    /// The recorder works the output out again each time either the video
+    /// format or the display's formats arrive, so the order doesn't matter.
+    func testDolbyVisionOutputIsTheSameWhicheverOfFormatAndDisplayArrivesFirst() {
+        var displayHDR: [String]?
+        var reported: String?
+        func apply() {
+            reported = PlaybackSessionRecorder.shownDynamicRange(output: "dolby_vision", base: "hdr10", displayHDR: displayHDR)
+        }
+        // The video format first: the player's label stands until the display is known.
+        apply()
+        XCTAssertEqual(reported, "dolby_vision")
+        displayHDR = ["hdr10"]
+        apply()
+        XCTAssertEqual(reported, "hdr10")
+        // The display first.
+        reported = nil
+        apply()
+        XCTAssertEqual(reported, "hdr10")
+        // A display switch to a Dolby Vision mode list restores the label.
+        displayHDR = ["hdr10", "dolby_vision"]
+        apply()
+        XCTAssertEqual(reported, "dolby_vision")
+    }
+
+    func testNetworkSpeedIsOnlyReadWhileTheDemuxerIsFilling() {
+        let settled = VividMPVPlayer.networkSettleSamples
+        let filling: [String: Any] = ["idle": false, "eof": false, "raw-input-rate": Int64(2_500_000)]
+        XCTAssertTrue(VividMPVPlayer.demuxerIsFilling(filling))
+        XCTAssertEqual(VividMPVPlayer.networkKbps(filling, fillingSamples: settled), 20_000)
+        // The rate still covers time before the demuxer started filling.
+        XCTAssertNil(VividMPVPlayer.networkKbps(filling, fillingSamples: settled - 1))
+
+        // A full cache: the demuxer only replaces what playback uses.
+        let idle: [String: Any] = ["idle": true, "eof": false, "raw-input-rate": Int64(98_500)]
+        XCTAssertFalse(VividMPVPlayer.demuxerIsFilling(idle))
+        XCTAssertNil(VividMPVPlayer.networkKbps(idle, fillingSamples: settled))
+
+        // The end of the file.
+        let ended: [String: Any] = ["idle": false, "eof": true, "raw-input-rate": Int64(98_500)]
+        XCTAssertFalse(VividMPVPlayer.demuxerIsFilling(ended))
+        XCTAssertNil(VividMPVPlayer.networkKbps(ended, fillingSamples: settled))
+
+        // Missing keys: no state yet, no idle flag, no rate.
+        XCTAssertFalse(VividMPVPlayer.demuxerIsFilling([:]))
+        XCTAssertNil(VividMPVPlayer.networkKbps([:], fillingSamples: settled))
+        XCTAssertFalse(VividMPVPlayer.demuxerIsFilling(["raw-input-rate": Int64(2_500_000)]))
+        XCTAssertNil(VividMPVPlayer.networkKbps(["idle": false], fillingSamples: settled))
+        // Without an eof flag, a demuxer that isn't idle is filling.
+        XCTAssertEqual(VividMPVPlayer.networkKbps(["idle": false, "raw-input-rate": 125_000.0], fillingSamples: settled), 1000)
+        // A stalled read isn't a speed.
+        XCTAssertNil(VividMPVPlayer.networkKbps(["idle": false, "raw-input-rate": Int64(0)], fillingSamples: settled))
+    }
+
+    func testFullCacheReadRateNeverBecomesTheLowestNetworkSpeed() {
+        var session = playing()
+        let settled = VividMPVPlayer.networkSettleSamples
+        let filling: [String: Any] = ["idle": false, "eof": false, "raw-input-rate": Int64(2_500_000)]
+        let idle: [String: Any] = ["idle": true, "eof": false, "raw-input-rate": Int64(98_500)]
+        session.networkKbps(VividMPVPlayer.networkKbps(filling, fillingSamples: settled))
+        session.networkKbps(VividMPVPlayer.networkKbps(idle, fillingSamples: 0))
+        XCTAssertEqual(session.totals.lowestNetworkKbps, 20_000)
+    }
+
     /// At the end the player stops counting playback; the last frame held
     /// under Next Up isn't a stall or played time.
     func testHeldLastFrameAfterTheEndIsNotAStallOrPlayback() {
