@@ -143,6 +143,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
+      - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
       - path: Tests/WatchHistoryPlaylistsTests.swift
