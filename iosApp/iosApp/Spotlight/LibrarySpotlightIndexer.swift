@@ -94,6 +94,12 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
 /// from scratch, off the main actor, in batches that each check the viewer
 /// first. The last complete index is remembered by a marker (a hash of the
 /// viewer and the library file's date) in this device's standard defaults.
+///
+/// Turning the switch off saves the choice at once, but the items are only
+/// gone once Core Spotlight confirms the removal. Until then a pending
+/// removal is saved in the same defaults, so it's tried again on the next
+/// check even after Vivid quits, and a removal that fails is retried while
+/// Vivid stays open, a few times with growing waits.
 @MainActor
 final class LibrarySpotlightIndexer {
     static let shared = LibrarySpotlightIndexer(
@@ -112,6 +118,14 @@ final class LibrarySpotlightIndexer {
 
     // Keep this key stable across app versions.
     static let markerKey = "vivid.spotlight.library.marker.v1"
+    /// Set before a removal starts, and cleared only once Spotlight confirms
+    /// that nothing from Vivid is left. Keep this key stable too.
+    static let removalPendingKey = "vivid.spotlight.library.removalPending.v1"
+
+    /// How long to wait before each retry of a failed removal while Vivid is
+    /// open. After the last one, the next check (Vivid coming to the front,
+    /// or a viewer change) tries again.
+    static let defaultRemovalRetryDelays: [Duration] = [.seconds(5), .seconds(30), .seconds(120), .seconds(600)]
 
     /// The activity Spotlight opens Vivid with when an item is tapped.
     nonisolated static let openActivityType: String = CSSearchableItemActionType
@@ -138,6 +152,11 @@ final class LibrarySpotlightIndexer {
     /// Whether this launch has purged or indexed yet. Until then Spotlight may
     /// hold items an earlier launch left partway through.
     private var stateKnown = false
+    private let removalRetryDelays: [Duration]
+    /// The scheduled retry of a failed removal, if one is waiting.
+    private var retryTask: Task<Void, Never>?
+    /// Retries used since the last removal that worked.
+    private var retryAttempt = 0
 
     init(
         index: any LibrarySpotlightIndexing,
@@ -146,9 +165,11 @@ final class LibrarySpotlightIndexer {
         viewer: @escaping @MainActor () -> Result<HomeScreenViewer, TopShelfAccess.Refusal>,
         libraryFile: @escaping @MainActor () -> LibrarySpotlightPlan.LibraryFile?,
         loadTitles: @escaping TitleLoader,
-        indexToken: String = LibrarySpotlightIndexer.localIndexToken()
+        indexToken: String = LibrarySpotlightIndexer.localIndexToken(),
+        removalRetryDelays: [Duration] = LibrarySpotlightIndexer.defaultRemovalRetryDelays
     ) {
         self.indexToken = indexToken
+        self.removalRetryDelays = removalRetryDelays
         self.index = index
         self.defaults = defaults
         self.preferences = preferences
@@ -174,7 +195,8 @@ final class LibrarySpotlightIndexer {
         if preferences.isEnabled, case .failure(.keychainUnavailable) = viewer() { return }
         switch currentDecision() {
         case .purge:
-            if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil {
+            if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil
+                || defaults.bool(forKey: Self.removalPendingKey) {
                 purge()
             }
         case .index(let target):
@@ -253,6 +275,8 @@ final class LibrarySpotlightIndexer {
         runningMarker = nil
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
+        defaults.set(true, forKey: Self.removalPendingKey)
+        cancelRetry()
         let removal = AsyncStream<Bool>.makeStream()
         index.deleteAll { succeeded in
             removal.continuation.yield(succeeded)
@@ -263,9 +287,7 @@ final class LibrarySpotlightIndexer {
             for await result in removal.stream { succeeded = result }
             // A cancelled run removes anything it added after this removal.
             await previous?.value
-            // A failed removal may have left items, so the next check
-            // removes everything again.
-            if !succeeded, self?.generation == token { self?.stateKnown = false }
+            self?.removalEnded(token, succeeded: succeeded)
             self?.workEnded(token)
         }
     }
@@ -278,6 +300,7 @@ final class LibrarySpotlightIndexer {
         runningMarker = target.marker
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
+        cancelRetry()
         let index = self.index
         let loadTitles = self.loadTitles
         work = Task.detached(priority: .utility) {
@@ -347,17 +370,74 @@ final class LibrarySpotlightIndexer {
     private func runEnded(_ token: Int, marker: String?, leftItems: Bool) {
         // Whatever comes next must remove everything again before it
         // counts Spotlight as clean.
-        if leftItems { stateKnown = false }
+        if leftItems {
+            stateKnown = false
+            defaults.set(true, forKey: Self.removalPendingKey)
+        }
         guard token == generation else { return }
         work = nil
         runningMarker = nil
         if let marker { defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey) }
+        if leftItems {
+            scheduleRetry()
+        } else {
+            // The run's first removal worked, so nothing it didn't add is left.
+            removalConfirmed()
+        }
+    }
+
+    private func removalEnded(_ token: Int, succeeded: Bool) {
+        guard token == generation else { return }
+        if succeeded {
+            removalConfirmed()
+        } else {
+            // A failed removal may have left items, so the next check
+            // removes everything again, and a retry is scheduled.
+            stateKnown = false
+            scheduleRetry()
+        }
+    }
+
+    private func removalConfirmed() {
+        defaults.removeObject(forKey: Self.removalPendingKey)
+        retryAttempt = 0
+        cancelRetry()
+    }
+
+    /// Checks again after the next retry delay, unless other work starts
+    /// first. Retries stop after the last delay until a removal works.
+    private func scheduleRetry() {
+        cancelRetry()
+        guard retryAttempt < removalRetryDelays.count else { return }
+        let delay = removalRetryDelays[retryAttempt]
+        retryAttempt += 1
+        let token = generation
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, self.generation == token else { return }
+            self.retryTask = nil
+            self.revalidate()
+        }
+    }
+
+    private func cancelRetry() {
+        retryTask?.cancel()
+        retryTask = nil
     }
 
     private func workEnded(_ token: Int) {
         guard token == generation else { return }
         work = nil
     }
+
+    /// Waits for a scheduled retry to fire and the work it starts. For tests.
+    func waitForRetry() async {
+        await retryTask?.value
+        await waitUntilIdle()
+    }
+
+    /// Whether a retry of a failed removal is waiting. For tests.
+    var isRetryScheduled: Bool { retryTask != nil }
 
     /// Waits for the purge or run in progress, and any that follow it. For
     /// tests.

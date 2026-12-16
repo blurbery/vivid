@@ -59,6 +59,76 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
     }
 
 
+    func testFailedRemovalIsRetriedWhileVividIsOpen() async throws {
+        let harness = try Harness(enabled: false, removalRetryDelays: [.milliseconds(1), .milliseconds(1)])
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+
+        harness.index.deleteSucceeds = true
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.calls, [.deleteAll, .deleteAll], "retried without waiting for another check")
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+    }
+
+    func testRetriesStopAfterTheLastDelay() async throws {
+        let harness = try Harness(enabled: false, removalRetryDelays: [.milliseconds(1)])
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.calls, [.deleteAll, .deleteAll])
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey),
+                      "still pending, so the next check tries again")
+    }
+
+    func testRunThatLeftItemsIsRetried() async throws {
+        let harness = try Harness(removalRetryDelays: [.milliseconds(1)])
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+
+        harness.index.deleteSucceeds = true
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.batchSizes, [1])
+        XCTAssertNotNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+    }
+
+    /// Turning it off saves the choice at once; the removal counts as done
+    /// only once Spotlight confirms it, even across a restart.
+    func testPendingRemovalIsKeptUntilConfirmedAcrossARestart() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+
+        harness.index.deleteSucceeds = false
+        harness.indexer.setEnabled(false)
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.defaults.object(forKey: LibrarySpotlightPreferences.storageKey) as? Bool, false)
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertFalse(harness.index.items.isEmpty)
+
+        harness.index.deleteSucceeds = true
+        harness.index.clearCalls()
+        let relaunched = harness.makeIndexer()
+        relaunched.revalidate()
+        await relaunched.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll])
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+    }
+
     func testOffRemovesEverythingOnceAndNeverIndexes() async throws {
         let harness = try Harness(enabled: false)
         defer { harness.tearDown() }
@@ -371,13 +441,17 @@ private final class Harness {
     let defaults: UserDefaults
     let preferences: LibrarySpotlightPreferences
     let titles: [StudioLibraryDatabase.SearchTitle]
+    let removalRetryDelays: [Duration]
     var viewerResult: Result<HomeScreenViewer, TopShelfAccess.Refusal>
     var library: LibrarySpotlightPlan.LibraryFile?
     private(set) var indexer: LibrarySpotlightIndexer!
 
+    /// No retries unless a test asks, so a failed removal waits for the
+    /// next check.
     init(enabled: Bool = true, titles: [StudioLibraryDatabase.SearchTitle] = [
         .init(contentId: "movie-1", type: "Movie", title: "Interstellar", year: 2014),
-    ]) throws {
+    ], removalRetryDelays: [Duration] = []) throws {
+        self.removalRetryDelays = removalRetryDelays
         let suiteName = "vivid.tests.spotlight.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         let preferences = LibrarySpotlightPreferences(defaults: defaults)
@@ -399,7 +473,8 @@ private final class Harness {
             preferences: preferences,
             viewer: { [unowned self] in self.viewerResult },
             libraryFile: { [unowned self] in self.library },
-            loadTitles: { _ in titles }
+            loadTitles: { _ in titles },
+            removalRetryDelays: removalRetryDelays
         )
     }
 
