@@ -286,9 +286,51 @@ These changes have not been tested on devices yet.
 
 ## Buffering and quality
 
-Lucid uses a 256 MiB forward demux packet limit and a 16 MiB back buffer.
-On Apple TV it also reads at most 60 seconds ahead (`cache-secs`), because a long play on a fast link otherwise fills the whole 256 MiB, a large share of Apple TV's memory.
+Lucid keeps packets in memory ahead of the playhead (`demuxer-max-bytes`), to ride out a slow network, and behind it (`demuxer-max-back-bytes`), so a skip back plays from memory instead of opening a new request.
 These are limits, not startup fill requirements.
+mpv lends the back buffer whatever forward space is unused, so over a long play the cache grows to the sum of the two.
+That sum is the real memory ceiling; the forward limit only decides the split once a stream fills both, which a high-bitrate remux always does.
+An 80 Mbps remux needs about 9.5 MiB a second, so a 10 second skip back needs about 100 MiB behind the playhead.
+Until December 2026 every device kept 256 MiB ahead and 16 MiB behind, about 1 second of such a remux once the forward buffer filled, so every skip back fetched from the server again.
+
+`VividDemuxerCacheBudget` picks the split at each load from the device's memory:
+
+| Device memory | Ahead | Behind | Ceiling | Measured behind at 80 Mbps |
+| --- | --- | --- | --- | --- |
+| Apple TV HD (2 GB) | 192 MiB | 80 MiB | 272 MiB | 7 s (about 15 s of a 40 Mbps 1080p remux, calculated) |
+| Apple TV 4K, first and second generations (3 GB) | 192 MiB | 128 MiB | 320 MiB | 11 s |
+| Apple TV 4K, third generation (4 GB) | 256 MiB | 160 MiB | 416 MiB | 15 s |
+| iPhone and iPad with 3 GB | 192 MiB | 80 MiB | 272 MiB | 7 s |
+| iPhone and iPad with 4 GB | 256 MiB | 128 MiB | 384 MiB | 11 s |
+| iPhone and iPad with 6 GB | 256 MiB | 192 MiB | 448 MiB | 19 s |
+| iPhone and iPad with 8 GB or more | 256 MiB | 256 MiB | 512 MiB | 25 s |
+
+The measured column is how far before the playhead mpv's seekable cache started, playing a 1080p H.264 file encoded at a constant 80 Mbps with a keyframe every 2 seconds, through the shipped Lucid Engine in the iOS Simulator, read from a local file with `cache=yes` so the read-ahead was always full.
+It sits below the budget's simple arithmetic because mpv drops the partial keyframe interval at the back and the decoder's queued frames count as played.
+With the old split the same run kept 1 second.
+With an 18 Mbps file the old split kept 5 seconds on iPhone and iPad, while Apple TV already kept everything played (45 seconds in the run) because of its 60 second read-ahead cap; now every device keeps everything played except 3 GB iPhones and iPads, which keep 35 seconds.
+A 10 second skip back was served from memory wherever the measured column is above 10 seconds, and fetched from the file below it.
+Device memory use and network behaviour have not been measured on hardware yet.
+
+Apple TV HD and 3 GB iPhones and iPads keep the 272 MiB ceiling they already had, split differently, because nothing shows they have memory to spare.
+Larger devices get a back buffer that holds a 10 second skip back of an 80 Mbps remux, including the keyframe before the target.
+Read-ahead stays at 256 MiB on 4 GB devices and up; on Apple TV HD, the first two Apple TV 4K generations and 3 GB iPhones and iPads it drops to 192 MiB, still 20 seconds of an 80 Mbps stream.
+The split is also checked against the memory the process has left, from `os_proc_available_memory`: the cache may take at most a third of it, because decoders, the video output's pools and subtitles allocate after the load.
+Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB behind; a side held at that floor takes the difference from the other, so the total stays within the third whenever the floor fits.
+On a device a report of 0 means the process is already over its limit, so the split drops to that floor; the Simulator reports 0 because it has no limit, so there the device's split always applies.
+A reload of the same title in the same playback session (the same stream URL, so the same item and version, on a device of the same memory class) reuses the first load's split instead of measuring again, because the previous load's cache may not be freed yet and would make the rest of the title run with a smaller back buffer.
+This holds whatever triggers the reload: a reconnect, audio recovery or a header refresh.
+A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
+A failed load keeps the split, so a retry of the same title gets it too.
+A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
+mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
+The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
+The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.
+
+On Apple TV Lucid also reads at most 60 seconds ahead (`cache-secs`).
+That doesn't lower the ceiling, but when a minute of the stream is smaller than the read-ahead limit, the rest of the budget keeps what was just played: below about 27 to 36 Mbps the back buffer holds more than the table shows.
+iPhone and iPad have no such cap, so they keep reading ahead to the limit through a train tunnel or a lift, at the cost of a back buffer limited to the table.
+Silo direct play's managed reader holds up to another 64 MiB ahead of Lucid, described below.
 A resume or reload starts on the keyframe at or before the requested position rather than exactly on it, so playback can begin up to one keyframe interval earlier, usually under a second.
 An exact start first downloads and decodes everything from that keyframe to the position, about 5 MB for a 4K remux, before the first picture; on Apple TV 4K resuming a 4K Dolby Vision MKV, the first picture needed 0.7 MB instead.
 Seeks during playback stay exact, because Vivid asks for exact positions and the default precision returns after the first picture.

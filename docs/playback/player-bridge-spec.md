@@ -466,7 +466,7 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 | `volume` | initial volume times 100 (`String(Float)`) |
 | `sid`, `secondary-sid` | `no` |
 | `cache` | `yes` |
-| `demuxer-max-bytes`, `demuxer-max-back-bytes` | `268435456`, `16777216` |
+| `demuxer-max-bytes`, `demuxer-max-back-bytes` | the load's `VividDemuxerCacheBudget`: from `201326592` and `83886080` (192 and 80 MiB) on Apple TV HD and 3 GB iPhones and iPads to `268435456` each (256 MiB) on 8 GB devices, never below `67108864` and `16777216` (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)) |
 | `alang` | preferred audio languages joined with commas |
 | `cache-secs` | `60` (tvOS only) |
 | `ao-avfoundation-max-lookahead` `4`, `ao-avfoundation-compressed-anchor-start` `yes`, `ao-avfoundation-compressed-start-grace` `1`, `ao-avfoundation-compressed-first-start-grace` `0.25`, `ao-avfoundation-compressed-anchor-resume` `yes`, `ao-avfoundation-compressed-buffer` `1.25` | tvOS with an AirPlay route only |
@@ -478,6 +478,7 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 
 The first group is applied as a fixed, ordered list, but its order must not matter, because these options are independent.
 None of the adapter's option names overlap the bridge's. The bridge sets no further options after initialisation; its only run-time writes are listed in section 6.13.6.
+After a memory warning during playback the adapter writes `demuxer-donate-buffer=no` and `demuxer-max-back-bytes=16777216` through `setProperty`, once per load.
 
 ### 6.4 Log level and log messages
 
@@ -925,6 +926,7 @@ The engine also recovers its own presentation when the app becomes active again;
 
 The bridge handles no memory warnings, thermal state changes, audio session interruptions or route changes, and never touches `AVAudioSession`.
 Do not add any.
+The adapter's cut of the back buffer after a memory warning (section 6.3) is adapter code, written through `setProperty`.
 
 ### 6.19 Audio-output options (set by the adapter, for context)
 
