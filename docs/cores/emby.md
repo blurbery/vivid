@@ -162,6 +162,16 @@ H.264 is limited to 8-bit at up to 60 fps.
 Anything outside those limits, including 4K, HEVC, 10-bit H.264 and PAL DVD video, is left for Emby to transcode to H.264 HLS at 1080p or lower.
 If the account can't transcode, or Emby returns no transcoding URL, that title won't play on Apple TV HD.
 These limits are covered by request tests only; they haven't been checked on Apple TV HD hardware or against a live Emby server.
+When Emby transcodes for Lucid Engine, Vivid asks for HLS with fragmented MP4 segments (`Container` `m4s,ts`, which Emby's own web client sends to Emby 4.7.0.16 and later, as client logs on the [Emby forum](https://emby.media/community/topic/123811-recordings-not-completing/page/2/) show), or MPEG-TS on an Emby server older than 4.7.0.16, with the same codecs and channels as below (the version comes from `/System/Info/Public`, a lookup that never signs anyone out, even on a 401 from a proxy).
+`Container` `mp4`, which Jellyfin uses, isn't sent, because Emby's handling of it isn't documented.
+Emby reports a 4.x version there, so a version of 10 or more (a Jellyfin server saved as an Emby account) or none at all keeps the earlier request: MPEG-TS HLS with H.264 and stereo AAC.
+The video may be H.264 or HEVC, with H.264 first, so Emby still encodes H.264 (its HEVC encoding, added in 4.9, is marked experimental) and copies an HEVC source when only the audio or container has to change.
+HEVC is offered only where VideoToolbox decodes it in hardware, so Apple TV HD and the simulators still get H.264.
+A copy carries HDR, so an HDR source (by `VideoRange` or `ExtendedVideoType`) is offered HEVC only when the display reports HDR10 or HLG; on any other display it's encoded to SDR H.264 as before.
+A Dolby Vision source is never offered HEVC, because it isn't documented whether Emby keeps the Dolby Vision configuration record in a copy, and a profile 5 copy without it decodes with the wrong colours; it's encoded to SDR H.264 as before.
+The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
+Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
+These transcodes are covered by request tests only and haven't been checked against a live Emby server.
 Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
@@ -174,7 +184,7 @@ Detail pages, version pickers and Continue Watching in the Apple TV Home focus i
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
-Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
+The receiver's profile keeps MPEG-TS, because Apple's player on the receiver hasn't been checked with Emby's fragmented MP4 HLS (Lucid Engine's own transcodes use it, as described above).
 Text subtitles are requested as WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
 The receiver can't send request headers, so its URL carries the account's access token as `api_key`.
 The receiver, and Emby's access logs, can see that URL; Vivid never logs or stores it.

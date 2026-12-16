@@ -1095,6 +1095,51 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertTrue(skipped.rows.isEmpty, "Nothing to return, so the request fails as already downloaded")
     }
 
+    /// The Jellyfin core asks for fragmented MP4 only from a server that
+    /// reports a Jellyfin version (10 or later). An Emby server saved as a
+    /// Jellyfin account, or one whose version can't be read, keeps the
+    /// earlier MPEG-TS H.264 profile.
+    @MainActor
+    func testPlaybackAsksForFragmentedMP4OnlyFromAConfirmedJellyfinServer() async throws {
+        func profiles(version: String?) async throws -> [[String: Any]] {
+            var bodies: [[String: Any]] = []
+            let media: [String: Any] = ["Id": source, "Container": "mkv", "RunTimeTicks": 6_000_000_000,
+                "SupportsDirectPlay": false, "SupportsTranscoding": true,
+                "MediaStreams": [["Type": "Video", "Index": 0, "Codec": "h264"], ["Type": "Audio", "Index": 1, "Codec": "aac"]]]
+            let stub = adapter { request in
+                if request.url!.path.hasSuffix("/System/Info/Public") {
+                    guard let version else { return (500, [:]) }
+                    return (200, ["Id": "server", "Version": version])
+                }
+                guard request.url!.path.hasSuffix("/PlaybackInfo") else { return (200, [:]) }
+                bodies.append(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]))
+                var playable = media
+                playable["TranscodingUrl"] = "/videos/\(self.item)/master.m3u8?MediaSourceId=\(self.source)"
+                return (200, ["MediaSources": [playable], "PlaySessionId": "session"])
+            }
+            // Each call is a new server address, so no cached version carries over.
+            let connection = JellyfinConnection(
+                serverURL: "https://media-\(UUID().uuidString.lowercased()).example.test/jellyfin", token: "test-token",
+                userID: user, identity: nil, sessionOverride: stub.connection.sessionOverride)
+            let adapter = JellyfinAdapter(connection: connection)
+            let raw: [String: Any] = ["Id": item, "Name": "Example", "Type": "Movie", "MediaSources": [media]]
+            let detail: WatchDetail = try JellyfinAdapter.decode(adapter.watch(raw, preferences: [:]))
+            let metadata = JellyfinPlayback.Metadata(connection: connection, raw: raw, detail: detail)
+            _ = try await JellyfinPlayback.prepare(metadata: metadata, detail: detail, version: XCTUnwrap(detail.versions.first),
+                                                   start: 0, audioOrdinal: 0, subtitleIndex: nil, bitrateKbps: nil, quality: nil)
+            let profile = try XCTUnwrap(bodies.first?["DeviceProfile"] as? [String: Any])
+            return try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
+        }
+        let jellyfin = try await profiles(version: "10.11.11")
+        XCTAssertEqual(jellyfin.map { $0["Container"] as? String }, ["mp4", "ts"])
+        for version in ["4.9.1.90", nil] as [String?] {
+            let legacy = try await profiles(version: version)
+            XCTAssertEqual(legacy.map { $0["Container"] as? String }, ["ts"], version ?? "unreadable")
+            XCTAssertEqual(legacy.first?["VideoCodec"] as? String, "h264", version ?? "unreadable")
+            XCTAssertEqual(legacy.first?["MaxAudioChannels"] as? String, "2", version ?? "unreadable")
+        }
+    }
+
     @MainActor
     func testPlaybackNegotiationReportingAndPreviewRetirement() async throws {
         var requests: [URLRequest] = []

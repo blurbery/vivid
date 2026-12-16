@@ -1021,6 +1021,54 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(prepared.session.subtitleUrls?.count, 0)
     }
 
+    /// The playback request asks for fragmented MP4 HLS from Emby 4.7.0.16,
+    /// and MPEG-TS from an older server or one whose version can't be read.
+    @MainActor
+    func testPlaybackAsksForFragmentedMP4FromEmby4_7_0_16() async throws {
+        func container(version: String?, refusal: Int = 500) async throws -> String? {
+            var bodies: [[String: Any]] = []
+            let media: [String: Any] = ["Id": "source-1", "Container": "mkv", "RunTimeTicks": 6_000_000_000,
+                "SupportsDirectPlay": false, "SupportsTranscoding": true,
+                "MediaStreams": [["Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080],
+                                 ["Type": "Audio", "Index": 1, "Codec": "aac"]]]
+            let adapter = stubbedAdapter { request in
+                if request.url!.path == "/emby/System/Info/Public" {
+                    guard let version else { return (refusal, [:]) }
+                    return (200, ["Id": "server", "Version": version])
+                }
+                guard request.url!.path.hasSuffix("/PlaybackInfo") else { return (200, [:]) }
+                bodies.append(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]))
+                var playable = media
+                playable["TranscodingUrl"] = "/videos/item-1/master.m3u8?MediaSourceId=source-1"
+                return (200, ["MediaSources": [playable], "PlaySessionId": "session"])
+            }
+            let raw: [String: Any] = ["Id": "item-1", "Name": "Example", "Type": "Movie", "MediaSources": [media]]
+            let detail: WatchDetail = try EmbyAdapter.decode(adapter.watch(raw, preferences: [:]))
+            let metadata = EmbyPlayback.Metadata(connection: adapter.connection, raw: raw, detail: detail)
+            _ = try await EmbyPlayback.prepare(metadata: metadata, detail: detail, version: XCTUnwrap(detail.versions.first),
+                                               start: 0, audioOrdinal: 0, subtitleIndex: nil, bitrateKbps: nil, quality: nil)
+            let profile = try XCTUnwrap(bodies.first?["DeviceProfile"] as? [String: Any])
+            let transcodes = try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
+            XCTAssertEqual(transcodes.count, 1)
+            XCTAssertEqual(transcodes.first?["Protocol"] as? String, "hls")
+            return transcodes.first?["Container"] as? String
+        }
+        let current = try await container(version: "4.9.1.90")
+        XCTAssertEqual(current, "m4s,ts")
+        let older = try await container(version: "4.7.0.15")
+        XCTAssertEqual(older, "ts")
+        let unknown = try await container(version: nil)
+        XCTAssertEqual(unknown, "ts")
+        // A Jellyfin server saved as an Emby account answers with its own
+        // version, and keeps MPEG-TS rather than Emby's `m4s`.
+        let jellyfin = try await container(version: "10.10.3")
+        XCTAssertEqual(jellyfin, "ts")
+        // A proxy refusing the lookup doesn't stop playback; that the sign-in
+        // survives is checked in `testRefusedVersionLookupKeepsTheSignIn`.
+        let refused = try await container(version: nil, refusal: 401)
+        XCTAssertEqual(refused, "ts")
+    }
+
     func testQualityAndHDRPreferencesConstrainEmbyNegotiation() {
         let source: [String:Any] = ["MediaStreams":[["Type":"Video","Height":2160,"VideoRange":"HDR10"]]]
         var limited: [String:Any] = ["EnableDirectPlay":true,"DeviceProfile":["TranscodingProfiles":[["Type":"Video"]]]]
@@ -1553,6 +1601,32 @@ final class EmbyAdapterTests: XCTestCase {
         let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
         XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
         try await adapter.connection.validate()
+    }
+
+    /// The version lookup that picks the HLS container carries a real
+    /// captured sign-in. A 401 from a proxy there must not retire it or post
+    /// a session expiry; playback just keeps MPEG-TS.
+    func testRefusedVersionLookupKeepsTheSignIn() async throws {
+        let identity = try await installThemeTestSession(serverID: "emby:version-test-\(UUID().uuidString)", token: "secret-token")
+        let paths = LoadedRows()
+        let stub = stubbedAdapter { request in
+            paths.append(request.url!.path)
+            return (401, [:])
+        }
+        let connection = EmbyConnection(
+            serverURL: "https://media.example.test", token: identity.accessToken, userID: "user-1",
+            identity: identity, sessionOverride: stub.connection.sessionOverride)
+        let expired = expectation(forNotification: .vividSessionExpired, object: nil)
+        expired.isInverted = true
+
+        let version = await EmbyPlayback.hlsServerVersion(connection)
+        XCTAssertEqual(version, "")
+        XCTAssertEqual(paths.take(), ["/emby/System/Info/Public"])
+
+        await fulfillment(of: [expired], timeout: 0.5)
+        let current = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity)
+        XCTAssertEqual(current, identity, "The token, account and profile are unchanged")
+        try await connection.validate()
     }
 
     // MARK: Theme music

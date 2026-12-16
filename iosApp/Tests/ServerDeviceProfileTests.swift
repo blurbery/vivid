@@ -57,6 +57,239 @@ final class ServerDeviceProfileTests: XCTestCase {
         }
     }
 
+    // MARK: - Transcoding profiles
+
+    /// Jellyfin gets fragmented MP4 HLS with HEVC and the route's channels,
+    /// then the MPEG-TS H.264 profile it keeps for "most compatible" tuners.
+    func testJellyfinTranscodesToFragmentedMP4WithHEVCAndSurround() throws {
+        let profiles = surround.profiles(for: .jellyfin, source: fullHDH264)
+        XCTAssertEqual(profiles.count, 2)
+        XCTAssertEqual(profiles[0]["Container"] as? String, "mp4")
+        XCTAssertEqual(profiles[0]["VideoCodec"] as? String, "hevc,h264")
+        XCTAssertEqual(profiles[1]["Container"] as? String, "ts")
+        XCTAssertEqual(profiles[1]["VideoCodec"] as? String, "h264")
+        for profile in profiles {
+            XCTAssertEqual(profile["Protocol"] as? String, "hls")
+            XCTAssertEqual(profile["Type"] as? String, "Video")
+            XCTAssertEqual(profile["Context"] as? String, "Streaming")
+            XCTAssertEqual(profile["AudioCodec"] as? String, "aac,ac3,eac3")
+            XCTAssertEqual(profile["MaxAudioChannels"] as? String, "6")
+            XCTAssertEqual(profile["MinSegments"] as? Int, 2)
+            XCTAssertEqual(profile["SegmentLength"] as? Int, 6)
+        }
+    }
+
+    /// Emby gets its own web client's `m4s,ts` from 4.7.0.16 and MPEG-TS
+    /// before that or when the version is unknown, with H.264 first so it
+    /// encodes H.264 and copies HEVC.
+    func testEmbyTranscodesToM4SFrom4_7_0_16WithH264First() {
+        for (version, container) in [("4.7.0.16", "m4s,ts"), ("4.10.3.0", "m4s,ts"), ("4.8", "m4s,ts"),
+                                     ("4.7.0.15", "ts"), ("4.6.7.0", "ts")] {
+            let profiles = surround.profiles(for: .emby(version: version), source: fullHDH264)
+            XCTAssertEqual(profiles.count, 1, version)
+            XCTAssertEqual(profiles.first?["Container"] as? String, container, version)
+            XCTAssertEqual(profiles.first?["VideoCodec"] as? String, "h264,hevc", version)
+            XCTAssertEqual(profiles.first?["AudioCodec"] as? String, "aac,ac3,eac3", version)
+            XCTAssertEqual(profiles.first?["MaxAudioChannels"] as? String, "6", version)
+        }
+    }
+
+    /// Neither server keeps HDR when it encodes, but a copy carries it, so
+    /// an HDR source on a display without HDR is offered H.264 only, which
+    /// is encoded to SDR as before.
+    func testHDRSourcesOnlyCopyHEVCToAnHDRDisplay() {
+        let sdrDisplay = ServerHLSTranscode(hevc: true, hdrDisplay: false, audioChannels: 6)
+        let hdrSources: [[String: Any]] = [
+            uhdHEVC,
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "HDR10Plus"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "HLG"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "HyperLogGamma"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "Hdr10Plus"]]],
+        ]
+        for source in hdrSources {
+            XCTAssertTrue(ServerHLSTranscode.isHDR(source), "\(source)")
+            XCTAssertEqual(sdrDisplay.videoCodecs(for: .jellyfin, source: source), ["h264"])
+            XCTAssertEqual(sdrDisplay.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264"])
+            XCTAssertEqual(surround.videoCodecs(for: .jellyfin, source: source), ["hevc", "h264"])
+            XCTAssertEqual(surround.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264", "hevc"])
+        }
+        let sdrHEVC: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRange": "SDR",
+                                                        "VideoRangeType": "SDR", "ExtendedVideoType": "None"]]]
+        for source in [sdrHEVC, fullHDH264, [:]] {
+            XCTAssertFalse(ServerHLSTranscode.isHDR(source), "\(source)")
+            XCTAssertEqual(sdrDisplay.videoCodecs(for: .jellyfin, source: source), ["hevc", "h264"])
+            XCTAssertEqual(sdrDisplay.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264", "hevc"])
+        }
+    }
+
+    /// An HDR copy on Jellyfin opens the variant playlist, so FFmpeg doesn't
+    /// open the SDR versions Jellyfin's master playlist adds beside it.
+    func testJellyfinHDRCopiesOpenTheVariantPlaylist() throws {
+        let master = try XCTUnwrap(URL(string:
+            "https://media.example.test/jellyfin/videos/ab%20c/master.m3u8?VideoCodec=hevc,h264&PlaySessionId=p%2F1"))
+        let variant = ServerHLSTranscode.variantPlaylistURL(master)
+        XCTAssertEqual(variant.absoluteString,
+                       "https://media.example.test/jellyfin/videos/ab%20c/main.m3u8?VideoCodec=hevc,h264&PlaySessionId=p%2F1")
+        let upper = try XCTUnwrap(URL(string: "https://media.example.test/Videos/1/Master.M3U8?A=1"))
+        XCTAssertEqual(ServerHLSTranscode.variantPlaylistURL(upper).absoluteString,
+                       "https://media.example.test/Videos/1/main.m3u8?A=1")
+        let other = try XCTUnwrap(URL(string: "https://media.example.test/videos/1/stream?Static=true"))
+        XCTAssertEqual(ServerHLSTranscode.variantPlaylistURL(other), other)
+
+        let sdrDisplay = ServerHLSTranscode(hevc: true, hdrDisplay: false, audioChannels: 6)
+        let noHEVC = ServerHLSTranscode(hevc: false, hdrDisplay: true, audioChannels: 6)
+        XCTAssertTrue(surround.mayCopyHDR(to: .jellyfin, source: uhdHEVC))
+        XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: fullHDH264), "An SDR source keeps the master")
+        XCTAssertFalse(sdrDisplay.mayCopyHDR(to: .jellyfin, source: uhdHEVC), "H.264 only, so nothing is copied")
+        XCTAssertFalse(noHEVC.mayCopyHDR(to: .jellyfin, source: uhdHEVC))
+    }
+
+    /// Emby spells its ranges differently from Jellyfin.
+    func testEmbyRangeNamesCountAsHDR() {
+        for range in ["HDR 10", "HDR", "Dolby Vision", "HLG"] {
+            XCTAssertTrue(ServerHLSTranscode.isHDR(["MediaStreams": [["Type": "Video", "VideoRange": range]]]), range)
+        }
+        XCTAssertFalse(ServerHLSTranscode.isHDR(["MediaStreams": [["Type": "Video", "VideoRange": "SDR"],
+                                                                   ["Type": "Audio", "VideoRange": "HDR"]]]))
+    }
+
+    /// Each core confirms the server from its version: Emby is 4.x and
+    /// Jellyfin 10 or later. A Jellyfin server saved as an Emby account, an
+    /// Emby server saved as a Jellyfin one, or a version that can't be read
+    /// keeps the profile Vivid sent before, and never the variant playlist.
+    func testAServerTheCoreCantConfirmKeepsTheEarlierProfile() {
+        XCTAssertEqual(ServerHLSTranscode.Server.emby(version: "4.9.1.90"), .emby(fragmentedMP4: true))
+        XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: "10.8.13"), .jellyfin)
+        XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: "12.4.0"), .jellyfin)
+        for version in ["10.10.3", "10.11.11", "", "unknown"] {
+            XCTAssertEqual(ServerHLSTranscode.Server.emby(version: version), .unconfirmed, version)
+        }
+        for version in ["4.9.1.90", "4.7.0.16", "", "unknown"] {
+            XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: version), .unconfirmed, version)
+        }
+        let legacy: [String: Any] = ["Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264",
+                                     "AudioCodec": "aac", "Context": "Streaming", "MaxAudioChannels": "2",
+                                     "MinSegments": 2, "SegmentLength": 6]
+        for source in [uhdHEVC, fullHDH264] {
+            XCTAssertEqual(surround.profiles(for: .unconfirmed, source: source) as NSArray, [legacy] as NSArray)
+            XCTAssertEqual(surround.videoCodecs(for: .unconfirmed, source: source), ["h264"])
+        }
+        XCTAssertFalse(surround.mayCopyHDR(to: .unconfirmed, source: uhdHEVC))
+        for (core, body) in bodies(source: uhdHEVC, quality: nil, device: .declared, transcode: surround,
+                                   embyVersion: "10.10.3", jellyfinVersion: "4.9.1.90") {
+            XCTAssertEqual(transcodes(body) as NSArray, [legacy] as NSArray, core)
+        }
+    }
+
+    /// Only an HEVC source can be copied as HEVC, so an HDR source in any
+    /// other codec is encoded and keeps the master playlist.
+    func testOnlyAnHEVCSourceTakesTheVariantPlaylist() {
+        let hdrAV1: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "av1", "VideoRangeType": "HDR10"]]]
+        let hdrVP9: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "vp9", "VideoRange": "HDR"]]]
+        let h265: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "H265", "VideoRange": "HDR"]]]
+        XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: hdrAV1))
+        XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: hdrVP9))
+        XCTAssertTrue(surround.mayCopyHDR(to: .jellyfin, source: h265))
+        XCTAssertTrue(surround.mayCopyHDR(to: .jellyfin, source: uhdHEVC))
+    }
+
+    /// A copy without its Dolby Vision configuration record decodes a
+    /// profile 5 base layer with the wrong colours, and Jellyfin only keeps
+    /// the record for a client declaring `DOVI`, so no Dolby Vision source
+    /// is offered HEVC, even on an HDR display.
+    func testDolbyVisionSourcesAreNeverOfferedHEVC() {
+        let dolbyVision: [[String: Any]] = [
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "DvProfile": 5]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "DvProfile": 8, "VideoRangeType": "DOVIWithHDR10"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "DOVI"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRange": "Dolby Vision"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "DolbyVision"]]],
+        ]
+        for source in dolbyVision {
+            XCTAssertTrue(ServerHLSTranscode.isDolbyVision(source), "\(source)")
+            XCTAssertTrue(ServerHLSTranscode.isHDR(source), "\(source)")
+            XCTAssertEqual(surround.videoCodecs(for: .jellyfin, source: source), ["h264"], "\(source)")
+            XCTAssertEqual(surround.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264"], "\(source)")
+            XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: source), "\(source)")
+        }
+        XCTAssertFalse(ServerHLSTranscode.isDolbyVision(uhdHEVC))
+    }
+
+    /// The variant playlist is used only while the URL still allows a copy:
+    /// a size or range change, or a subtitle drawn in, is encoded, and its
+    /// master playlist has no SDR versions beside it.
+    func testOnlyACopyingTranscodeURLUsesTheVariantPlaylist() throws {
+        func allows(_ query: String) throws -> Bool {
+            try ServerHLSTranscode.urlAllowsVideoCopy(XCTUnwrap(URL(string: "https://media.example.test/videos/1/master.m3u8?" + query)))
+        }
+        XCTAssertTrue(try allows("VideoCodec=hevc,h264&TranscodeReasons=AudioCodecNotSupported"))
+        XCTAssertTrue(try allows("AllowVideoStreamCopy=true&SubtitleMethod=Hls"))
+        XCTAssertFalse(try allows("VideoCodec=hevc,h264&AllowVideoStreamCopy=false"))
+        XCTAssertFalse(try allows("allowvideostreamcopy=False"))
+        XCTAssertFalse(try allows("SubtitleStreamIndex=3&SubtitleMethod=Encode"))
+    }
+
+    /// Without a hardware HEVC decoder (Apple TV HD, the simulator) a
+    /// transcode stays H.264, whatever the source and display.
+    func testNoHardwareHEVCKeepsTranscodesH264() {
+        let noHEVC = ServerHLSTranscode(hevc: false, hdrDisplay: true, audioChannels: 8)
+        for source in [uhdHEVC, fullHDH264] {
+            XCTAssertEqual(noHEVC.videoCodecs(for: .jellyfin, source: source), ["h264"])
+            XCTAssertEqual(noHEVC.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264"])
+        }
+        XCTAssertEqual(noHEVC.profiles(for: .jellyfin, source: uhdHEVC).first?["MaxAudioChannels"] as? String, "8")
+    }
+
+    /// The route decides the channels: stereo (and a route reporting none)
+    /// stays 2, surround keeps 5.1 or 7.1, and nothing asks for more than 8.
+    func testAudioChannelsFollowTheRoute() {
+        for (reported, expected) in [(0, 2), (1, 2), (2, 2), (6, 6), (8, 8), (16, 8)] {
+            let transcode = ServerHLSTranscode(hevc: true, hdrDisplay: false, audioChannels: reported)
+            XCTAssertEqual(transcode.audioChannels, expected, "\(reported)")
+            for server in [ServerHLSTranscode.Server.jellyfin, .emby(fragmentedMP4: true)] {
+                for profile in transcode.profiles(for: server, source: fullHDH264) {
+                    XCTAssertEqual(profile["MaxAudioChannels"] as? String, String(expected), "\(reported)")
+                }
+            }
+        }
+    }
+
+    /// A quality cap reaches every transcoding profile, and the request
+    /// only changes the profiles, not the direct play decision.
+    func testQualityCapReachesEveryTranscodingProfile() throws {
+        for (core, body) in bodies(source: uhdHEVC, quality: "1080p", device: .declared, transcode: surround) {
+            XCTAssertEqual(body["EnableDirectPlay"] as? Bool, false, core)
+            XCTAssertEqual(body["AllowVideoStreamCopy"] as? Bool, false, core)
+            let profiles = transcodes(body)
+            XCTAssertFalse(profiles.isEmpty, core)
+            for profile in profiles { XCTAssertEqual(profile["MaxHeight"] as? Int, 1_080, core) }
+        }
+        for (core, body) in bodies(source: uhdHEVC, quality: nil, device: .declared, transcode: surround) {
+            XCTAssertEqual(body["EnableDirectPlay"] as? Bool, true, core)
+            XCTAssertNil(body["AllowVideoStreamCopy"], core)
+            for profile in transcodes(body) { XCTAssertNil(profile["MaxHeight"], core) }
+        }
+    }
+
+    /// An HEVC device with an HDR display on a 5.1 route.
+    private let surround = ServerHLSTranscode(hevc: true, hdrDisplay: true, audioChannels: 6)
+
+    private func transcodes(_ body: [String: Any]) -> [[String: Any]] {
+        (body["DeviceProfile"] as? [String: Any])?["TranscodingProfiles"] as? [[String: Any]] ?? []
+    }
+
+    /// The body with its transcoding profiles left out: everything that
+    /// decides direct play and direct stream.
+    private static func withoutTranscodingProfiles(_ body: [String: Any]) -> [String: Any] {
+        var body = body
+        var profile = body["DeviceProfile"] as? [String: Any] ?? [:]
+        profile["TranscodingProfiles"] = nil
+        body["DeviceProfile"] = profile
+        return body
+    }
+
+    // MARK: - Device limits
+
     func testAppleTVHDStillDirectPlaysFullHDH264AndMergesTheQualityCap() throws {
         for (core, body) in bodies(source: fullHDH264, quality: nil, device: appleTVHD) {
             XCTAssertEqual(body["EnableDirectPlay"] as? Bool, true, core)
@@ -103,17 +336,28 @@ final class ServerDeviceProfileTests: XCTestCase {
                     for bitrate in [nil, 10_000] as [Int?] {
                         let emby = EmbyPlayback.playbackInfoBody(
                             userID: "user", sourceID: "source", start: 754.5, audioIndex: 2, subtitleIndex: 3,
-                            bitrateKbps: bitrate, source: source, quality: quality, device: device)
+                            bitrateKbps: bitrate, source: source, quality: quality, device: device, transcode: surround,
+                            serverVersion: "4.9.1.90")
                         let jellyfin = JellyfinPlayback.playbackInfoBody(
                             userID: "user", sourceID: "source", start: 754.5, audioIndex: 2, subtitleIndex: 3,
-                            bitrateKbps: bitrate, source: source, quality: quality, device: device)
+                            bitrateKbps: bitrate, source: source, quality: quality, device: device, transcode: surround,
+                            serverVersion: "10.11.11")
                         let label = "\(machine) quality \(quality ?? "nil") bitrate \(bitrate.map(String.init) ?? "nil")"
-                        XCTAssertEqual(emby as NSDictionary, Self.legacyBody(
+                        let legacy = Self.legacyBody(
                             name: "Vivid", start: 754.5, audioIndex: 2, subtitleIndex: 3, bitrateKbps: bitrate,
-                            source: source, quality: quality) as NSDictionary, "Emby \(label)")
-                        XCTAssertEqual(jellyfin as NSDictionary, Self.legacyBody(
-                            name: "Vivid", start: 754.5, audioIndex: 2, subtitleIndex: 3, bitrateKbps: bitrate,
-                            source: source, quality: quality) as NSDictionary, "Jellyfin \(label)")
+                            source: source, quality: quality)
+                        for (core, server, body) in [("Emby", ServerHLSTranscode.Server.emby(fragmentedMP4: true), emby),
+                                                     ("Jellyfin", .jellyfin, jellyfin)] {
+                            XCTAssertEqual(Self.withoutTranscodingProfiles(body) as NSDictionary,
+                                           Self.withoutTranscodingProfiles(legacy) as NSDictionary, "\(core) \(label)")
+                            let height = (transcodes(legacy).first?["MaxHeight"]) as? Int
+                            let expected = surround.profiles(for: server, source: source).map { profile in
+                                var profile = profile
+                                if let height { profile["MaxHeight"] = height }
+                                return profile
+                            }
+                            XCTAssertEqual(transcodes(body) as NSArray, expected as NSArray, "\(core) \(label)")
+                        }
                     }
                 }
             }
@@ -158,15 +402,22 @@ final class ServerDeviceProfileTests: XCTestCase {
         return body
     }
 
-    private func bodies(source: [String: Any], quality: String?,
-                        device: DeviceProfileVideoLimits) -> [(String, [String: Any])] {
-        [
+    /// Apple TV HD: H.264 only, on a stereo TV.
+    private let appleTVHDTranscode = ServerHLSTranscode(hevc: false, hdrDisplay: false, audioChannels: 2)
+
+    private func bodies(source: [String: Any], quality: String?, device: DeviceProfileVideoLimits,
+                        transcode: ServerHLSTranscode? = nil, embyVersion: String = "4.9.1.90",
+                        jellyfinVersion: String = "10.11.11") -> [(String, [String: Any])] {
+        let transcode = transcode ?? appleTVHDTranscode
+        return [
             ("Emby", EmbyPlayback.playbackInfoBody(
                 userID: "user", sourceID: "source", start: 0, audioIndex: nil, subtitleIndex: nil,
-                bitrateKbps: nil, source: source, quality: quality, device: device)),
+                bitrateKbps: nil, source: source, quality: quality, device: device, transcode: transcode,
+                serverVersion: embyVersion)),
             ("Jellyfin", JellyfinPlayback.playbackInfoBody(
                 userID: "user", sourceID: "source", start: 0, audioIndex: nil, subtitleIndex: nil,
-                bitrateKbps: nil, source: source, quality: quality, device: device)),
+                bitrateKbps: nil, source: source, quality: quality, device: device, transcode: transcode,
+                serverVersion: jellyfinVersion)),
         ]
     }
 

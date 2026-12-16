@@ -116,12 +116,17 @@ enum ServerSubtitleBurnIn {
         "audiobitdepthnotsupported", "audiobitratenotsupported", "unknownaudiostreaminfo", "directplayerror",
     ]
 
-    /// Whether the transcode only repackages the video. Vivid's transcoding
-    /// profile asks for H.264, so any other source is encoded again, and so
-    /// is H.264 when a reason touches the video (bitrate, size, range).
+    /// Whether the transcode only repackages the video. Only a source codec
+    /// the transcode URL's `VideoCodec` list names can be copied (H.264 when
+    /// the URL names none), and not when a reason touches the video
+    /// (bitrate, size, range).
     static func copiesVideo(transcodingURL: String?, sourceVideoCodec: String?) -> Bool {
-        guard ["h264", "avc"].contains(sourceVideoCodec?.lowercased() ?? "") else { return false }
         let query = queryValues(transcodingURL)
+        let listed = (query["videocodec"] ?? "").split(separator: ",")
+            .map { normalisedVideoCodec($0.trimmingCharacters(in: .whitespaces)) }
+            .filter { !$0.isEmpty }
+        guard let source = sourceVideoCodec.map(normalisedVideoCodec), !source.isEmpty,
+              (listed.isEmpty ? ["h264"] : listed).contains(source) else { return false }
         if query["allowvideostreamcopy"]?.lowercased() == "false" { return false }
         let reasons = (query["transcodereasons"] ?? "").split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -172,6 +177,15 @@ enum ServerSubtitleBurnIn {
         if wanted == burned { return .none }
         if let wanted { return .burnIn(wanted) }
         return .removeBurnIn
+    }
+
+    /// One spelling per codec, as the servers name them.
+    private static func normalisedVideoCodec(_ codec: String) -> String {
+        switch codec.lowercased() {
+        case "avc", "avc1", "h.264": "h264"
+        case "h265", "h.265", "hvc1", "hev1": "hevc"
+        case let other: other
+        }
     }
 
     private static func queryValues(_ raw: String?) -> [String: String] {
