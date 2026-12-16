@@ -125,7 +125,7 @@ Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has 
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
 Tapping PiP closes the player straight away, without sliding down, back to the page it was opened from, so the rest of the app can be used while the video plays on in the window.
-If iOS can't start PiP, the player stays, or opens again if it had already closed, with a "Picture in Picture failed" notice, and playback carries on.
+If PiP can't start, the player stays, or opens again if it had already closed, with a notice saying the video isn't ready for PiP yet or that iOS couldn't start it, and playback carries on.
 If Vivid has to rebuild the window for a new picture, for example when playback moves between the native and software video routes, the player opens again instead of playback ending.
 The window's restore button opens the player again on the same session, straight away rather than sliding up, so the window's own animation carries the video back; closing the window ends playback and saves progress.
 A server Stop or Terminate while the player is closed for PiP ends the session and closes the window.
