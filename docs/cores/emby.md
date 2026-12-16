@@ -390,6 +390,7 @@ The list request is dropped as soon as the item turns out not to be a movie abou
 The first answer says whether the item is a movie and whether it has a resume point (`UserData.PlaybackPositionTicks`); the second lists the intros Emby's Cinema Intros feature chose.
 Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no `/Sessions/Playing` report: only the ping, and the active-encoding cleanup when it was transcoded.
 An item whose `Type` or `ExtraType` is `Trailer` is labelled a trailer and anything else a pre-roll.
+A start cancelled while `EmbyPlayback` negotiates it, such as an intro skipped while it loads, retires its own session instead of handing it to the bridge, so it can't replace the movie's session.
 The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
 The requests are covered by tests on stubbed replies only; they haven't been checked against a live Emby server with Cinema Intros configured.
 

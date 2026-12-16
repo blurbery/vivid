@@ -258,6 +258,13 @@ final class EmbyPlayback {
             subtitleIndex: transcodeSubtitles?.burnedIndex ?? subtitleIndex, position: start,
             audioStreamIndexes: audioStreams.map { $0["Index"] as? Int })
         try await connection.validate()
+        // A start cancelled while it negotiated (a skipped cinema intro, say)
+        // mustn't hand its session to the bridge after the item that
+        // replaced it. Its session never reported, so it's only retired.
+        if Task.isCancelled {
+            Task { try? await playback.stopWithoutProgress() }
+            throw CancellationError()
+        }
         let prepared = PreparedPlayback(
             watchDetail: detail, selectedVersion: version, session: session,
             activeQualityId: quality ?? ApplePlaybackQuality.autoId, bandwidthCap: .inEffect(bitrateKbps),
