@@ -793,7 +793,7 @@ Lucid Engine is the media engine of [Vivid](https://github.com/blurbery/vivid), 
 Add the `LucidEngine` product to the app target and import the frameworks by name, for example `import Libmpv`. The product also links the system frameworks and libraries the engine needs (Vivid's [`engine/config/app-link.txt`]({blob}/engine/config/app-link.txt)). The package's second product, `SiloDirect`, is not part of it and is used differently: see [Silo direct engine](#silo-direct-engine-silodirect).
 
 - Slices: `ios-arm64`, `ios-arm64-simulator`, `tvos-arm64` and `tvos-arm64-simulator`. There are no x86_64 simulator, arm64e or macOS slices, so the package supports only these four.
-- Platforms: iOS 14 and tvOS 14. Each library keeps its own deployment target, as before: 14.0 for libmpv, FFmpeg, libass, dav1d, libdovi and libplacebo, 13.0 for FreeType, FriBidi, HarfBuzz, libunibreak and uchardet, and 15.0 for uavs3d. Vivid's apps target iOS 18 and tvOS 26.
+- Platforms: iOS 14 and tvOS 14. Each library keeps its own deployment target, as before: 14.0 for libmpv, FFmpeg, libass, dav1d, libdovi and libplacebo, 13.0 for FreeType, FriBidi, HarfBuzz, libunibreak and uchardet (14.0 on the simulators), and 15.0 for uavs3d. Vivid's apps target iOS 18 and tvOS 26.
 - The `Libavutil` module does not import, because its module map includes FFmpeg's hardware headers for other platforms (AMF, DRM, MediaCodec and OpenHarmony). Its functions still link.
 
 ## Release {version}

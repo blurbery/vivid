@@ -85,7 +85,7 @@ FETCH_ALLOWED = (
     "https://github.com/fastfloat/",  # libplacebo's 3rdparty/fast_float
     "https://github.com/Dav1dde/",  # libplacebo's 3rdparty/glad
     "https://github.com/pallets/",  # libplacebo's 3rdparty/jinja and markupsafe
-    "https://github.com/KhronosGroup/",  # libplacebo's 3rdparty/Vulkan-Headers
+    "https://github.com/KhronosGroup/Vulkan-Headers/",  # libplacebo's 3rdparty/Vulkan-Headers
     "https://github.com/uavs3/",
     "https://www.freedesktop.org/software/uchardet/releases/",  # release tarball
     "https://static.rust-lang.org/dist/",  # Rust toolchain components

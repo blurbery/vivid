@@ -250,7 +250,10 @@ FFmpeg keeps every decoder, demuxer, parser, bitstream filter and protocol, and 
 
 The symbol closure check shows that nothing in the link set needs IOSurface any more (the IOSurface keys the libraries use come from CoreVideo), so `app-link.txt` no longer lists it.
 A local `ios-arm64-simulator` build on an Apple silicon Mac with Xcode 27.3 (not the pinned 26.6) shrank that slice's static archives from 70,254,840 bytes in release `0.3.0` to 40,595,048: shaderc's 16.5 MB, MoltenVK's 6.9 MB, Little CMS's 0.6 MB and libbluray's 0.7 MB are gone, and `Libavcodec` lost 2.7 MB, `Libavformat` 1.5 MB, `Libplacebo` 0.4 MB and `Libavfilter` 0.3 MB.
-These are archive sizes, not what the app grows by: the app's link dead-strips unused code, so its own size changes less, and that has not been measured.
+The `ios-arm64` slice went from 69,828,856 bytes of media libraries (without `VDC`) to 40,173,744 in the same local build.
+These are archive sizes, not what the app grows by, because the app's link dead-strips unused code.
+An unsigned Release build of the iOS app for devices, from the same source with only the engine package changed (release `0.3.0`'s frameworks against those local slices, each as a local package), measured: the `Vivid` executable 88,439,032 bytes against 73,473,984, the zipped `Payload` (an unsigned IPA) 36,411,165 bytes against 31,428,846, and the executable's static initialisers (`__init_offsets`) 39 against none.
+Different Xcode versions built the two engines, so the figures are indicative until a CI build on Xcode 26.6 is measured the same way.
 The libraries this change does not touch differ from `0.3.0` by a few kilobytes at most, from the different Xcode.
 
 ### Link-time optimisation
@@ -258,7 +261,7 @@ The libraries this change does not touch differ from `0.3.0` by a few kilobytes 
 The engine is not built with link-time optimisation (LTO), and should not be.
 It ships static xcframeworks, so with LTO every archive would hold LLVM bitcode instead of machine code, and the app's linker would have to re-optimise all of it in every app build.
 The pipeline's checks read the archives with `nm` and `otool` (exported and hidden symbols, imports, platforms and minimum OS, the symbol closure and the test link), and its reproducibility checks compare the machine code; bitcode archives would defeat both, as libdovi's Rust bitcode already showed (see [libdovi](#libdovi)).
-The app's link already dead-strips unused code, which is most of what LTO would remove.
+The app's link already dead-strips unused code; what LTO would save on top of that was not measured.
 
 ### Dependency cache
 

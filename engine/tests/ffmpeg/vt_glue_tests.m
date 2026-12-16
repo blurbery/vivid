@@ -1060,10 +1060,15 @@ static void check_sample(const FakeSample *s, int au, int with_rpus, const Nal *
     CHECK(vcl >= 1, "AU %d: the sample holds its slice", au);
     CHECK(el == 0, "AU %d: no type 63 NAL unit (%d)", au, el);
     /* The first access unit's NAL units before its first slice come before
-     * the hardware accelerator opens, so no decode_params call sees them. */
+     * the hardware accelerator opens, so pristine FFmpeg passes none of them;
+     * a later FFmpeg that does is accepted. */
     if (sei_nal && au > 0)
         CHECK(sei == 1 && sei_match == 1 && !sei_after_vcl,
               "AU %d: its HDR10+ SEI NAL unit, unchanged, before the slices (%d SEI, %d matching)",
+              au, sei, sei_match);
+    else if (sei_nal)
+        CHECK(sei == sei_match && sei <= 1 && !sei_after_vcl,
+              "AU %d: at most its own HDR10+ SEI NAL unit, before the slices (%d SEI, %d matching)",
               au, sei, sei_match);
     else
         CHECK(sei == 0, "AU %d: no SEI NAL unit (%d)", au, sei);
