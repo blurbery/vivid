@@ -624,6 +624,8 @@ The next `startSession` takes what was prepared, used or not, so it never outliv
 It is used only for the same episode, provider, profile and server address, with no change of network since (`ConnectionMonitor.pathGeneration` steps on a move between kinds of network, and on going offline and coming back), while the sign-in it was loaded with is still the active one, and within five minutes.
 The PlaybackInfo answer is reused only when the start would negotiate the same file, start position, audio track, subtitle and burned-in subtitle, quality and bitrate cap; any other choice keeps the prepared metadata and asks PlaybackInfo again.
 A prepared start that fails any of the first checks (episode, server, network, sign-in or age) is dropped whole, and the start asks from cold exactly as it did before.
+The prepared metadata includes the episode's resume point as it was when Next Up opened, so a position another device saves for that episode during those minutes isn't picked up by this start; the server still has it.
+A preparation logs no item identifier.
 A preparation still running when the episode starts is waited for rather than repeated, inside autoplay's 15-second limit for starting the session, and cancelling the start cancels it.
 
 A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.
@@ -729,11 +731,11 @@ None of this applies to Emby, Jellyfin, downloads or a Silo plan on the regular 
 
 [PlaybackHeat](../../iosApp/iosApp/Screens/Player/PlaybackHeat.swift) reads `ProcessInfo.thermalState` and `isLowPowerModeEnabled`, and only acts in two places.
 At `.serious` or `.critical`, a picture larger than 1920 × 1080 that the engine reports it is decoding on the processor is swapped for a 1080p server transcode of the same file, through the same reload a quality change makes.
-It is asked once per item, only for a stream with a lower quality to go to that has shown its picture and isn't already on the 1080p or 720p mode, with nothing else in flight (no load, seek, quality change, replan, session renewal, credential reload or buffering) and at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
+It is asked once per item, only for a stream with a lower quality to go to that has shown its picture and isn't already on the 1080p or 720p mode, with nothing else in flight (no load, seek, quality change, replan, session renewal, credential reload or buffering) and, when the item's length is known, at least two minutes left; a picture VideoToolbox decodes, a download, an AirPlay receiver's stream and audio-only playback are left alone.
 Once asked for it is an ordinary quality change: if the server can't deliver the transcode, playback ends as a failed quality change does.
 The check runs on the player's ten-second progress tick, and the request is recorded as an essential diagnostics event with the thermal state and the picture's size.
 The transcode isn't the viewer's choice, so it doesn't enrol the item in the 1080p mode's buffering fallback and isn't carried to the next episode, which works its quality out from what was playing before; if the device is still hot and that picture is again a large one decoded in software, it is asked again there.
-A quality the viewer picks afterwards is theirs and carries as usual.
+A quality the viewer picks afterwards is theirs and carries as usual; picking the 1080p mode while heat's transcode plays reloads nothing and arms that mode's buffering fallback.
 Which codecs a device decodes in software at all is settled before the stream is chosen, in `AppleDecodeCapabilities`; this only reads what the engine is doing now.
 Low Power Mode never changes the picture.
 Both a hot device and Low Power Mode hold the [keyframe stills](#tracks-subtitles-and-previews) back, as software decoding does, and they return by themselves once it clears.

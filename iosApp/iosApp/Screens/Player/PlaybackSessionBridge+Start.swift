@@ -59,6 +59,9 @@ extension PlaybackSessionBridge {
                 try await adoptJellyfinPlayback(
                     playback, prepared: negotiated.prepared, metadata: jellyfinMetadata, attempt: attempt)
             case (.emby, .emby(let playback)):
+                // A cold start ends its PlaybackInfo request on a
+                // cancellation check; a prepared answer has no request to.
+                try Task.checkCancellation()
                 embyPlayback = playback
                 adoptSession(negotiated.prepared.session)
             default:
@@ -105,7 +108,10 @@ extension PlaybackSessionBridge {
         if let prepared {
             metadata = prepared.metadata
         } else {
-            logger.info("Fetching watch detail for \(contentId, privacy: .public)")
+            // A preparation names nothing: the viewer may never play it.
+            if attempt != nil {
+                logger.info("Fetching watch detail for \(contentId, privacy: .public)")
+            }
             switch MediaServerProvider.active {
             case .silo:
                 metadata = .silo(try await VividAPI.shared.watchDetail(contentId: contentId))

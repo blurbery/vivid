@@ -163,7 +163,8 @@ extension PlaybackSessionBridge {
                 request: request, stamp: stamp, preparedAt: ProcessInfo.processInfo.systemUptime,
                 metadata: metadata, negotiated: negotiated
             )
-            logger.info("Prepared the next start for \(request.contentId, privacy: .public)")
+            // No identifier: the viewer may never play this episode.
+            logger.info("Prepared the next start")
             Self.tracePreparedStart("next start prepared", attrs: [
                 "prepared": .string(negotiated == nil ? "metadata" : "decision"),
             ])

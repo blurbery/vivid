@@ -691,6 +691,9 @@ extension PlayerViewModel {
                 allowNearEndResume: true,
                 origin: .recovery
             )
+            // The renewal is the load's from here. A newer renewal cancels
+            // this task before taking the handle, so only its owner clears it.
+            if !Task.isCancelled { self.staleSessionRecoveryTask = nil }
         }
         return true
     }

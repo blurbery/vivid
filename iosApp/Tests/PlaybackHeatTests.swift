@@ -114,8 +114,14 @@ final class PlaybackHeatTests: XCTestCase {
         model.activeQualityId = PlaybackHeatPolicy.transcodeQualityId
         model.activeBandwidthCap = .inEffect(10_000)
 
-        // Picking the quality that's playing changes nothing but whose it is.
+        // Picking the quality that's playing reloads nothing: it becomes the
+        // viewer's, with the buffering fallback the 1080p mode comes with.
+        XCTAssertNil(model.playbackFallbackMode)
+        let loads = model.freshLoadGeneration
         model.switchQuality(PlaybackHeatPolicy.transcodeQualityId)
+        XCTAssertEqual(model.playbackFallbackMode, .fullHD)
+        XCTAssertEqual(model.freshLoadGeneration, loads)
+        XCTAssertFalse(model.isQualitySwitching)
 
         let request = model.nextEpisodeLoadRequest(contentId: PlayerPolishFixture.nextContentId, offlineDownloadId: nil)
         XCTAssertEqual(request.preferredQualityOverride, PlaybackHeatPolicy.transcodeQualityId)
