@@ -181,6 +181,34 @@ final class AudioEngineOptionsTests: XCTestCase {
         ])
     }
 
+    func testLiveChangesWithTheLimiterAndCompressorWriteTheGraphAlone() {
+        // The engine the app pins has both filters: Volume Boost and Night
+        // Mode live in `af`, and `volume-gain` stays at its default.
+        let nightAndBoost = VividAudioEnhancement(boostPercent: 200, nightMode: true)
+        let graph = { VividMPVAudio.filterChain($0, capabilities: .all) }
+        XCTAssertEqual(changes(.off, night, .all), [
+            .init(name: "audio-spdif", value: "", seeksInPlace: true),
+            .init(name: "af", value: graph(night)),
+        ])
+        XCTAssertEqual(changes(night, .off, .all), [
+            .init(name: "af", value: ""),
+            .init(name: "audio-spdif", value: "ac3,eac3", seeksInPlace: true),
+        ])
+        // Already decoded either side: only the graph changes, and nothing seeks.
+        XCTAssertEqual(changes(night, nightAndBoost, .all), [.init(name: "af", value: graph(nightAndBoost))])
+        XCTAssertEqual(changes(nightAndBoost, boost(200), .all), [.init(name: "af", value: graph(boost(200)))])
+        XCTAssertTrue(graph(nightAndBoost).hasSuffix(",alimiter=level_in=2.0000:limit=0.95:attack=5:release=50:level=0:latency=1]"))
+        // After a change that stopped part-way, every property is written,
+        // with the default gain, because the boost is in the graph.
+        let rewritten = VividMPVAudio.liveChanges(from: .off, to: nightAndBoost, rate: 1, passesThroughCodec: true,
+                                                  capabilities: .all, rewritingAll: true)
+        XCTAssertEqual(rewritten, [
+            .init(name: "audio-spdif", value: "", seeksInPlace: true),
+            .init(name: "af", value: graph(nightAndBoost)),
+            .init(name: "volume-gain", value: VividMPVAudio.defaultVolumeGain),
+        ])
+    }
+
     // MARK: - Audio Delay
 
     func testAudioDelayIsBoundedSteppedAndWrittenInSeconds() {

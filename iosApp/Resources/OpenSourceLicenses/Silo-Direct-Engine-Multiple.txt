@@ -1,5 +1,5 @@
-Component: Silo direct-connection engine (VDC 1.0.0, Lucid Engine 0.2.0's SiloDirect product) and the Go modules compiled into it
-Version: VDC 1.0.0, built with go1.27.4 by Vivid's engine pipeline for Lucid Engine 0.2.0. Wrapper source, go.mod and go.sum: https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine/silodirect
+Component: Silo direct-connection engine (VDC 1.0.0, Lucid Engine 0.3.0's SiloDirect product) and the Go modules compiled into it
+Version: VDC 1.0.0, built with go1.27.4 by Vivid's engine pipeline for Lucid Engine 0.3.0. Wrapper source, go.mod and go.sum: https://github.com/blurbery/vivid/tree/54c023bebff4c84a279d4afdc7af0bcd87099734/engine/silodirect
 Source: https://github.com/darthShadow/shunpike (the engine behind Vivid's C API), and each module below at the version go.mod and go.sum pin
 SPDX: Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT
 Note: VDC.framework is a dynamic framework that Vivid embeds and loads only when a Silo server offers direct connections; it is never linked into the app. Vivid's wrapper is Vivid's own code, under Vivid's licence (GPL 3.0 with the Apple distribution permission), and holds no copy of any module's source.

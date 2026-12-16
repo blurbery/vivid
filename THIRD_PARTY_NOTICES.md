@@ -12,7 +12,7 @@ Vivid uses GPL-3.0-only with the [Apple distribution permission](LICENSE-APPLE-E
 
 | Component | Version / revision | Licence |
 | --- | --- | --- |
-| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.2.0`) | `ea151e923d70afd25b72785e4191c562d6b6430b` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/ea151e923d70afd25b72785e4191c562d6b6430b/NOTICE); the Silo direct engine's Go components below |
+| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.3.0`) | `79a6bd597d0f7b25b1ce0c910070430bed59ff20` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/79a6bd597d0f7b25b1ce0c910070430bed59ff20/NOTICE); the Silo direct engine's Go components below |
 | Silo Apple (portions of the app's source, `Silo-Server/silo-apple`), copyright 2026 Silo Media L.L.C. and contributors | `463c140b6a94b910752ddedf7353b28ad98db07a` | AGPL-3.0-or-later with the Silo Apple App Store exception ([text](iosApp/Resources/OpenSourceLicenses/Silo-Apple-AGPL-3.0-or-later.txt)) |
 | CollectionHStack (tvOS Home rows) | `15baaaa759a0e252addae08431c79a49a25e4afc` | MIT |
 | DifferenceKit (CollectionHStack dependency) | 1.3.0, `073b9671ce2b9b5b96398611427a1f929927e428` | Apache-2.0 |
@@ -60,8 +60,8 @@ The Jellyfin logo and icon are artwork by the [Jellyfin project](https://jellyfi
 ## Lucid Engine dependencies (iOS and tvOS)
 
 `iosApp/project-ios.yml` and `iosApp/project.yml` pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at
-`ea151e923d70afd25b72785e4191c562d6b6430b` (release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0), tag `v0.2.0`) and link its
-`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/ea151e923d70afd25b72785e4191c562d6b6430b/NOTICE)
+`79a6bd597d0f7b25b1ce0c910070430bed59ff20` (release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0), tag `v0.3.0`) and link its
+`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/79a6bd597d0f7b25b1ce0c910070430bed59ff20/NOTICE)
 and `LICENSES` folder list every library it contains, with version, upstream
 commit and licence text, its README describes the release, and its
 `Package.swift` records the URL and SHA-256 checksum of every binary. The
@@ -74,7 +74,7 @@ library linked into libdovi, which comes from the Rust project's prebuilt
 `rust-std` archive for each target, pinned by URL and SHA-256 in
 `engine/pins.ini`. The corresponding source is this repository's
 [`engine/`](engine) at
-[`29b96e75d5f6661d74a73018fa128014284d86ea`](https://github.com/blurbery/vivid/tree/29b96e75d5f6661d74a73018fa128014284d86ea/engine),
+[`54c023bebff4c84a279d4afdc7af0bcd87099734`](https://github.com/blurbery/vivid/tree/54c023bebff4c84a279d4afdc7af0bcd87099734/engine),
 the commit the release was built from: the pipeline (`engine/lucid.py`), the
 upstream sources pinned by URL, commit and SHA-256 (`engine/pins.ini`), the
 build configuration and every patch (`engine/patches`). The
@@ -132,7 +132,7 @@ Source changes and successful device builds do not establish Apple distribution 
 
 ## Silo direct engine (iOS and tvOS)
 
-Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.2.0`.
+Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.3.0`.
 It is not part of the `LucidEngine` product and is never linked: each app copies `VDC.framework` into its `Frameworks` folder and loads it only when a Silo server offers direct connections.
 Unlike FFmpeg, it carries its own TLS (Go's `crypto/tls`) for Silo's coordination service and inside QUIC, rather than Apple's; it uses no OpenSSL either.
 Its components are listed below, in [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and on the licences page, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for this release; the in-app notice holds every module's licence files.

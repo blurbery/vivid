@@ -215,7 +215,7 @@ Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
 Receiver output requires device verification.
 Settings > Playback > Audio holds Audio Language, Volume Boost (125%, 150%, 175% or 200% of the standard level) and Enhanced Dialogue, which lowers music and effects so voices stand out.
-It also holds Night Mode, which turns loud sounds down and quiet sounds up, but only when the linked engine has a compressor; Lucid Engine 0.2.0, which the app pins, has none, so the switch is not shown.
+It also holds Night Mode, which turns loud sounds down and quiet sounds up, but only when the linked engine has a compressor; Lucid Engine 0.3.0, which the app pins, has one, so the switch is shown; with 0.2.0 and earlier it is not.
 While any of these enhancements is on, AC-3 and E-AC-3 are decoded at every speed, so Dolby Atmos plays as surround sound; see [Volume Boost and Enhanced Dialogue](../cores/player-engine.md#volume-boost-and-enhanced-dialogue).
 Changes apply straight away, including to a video that is playing.
 Audio Delay, from −2000 to +2000 ms in 50 ms steps, is set only in the player and saved like the other playback settings; see [Audio Delay](../cores/player-engine.md#audio-delay).

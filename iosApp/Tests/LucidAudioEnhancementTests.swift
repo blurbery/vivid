@@ -16,8 +16,11 @@ import XCTest
 /// The tones are -21.07 dBFS RMS (a 1/8 amplitude sine) unless a test says so.
 ///
 /// The limiter and compressor tests measure them when the linked engine has
-/// them. With Lucid Engine 0.2.0 and earlier, which has neither, they check
-/// that the options name neither and that Lucid plays without a filter error.
+/// them, as Lucid Engine 0.3.0, which the app pins, does. Their branches for
+/// an engine without them (0.2.0 and earlier, which have neither) check that
+/// Volume Boost builds no graph, that Night Mode sets nothing and that Lucid
+/// plays without a filter error; they stay for a deliberate pin back, which
+/// the probe test fails.
 final class LucidAudioEnhancementTests: XCTestCase {
     private static let toneLevel = -21.07
     private static let tolerance = 0.3
@@ -37,6 +40,9 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertEqual(Self.linked.compressor, LucidAudioCapabilities.hasFilter("acompressor"))
         // The engine pipeline enables the two together.
         XCTAssertEqual(Self.linked.limiter, Self.linked.compressor)
+        // Lucid Engine 0.3.0, which both apps pin, is the first with them.
+        XCTAssertTrue(Self.linked.limiter, "the pinned Lucid Engine should have alimiter")
+        XCTAssertTrue(Self.linked.compressor, "the pinned Lucid Engine should have acompressor")
     }
 
     // MARK: - Volume Boost and Enhanced Dialogue
@@ -144,6 +150,21 @@ final class LucidAudioEnhancementTests: XCTestCase {
                                       enhancement: VividAudioEnhancement(boostPercent: 200, enhancedDialogue: true),
                                       liveChange: .off)
         Self.assertLevels(cleared.levels, [Self.toneLevel, Self.toneLevel])
+    }
+
+    func testNightModeSetDuringPlaybackAppliesWithoutAFilterError() throws {
+        try XCTSkipUnless(Self.linked.compressor && Self.linked.limiter, "The linked engine lacks the compressor or the limiter")
+        // Night Mode on during playback: the quiet tone comes up by the
+        // compressor's make-up gain, through the limiter stage after it.
+        let night = VividAudioEnhancement(nightMode: true)
+        let quiet = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
+                                    enhancement: .off, liveChange: night)
+        XCTAssertTrue(quiet.usedFilter)
+        Self.assertLevels(quiet.levels, [-43.01 + 6.02, -43.01 + 6.02])
+        // And off again before playing: the tone is untouched.
+        let cleared = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
+                                      enhancement: night, liveChange: .off)
+        Self.assertLevels(cleared.levels, [-43.01, -43.01])
     }
 
     // MARK: - Harness

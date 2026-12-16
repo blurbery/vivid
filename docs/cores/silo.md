@@ -177,8 +177,8 @@ The switch is kept on the device and never synced through iCloud.
 
 > [!IMPORTANT]
 > The engine is in builds of Vivid from the change that moved the app to Lucid Engine release `0.2.0`.
-> It comes from that release's `SiloDirect` product, a framework named `VDC.framework`; `0.2.0` is the first package release that publishes it.
-> It is turned on in three places: the package pin in both project specs and `Package.resolved` is at that release, the `Vivid` and `VividTV` targets depend on the `SiloDirect` product of the `LucidEngine` package with `link: false` and `embed: false`, and both targets set `SILO_DIRECT_ENGINE: YES` in their settings.
+> It comes from the pinned release's `SiloDirect` product, a framework named `VDC.framework`; `0.2.0` is the first package release that publishes it, and release `0.3.0`, which the app now pins, carries the same `VDC.framework` byte for byte.
+> It is turned on in three places: the package pin in both project specs and `Package.resolved` is at a release with the product, the `Vivid` and `VividTV` targets depend on the `SiloDirect` product of the `LucidEngine` package with `link: false` and `embed: false`, and both targets set `SILO_DIRECT_ENGINE: YES` in their settings.
 > The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift code names the framework at build time, because Vivid looks for it in its bundle at run time.
 > `THIRD_PARTY_NOTICES.md` and the in-app licences list the engine's components.
 >
@@ -353,6 +353,7 @@ The request, eligibility, enrolment, renewal, fallback, URL and redaction rules 
 Vivid's reading of the engine's JSON is tested against the engine's own recorded output, kept under `iosApp/Tests/Fixtures/SiloDirect/`.
 A test build of the engine has been driven through Vivid's own loader in both simulators against the engine's stand-in server.
 An iOS simulator build of Vivid against a local copy of the Lucid Engine `0.2.0` package, made before that release was published, had `VDC.framework` embedded and ad hoc signed with its privacy manifest, and `scripts/ci/check-silo-direct.sh --app` found 27 binaries, none linking it.
+Release `0.3.0` carries the same `VDC.xcframework.zip` byte for byte; before it was published, iOS and tvOS simulator builds against a local copy of it embedded `VDC.framework` the same way, and the check found 28 binaries in each app (the 27 and the test bundle), none linking it.
 On 9 December 2026 Vivid with Lucid Engine `0.2.0` streamed over the direct path from a real Silo server (build 248, direct connections on, its UDP port forwarded) on the iPhone 18 Pro and Apple TV 4K simulators (iOS and tvOS 27.2).
 The engine loaded, enrolment was accepted, Silo's plans came back `direct` and played (a server remux on iPhone, the original file on Apple TV), a seek on iPhone stayed on the direct path, and Silo's Network Access page listed each simulator under Connected devices.
 Turning the switch off withdrew the enrolment, the next title played over the regular path, and Silo then listed no device.
@@ -427,7 +428,7 @@ See [server connections](../server-connections.md) for the eight-account limit a
 
 A Silo server can serve media to a signed-in device straight over UDP, and asks a native client to run an engine for it.
 The Lucid Engine pipeline builds that engine as `VDC`, a separate framework that an app embeds without linking and loads on demand.
-Release `0.2.0` of the Lucid Engine package is the first that contains it, and both apps embed it from that release ([Direct connections](#direct-connections)).
+Release `0.2.0` of the Lucid Engine package is the first that contains it, and both apps embed it from the pinned release, now `0.3.0` ([Direct connections](#direct-connections)).
 The [Silo direct engine guide](silo-direct-engine.md) documents its C API, status, events and error codes for the app side.
 
 [Documentation](../README.md)
