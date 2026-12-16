@@ -298,6 +298,10 @@ final class TVSavedAccountStore {
     func unlockWithBiometrics(_ id: String, reason: String) async -> ProfileBiometricUnlock.Unlock {
         let result = await biometricUnlock.unlock(id, reason: reason) { checkPIN(id, pin: $0) }
         if result == .unlocked { unlockedID = id }
+        // The kept PIN no longer matched and was removed. The pad says so
+        // itself, so the check's "Incorrect PIN" isn't left for the page
+        // behind it to show.
+        if result == .turnedOff { error = nil }
         return result
     }
     #endif
