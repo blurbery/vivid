@@ -325,7 +325,7 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
             primary()
                 .environment(\.tvDetailHeroContentInset, contentInset)
                 .frame(height: layout.primaryHeight, alignment: .topLeading)
-                .clipped()
+                .clipShape(TVDetailSynopsisRingClip())
 
             VStack(alignment: .leading, spacing: TVDetailHeroLayout.rowSpacing) {
                 ZStack(alignment: .leading) {
@@ -350,6 +350,7 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
                 height: layout.editorialHeight,
                 alignment: .bottomLeading
             )
+            .clipped()
             .transaction { $0.animation = nil }
         }
         .frame(
@@ -357,7 +358,19 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
             height: layout.editorialHeight,
             alignment: .topLeading
         )
-        .clipped()
+        .clipShape(TVDetailSynopsisRingClip())
+    }
+}
+
+/// Clips the hero's primary block to its height but lets the synopsis
+/// focus ring stand past its sides. On the season page and the older
+/// layout the synopsis starts at the block's leading edge, and on the
+/// native pages it ends at the trailing edge, so a plain clip would cut
+/// the ring's sides off. The credit line and summary row keep their own
+/// plain clip.
+private struct TVDetailSynopsisRingClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -TVSynopsisButtonStyle.ringHorizontalOutset, dy: 0))
     }
 }
 

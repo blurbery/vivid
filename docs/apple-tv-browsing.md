@@ -671,6 +671,7 @@ Cached movie playback fields hydrate before the first render.
 Play owns initial detail focus, with synopsis focus enabled only after Play has received focus.
 Play stays focusable while the title loads and does nothing until it knows what to play, so focus starts on it rather than landing on another control and jumping back.
 The main synopsis aligns with the other editorial text, is set at 28 points like the Home spotlight's overview, shows up to four lines on movie and series pages (three above Read more on the older layout that season and episode pages use; the loading page shows the same number of lines for each) and gains only a white focus ring, without a focused fill or shadow.
+The ring stands a little outside the text, so it never touches the letters, without moving the text; the hero clips its editorial block to its height but leaves the ring that room at the sides.
 The sizes are chosen to read from across the room: the heading is 29 points, the credit line 27 points, and the technical row 29 points with 22-point badges.
 Selecting it opens a compact Liquid Glass panel sized to the description, with scrolling for longer text.
 Starring retains its fixed baseline.
