@@ -54,7 +54,7 @@ struct EmptyStateView: View {
             if let buttonAction {
                 Button(action: buttonAction.perform) {
                     Label(buttonAction.title, systemImage: buttonAction.systemImage)
-                        .font(.system(size: 16, weight: .semibold))
+                        .vividFont(size: 16, weight: .semibold)
                         .padding(.horizontal, VividTheme.smallPadding)
                         .frame(minHeight: 36)
                 }
