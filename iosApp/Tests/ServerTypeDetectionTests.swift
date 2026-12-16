@@ -175,6 +175,19 @@ final class ServerTypeDetectionTests: XCTestCase {
         XCTAssertNil(unpicked, "Not claimed by any type")
     }
 
+    func testAnAmbiguousReplyUnderTheEmbyPrefixIsntOfferedAsEmby() async {
+        // An early Jellyfin answering Emby's prefix with no product name.
+        let reply: (String) -> (Int, [String: Any])? = { path in
+            path == "/emby/System/Info/Public" ? (200, ["Id": "old", "Version": "10.1.0"]) : (404, [:])
+        }
+        let unpicked = await ServerAddressProbe.identify("https://media.example.test", order: ServerProduct.otherTypes(than: .silo),
+                                                         session: stubbed(reply))
+        XCTAssertNil(unpicked, "Only clear evidence offers another type")
+        let picked = await ServerAddressProbe.identify("https://media.example.test", order: [.emby, .jellyfin, .silo], picked: .emby,
+                                                       session: stubbed(reply))
+        XCTAssertEqual(picked, .emby, "The Emby check accepts it, so detection must not offer another type")
+    }
+
     // MARK: Which failures heard from the host
 
     func testOnlyFailuresThatHeardFromTheHostAreAskedWhatTheyAre() {

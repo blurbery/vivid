@@ -99,12 +99,14 @@ Emby and Jellyfin both answer `/System/Info/Public` without credentials, and Emb
 Jellyfin names itself in that reply's `ProductName`; Emby sends none, and its versions are below 10 (3.x and 4.x so far) where Jellyfin's started at 10.
 Each provider's check now turns down a reply that clearly comes from the other one, and a reply that could be either (version 10 or later with no product name) is still accepted as before.
 An address that answers as the other type doesn't stop the search: the remaining addresses are still tried as the type picked, and the offer is made only when none of them answers as it.
-When no address answers as the type picked, each address whose host did reply (an HTTP error or an unusable reply, rather than no connection) is asked what it is: Jellyfin's `/System/Info/Public` at the address as typed, the same under Emby's `/emby` prefix, and Silo's `/api/v2/system/identity` then `/api/v1/health`, Emby and Jellyfin first.
+When no address answers as the type picked, each address whose host did reply (an HTTP error or an unusable reply, rather than no connection; a proxy's gateway error such as 502, 503 or 504 counts as no connection, since the server behind it is down) is asked what it is: Jellyfin's `/System/Info/Public` at the address as typed, the same under Emby's `/emby` prefix, and Silo's `/api/v2/system/identity` then `/api/v1/health`, Emby and Jellyfin first.
 Only the typed address is asked: no redirect is followed, no credentials are sent and nothing is saved.
 Each address's check stops at the first request that gets no connection, and ends after 10 seconds at most; an address with nothing behind it is never asked, so it fails as quickly as before.
 Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
 There, a reply at the picked type's own path that could be Emby or Jellyfin counts as the picked type.
 The submit row keeps focus while it checks, and pressing it again meanwhile does nothing; Menu leaves the page and cancels the check, and nothing is sent afterwards.
+A sign-in that has started finishes even when the page goes, as before.
+Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
 A type accepted from the offer holds only for that address: editing the address checks it again.
 When nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
 A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.

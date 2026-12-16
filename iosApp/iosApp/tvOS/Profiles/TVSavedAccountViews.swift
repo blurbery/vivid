@@ -512,35 +512,46 @@ struct TVSavedAccountEditor: View {
         }
     }
 
-    /// Signs in with the username and password. A new server's address is
-    /// asked first which type of server it is, without credentials, so a
-    /// wrong pick offers the right type instead of sending the password to
-    /// it as the wrong one. A saved server's address isn't asked.
-    /// The submit row stays enabled while the type is checked, so it keeps
-    /// focus; pressing it again meanwhile does nothing.
+    /// Signs in with the username and password once the server type check
+    /// allows it. The submit row stays enabled while the type is checked, so
+    /// it keeps focus; pressing it again meanwhile does nothing.
     private func startPasswordSignIn() {
         guard !checksServerType else { return }
-        passwordSignInTask = Task { await signInWithPassword() }
+        // A new check, or a sign-in going ahead, replaces an earlier offer.
+        detectedProvider = nil
+        passwordSignInTask = Task {
+            guard await serverTypeAllowsSignIn() else { return }
+            // The sign-in itself is not this task, so leaving the page
+            // cancels only the type check: a sign-in that started finishes,
+            // including the Home preparation that rebuilds the screens and
+            // takes this page away.
+            Task { await signInWithPassword() }
+        }
+    }
+
+    /// Whether the password can go to the address as the selected type. A
+    /// new server's address is asked first which type of server it is,
+    /// without credentials, so a wrong pick offers the right type instead.
+    /// A saved server's address isn't asked. False once Menu has taken the
+    /// page away, or the address or type changed during the check.
+    private func serverTypeAllowsSignIn() async -> Bool {
+        guard account == nil, acceptedProvider == nil, !requestAddress.isEmpty,
+              registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil else { return true }
+        let chosen = selectedProvider, address = requestAddress
+        checksServerType = true
+        let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen),
+                                                      picked: chosen)
+        checksServerType = false
+        guard !Task.isCancelled, address == requestAddress, chosen == selectedProvider else { return false }
+        if let found, found != chosen {
+            detectedProvider = found
+            return false
+        }
+        // Nothing answering, or no type claiming it, signs in as before.
+        return true
     }
 
     private func signInWithPassword() async {
-        if account == nil, acceptedProvider == nil, !requestAddress.isEmpty,
-           registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil {
-            let chosen = selectedProvider, address = requestAddress
-            checksServerType = true
-            let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen),
-                                                          picked: chosen)
-            checksServerType = false
-            // Menu took the page away meanwhile: nothing more is sent.
-            guard !Task.isCancelled else { return }
-            // Nothing answering, or no type claiming it, signs in as before.
-            guard address == requestAddress, chosen == selectedProvider else { return }
-            if let found, found != chosen {
-                detectedProvider = found
-                return
-            }
-        }
-        guard !Task.isCancelled else { return }
         _ = await store.authenticate(id: accountID, serverURL: serverURL,
             username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
         password = ""
