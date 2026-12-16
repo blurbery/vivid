@@ -5,7 +5,8 @@ import Foundation
 /// `Signing/Local.xcconfig`) through Info.plist. Trakt's current apps sign
 /// people in with a client ID alone and get no secret; an older app's secret
 /// is still sent when it's set. While the client ID is empty the plugin stays
-/// hidden and every Trakt hook does nothing.
+/// hidden and sign-in and sync do nothing; removing a saved account still
+/// deletes its stored Trakt data (`TraktSyncStore.forget`).
 enum TraktApp {
     struct Credentials: Equatable, Sendable {
         let clientID: String
