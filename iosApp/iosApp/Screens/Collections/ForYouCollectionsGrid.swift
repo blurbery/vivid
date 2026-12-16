@@ -108,8 +108,11 @@ struct ForYouCollectionsGrid: View {
         }
         .reportsPageChromeScroll()
         .vividBackground()
-        .refreshable { await load() }
-        .task { await load() }
+        .refreshable { await refresh() }
+        .task(id: Self.reloadKey(
+            libraries: libraries,
+            readsLibraries: !showsPlaylists && !MediaServerProvider.active.usesNativeUser
+        )) { await load() }
     }
 
     private func sectionView(_ section: Section) -> some View {
@@ -307,7 +310,7 @@ struct ForYouCollectionsGrid: View {
 
     /// Silo: each movie, series and mixed library's collections, fetched
     /// together, alongside the profile's own collections.
-    private func loadSiloCollections() async {
+    private func loadSiloCollections(refreshingLibraries: Bool = false) async {
         isLoading = true
         error = nil
         defer { isLoading = false }
@@ -315,11 +318,13 @@ struct ForYouCollectionsGrid: View {
 
         let libraries: [Library]
         do {
-            libraries = try await Self.collectionLibraries(shown: self.libraries) {
+            libraries = try await Self.collectionLibraries(shown: self.libraries, refreshing: refreshingLibraries) {
                 try await StartupContentPrefetcher.fetchUserLibraries().libraries
             }
         } catch {
             await personalLoad
+            // A load the page has already replaced leaves the outcome to its successor.
+            guard !Task.isCancelled else { return }
             if entries.isEmpty && personal.collections.isEmpty {
                 self.error = ErrorState(error)
             } else {
@@ -362,6 +367,7 @@ struct ForYouCollectionsGrid: View {
         }
 
         await personalLoad
+        guard !Task.isCancelled else { return }
         if entries.isEmpty && personal.collections.isEmpty {
             error = firstFailure.map { ErrorState($0) } ?? personal.error
         } else {
@@ -369,18 +375,44 @@ struct ForYouCollectionsGrid: View {
         }
     }
 
+    /// A pull to refresh. On Silo's Collections it also looks for libraries
+    /// added on the server.
+    private func refresh() async {
+        if showsPlaylists || MediaServerProvider.active.usesNativeUser {
+            await load()
+        } else {
+            await loadSiloCollections(refreshingLibraries: true)
+        }
+    }
+
     /// The movie, series and mixed libraries whose collections are read:
-    /// the ones the page already shows. Only a page with none yet asks the
-    /// server for the list. Asking on every visit also handed the answer to
-    /// the library row, and since Silo signs each library's artwork link
+    /// the ones the page already shows. A page with none yet asks the server
+    /// for the list, and so does a pull to refresh, which keeps the ones
+    /// shown when that fails. Asking on every visit also handed the answer
+    /// to the library row, and since Silo signs each library's artwork link
     /// afresh in every answer, the row loaded its artwork again each time
     /// Collections opened.
     static func collectionLibraries(
         shown: [Library],
+        refreshing: Bool = false,
         fetch: () async throws -> [Library]
     ) async throws -> [Library] {
-        let known = shown.isEmpty ? try await fetch() : shown
+        let known: [Library]
+        if shown.isEmpty {
+            known = try await fetch()
+        } else if refreshing {
+            known = (try? await fetch()) ?? shown
+        } else {
+            known = shown
+        }
         return known.filter { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }
+    }
+
+    /// What reloads the page while it is open: which libraries the row
+    /// shows, when the page reads them (Silo's Collections). A library
+    /// added or removed reloads it; a re-signed artwork link doesn't.
+    static func reloadKey(libraries: [Library], readsLibraries: Bool) -> [Int] {
+        readsLibraries ? libraries.map(\.id) : []
     }
 
     /// Libraries in order, then their sections and collections in order; the

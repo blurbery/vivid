@@ -251,8 +251,8 @@ A library the profile can't see counts as empty, and one that fails to load leav
 This is the same on Apple TV, iPhone and iPad.
 On iPhone and iPad, Silo's Collections reads the libraries the row above it already shows, as Apple TV's does, and only asks the server for the library list when the row has none yet.
 Silo signs each library's artwork link afresh in every library list, so asking again on each visit made the row load its artwork again.
-A library added on the server shows its collections once the row has it, for example after the next launch, a return to the foreground or Home's refresh.
-An open Collections page doesn't read the row's libraries again when they change, so the new library's collections appear the next time Collections is opened.
+A library added on the server shows its collections once the row has it, for example after the next launch, a return to the foreground or Home's refresh, and an open Collections page loads again when the row gains or loses a library.
+Pulling Collections down to refresh also asks for the library list, so it finds a new library straight away; that refresh gives the row new artwork links, so its artwork loads again then.
 On Apple TV, iPhone and iPad, Library also has Playlists after Collections on Emby and Jellyfin.
 Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
 An episode in a playlist shows its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.

@@ -46,6 +46,40 @@ final class ForYouCollectionsGridTests: XCTestCase {
         XCTAssertEqual(libraries.map(\.id), [2])
     }
 
+    func testPullToRefreshLooksForNewLibraries() async throws {
+        var fetches = 0
+        let libraries = try await ForYouCollectionsGrid.collectionLibraries(
+            shown: [Self.movies], refreshing: true
+        ) {
+            fetches += 1
+            return [Self.movies, Self.series]
+        }
+        XCTAssertEqual(fetches, 1)
+        XCTAssertEqual(libraries.map(\.id), [1, 2], "A library added on the server is read after a pull to refresh")
+    }
+
+    func testAFailedPullToRefreshKeepsTheLibrariesShown() async throws {
+        let libraries = try await ForYouCollectionsGrid.collectionLibraries(
+            shown: [Self.movies, Self.series], refreshing: true
+        ) { throw URLError(.notConnectedToInternet) }
+        XCTAssertEqual(libraries.map(\.id), [1, 2])
+    }
+
+    func testAnOpenPageReloadsWhenALibraryIsAddedButNotForReSignedArtwork() {
+        let key = ForYouCollectionsGrid.reloadKey(libraries: [Self.movies, Self.series], readsLibraries: true)
+        let resigned = [
+            Library(id: 1, name: "Movies", type: "movies", sortOrder: 1, posterUrl: "https://media.example.test/1.png?sig=b"),
+            Library(id: 2, name: "TV Shows", type: "series", sortOrder: 2, posterUrl: "https://media.example.test/2.png?sig=b"),
+        ]
+        XCTAssertEqual(ForYouCollectionsGrid.reloadKey(libraries: resigned, readsLibraries: true), key,
+                       "New signatures on the same libraries must not reload the page")
+        XCTAssertNotEqual(
+            ForYouCollectionsGrid.reloadKey(libraries: [Self.movies, Self.series, Self.mixed], readsLibraries: true), key
+        )
+        XCTAssertEqual(ForYouCollectionsGrid.reloadKey(libraries: [Self.movies], readsLibraries: false), [],
+                       "Playlists, and Emby and Jellyfin collections, don't read the libraries")
+    }
+
     func testAFailedLibraryListStillReportsItsError() async {
         do {
             _ = try await ForYouCollectionsGrid.collectionLibraries(shown: []) { throw URLError(.notConnectedToInternet) }
