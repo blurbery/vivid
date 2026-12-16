@@ -337,6 +337,8 @@ struct ForYouCollectionsGrid: View {
             return
         }
 
+        // A newer load has its own libraries to show.
+        guard load == latestSiloLoad else { return }
         var sectionsByLibrary: [Int: [LibraryCollectionSection]] = [:]
         for library in libraries {
             if let cached = ResponseCache.shared.get(Self.cacheKey(library.id), as: [LibraryCollectionSection].self) {
@@ -358,7 +360,8 @@ struct ForYouCollectionsGrid: View {
                 }
             }
             for await (id, result) in group {
-                guard !Task.isCancelled else { continue }
+                // An older load's answers never replace a newer load's list.
+                guard !Task.isCancelled, load == latestSiloLoad else { continue }
                 switch result {
                 case .success(let sections):
                     sectionsByLibrary[id] = sections
