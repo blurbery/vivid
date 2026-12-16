@@ -5,8 +5,10 @@ import WidgetKit
 
 // The Continue Watching and Upcoming widgets for the Home Screen and the Lock
 // Screen. The app saves what they show (`HomeWidgetSnapshot`) in the App
-// Group; this extension only reads it and checks the privacy rules again
-// (`HomeWidgetTimeline`), so it needs no network access or credentials.
+// Group; this extension reads it and checks the privacy rules again
+// (`HomeWidgetTimeline`), so it needs no network access or credentials. The
+// one file it writes is `selection.json`, the card each Home Screen widget
+// was paged to (`HomeWidgetPageIntent`).
 
 /// One moment of a widget's timeline, with the artwork files it draws.
 struct HomeWidgetEntry: TimelineEntry, Sendable {
@@ -221,6 +223,9 @@ private struct HomeWidgetView: View {
                 }
                 .id(card.id)
                 .transition(.identity)
+                // The progress and the number of cards are hidden with the
+                // title while the device is locked.
+                .privacySensitive()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             // Clear of the chevrons at the widget's edges.
@@ -242,7 +247,7 @@ private struct HomeWidgetView: View {
                 PageZone(symbol: "chevron.compact.left", alignment: .leading, lift: chevronLift)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text("Previous"))
+            .accessibilityLabel(Text("Previous", comment: "A widget's left side, read by VoiceOver: shows the previous card"))
             Link(destination: card.link ?? HomeWidgetLink.app) {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -255,7 +260,7 @@ private struct HomeWidgetView: View {
                 PageZone(symbol: "chevron.compact.right", alignment: .trailing, lift: chevronLift)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text("Next"))
+            .accessibilityLabel(Text("Next", comment: "A widget's right side, read by VoiceOver: shows the next card"))
         }
     }
 

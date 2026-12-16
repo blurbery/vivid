@@ -9,17 +9,17 @@ import WidgetKit
 /// asking for a reload here as well only doubles the work. It runs in the
 /// extension and never opens Vivid.
 struct HomeWidgetPageIntent: AppIntent {
-    static let title: LocalizedStringResource = "Show Another Card"
+    static let title = LocalizedStringResource("Show Another Card", comment: "The hidden action behind a widget's left and right sides")
     static let isDiscoverable = false
 
-    @Parameter(title: "Widget")
+    @Parameter(title: LocalizedStringResource("Widget", comment: "A parameter of the hidden widget paging action: which widget"))
     var kind: String
 
-    @Parameter(title: "Card")
+    @Parameter(title: LocalizedStringResource("Card", comment: "A parameter of the hidden widget paging action: the card to show"))
     var cardID: String
 
     /// The card that led the list when the side was tapped.
-    @Parameter(title: "First Card")
+    @Parameter(title: LocalizedStringResource("First Card", comment: "A parameter of the hidden widget paging action: the card that led the list"))
     var firstID: String
 
     init() {}
