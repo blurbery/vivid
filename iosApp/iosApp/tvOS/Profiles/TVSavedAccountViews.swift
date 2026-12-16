@@ -301,7 +301,10 @@ struct TVSavedAccountEditor: View {
                                 Button {
                                     acceptedProvider = detected
                                     detectedProvider = nil
-                                    startPasswordSignIn()
+                                    // Silo's own sign-in rules, such as Device
+                                    // Sign-In only, are read for it first, so
+                                    // its password waits for the user.
+                                    if detected != .silo { startPasswordSignIn() }
                                 } label: {
                                     TVSettingsRowLabel(title: ServerTypeMismatch.continueTitle(for: detected), detail: nil)
                                 }
@@ -521,28 +524,40 @@ struct TVSavedAccountEditor: View {
         detectedProvider = nil
         passwordSignInTask = Task {
             guard await serverTypeAllowsSignIn() else { return }
+            // What was checked, read in the same turn the check ended.
+            let address = requestAddress, provider = selectedProvider
             // The sign-in itself is not this task, so leaving the page
             // cancels only the type check: a sign-in that started finishes,
             // including the Home preparation that rebuilds the screens and
             // takes this page away.
-            Task { await signInWithPassword() }
+            Task { await signInWithPassword(checkedAddress: address, provider: provider) }
         }
     }
 
     /// Whether the password can go to the address as the selected type. A
     /// new server's address is asked first which type of server it is,
     /// without credentials, so a wrong pick offers the right type instead.
-    /// A saved server's address isn't asked. False once Menu has taken the
-    /// page away, or the address or type changed during the check.
+    /// A type taken from that offer is confirmed at its own path, where its
+    /// sign-in goes, before the password does. A saved server's address
+    /// isn't asked. False once Menu or a code sign-in has stopped the check,
+    /// or the address or type changed during it.
     private func serverTypeAllowsSignIn() async -> Bool {
-        guard account == nil, acceptedProvider == nil, !requestAddress.isEmpty,
+        guard account == nil, !requestAddress.isEmpty,
               registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil else { return true }
-        let chosen = selectedProvider, address = requestAddress
+        let chosen = selectedProvider, address = requestAddress, accepted = acceptedProvider != nil
         checksServerType = true
-        let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen),
+        let found = await ServerAddressProbe.identify(address, order: accepted ? [chosen] : [chosen] + ServerProduct.otherTypes(than: chosen),
                                                       picked: chosen)
         checksServerType = false
         guard !Task.isCancelled, address == requestAddress, chosen == selectedProvider else { return false }
+        if accepted {
+            guard found == chosen else {
+                acceptedProvider = nil
+                store.error = String(localized: "Couldn’t sign in. Check the server address, username and password, then try again.")
+                return false
+            }
+            return true
+        }
         if let found, found != chosen {
             detectedProvider = found
             return false
@@ -551,13 +566,17 @@ struct TVSavedAccountEditor: View {
         return true
     }
 
-    private func signInWithPassword() async {
+    /// Signs in only to the address and type the check allowed.
+    private func signInWithPassword(checkedAddress: String, provider: MediaServerProvider) async {
+        guard requestAddress == checkedAddress, selectedProvider == provider else { return }
         _ = await store.authenticate(id: accountID, serverURL: serverURL,
-            username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: provider)
         password = ""
     }
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
+        // A password sign-in still checking the server type gives way.
+        passwordSignInTask?.cancel()
         store.error = nil
         let address = account.flatMap { registry.entry(with: $0.serverID)?.url } ?? registry.normalizedUserAddress(serverURL)
         // The code is asked for at the address this device uses for a saved

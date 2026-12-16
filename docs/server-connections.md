@@ -75,7 +75,7 @@ A download's media file transfers run in a background session, which follows red
 The address form tries up to three addresses in turn.
 In Auto with no scheme or port typed, that's HTTPS, plain HTTP, then plain HTTP on the provider's usual port (8090 for Silo, 8096 for Emby and Jellyfin), but the two plain HTTP addresses are only tried for a local address.
 A public hostname in Auto gets HTTPS only, unless it was typed with `http://`.
-A host that doesn't answer can keep it busy for about a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes.
+A host that doesn't answer can keep it busy for about a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes (or moves to Continue when the search ends with an offer to carry on as another server type; see [Server type detection](#server-type-detection)).
 Cancel, Back and leaving the page all stop the search: the form is free again straight away, no further address is tried, and a stopped search shows no error afterwards, and only moves on to sign-in when the server had already answered (see below).
 A request already on its way is cancelled where it can be; one that can't be, such as Silo's shared API version check, is left to finish and its answer is ignored.
 The address and settings stay as typed.
@@ -109,6 +109,10 @@ The submit row keeps focus while it checks, and pressing it again meanwhile does
 A sign-in that has started finishes even when the page goes, as before.
 Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
 A type accepted from the offer holds only for that address: editing the address checks it again.
+Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in.
+Continue as Silo switches the form to Silo and waits, so Silo's own sign-in rules (Device Sign-In only, for one) apply before the password is sent.
+Starting a code sign-in (Quick Connect, Emby Connect or Device Sign-In) stops a password sign-in that is still checking the type.
+The sign-in uses the address and type the check allowed, and doesn't start if either changed meanwhile.
 When nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
 A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.
 Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
