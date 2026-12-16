@@ -274,12 +274,12 @@ private struct RequestDetailContent: View {
         } label: {
             HStack(spacing: 5) {
                 Text(verbatim: "S" + number)
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                 // A plus on a season the request will ask for, a tick on
                 // one the library has, a clock on one already asked for.
                 if let mark = seasonMark(season, isChosen: isChosen) {
                     Image(systemName: mark)
-                        .font(.system(size: 11, weight: .bold))
+                        .vividFont(size: 11, weight: .bold)
                 }
             }
             .foregroundStyle(isChosen ? Color.black : Color.white.opacity(season.isRequestable ? 1 : 0.5))
@@ -312,7 +312,7 @@ private struct RequestDetailContent: View {
             }
             if let message = model.actionMessage {
                 Text(message)
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
                     .multilineTextAlignment(.center)
             }

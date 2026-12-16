@@ -162,7 +162,7 @@ struct PhoneDetailTopChrome: View {
 
     private var scrollTitle: some View {
         Text(verbatim: title)
-            .font(.system(size: 17, weight: .semibold))
+            .vividFont(size: 17, weight: .semibold)
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.82)

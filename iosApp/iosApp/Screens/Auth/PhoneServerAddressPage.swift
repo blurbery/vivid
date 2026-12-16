@@ -40,11 +40,11 @@ struct ServerSetupView: View {
     private var heading: some View {
         VStack(spacing: 10) {
             Text("Connect to your server")
-                .font(.vividTitle)
+                .vividFont(.title)
                 .foregroundStyle(Color.auroraInk)
                 .multilineTextAlignment(.center)
             Text("Enter the address you use to open \(provider.name) in a browser.")
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -67,7 +67,7 @@ struct ServerSetupView: View {
                 onSubmit: connect
             )
             Label("Vivid tries secure HTTPS automatically.", systemImage: "lock.shield")
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(Color.auroraInkSecondary)
             Button {
                 withAnimation(VividTheme.springAnimation) { form.showsAdvanced.toggle() }
@@ -75,7 +75,7 @@ struct ServerSetupView: View {
                 HStack(spacing: 7) {
                     Text("Protocol and port")
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
+                        .vividFont(size: 13, weight: .semibold)
                         .rotationEffect(.degrees(form.showsAdvanced ? 180 : 0))
                 }
                 .frame(maxWidth: .infinity)

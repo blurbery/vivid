@@ -168,17 +168,17 @@ private struct OtherProfileSearchRow: View {
             HStack(spacing: 8) {
                 SavedAccountAvatar(account: account, size: 28)
                 Text(verbatim: account.displayName)
-                    .font(.vividHeadline)
+                    .vividFont(.headline)
                     .lineLimit(1)
                     .layoutPriority(1)
                 // The server's nickname, as Who's watching shows it, so two
                 // profiles with the same name can be told apart.
                 Text(verbatim: account.serverLabel)
-                    .font(.vividHeadline)
+                    .vividFont(.headline)
                     .foregroundStyle(Color.vividSecondaryText)
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
-                    .font(.vividCaption)
+                    .vividFont(.caption)
             }
             .foregroundStyle(Color.vividOnSurface)
             .contentShape(Rectangle())

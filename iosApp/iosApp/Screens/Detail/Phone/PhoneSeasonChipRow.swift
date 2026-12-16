@@ -54,7 +54,7 @@ struct MobileSeasonChips: View {
             onSelect(season)
         } label: {
             Text(verbatim: Self.label(for: season))
-                .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                .vividFont(size: 14, weight: isSelected ? .semibold : .medium)
                 .foregroundStyle(isSelected ? Color.black : Color.white)
                 .padding(.horizontal, 16)
                 .frame(height: 36)

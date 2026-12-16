@@ -34,7 +34,7 @@ struct SettingsPageHeader: View {
             icon
             VStack(alignment: .leading, spacing: 3) {
                 title
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .vividFont(size: 30, weight: .bold, design: .rounded)
                     .foregroundStyle(Color.vividOnSurface)
                 subtitle
                     .font(.subheadline)
@@ -78,7 +78,7 @@ struct PhoneSettingsSectionHeader: View {
 
     var body: some View {
         title
-            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .vividFont(size: 13, weight: .bold, design: .rounded)
             .tracking(1)
             .foregroundStyle(Color(white: 0.62))
             .textCase(.uppercase)

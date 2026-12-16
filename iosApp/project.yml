@@ -161,6 +161,7 @@ targets:
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
+      - path: Tests/VividDynamicTypeTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
       - path: Tests/TVLibraryGridRefreshTests.swift
       # Offline Next Up and Emby and Jellyfin series monitoring are shared

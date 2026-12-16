@@ -50,7 +50,7 @@ extension DownloadScreens {
                 LazyVStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(rows.count) items you've finished watching")
-                            .font(.system(size: 13))
+                            .vividFont(size: 13)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,16 +84,16 @@ extension DownloadScreens {
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: Self.label(for: record))
-                            .font(.system(size: 13.5, weight: .medium))
+                            .vividFont(size: 13.5, weight: .medium)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
                         Text("Watched")
-                            .font(.system(size: 11.5))
+                            .vividFont(size: 11.5)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                     Spacer(minLength: 8)
                     Text(verbatim: DownloadScreens.byteText(record.fileSize))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .vividFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                 }
                 .padding(.horizontal, 18)
@@ -125,7 +125,7 @@ extension DownloadScreens {
                         Text("Delete \(chosen.count) · Free \(DownloadScreens.byteText(bytes))")
                             .bold()
                     }
-                    .font(.system(size: 15))
+                    .vividFont(size: 15)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .downloadMenuActionSurface(cornerRadius: 15, isEnabled: !chosen.isEmpty)
@@ -136,7 +136,7 @@ extension DownloadScreens {
                     dismiss()
                 } label: {
                     Text("Not now")
-                        .font(.system(size: 14, weight: .semibold))
+                        .vividFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)

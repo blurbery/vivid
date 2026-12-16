@@ -27,10 +27,10 @@ struct MobileSeasonFacts: View {
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(verbatim: fact.label.uppercased())
-                                .font(.system(size: 11, weight: .bold))
+                                .vividFont(size: 11, weight: .bold)
                                 .foregroundStyle(Color.vividSecondaryText)
                             Text(verbatim: fact.value)
-                                .font(.system(size: 14, weight: .regular))
+                                .vividFont(size: 14, weight: .regular)
                                 .foregroundStyle(Color.vividTextStrong)
                                 .lineLimit(3)
                         }

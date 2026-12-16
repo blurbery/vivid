@@ -91,7 +91,7 @@ struct PhonePrimaryPillButton: View {
                 label
                     .foregroundStyle(.black)
                     .padding(.horizontal, 26)
-                    .frame(height: 52)
+                    .frame(minHeight: 52)
                     .background(Capsule().fill(.white))
                     .contentShape(Capsule())
             }
@@ -103,7 +103,7 @@ struct PhonePrimaryPillButton: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: fullWidth ? .infinity : nil)
                     .padding(.horizontal, 24)
-                    .frame(height: 52)
+                    .frame(minHeight: 52)
                     .vividGlass(in: shape, tint: .black.opacity(0.26), interactive: true)
                     .overlay {
                         shape.strokeBorder(
@@ -126,13 +126,13 @@ struct PhonePrimaryPillButton: View {
     private var label: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .bold))
+                .vividFont(size: 17, weight: .bold)
             if let resumeProgress {
                 ResumeButtonProgressLabel(progress: resumeProgress)
-                    .font(.system(size: 17, weight: .semibold))
+                    .vividFont(size: 17, weight: .semibold)
             } else {
                 Text(verbatim: title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .vividFont(size: 17, weight: .semibold)
                     .lineLimit(1)
             }
         }
@@ -150,6 +150,7 @@ struct PhoneDetailPrimaryActions<Play: View, Selectors: View, Actions: View>: Vi
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         stackedSpacing: CGFloat = 14,
@@ -165,7 +166,13 @@ struct PhoneDetailPrimaryActions<Play: View, Selectors: View, Actions: View>: Vi
 
     var body: some View {
         if usesTVStyle {
-            HStack(alignment: .center, spacing: 14) {
+            // Once the text has grown, a long Play label (German's
+            // "Wiedergeben") no longer fits beside every circle, so the row
+            // wraps instead of truncating it.
+            let layout = VividTextStyle.textIsGrown(dynamicTypeSize)
+                ? AnyLayout(FlowLayout(spacing: 14))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+            layout {
                 play()
                 selectors()
                     .environment(\.mobileSelectorsInActionRow, true)
@@ -210,6 +217,7 @@ struct PhoneLabeledActionRow<Content: View>: View {
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
     @Environment(\.phoneDetailActionsShareRow) private var sharesRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
@@ -227,7 +235,8 @@ struct PhoneLabeledActionRow<Content: View>: View {
                         content()
                     }
                 } else {
-                    MobileActionRowLayout(spacing: PhoneLabeledActionMetrics.stackedRowSpacing) {
+                    MobileActionRowLayout(spacing: PhoneLabeledActionMetrics.stackedRowSpacing,
+                                          wraps: VividTextStyle.textIsGrown(dynamicTypeSize)) {
                         content()
                     }
                     .frame(maxWidth: .infinity)
@@ -246,8 +255,17 @@ struct MobileActionRowLayout: Layout {
     var spacing: CGFloat
     var minSpacing: CGFloat = 4
     var minItemWidth: CGFloat = PhoneLabeledActionMetrics.circleSize
+    /// Once the user's text is larger than the default, the actions wrap
+    /// onto more centred lines instead of squeezing, each at its own width.
+    var wraps = false
+    var lineSpacing: CGFloat = 12
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if wraps, let available = proposal.width {
+            let lines = wrappedLines(subviews, available: available)
+            let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(lines.count - 1, 0))
+            return CGSize(width: available, height: height)
+        }
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
         let height = sizes.map(\.height).max() ?? 0
         let ideal = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(subviews.count - 1, 0))
@@ -255,6 +273,19 @@ struct MobileActionRowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if wraps {
+            var y = bounds.minY
+            for line in wrappedLines(subviews, available: bounds.width) {
+                var x = bounds.minX + line.leading
+                for (index, width) in zip(line.indices, line.widths) {
+                    subviews[index].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                          proposal: ProposedViewSize(width: width, height: line.height))
+                    x += width + spacing
+                }
+                y += line.height + lineSpacing
+            }
+            return
+        }
         let placement = Self.placement(widths: subviews.map { $0.sizeThatFits(.unspecified).width },
                                        available: bounds.width, spacing: spacing, minSpacing: minSpacing,
                                        minItemWidth: minItemWidth)
@@ -264,6 +295,49 @@ struct MobileActionRowLayout: Layout {
                           proposal: ProposedViewSize(width: width, height: bounds.height))
             x += width + placement.gap
         }
+    }
+
+    private struct WrappedLine {
+        let indices: [Int]
+        let widths: [CGFloat]
+        let height: CGFloat
+        let leading: CGFloat
+    }
+
+    private func wrappedLines(_ subviews: Subviews, available: CGFloat) -> [WrappedLine] {
+        let widths = subviews.map { min($0.sizeThatFits(.unspecified).width, available) }
+        return Self.wrappedLines(widths: widths, available: available, spacing: spacing).map { indices in
+            let lineWidths = indices.map { widths[$0] }
+            let height = zip(indices, lineWidths).map { index, width in
+                subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            }.max() ?? 0
+            let total = lineWidths.reduce(0, +) + spacing * CGFloat(max(indices.count - 1, 0))
+            return WrappedLine(indices: indices, widths: lineWidths, height: height,
+                               leading: max(0, (available - total) / 2))
+        }
+    }
+
+    /// The actions on each line when they wrap: as many as fit at `spacing`,
+    /// in order, and always at least one.
+    static func wrappedLines(widths: [CGFloat], available: CGFloat, spacing: CGFloat) -> [[Int]] {
+        var lines: [[Int]] = []
+        var current: [Int] = []
+        var used: CGFloat = 0
+        for (index, width) in widths.enumerated() {
+            let needed = current.isEmpty ? width : used + spacing + width
+            // Half a point of slack, so rounding never moves an action that
+            // was measured on one line onto another.
+            if !current.isEmpty, needed > available + 0.5 {
+                lines.append(current)
+                current = [index]
+                used = width
+            } else {
+                current.append(index)
+                used = needed
+            }
+        }
+        if !current.isEmpty { lines.append(current) }
+        return lines
     }
 
     /// Each action's width, the gap between them and the leading inset that
@@ -284,6 +358,28 @@ struct MobileActionRowLayout: Layout {
         }
         let total = widths.reduce(0, +) + gap * gaps
         return (widths, gap, max(0, (available - total) / 2))
+    }
+}
+
+private struct MobileActionCaption: ViewModifier {
+    let sharesRow: Bool
+
+    func body(content: Content) -> some View {
+        if sharesRow {
+            // Beside Play on the Duo's inner screen each slot is only the
+            // circle's width, so the caption keeps its design size.
+            content
+                .font(.system(size: 10, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: true, vertical: false)
+        } else {
+            content
+                .vividFont(size: 10, weight: .medium)
+                .vividLineLimit(1)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.75)
+        }
     }
 }
 
@@ -338,11 +434,8 @@ struct MobileNamedAction: View {
                         .background(Circle().fill(Color.white.opacity(isActive ? 0.18 : 0.10)))
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
                     Text(caption)
-                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(isActive ? Color.vividTextStrong : Color.vividSecondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .fixedSize(horizontal: sharesRow, vertical: false)
+                        .mobileActionCaption(sharesRow: sharesRow)
                 }
                 .mobileActionSlot(metrics)
             }
@@ -379,11 +472,8 @@ struct MobileNamedMenu<Items: View>: View {
                         .frame(width: metrics.circle, height: metrics.circle)
                         .background(Circle().fill(Color.white.opacity(0.10)))
                     Text(caption)
-                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .fixedSize(horizontal: sharesRow, vertical: false)
+                        .mobileActionCaption(sharesRow: sharesRow)
                 }
                 .mobileActionSlot(metrics)
             }
@@ -463,6 +553,15 @@ extension View {
     /// Leaves the action row in the iPad hero, where the More menu offers it.
     func mobileMovesToMore() -> some View {
         modifier(MobileMovesToMore())
+    }
+
+    /// A named action's caption under its circle. One line, shrinking a
+    /// little before it truncates. Under Play it grows with the user's text
+    /// and may take two lines, while the row wraps
+    /// (`MobileActionRowLayout.wraps`); beside Play it stays at its design
+    /// size.
+    func mobileActionCaption(sharesRow: Bool) -> some View {
+        modifier(MobileActionCaption(sharesRow: sharesRow))
     }
 
     fileprivate func mobileActionSlot(_ metrics: PhoneLabeledActionMetrics) -> some View {

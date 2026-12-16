@@ -99,13 +99,13 @@ struct PhoneHomeCollectionsRow: View {
         if caption.showsTitle {
             VStack(alignment: .leading, spacing: 1) {
                 Text(collection.name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .vividFont(size: 13, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
-                    .lineLimit(1)
+                    .vividLineLimit(1, reservesGrownSpace: true)
                     .truncationMode(.tail)
                 if caption.showsMetadata, let count = collection.itemCount.map({ String(localized: "\($0) titles") }) {
                     Text(count)
-                        .font(.system(size: 11, weight: .regular))
+                        .vividFont(size: 11, weight: .regular)
                         .foregroundStyle(Color.vividOnSurface.opacity(0.5))
                         .monospacedDigit()
                         .lineLimit(1)

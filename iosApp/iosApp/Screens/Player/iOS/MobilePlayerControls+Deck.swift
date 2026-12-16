@@ -124,13 +124,13 @@ extension MobilePlayerControls {
             VStack(alignment: .leading, spacing: 4) {
                 if let eyebrow = titleEyebrow {
                     Text(eyebrow)
-                        .font(.system(size: 10, weight: .semibold))
+                        .vividFont(size: 10, weight: .semibold)
                         .tracking(0.8)
                         .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(2)
                 }
                 Text(heroTitle)
-                    .font(.system(size: 17, weight: .semibold))
+                    .vividFont(size: 17, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(2)
             }
@@ -180,7 +180,7 @@ extension MobilePlayerControls {
 
     private func deckSynopsisText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12.5))
+            .vividFont(size: 12.5)
             .foregroundStyle(.white.opacity(0.72))
             .lineSpacing(1.5)
             .frame(maxWidth: .infinity, alignment: .leading)

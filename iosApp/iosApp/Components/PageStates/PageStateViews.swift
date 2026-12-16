@@ -41,11 +41,11 @@ struct EmptyStateView: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Color.vividOnSurface.opacity(0.3))
             title
-                .font(.vividSubheadline)
+                .vividFont(.subheadline)
                 .foregroundStyle(Color.vividOnSurface)
             if let subtitle {
                 subtitle
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, VividTheme.largePadding)
@@ -54,7 +54,7 @@ struct EmptyStateView: View {
             if let buttonAction {
                 Button(action: buttonAction.perform) {
                     Label(buttonAction.title, systemImage: buttonAction.systemImage)
-                        .font(.system(size: 16, weight: .semibold))
+                        .vividFont(size: 16, weight: .semibold)
                         .padding(.horizontal, VividTheme.smallPadding)
                         .frame(minHeight: 36)
                 }

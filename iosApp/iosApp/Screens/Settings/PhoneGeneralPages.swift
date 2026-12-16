@@ -229,7 +229,7 @@ extension SettingsView {
                             .padding(10)
                             .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
                         Text(verbatim: "Seerr")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                            .vividFont(size: 30, weight: .bold, design: .rounded)
                     }
                 }
                 .listRowBackground(Color.clear)

@@ -28,10 +28,14 @@ struct ServerUnreachablePill: View {
         let isOnline = ConnectionMonitor.shared.isDeviceOnline
         HStack(spacing: 10) {
             Image(systemName: isOnline ? "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90" : "wifi.slash")
-                .font(.system(size: 12, weight: .semibold))
+                .vividFont(size: 12, weight: .semibold)
                 .foregroundStyle(Color.vividOnSurface)
             visibleText(isOnline: isOnline)
+                #if os(tvOS)
                 .font(.vividCaption.weight(.semibold))
+                #else
+                .vividFont(VividTextStyle(size: 12, weight: .semibold))
+                #endif
                 .foregroundStyle(Color.vividOnSurface)
         }
         .padding(.horizontal, 14)

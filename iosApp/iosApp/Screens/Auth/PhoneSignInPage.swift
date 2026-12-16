@@ -53,7 +53,7 @@ struct LoginView: View {
     private var heading: some View {
         VStack(spacing: 10) {
             Text("Welcome back")
-                .font(.vividTitle)
+                .vividFont(.title)
                 .foregroundStyle(Color.auroraInk)
             if let host = SignInForm.hostLabel(for: serverURL) {
                 Label(host, systemImage: "server.rack")
@@ -65,7 +65,7 @@ struct LoginView: View {
                     .overlay(Capsule().stroke(Color.vividOutline, lineWidth: 1))
             }
             Text("Sign in to start watching.")
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
         }
@@ -94,7 +94,7 @@ struct LoginView: View {
         } else if let service = offer.codeService {
             // The server takes no passwords, so Device Sign-In is the way in.
             Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -170,10 +170,10 @@ struct LoginView: View {
         let service = codeSignIn.service
         VStack(spacing: 8) {
             Text(verbatim: service.title)
-                .font(.vividHeadline)
+                .vividFont(.headline)
                 .foregroundStyle(Color.auroraInk)
             Text(verbatim: codeSignIn.instructions)
-                .font(.vividBody)
+                .vividFont(.body)
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +193,7 @@ struct LoginView: View {
                 ProgressView()
                 Text(verbatim: status)
             }
-            .font(.vividCaption)
+            .vividFont(.caption)
             .foregroundStyle(Color.auroraInkSecondary)
             .frame(maxWidth: .infinity)
         }

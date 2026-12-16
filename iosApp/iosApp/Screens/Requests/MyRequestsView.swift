@@ -70,11 +70,11 @@ struct MyRequestsView: View {
                 VStack(alignment: .leading, spacing: VividTheme.padding) {
                     if let message = model.actionMessage {
                         Text(message)
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                     } else if model.requests.contains(where: \.canCancel) {
                         Text(cancelHint)
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                     grid
@@ -121,7 +121,7 @@ struct MyRequestsView: View {
     #if os(iOS)
     private var duoTitle: some View {
         Text("My Requests")
-            .font(.system(size: 20, weight: .bold))
+            .vividFont(size: 20, weight: .bold)
             .foregroundStyle(Color.vividOnSurface)
             .lineLimit(1)
             .minimumScaleFactor(0.8)

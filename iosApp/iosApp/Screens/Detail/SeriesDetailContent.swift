@@ -447,7 +447,7 @@ struct MobileSeriesPage: View {
             MobileSectionHeader(title: Text("Media Information"))
             if let episode = nextUpEpisode {
                 Text(verbatim: Self.episodeCaption(episode))
-                    .font(.system(size: 13, weight: .regular))
+                    .vividFont(size: 13, weight: .regular)
                     .foregroundStyle(Color.vividSecondaryText)
             }
             if session.isLoadingNextUp {

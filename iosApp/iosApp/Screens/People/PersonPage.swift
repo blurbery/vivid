@@ -123,7 +123,7 @@ struct PersonDetailView: View {
             PersonPortrait(person: person, width: VividTheme.posterCardWidth)
             VStack(alignment: .leading, spacing: 10) {
                 Text(person.name)
-                    .font(.system(size: 30, weight: .bold))
+                    .vividFont(size: 30, weight: .bold)
                     .foregroundStyle(Color.vividOnSurface)
                     .lineLimit(3)
                 FlowLayout(spacing: 6) {
@@ -136,7 +136,7 @@ struct PersonDetailView: View {
                 }
                 if let bio = Self.biography(of: person) {
                     Text(bio)
-                        .font(.vividBody)
+                        .vividFont(.body)
                         .foregroundStyle(Color.vividSecondaryText)
                         .lineLimit(8)
                         .fixedSize(horizontal: false, vertical: true)
@@ -282,11 +282,11 @@ struct PersonDetailView: View {
     private var filmographyTitleRow: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("Filmography")
-                .font(.vividHeadline)
+                .vividFont(.headline)
                 .foregroundStyle(Color.vividOnSurface)
             if let count = filmographyCount {
                 Text(count)
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
             }
             Spacer()
@@ -387,7 +387,7 @@ private struct PersonBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.vividSmall)
+            .vividFont(.small)
             .foregroundStyle(Color.vividOnSurface)
             #if os(iOS)
             .padding(.horizontal, 9)
@@ -412,7 +412,7 @@ private struct MetadataRefreshIndicator: View {
                 #endif
                 .tint(Color.vividOnSurface)
             Text("Loading metadata")
-                .font(.vividSmall)
+                .vividFont(.small)
                 .foregroundStyle(Color.vividSecondaryText)
         }
         #if os(iOS)
@@ -437,7 +437,7 @@ private struct PersonFilterButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(isSelected || isFocused ? Color.vividOnSurface : Color.vividSecondaryText)
                 #if os(iOS)
                 .padding(.horizontal, 12)

@@ -325,12 +325,12 @@ struct HomeStillCard: View {
     private var caption: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: HomeFeedMeta.title(for: item))
-                .font(.system(size: 13, weight: .semibold))
+                .vividFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color.vividTextStrong)
-                .lineLimit(1)
+                .vividLineLimit(1, reservesGrownSpace: true)
             if showsSecondLine || isResumeCard || showsEpisodeDetails {
                 Text(verbatim: secondLine ?? "")
-                    .font(.system(size: 11, weight: .regular))
+                    .vividFont(size: 11, weight: .regular)
                     .foregroundStyle(Color.vividSecondaryText)
                     .monospacedDigit()
                     .lineLimit(1, reservesSpace: true)
@@ -343,7 +343,7 @@ struct HomeStillCard: View {
                 // Without a caption the line is kept, invisible, so the
                 // cards of a row line up.
                 Text(verbatim: timeLeft ?? "0m left")
-                    .font(.system(size: 11, weight: .regular))
+                    .vividFont(size: 11, weight: .regular)
                     .foregroundStyle(Color.vividTextTertiary)
                     .lineLimit(1)
                     .opacity(timeLeft == nil ? 0 : 1)
