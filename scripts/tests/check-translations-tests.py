@@ -41,15 +41,19 @@ def problems(strings, languages=LANGUAGES):
 class LanguageTests(unittest.TestCase):
     def test_languages_come_from_the_enum_cases_with_a_code(self):
         swift = ('enum Other: String {\n    case one = "xx"\n}\n'
-                 'enum VividAppLanguage: String {\n    case system\n    case english = "en"\n'
+                 'enum VividAppLanguage: String, CaseIterable {\n    case system\n    case english = "en"\n'
                  '    case simplifiedChinese = "zh-Hans"\n    var id: String { rawValue }\n'
-                 '        case "fr": "fr-FR"\n    case late = "yy"\n}\n')
-        self.assertEqual(check_translations.languages(swift), ["en", "zh-Hans"])
+                 '    static var tmdbLanguage: String? {\n        switch code {\n        case "fr": "fr-FR"\n'
+                 '        case other = "no": nil\n        }\n    }\n    case late = "yy"\n}\n'
+                 'enum After: String {\n    case two = "zz"\n}\n')
+        self.assertEqual(check_translations.languages(swift), ["en", "zh-Hans", "yy"])
+        self.assertEqual(check_translations.languages("struct NoEnum {}"), [])
 
     def test_comments_and_several_cases_on_a_line_are_read(self):
         swift = ('enum VividAppLanguage: String {\n    case system // follows the device\n'
                  '    // case welsh = "cy"\n    case korean = "ko" // Korean\n\n'
-                 '    case portuguese = "pt-BR", italian = "it"\n}\n')
+                 '    /* A block comment between cases,\n       case dutch = "nl" */\n    /// Doc comment.\n'
+                 '    @available(iOS 27, *)\n    case portuguese = "pt-BR", italian = "it"\n}\n')
         self.assertEqual(check_translations.languages(swift), ["ko", "pt-BR", "it"])
 
     def test_the_app_offers_at_least_its_six_languages(self):
@@ -75,6 +79,12 @@ class ArgumentTests(unittest.TestCase):
 
     def test_flags_width_and_precision_are_ignored(self):
         self.assertEqual(check_translations.arguments("%05.2f %-3d %'lld %+.1f"), {1: "f", 2: "d", 3: "lld", 4: "f"})
+
+    def test_a_star_width_or_precision_reads_an_argument(self):
+        self.assertEqual(check_translations.conversions("%*lld and %.*f"), [(1, "*"), (2, "lld"), (3, "*"), (4, "f")])
+
+    def test_every_conversion_at_a_position_is_kept(self):
+        self.assertEqual(check_translations.conversions("%1$lld %1$@"), [(1, "lld"), (1, "@")])
 
 
 class CatalogTests(unittest.TestCase):
@@ -119,6 +129,17 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("in fr has %2$@ where English has %2$lld", found[0])
         self.assertIn("in ja has %3$@, which English doesn't have", found[1])
 
+    def test_a_position_read_two_ways_fails(self):
+        found = problems({"Hello %@": entry(fr=unit("%1$lld %1$@"), ja=unit("%1$@、%1$@"))})
+        self.assertEqual(len(found), 1)
+        self.assertIn("in fr has %1$lld where English has %1$@", found[0])
+
+    def test_a_star_width_the_english_lacks_fails(self):
+        found = problems({"%lld": entry(fr=unit("%*lld"), ja=unit("%.*lld"))})
+        self.assertEqual(len(found), 4)
+        self.assertIn("in fr has %1$* where English has %1$lld", found[0])
+        self.assertIn("in fr has %2$lld, which English doesn't have", found[1])
+
     def test_reordered_arguments_pass_when_numbered(self):
         strings = {"Search in %@ on %lld": entry(fr=unit("%1$@ sur %2$lld"), ja=unit("%2$lldの%1$@で検索"))}
         self.assertEqual(problems(strings), [])
@@ -142,10 +163,24 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("in fr leaves out English's %2$@", found[0])
 
+    def test_a_plural_form_keeps_a_second_number(self):
+        strings = {"%lld episodes released in %lld": entry(
+            en=plural(one="%1$lld episode released in %2$lld", other="%1$lld episodes released in %2$lld"),
+            fr=plural(one="Un épisode", other="%1$lld épisodes sortis en %2$lld"),
+            ja=unit("%2$lld年公開の%1$lldエピソード"))}
+        found = problems(strings)
+        self.assertEqual(len(found), 1)
+        self.assertIn("in fr leaves out English's %2$lld", found[0])
+
     def test_a_plural_needs_an_other_form(self):
         strings = {"%lld items": entry(en=plural(one="%lld item", other="%lld items"),
                                        fr=plural(one="%lld élément"), ja=plural(other="%lld項目"))}
         self.assertEqual(problems(strings), ['"%lld items" in fr has a plural with no other form.'])
+
+    def test_a_plural_form_needs_text(self):
+        french = {"variations": {"plural": {"one": unit("%lld élément"), "other": {}}}}
+        strings = {"%lld items": entry(en=plural(one="%lld item", other="%lld items"), fr=french, ja=unit("%lld項目"))}
+        self.assertEqual(problems(strings), ['"%lld items" in fr has no text in its other form.'])
 
     def test_device_variations_keep_every_argument(self):
         device = {"variations": {"device": {"appletv": unit("Appuyez pour ouvrir"), "other": unit("Touchez %@")}}}
@@ -166,8 +201,25 @@ class CatalogTests(unittest.TestCase):
         strings = {"%lld items in %@": entry(
             fr=localisation("%1$#@count@ dans %2$@", "%arg élément", "%arg éléments"), ja=unit("%2$@に%1$lld項目"))}
         self.assertEqual(problems(strings), [])
-        strings["%lld items in %@"]["localizations"]["fr"]["substitutions"]["count"]["variations"]["plural"]["one"] = unit("")
+        forms = strings["%lld items in %@"]["localizations"]["fr"]["substitutions"]["count"]["variations"]["plural"]
+        forms["one"] = unit("")
         self.assertIn("in fr is empty", problems(strings)[0])
+        forms["one"] = unit("%lld élément dans %2$@")
+        self.assertEqual(problems(strings), [])
+
+    def test_the_forms_of_a_plural_substitution_are_checked(self):
+        def french(other):
+            return {"stringUnit": {"state": "translated", "value": "%1$#@count@ dans %2$@"},
+                    "substitutions": {"count": {"argNum": 1, "formatSpecifier": "lld", "variations": {"plural": {
+                        "one": unit("%arg élément"), "other": unit(other)}}}}}
+        def found(other):
+            return problems({"%lld items in %@": entry(fr=french(other), ja=unit("%2$@に%1$lld項目"))})
+        self.assertEqual(found("%arg éléments"), [])
+        extra = found("%arg éléments %@ %@")
+        self.assertEqual(len(extra), 2)
+        self.assertIn("in fr has %@, which must be %arg or a numbered argument", extra[0])
+        self.assertIn("which English doesn't have", found("%arg éléments %3$@")[0])
+        self.assertIn("has a % that must be written %%", found("%arg % des éléments")[0])
 
     def test_mixed_numbered_and_unnumbered_specifiers_fail(self):
         found = problems({"%@ and %@": entry(fr=unit("%2$@ et %@"), ja=unit("%1$@と%2$@"))})
@@ -233,6 +285,11 @@ class MainTests(unittest.TestCase):
     def test_a_translated_catalog_passes(self):
         code, lines = self.run_main({"Add": entry(fr=unit("Ajouter"))})
         self.assertEqual((code, lines), (0, ["Every string in 1 String Catalogs is translated into fr."]))
+
+    def test_a_language_the_enum_does_not_list_fails(self):
+        code, lines = self.run_main({"Add": entry(fr=unit("Ajouter"), ja=unit("追加"))})
+        self.assertEqual(code, 1)
+        self.assertIn("has translations in ja, which VividAppLanguage doesn't list", lines[0])
 
     def test_a_problem_is_reported_on_its_line_and_fails(self):
         code, lines = self.run_main({"Add": entry(fr=unit("Ajouter")), "%lld%% done": {"extractionState": "manual"}})

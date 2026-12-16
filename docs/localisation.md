@@ -105,8 +105,8 @@ python3 scripts/ci/check-translations.py
 For each string, in French, German, Spanish, Japanese and Simplified Chinese, it checks that:
 
 - there is a translation, with every part of it, each plural form included, marked translated and not empty, and every plural has an `other` form;
-- the format specifiers match English's: `%@` stays `%@` and `%lld` stays `%lld`, numbered (`%2$@`) when the order changes, with none added and numbered and unnumbered ones not mixed;
-- the translation keeps every argument English has, though a plural form may leave the count out, as "One episode" does;
+- the format specifiers match English's: `%@` stays `%@` and `%lld` stays `%lld`, numbered (`%2$@`) when the order changes, with none added, a `*` width or precision included, and numbered and unnumbered ones not mixed;
+- the translation keeps every argument English has, though a plural form may leave out the count it varies by (the first number), as "One episode" does;
 - a percent sign in a string with arguments is written `%%`;
 - each `${token}` is kept, such as the `${applicationName}` in an App Shortcut phrase.
 
@@ -116,6 +116,7 @@ A translation marked for review fails the check until it is checked and marked t
 
 A string that reads the same in every language, such as a product name, a unit or `%@ · %@`, still needs an entry in each language with the same text.
 That is how the check tells "the same on purpose" from "forgotten".
+A catalog with translations in a language `VividAppLanguage` doesn't list fails as well, so a language the check couldn't read from the enum isn't quietly left out.
 Stale entries are skipped, because the code no longer uses them, and so is an entry marked Don't Translate (`"shouldTranslate" : false`), which is for text that is never shown in words, such as the empty string.
 
 The check can't see a string written in Swift that was never synced into a catalog, so run the sync script first.
