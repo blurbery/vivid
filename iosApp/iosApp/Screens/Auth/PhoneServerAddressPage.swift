@@ -11,6 +11,7 @@ struct ServerSetupView: View {
 
     @State private var form = ServerAddressForm()
     @FocusState private var focusedField: Field?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field: Hashable {
         case address, port
@@ -132,28 +133,42 @@ struct ServerSetupView: View {
     }
 
     /// Always on the page: three chips and a short field fit on one line.
+    /// With larger text on a narrow phone the Port field takes its own line.
     private var protocolAndPort: some View {
         VStack(alignment: .leading, spacing: 0) {
             AuroraFieldLabel("Protocol")
-            HStack(spacing: 8) {
-                ForEach(ServerProtocolChoice.allCases, id: \.self) { choice in
-                    let isSelected = form.protocolChoice == choice
-                    Button {
-                        form.protocolChoice = choice
-                    } label: {
-                        FirstRunChip(Text(verbatim: choice.title), isSelected: isSelected)
-                            .frame(minHeight: Self.chipRowHeight)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    // The fill is the only sign of the choice in use.
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    protocolChips
+                    Spacer(minLength: 8)
+                    portField
                 }
-                Spacer(minLength: 8)
-                portField
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) { protocolChips }
+                    portField
+                }
             }
         }
     }
+
+    private var protocolChips: some View {
+        ForEach(ServerProtocolChoice.allCases, id: \.self) { choice in
+            let isSelected = form.protocolChoice == choice
+            Button {
+                form.protocolChoice = choice
+            } label: {
+                FirstRunChip(Text(verbatim: choice.title), isSelected: isSelected)
+                    .frame(minHeight: Self.chipRowHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // The fill is the only sign of the choice in use.
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+
+    /// The Port field's type, which also sizes its box as the text grows.
+    private static let portStyle = VividTextStyle(size: 13, weight: .medium)
 
     private var portField: some View {
         let isFocused = focusedField == .port
@@ -178,13 +193,13 @@ struct ServerSetupView: View {
                     .tint(Color.auroraAccent)
                     .accessibilityLabel(Text("Port"))
             }
-            // Room for five digits.
-            .frame(width: 46)
+            // Room for five digits, at the size the text is drawn.
+            .frame(width: 46 * Self.portStyle.scaledSize(for: dynamicTypeSize) / Self.portStyle.size)
         }
-        .vividFont(size: 13, weight: .medium)
+        .vividFont(Self.portStyle)
         .padding(.horizontal, 11)
-        // The height and corners of the chips beside it.
-        .frame(height: 28)
+        // The height and corners of the chips beside it, taller with larger text.
+        .frame(minHeight: 28)
         .firstRunGlass(in: RoundedRectangle(cornerRadius: 9), isLit: isFocused)
         .frame(minHeight: Self.chipRowHeight)
         .contentShape(Rectangle())
