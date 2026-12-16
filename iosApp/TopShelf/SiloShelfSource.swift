@@ -61,9 +61,6 @@ struct SiloShelfSource: Sendable {
         case "episode": kind = .episode
         default: kind = .other
         }
-        // An episode's series background when the row sends it, and its own
-        // still otherwise. The series lookup replaces either when it works.
-        let rowBackdrop = (kind == .episode ? item.seriesBackdropURL : nil) ?? item.backdropURL
         return ShelfEntry(
             id: item.contentID,
             kind: kind,
@@ -80,37 +77,31 @@ struct SiloShelfSource: Sendable {
             durationSeconds: ShelfEntry.duration(seconds: item.durationSeconds),
             summary: ShelfEntry.summary(item.overview),
             poster: Self.artwork(item.posterURL, relativeTo: url),
-            backdrop: Self.artwork(rowBackdrop, relativeTo: url)
+            backdrop: Self.artwork(item.wideArtworkURL, relativeTo: url)
         )
     }
 
     // MARK: - Episode artwork
-
-    /// A series' own poster and background.
-    struct SeriesArtwork: Equatable, Sendable {
-        var poster: ShelfArtwork?
-        var backdrop: ShelfArtwork?
-    }
 
     /// Each series' main artwork, one lookup per series, all at once. An
     /// episode's own image is a 16:9 still that would look wrong in a poster
     /// tile, and the series background suits the full screen better than a
     /// frame from the episode. A series whose lookup fails is left out, and
     /// its episodes keep their own images.
-    private func seriesArtwork(for seriesIDs: Set<String>, imageQuery: [String: String]) async -> [String: SeriesArtwork] {
-        await withTaskGroup(of: (String, SeriesArtwork?).self) { group in
+    private func seriesArtwork(for seriesIDs: Set<String>, imageQuery: [String: String]) async -> [String: SiloSeriesArtwork] {
+        await withTaskGroup(of: (String, SiloSeriesArtwork?).self) { group in
             for id in seriesIDs {
                 group.addTask {
                     guard let reply = try? await get(.item(id), query: imageQuery),
                           let payload = try? reply.decoded(SiloItemPayload.self)
                     else { return (id, nil) }
-                    return (id, SeriesArtwork(
+                    return (id, SiloSeriesArtwork(
                         poster: Self.artwork(payload.posterURL, relativeTo: reply.url),
                         backdrop: Self.artwork(payload.backdropURL, relativeTo: reply.url)
                     ))
                 }
             }
-            var found: [String: SeriesArtwork] = [:]
+            var found: [String: SiloSeriesArtwork] = [:]
             for await (id, art) in group {
                 if let art { found[id] = art }
             }
@@ -185,17 +176,5 @@ private extension SiloTransport.Reply {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = keys
         return try decoder.decode(type, from: body)
-    }
-}
-
-extension ShelfEntry {
-    /// An episode shows its series' main poster and background when they're
-    /// known. Films and anything else keep their own.
-    func withSeriesArtwork(from artwork: [String: SiloShelfSource.SeriesArtwork]) -> ShelfEntry {
-        guard kind == .episode, let seriesID, let series = artwork[seriesID] else { return self }
-        var entry = self
-        if let poster = series.poster { entry.poster = poster }
-        if let backdrop = series.backdrop { entry.backdrop = backdrop }
-        return entry
     }
 }

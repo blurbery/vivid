@@ -138,10 +138,19 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
   Vivid saves the account's profile list, and which profiles have a PIN, each time it reads it (on launch, sign-in, profile selection, server switches and Settings alike), and Top Shelf stays static until it has.
   A profile that was chosen with a PIN never appears, even though Vivid itself can reopen it.
 
-Each row keeps the order the server sent: Continue Watching mixes started titles with the next episode of shows in progress, and those episodes have no watch time of their own to sort by.
-Episodes show their series' main poster, because an episode's image is a 16:9 still.
+Top Shelf is a carousel, one title at a time across the whole screen: Continue Watching first and then Next Up, up to 10 titles, each of them once.
+Each shows its background, the row it came from, its title, the server's summary and its length, with Play and More Info buttons that play the title or open its details in Vivid.
+A title already started adds the time left to the row name ("Continue Watching · 23 min left"), because tvOS draws no progress bar on a carousel.
+A film uses its own background, and an episode its series', or the episode's still when the series has none.
+On Silo the series background comes from the series' own details, in the same lookup as its poster, and when that lookup fails the episode keeps the background its row sent.
+Emby and Jellyfin use a background only when the server names one for the item or its series.
+A title with no background is left out of the carousel, and when no title has one Top Shelf shows two rows of posters with progress bars instead, Continue Watching and Next Up.
+Each list keeps the order the server sent: Continue Watching mixes started titles with the next episode of shows in progress, and those episodes have no watch time of their own to sort by.
+In the poster rows episodes show their series' main poster, because an episode's image is a 16:9 still.
 On Silo it comes from the series' own details, and when that lookup fails, the series has no poster or the episode names no series, the episode keeps its own image.
 Emby and Jellyfin use the series image whenever the episode names a series, and the episode's own image otherwise.
+Emby and Jellyfin are asked for each picture at two sizes, one for an Apple TV HD and one twice as large for an Apple TV 4K: 404 and 808 pixels wide for a poster, and 1920 and 3840 for a background.
+Silo builds the size into the addresses it sends, so Top Shelf uses its one large picture at both.
 Top Shelf checks the same rules again before it returns its rows, so a change made while it was loading shows the artwork instead.
 When Silo answers 401, the extension asks the server for a fresh access token once, shares it with every request in that run and keeps it in memory only; it never writes credentials, so the app's stored session is untouched.
 Account, viewing-profile and profile launch setting changes request a Top Shelf refresh, as does Vivid leaving the screen, so the rows include what was just watched; tvOS controls when the cached shelf is refreshed.

@@ -600,6 +600,7 @@ Metadata shows cache state and clear controls.
 Hiding a Home row removes its row-cache entry, while that section remains eligible for spotlight selection.
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
+It is a full-screen carousel of backgrounds, each with its title, summary and time left, and falls back to rows of posters when no title has a background.
 The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour doesn't ask on every launch and its time-away lock hasn't expired), and on Silo the viewing profile must have no PIN.
 Anything else shows static Vivid artwork, including a Silo account whose profile list Vivid has not saved yet; the list is saved whenever the app reads it, which every signed-in launch does.
 See [server connections](server-connections.md) for the full rule.

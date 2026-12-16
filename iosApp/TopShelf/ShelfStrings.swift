@@ -29,7 +29,10 @@ struct ShelfStrings {
     static func locale(speaking language: String?, region: Locale = .current) -> Locale {
         guard let language else { return region }
         var parts = Locale.Components(locale: region)
-        parts.languageComponents = Locale.Language.Components(identifier: language)
+        // The region lives in the language part, so it's carried across.
+        var speaking = Locale.Language.Components(identifier: language)
+        if speaking.region == nil { speaking.region = region.region }
+        parts.languageComponents = speaking
         return Locale(components: parts)
     }
 

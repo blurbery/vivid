@@ -83,6 +83,14 @@ struct SiloHomePayload: Decodable {
             seriesBackdropURL = container.optional(String.self, .seriesBackdropURL)
             overview = container.optional(String.self, .overview)
         }
+
+        /// The 16:9 picture to start from: an episode's series background
+        /// when the row sends it, and its own still otherwise. The series
+        /// lookup replaces either when it finds one.
+        var wideArtworkURL: String? {
+            let series = type == "episode" ? seriesBackdropURL : nil
+            return series?.isEmpty == false ? series : backdropURL
+        }
     }
 
     let sections: [Section]
@@ -120,6 +128,24 @@ struct SiloItemPayload: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         posterURL = container.optional(String.self, .posterURL)
         backdropURL = container.optional(String.self, .backdropURL)
+    }
+}
+
+/// A series' own poster and background, from its catalogue item.
+struct SiloSeriesArtwork: Equatable, Sendable {
+    var poster: ShelfArtwork?
+    var backdrop: ShelfArtwork?
+}
+
+extension ShelfEntry {
+    /// An episode shows its series' main poster and background when they're
+    /// known. Films and anything else keep their own.
+    func withSeriesArtwork(from artwork: [String: SiloSeriesArtwork]) -> ShelfEntry {
+        guard kind == .episode, let seriesID, let series = artwork[seriesID] else { return self }
+        var entry = self
+        if let poster = series.poster { entry.poster = poster }
+        if let backdrop = series.backdrop { entry.backdrop = backdrop }
+        return entry
     }
 }
 

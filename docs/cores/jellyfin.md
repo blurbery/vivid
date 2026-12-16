@@ -282,7 +282,8 @@ Nothing about the Jellyfin server, account or items crosses SharePlay; see [Pris
 ## Apple TV Top Shelf
 
 Top Shelf loads Continue Watching and Next Up directly from this provider’s native endpoints, independently of the in-app combined-row setting.
-It preserves the exact episode ID and resume progress, uses the main series poster for episodes, and keeps the existing detail and direct-play actions.
+It preserves the exact episode ID and resume position, asks for each item's overview for the carousel's summary, and keeps the existing detail and direct-play actions.
+An episode shows its series' background in the carousel, or its own still when the series has none, and the main series poster in the poster rows; each picture is requested at 1x and 2x sizes.
 Credentials come from the selected native Apple TV user’s saved account; the account, native user and credential epoch are checked again before returning the response.
 Silo retains its existing Top Shelf request path.
 Personalised content is shown for the active saved profile, however many are saved, when it is signed in with no PIN, Vivid still remembers its profile, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired and no profile choice is pending; otherwise Top Shelf shows static Vivid artwork.

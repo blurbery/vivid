@@ -4,25 +4,12 @@ import TVServices
 /// Turns a feed into what tvOS draws. The layout is decided in `ShelfPlan`;
 /// this only hands it to TVServices.
 enum ShelfTiles {
-    // TEMPORARY: which layout to build, for the comparison screenshots.
-    static let preview = "carousel"
-
     static func content(for feed: ShelfFeed, strings: ShelfStrings) -> TVTopShelfContent? {
-        var feed = feed
-        if preview == "posters" || preview == "wide" {
-            let wide = preview == "wide"
-            func strip(_ entry: ShelfEntry) -> ShelfEntry {
-                var entry = entry
-                if wide, let backdrop = entry.backdrop { entry.poster = backdrop }
-                entry.backdrop = nil
-                return entry
-            }
-            feed.resume = feed.resume.map(strip)
-            feed.upNext = feed.upNext.map(strip)
-        }
         switch ShelfPlan(feed: feed, strings: strings) {
         case .carousel(let slides):
-            return TVTopShelfCarouselContent(style: preview == "actions" ? .actions : .details, items: slides.map(slide))
+            // `.details` is the style that shows the title, the line above
+            // it and the summary; `.actions` shows only the buttons.
+            return TVTopShelfCarouselContent(style: .details, items: slides.map(slide))
         case .posters(let resume, let upNext):
             let rows = [
                 row(titled: strings.continueWatching, cards: resume),
@@ -60,7 +47,7 @@ enum ShelfTiles {
     private static func tile(for card: ShelfCard) -> TVTopShelfSectionedItem {
         let tile = TVTopShelfSectionedItem(identifier: card.id)
         tile.title = card.title
-        tile.imageShape = preview == "wide" ? .hdtv : .poster
+        tile.imageShape = .poster
         if let progress = card.progress { tile.playbackProgress = progress }
         link(tile, to: card)
         return tile
