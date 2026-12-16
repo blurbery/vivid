@@ -5,7 +5,7 @@ import XCTest
 @testable import Vivid
 
 /// Spotlight holds the active profile's library only while Show Library in
-/// Spotlight is on and the Home Screen rules allow the viewer. These cover
+/// iPhone Search (iPad Search) is on and the Home Screen rules allow the viewer. These cover
 /// when items are removed or added, what an item holds, and that a tapped
 /// item opens only for the viewer it was added for.
 @MainActor
@@ -114,17 +114,22 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         harness.indexer.setEnabled(false)
         await harness.indexer.waitUntilIdle()
         XCTAssertFalse(harness.preferences.isEnabled)
-        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightPreferences.storageKey))
+        XCTAssertEqual(harness.defaults.object(forKey: LibrarySpotlightPreferences.storageKey) as? Bool, false)
         XCTAssertEqual(harness.index.calls, [.deleteAll])
         XCTAssertTrue(harness.index.items.isEmpty)
         XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
     }
 
-    func testPreferenceIsOffUntilTurnedOn() throws {
+    /// On when nothing is saved, as on a device updating from a build where
+    /// it was off by default and never touched. Turning it off sticks.
+    func testPreferenceIsOnUntilTurnedOff() throws {
         let suiteName = "vivid.tests.spotlight-preference.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        XCTAssertTrue(LibrarySpotlightPreferences(defaults: defaults).isEnabled)
+        XCTAssertNil(defaults.object(forKey: LibrarySpotlightPreferences.storageKey))
+        LibrarySpotlightPreferences(defaults: defaults).setEnabled(false)
         XCTAssertFalse(LibrarySpotlightPreferences(defaults: defaults).isEnabled)
         LibrarySpotlightPreferences(defaults: defaults).setEnabled(true)
         XCTAssertTrue(LibrarySpotlightPreferences(defaults: defaults).isEnabled)

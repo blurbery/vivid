@@ -3,12 +3,15 @@ import CoreSpotlight
 import Foundation
 import Observation
 
-/// Whether Spotlight may find titles from the active profile's library.
-/// Off until turned on.
+/// Whether Spotlight, the device's built-in search on the Home Screen, may
+/// find titles from the active profile's library. Settings calls it Show
+/// Library in iPhone Search (iPad Search on iPad).
 ///
-/// Saved in the app's standard defaults on this device only: it isn't a
-/// server or profile setting, it isn't in the App Group, and iCloud
-/// preference sync leaves it alone.
+/// On by default: with nothing saved it's on, so a device that never touched
+/// the switch gets it too, and only a saved `false` (the switch turned off)
+/// keeps it off. Saved in the app's standard defaults on this device only:
+/// it isn't a server or profile setting, it isn't in the App Group, and
+/// iCloud preference sync leaves it alone.
 @Observable
 @MainActor
 final class LibrarySpotlightPreferences {
@@ -23,7 +26,8 @@ final class LibrarySpotlightPreferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        isEnabled = defaults.bool(forKey: Self.storageKey)
+        // `bool(forKey:)` reads a missing value as false, so check for one.
+        isEnabled = defaults.object(forKey: Self.storageKey) as? Bool ?? true
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -80,7 +84,7 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
 }
 
 /// Adds the active profile's library to Spotlight on iPhone and iPad, when
-/// Show Library in Spotlight is on and the Home Screen rules allow the viewer
+/// Show Library in iPhone Search (iPad Search) is on and the Home Screen rules allow the viewer
 /// (see `HomeScreenViewer`): the same rules as the Apple TV Top Shelf, so a
 /// profile with a PIN, or one Vivid asks for when it opens, is never there.
 ///
@@ -155,7 +159,8 @@ final class LibrarySpotlightIndexer {
 
     // MARK: Changes
 
-    /// Turns Show Library in Spotlight on or off. Off removes every item.
+    /// Turns Show Library in iPhone Search (iPad Search) on or off. Off
+    /// removes every item.
     func setEnabled(_ enabled: Bool) {
         preferences.setEnabled(enabled)
         revalidate()
