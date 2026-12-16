@@ -105,7 +105,6 @@ enum CacheKey {
     static let playlists = "collections:playlists"
     static let profiles = "profiles:list"
     static let favorites = "personal:favorites"
-    static let history = "personal:history"
     static let watchlist = "personal:watchlist"
     /// Libraries the active profile can see, which set the tvOS library tabs.
     static let userLibraries = "user:libraries"

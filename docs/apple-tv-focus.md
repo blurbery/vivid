@@ -100,7 +100,7 @@ Decide which focus model the control should use, then remove the other one.
 ## Current tab and Settings ownership
 
 Home, Library and Calendar are direct root tabs.
-Library has a row of library cards above its Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
+Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
@@ -114,6 +114,7 @@ Entering Library lands on the library row: the library card that last had focus,
 With no libraries to show, it lands on the current sub-tab.
 Each entry request lands once, and coming back from a pushed library page leaves focus where the navigation stack restores it, with no focus claim of Vivid's own.
 Up from the library row hands off to the top menu.
+The row's Libraries heading takes no focus, and moving up to the row from the sub-tabs brings the page back to its top natively, heading included.
 Up from the sub-tab row (the sub-tabs, Filter or A–Z) moves to the library row natively; only without libraries does it hand off to the top menu.
 
 Holding Select on a library card opens the arrange grid as a full-screen cover: every library at once, each rocking.
@@ -196,6 +197,7 @@ The whole top bar declares the selected page tab as its default focus destinatio
 Until focus has rested in the bar for about a quarter of a second, the selected tab is also the bar's only focusable item, so a touch surface swipe up lands on it exactly as a click does and cannot angle or carry across to Search or Settings.
 When a root page is scrolled more than about 60 points from its top and the bar has no focus and no tab opening, the notch tucks down to the current tab's symbol.
 It opens again when the bar takes focus (for example on Menu) or the page returns to its top, so tucking needs no focus handling of its own (see [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
+Library's sub-tabs and grid sit past that mark: moving focus from the library row to the sub-tabs scrolls the page about 65 points, so the notch tucks as soon as focus leaves the row, and moving back up to the row returns the page to its top.
 The Left and Right hand-offs between the tabs and the utilities wait for the same quarter second, on purpose: they do nothing until the bar has settled.
 Once settled, movement within the bar remains native.
 Moving across the top menu only changes focus; Down returns to the currently selected page.
@@ -303,9 +305,8 @@ Do not restore the removed centred sort/filter panels or their directional inter
 Load filter facets before enabling the menu.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
-Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites, History and Silo Collections.
-Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there.
-History has no A–Z, so its Filter stands alone; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
+Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
+Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.
 Choosing a Collections or Playlists letter only narrows the loaded grid, like its filter.
 The sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass, and their focus is the bar's white outline rather than a white fill.

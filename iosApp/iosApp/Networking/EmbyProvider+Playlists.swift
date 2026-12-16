@@ -1,10 +1,10 @@
 import Foundation
 
-/// Library's Playlists and History on an Emby account. `/api/v1/playlists`
-/// answers with the user's video playlists as collection cards, and
+/// Library's Playlists on an Emby account. `/api/v1/playlists` answers
+/// with the user's video playlists as collection cards, and
 /// `/api/v1/playlists/{id}/items` with a playlist's titles in its own
-/// order. History's episodes and a playlist's episodes show their series'
-/// poster in the poster grid rather than their own still.
+/// order. A playlist's episodes show their series' poster in the poster
+/// grid rather than their own still.
 extension EmbyAdapter {
     /// Every playlist the user can see, A to Z. Audio, photo and book
     /// playlists are left out.
@@ -67,39 +67,12 @@ extension EmbyAdapter {
         return try? EmbyConnection.url(serverURL: connection.serverURL, path: "/Items/\(seriesID)/Images/Primary", query: query).absoluteString
     }
 
-    /// Library's History: played movies and episodes, most recently watched
-    /// first. Emby keeps a watched date per episode, so the Series choice
-    /// lists the episodes watched, each with its series' poster.
-    func history(_ input: [String: String]) async throws -> [String: Any] {
-        var query = Self.historyQuery(input)
-        if let library = input["library_id"] { query["ParentId"] = try await libraryID(library) }
-        return EpisodeContext.adding(to: try await seriesPosterItems(query: query))
-    }
-
-    nonisolated static func historyQuery(_ input: [String: String]) -> [String: String] {
-        let types = switch input["type"] {
-        case "movie": "Movie"
-        case "episode", "series": "Episode"
-        default: "Movie,Episode"
-        }
-        return [
-            "Fields": browseFields,
-            "StartIndex": input["offset"] ?? "0",
-            "Limit": input["limit"] ?? "60",
-            "Filters": "IsPlayed",
-            "SortBy": "DatePlayed",
-            "SortOrder": "Descending",
-            "IncludeItemTypes": types,
-        ]
-    }
-
-    /// `items(_:query:)` for the poster grids that list episodes (History
-    /// and playlists): each episode's poster is its series' poster.
-    func seriesPosterItems(_ path: String? = nil, query: [String: String]) async throws -> [String: Any] {
-        var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
-        if path == nil { defaults["Recursive"] = "true" }
+    /// `items(_:query:)` for a playlist's poster grid, which lists
+    /// episodes: each episode's poster is its series' poster.
+    func seriesPosterItems(_ path: String, query: [String: String]) async throws -> [String: Any] {
+        let defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         let merged = defaults.merging(query) { _, new in new }
-        let raw = try await connection.object("GET", path ?? "/Users/\(userID)/Items", query: merged)
+        let raw = try await connection.object("GET", path, query: merged)
         let watchlist = Set(watchlistIDs)
         let converted = try (raw["Items"] as? [[String: Any]] ?? []).map { row in
             var value = try item(row, watchlist: watchlist)

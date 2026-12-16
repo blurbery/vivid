@@ -69,7 +69,7 @@ The [Apple TV guide](docs/apple-tv-browsing.md) covers the current behaviour and
 ## iPhone and iPad
 
 The mobile app uses a configurable glass tab bar, a looping Home spotlight and local Home metadata caching.
-The Library tab holds a row of your libraries, which you can rearrange, above Watchlist, Favourites, Collections, History and, on Emby and Jellyfin, Playlists, and Calendar shows upcoming episodes of your shows and what's coming soon.
+The Library tab holds a row of your libraries, which you can rearrange, above Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and Calendar shows upcoming episodes of your shows and what's coming soon.
 Search and Settings are full-screen pages with slide-up/down transitions, portrait on iPhone and rotatable on iPad and the iPhone Duo's inner screen.
 Movie, series and actor details open full-screen on iPhone and iPad, staying above Search during playback. iPhone details use interactive zoom transitions, with X to close and Back from actor pages.
 Movie and series pages show aligned video/file and audio information.

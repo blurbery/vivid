@@ -615,8 +615,6 @@ final class JellyfinAdapterTests: XCTestCase {
             XCTAssertEqual(types, [expected], "type=\(type ?? "none")")
             types.removeAll()
         }
-        _ = try await adapter.catalog(["source": "history", "type": "video"])
-        XCTAssertEqual(types, ["Movie,Episode"], "History keeps its own item types")
     }
 
     /// Jellyfin turns a title's punctuation into spaces and matches the query

@@ -86,7 +86,7 @@ Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
 Root pages share the selected static theme canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
-Library is one page: a row of library cards above Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
+Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 Settings opens categories as separate pages on the selected theme canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
@@ -210,8 +210,9 @@ Playback opens immediately; closing playback leaves the detail page and previous
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
 
-Library opens on a row of library cards above the Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
-When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
+Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
+The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
+When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as can happen on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
@@ -223,17 +224,17 @@ There is no wiggle mode and no save button; each move saves as it happens.
 On Apple TV the same row sits above the sub-tabs, a library without an image shows a collage of its own posters, and the libraries are rearranged with the remote in a grid, as described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
 The row's order is saved per server and profile and syncs through iCloud with the profile's other synced preferences, the same way as Home sections, so rearranging on one device rearranges the others.
 Other devices pick it up on their next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
-Below the row, the page switches in place between Watchlist, Favourites, Collections, History and Playlists.
+Below the row, the page switches in place between Watchlist, Favourites, Collections and Playlists.
 Watchlist and Favourites combine movies and series in one view without Movie or Series pills.
 On iPhone and iPad their cards show the title and year in the same style as Home's posters.
 A Filter menu narrows either list: Show (All, Movies or Series), Original Language (one at a time, Silo only because Emby and Jellyfin do not report it) and Anime (Show everything, Only anime or Hide anime).
 Show, Original Language and A–Z are sent to the server.
 Anime is matched on the device from titles in libraries whose name includes "Anime", the Anime genre, or Japanese animation where the server reports the original language, so an Anime filter loads the whole list.
 On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and iPad it is a round button beside the sub-tabs, with A–Z inside the menu.
-On iPhone and iPad the button is always offered, because every list has at least the A–Z choice, or for History, Show.
+On iPhone and iPad the button is always offered, because every list has at least the A–Z choice.
 Each list keeps its own filter.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
-On iPhone and iPad it says the same, as does History, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
+On iPhone and iPad it says the same, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
 Mine includes the profile's own collections whether or not they are shared into a library.
 On Apple TV, iPhone and iPad, a Silo profile's Collections has two headed groups: User Collections (the profile's own and those shared into a library) above the server's Collections, each A to Z, skipping a leading The, A or An.
@@ -248,13 +249,16 @@ Collections combines personal collections with movie, series and mixed-library c
 Cached collection sections appear first; library requests run together and publish each completed result instead of leaving the page empty for the slowest response.
 A library the profile can't see counts as empty, and one that fails to load leaves the rest on screen, so the page only shows an error when nothing loads: no library collections and none of the profile's own either.
 This is the same on Apple TV, iPhone and iPad.
-On Apple TV, iPhone and iPad, Library also has History and, on Emby and Jellyfin, Playlists after Collections.
-History shows what the profile watched, most recent first, in the same poster grid, with a Filter menu holding only Show and no A–Z, because a letter would sort it by title.
-Silo lists a watched episode as its series; Emby and Jellyfin list the episode, with its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
+On iPhone and iPad, Silo's Collections reads the libraries the row above it already shows, as Apple TV's does, and asks the server for the library list only when the row has none yet or on a pull to refresh.
+Silo signs each library's artwork link afresh in every library list, so asking again on each visit made the row load its artwork again.
+A library added on the server shows its collections once the row has it, for example after the next launch, a return to the foreground or Home's refresh, and an open Collections page loads again when the row gains or loses a library.
+Pulling Collections down to refresh also asks for the library list, so it finds a new library straight away; that refresh gives the row new artwork links, so its artwork loads again then.
+On Apple TV, iPhone and iPad, Library also has Playlists after Collections on Emby and Jellyfin.
 Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
+An episode in a playlist shows its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
 Silo has no video playlists, so it has no Playlists tab, and a device left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
-On iPhone and iPad, History shows the 100 most recently watched titles, as Watchlist and Favourites show their first 100, an empty History says "No watch history" and an empty Playlists "No playlists".
-See [Watch History and Playlists](server-connections.md#watch-history-and-playlists) for what each server is asked.
+On iPhone and iPad, an empty Playlists says "No playlists".
+See [Playlists](server-connections.md#playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
 On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.

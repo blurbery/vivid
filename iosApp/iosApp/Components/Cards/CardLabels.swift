@@ -23,8 +23,7 @@ extension BrowseItem {
         seriesYearCaption(type: type, year: year, showStatus: showStatus, endDate: endDate ?? lastAirDate)
     }
 
-    /// Only Emby and Jellyfin's History and playlists put episodes in a
-    /// poster grid.
+    /// Only Emby and Jellyfin's playlists put episodes in a poster grid.
     var isEpisode: Bool { type.lowercased() == "episode" }
 
     /// A poster card's title: an episode shows its series' title, as Home's
@@ -123,7 +122,7 @@ enum EpisodeCardCaption {
     }
 
     /// The same line for an episode in a poster grid (Emby and Jellyfin's
-    /// History and playlists), under its series' title.
+    /// playlists), under its series' title.
     static func statusCardLine(for item: BrowseItem) -> String? {
         guard item.isEpisode else { return nil }
         return statusLine(season: item.seasonNumber, episode: item.episodeNumber, title: episodeTitle(for: item))

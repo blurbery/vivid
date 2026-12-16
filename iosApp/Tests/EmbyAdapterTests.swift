@@ -417,8 +417,6 @@ final class EmbyAdapterTests: XCTestCase {
             _ = try await adapter.catalog(input)
             XCTAssertEqual(types.take(), [expected], "type=\(type ?? "none")")
         }
-        _ = try await adapter.catalog(["source": "history", "type": "video"])
-        XCTAssertEqual(types.take(), ["Movie,Episode"], "History keeps its own item types")
     }
 
     /// Emby matches the start of each word in a title, so `spiderman` misses

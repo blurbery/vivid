@@ -147,7 +147,7 @@ targets:
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
-      - path: Tests/WatchHistoryPlaylistsTests.swift
+      - path: Tests/LibraryPlaylistsTests.swift
       - path: Tests/TraktClientTests.swift
       - path: Tests/PersonSearchTests.swift
       - path: Tests/MyRequestsTests.swift
