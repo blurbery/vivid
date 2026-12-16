@@ -18,6 +18,12 @@ enum PosterImageCache {
 
     private static let recordedDisplayScale = OSAllocatedUnfairLock<CGFloat?>(initialState: nil)
 
+    /// Bumped by every account switch. A warm worked out off the main thread
+    /// queues its requests under this lock only if no switch came in
+    /// meanwhile, and a switch bumps it before stopping the prefetcher, so a
+    /// warm from the previous account is either stopped or never queued.
+    private static let accountGeneration = OSAllocatedUnfairLock(initialState: 0)
+
     /// Reads the scale once; later calls keep the first value.
     @MainActor
     private static func readDisplayScale() -> CGFloat {
@@ -293,10 +299,13 @@ enum PosterImageCache {
         guard !urls.isEmpty else { return }
         guard ServerArtworkSizing.platformSizesArtwork else { return prefetchCardArtwork(urls) }
         let scope = VividCacheScope.artwork
+        let generation = accountGeneration.withLock { $0 }
         Task.detached(priority: .utility) {
-            let chosen = urls.map { warmURL(for: $0, cacheScope: scope) }
-            guard VividCacheScope.artwork == scope else { return }
-            prefetcher.startPrefetching(with: chosen.map { cardRequest(for: $0, cacheScope: scope) })
+            let requests = urls.map { cardRequest(for: warmURL(for: $0, cacheScope: scope), cacheScope: scope) }
+            accountGeneration.withLock { current in
+                guard current == generation, VividCacheScope.artwork == scope else { return }
+                prefetcher.startPrefetching(with: requests)
+            }
         }
     }
 
@@ -317,6 +326,7 @@ enum PosterImageCache {
     }
 
     static func resetForAccountSwitch() async {
+        accountGeneration.withLock { $0 &+= 1 }
         prefetcher.stopPrefetching()
         ServerArtworkAspects.shared.removeAll()
         ServerArtworkSavedCopies.shared.removeAll()
