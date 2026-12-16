@@ -473,7 +473,8 @@ struct TVSavedAccountEditor: View {
             PINEntryView(profile: profile, onCancel: {
                 if let account { household.cancelPIN(for: account) }
             }) { pin in
-                if let account { Task { await household.add(profile, pin: pin, for: account) } }
+                guard let account else { return .dismissed }
+                return await household.submitPIN(pin, profile: profile, for: account)
             }
         }
     }
@@ -559,26 +560,4 @@ struct TVSavedAccountEditor: View {
     }
 }
 
-/// Asks for a profile's PIN before entering it.
-struct TVSavedAccountPINPrompt: View {
-    let account: TVSavedAccount
-    let onPIN: (String) -> Void
-    @State private var pin = ""
-    @State private var store = TVSavedAccountStore.shared
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 28) {
-            Text(account.displayName).font(.system(size: 42, weight: .bold))
-            SecureField("Four-digit PIN", text: $pin).frame(width: 480)
-            Button("Unlock") { onPIN(pin); pin = "" }
-                .buttonStyle(TVSettingsPaneRowStyle()).frame(width: 480)
-            if let error = store.error { Text(error).font(.system(size: 22)) }
-            Button("Cancel") { dismiss() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { TVAppBackdrop() }
-        .onExitCommand { dismiss() }
-        .onDisappear { pin = "" }
-    }
-}
 #endif

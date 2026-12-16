@@ -568,7 +568,7 @@ Sign Out clears the saved session while retaining its card.
 In Settings > Profiles, iPhone and iPad rearrange with Edit, and Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
 On iPhone and iPad Who’s watching, swipe or drag sideways anywhere on the page to turn the arc; it follows the finger and settles on the nearest place, or one further in the direction of a flick.
 An arc that doesn't wrap can be pulled a little past its ends and springs back.
-Tap a profile to the side to bring it to the centre, and tap the centre profile, or its name under it, to open it: its PIN sheet, its sign-in page when it is signed out, or the switch to it.
+Tap a profile to the side to bring it to the centre, and tap the centre profile, or its name under it, to open it: its PIN sheet (the [shared PIN pad](server-connections.md#pin-entry), with Face ID or Touch ID first when the profile has that turned on), its sign-in page when it is signed out, or the switch to it.
 Tap Add Profile in the centre to add a profile.
 Hold the centre profile for about a third of a second to pick it up: it lifts a little, stops floating and follows the finger slightly, and the others rock.
 Each step dragged sideways carries it one place along the order, the others moving past it as they do on Apple TV, and it stops at the first and last place.

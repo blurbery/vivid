@@ -60,7 +60,7 @@ Studios & Networks stays in English because it matches TMDb titles against the l
     <tr><td><code>iosApp/TopShelf/Localizable.xcstrings</code></td><td>Top Shelf's rows, including the shared code it compiles</td></tr>
     <tr><td><code>iosApp/DownloadsActivity/Localizable.xcstrings</code></td><td>The downloads Live Activity and the Continue Watching and Upcoming widgets</td></tr>
     <tr><td><code>iosApp/iosApp/AppIntents/AppShortcuts.xcstrings</code></td><td>The iPhone and iPad App Shortcut phrases, such as <code>Resume in ${applicationName}</code>. Kept by hand: the sync script doesn't touch it, and every phrase needs the <code>${applicationName}</code> token in each language. Apple TV leaves it out.</td></tr>
-    <tr><td><code>iosApp/Resources/InfoPlist.xcstrings</code></td><td>Only <code>NSLocalNetworkUsageDescription</code>, the local network prompt. <code>CFBundleDisplayName</code> stays out because a localised name would replace the tvOS <code>$(VIVID_TV_DISPLAY_NAME)</code> build setting.</td></tr>
+    <tr><td><code>iosApp/Resources/InfoPlist.xcstrings</code></td><td>Only <code>NSLocalNetworkUsageDescription</code>, the local network prompt, and <code>NSFaceIDUsageDescription</code>, the Face ID prompt on iPhone and iPad. <code>CFBundleDisplayName</code> stays out because a localised name would replace the tvOS <code>$(VIVID_TV_DISPLAY_NAME)</code> build setting.</td></tr>
   </tbody>
 </table>
 
