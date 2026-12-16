@@ -22,6 +22,41 @@ extension SettingsView {
 
         private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
+        /// Apple's search on the device's Home Screen, outside Vivid, named
+        /// after the device so nobody mistakes it for Home's spotlight.
+        private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+        private var librarySearchSection: some View {
+            Section {
+                Toggle(isOn: Binding(get: { librarySpotlight.isEnabled },
+                                     set: { LibrarySpotlightIndexer.shared.setEnabled($0) })) {
+                    if isPad {
+                        Text("Show Library in iPad Search",
+                             comment: "Settings switch on iPad: lets the iPad’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library")
+                    } else {
+                        Text("Show Library in iPhone Search",
+                             comment: "Settings switch on iPhone: lets the iPhone’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library")
+                    }
+                }
+            } header: {
+                if isPad {
+                    PhoneSettingsSectionHeader(String(localized: "iPad Search",
+                                                      comment: "Settings section header on iPad for the iPad’s built-in search (Spotlight) on the Home Screen, outside Vivid"))
+                } else {
+                    PhoneSettingsSectionHeader(String(localized: "iPhone Search",
+                                                      comment: "Settings section header on iPhone for the iPhone’s built-in search (Spotlight) on the Home Screen, outside Vivid"))
+                }
+            } footer: {
+                if isPad {
+                    Text("Lets your iPad’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes.",
+                         comment: "Settings footer under the Show Library in iPad Search switch on iPad")
+                } else {
+                    Text("Lets your iPhone’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes.",
+                         comment: "Settings footer under the Show Library in iPhone Search switch on iPhone")
+                }
+            }
+        }
+
         var body: some View {
             List {
                 SettingsPageHeader(title: "General", subtitle: "App-level options for this device.", systemImage: "gearshape")
@@ -67,20 +102,7 @@ extension SettingsView {
                 Section {
                     NavigationLink("Downloads") { DownloadsSettingsView() }
                 } header: { PhoneSettingsSectionHeader("Downloads") }
-                Section {
-                    Toggle(isOn: Binding(get: { librarySpotlight.isEnabled },
-                                         set: { LibrarySpotlightIndexer.shared.setEnabled($0) })) {
-                        Text("Show Library in Spotlight",
-                             comment: "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library")
-                    }
-                } header: {
-                    // Its own key: the "Spotlight" key is Home's spotlight, translated as such.
-                    PhoneSettingsSectionHeader(String(localized: "settings.spotlightSearch.header", defaultValue: "Spotlight",
-                                                      comment: "Settings section header for Apple's Spotlight search on iPhone and iPad"))
-                } footer: {
-                    Text("Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes.",
-                         comment: "Settings footer under the Show Library in Spotlight switch on iPhone and iPad")
-                }
+                librarySearchSection
                 VividCopyrightFooter()
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)

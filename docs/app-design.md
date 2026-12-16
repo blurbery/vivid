@@ -493,7 +493,7 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts.
+General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and iPhone Search (iPad Search on iPad).
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
@@ -738,7 +738,8 @@ Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while a video is playing it waits until the player closes.
 The phrases are a published contract: add new ones rather than rewording these.
 
-On iPhone and iPad, Settings > General ends with a Spotlight section: the Show Library in Spotlight switch, off by default, and a footer saying which profiles it covers.
+On iPhone and iPad, Settings > General ends with an iPhone Search section (iPad Search on iPad): the Show Library in iPhone Search switch (Show Library in iPad Search), on by default, and a footer saying it's the device's built-in search on the Home Screen, outside Vivid, how to use it and which profiles it covers.
+It's Apple's Spotlight, but the setting doesn't say Spotlight, because people read that as Home's spotlight.
 See [server connections](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) for what it adds and when it removes it.
 
 ### iPhone Duo

@@ -35320,7 +35320,7 @@
     },
     "Lets Spotlight find titles from this profile’s library. Vivid adds them only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
       "comment" : "Settings footer under the Show Library in Spotlight switch on iPhone and iPad",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -35350,6 +35350,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "让“聚焦”能找到此个人资料资料库中的作品。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加它们，条件改变时会将其移除。"
+          }
+        }
+      }
+    },
+    "Lets your iPad’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
+      "comment" : "Settings footer under the Show Library in iPad Search switch on iPad",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die integrierte Suche deines iPad findet dann Titel aus der Mediathek dieses Profils. Streiche auf deinem Home-Bildschirm nach unten, gib einen Titel ein und tippe darauf, um ihn in Vivid zu öffnen. Diese Suche befindet sich außerhalb der App. Vivid fügt Titel nur für ein Profil ohne PIN hinzu, das es immer öffnet, ohne zu fragen, wer zuschaut, und entfernt sie, sobald sich das ändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que la búsqueda integrada de tu iPad encuentre títulos de la biblioteca de este perfil. Desliza hacia abajo en la pantalla de inicio, escribe un título y tócalo para abrirlo en Vivid. Esta búsqueda está fuera de la app. Vivid solo añade títulos para un perfil sin PIN que siempre abre sin preguntar quién está viendo, y los quita cuando eso cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à la recherche intégrée de votre iPad de trouver les titres de la bibliothèque de ce profil. Balayez vers le bas sur l’écran d’accueil, saisissez un titre et touchez-le pour l’ouvrir dans Vivid. Cette recherche se trouve en dehors de l’app. Vivid n’ajoute des titres que pour un profil sans code PIN qu’il ouvre toujours sans demander qui regarde, et les retire dès que ce n’est plus le cas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのライブラリの作品を、iPadに内蔵された検索で見つけられるようにします。ホーム画面で下にスワイプし、タイトルを入力してタップすると、Vividで開きます。この検索はアプリの外にあります。Vividがタイトルを追加するのは、PINがなく、誰が見ているかを確認せずに常に開くプロフィールだけで、条件が変わると削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让你的 iPad 内置搜索能找到此个人资料资料库中的作品。在主屏幕上向下轻扫，输入作品名称并轻点它，即可在 Vivid 中打开。此搜索位于 App 之外。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加作品，条件改变时会将其移除。"
+          }
+        }
+      }
+    },
+    "Lets your iPhone’s built-in search find titles from this profile’s library. Swipe down on your Home Screen, type a title and tap it to open it in Vivid. This search is outside the app. Vivid adds titles only for a profile without a PIN that it always opens without asking who’s watching, and removes them when that changes." : {
+      "comment" : "Settings footer under the Show Library in iPhone Search switch on iPhone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die integrierte Suche deines iPhone findet dann Titel aus der Mediathek dieses Profils. Streiche auf deinem Home-Bildschirm nach unten, gib einen Titel ein und tippe darauf, um ihn in Vivid zu öffnen. Diese Suche befindet sich außerhalb der App. Vivid fügt Titel nur für ein Profil ohne PIN hinzu, das es immer öffnet, ohne zu fragen, wer zuschaut, und entfernt sie, sobald sich das ändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que la búsqueda integrada de tu iPhone encuentre títulos de la biblioteca de este perfil. Desliza hacia abajo en la pantalla de inicio, escribe un título y tócalo para abrirlo en Vivid. Esta búsqueda está fuera de la app. Vivid solo añade títulos para un perfil sin PIN que siempre abre sin preguntar quién está viendo, y los quita cuando eso cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet à la recherche intégrée de votre iPhone de trouver les titres de la bibliothèque de ce profil. Balayez vers le bas sur l’écran d’accueil, saisissez un titre et touchez-le pour l’ouvrir dans Vivid. Cette recherche se trouve en dehors de l’app. Vivid n’ajoute des titres que pour un profil sans code PIN qu’il ouvre toujours sans demander qui regarde, et les retire dès que ce n’est plus le cas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのライブラリの作品を、iPhoneに内蔵された検索で見つけられるようにします。ホーム画面で下にスワイプし、タイトルを入力してタップすると、Vividで開きます。この検索はアプリの外にあります。Vividがタイトルを追加するのは、PINがなく、誰が見ているかを確認せずに常に開くプロフィールだけで、条件が変わると削除します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让你的 iPhone 内置搜索能找到此个人资料资料库中的作品。在主屏幕上向下轻扫，输入作品名称并轻点它，即可在 Vivid 中打开。此搜索位于 App 之外。Vivid 只会为没有 PIN 且总是无需询问谁在观看就直接打开的个人资料添加作品，条件改变时会将其移除。"
           }
         }
       }
@@ -61273,7 +61345,7 @@
     },
     "Show Library in Spotlight" : {
       "comment" : "Settings switch: lets Spotlight on iPhone and iPad find titles from the active profile’s library",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -61303,6 +61375,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在“聚焦”中显示资料库"
+          }
+        }
+      }
+    },
+    "Show Library in iPad Search" : {
+      "comment" : "Settings switch on iPad: lets the iPad’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek in der iPad-Suche zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la biblioteca en la búsqueda del iPad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la bibliothèque dans la recherche de l’iPad"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをiPadの検索に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPad 搜索中显示资料库"
+          }
+        }
+      }
+    },
+    "Show Library in iPhone Search" : {
+      "comment" : "Settings switch on iPhone: lets the iPhone’s built-in search (Spotlight, on the Home Screen, outside Vivid) find titles from the active profile’s library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek in der iPhone-Suche zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la biblioteca en la búsqueda del iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la bibliothèque dans la recherche de l’iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリをiPhoneの検索に表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 搜索中显示资料库"
           }
         }
       }
@@ -83428,6 +83572,78 @@
         }
       }
     },
+    "iPad Search" : {
+      "comment" : "Settings section header on iPad for the iPad’s built-in search (Spotlight) on the Home Screen, outside Vivid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad-Suche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda del iPad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche sur l’iPad"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPadの検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad 搜索"
+          }
+        }
+      }
+    },
+    "iPhone Search" : {
+      "comment" : "Settings section header on iPhone for the iPhone’s built-in search (Spotlight) on the Home Screen, outside Vivid",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone-Suche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Búsqueda del iPhone"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche sur l’iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneの検索"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 搜索"
+          }
+        }
+      }
+    },
     "iPhone-like" : {
       "comment" : "Inserted into “sync with other %@ devices”",
       "extractionState" : "stale",
@@ -84091,7 +84307,7 @@
     },
     "settings.spotlightSearch.header" : {
       "comment" : "Settings section header for Apple's Spotlight search on iPhone and iPad",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
