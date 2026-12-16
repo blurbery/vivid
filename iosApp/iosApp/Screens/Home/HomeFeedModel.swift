@@ -131,7 +131,9 @@ final class HomeViewModel {
             guard !hasEnteredHome || returnIsStale else { return }
         }
         await loadSections()
-        if !Task.isCancelled, error == nil {
+        // Only rows a fetch actually returned count: cached rows kept after a
+        // failed or overtaken first fetch make the next entry ask again.
+        if !Task.isCancelled, error == nil, rowsCacheGeneration != nil {
             hasEnteredHome = true
         }
     }

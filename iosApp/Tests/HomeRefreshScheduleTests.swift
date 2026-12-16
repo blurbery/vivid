@@ -428,6 +428,34 @@ final class HomeRefreshScheduleTests: XCTestCase {
         XCTAssertEqual(new.waits.last, HomeRefreshSchedule.firstRetryDelay)
     }
 
+    /// A first fetch that never lands, such as one cache drops kept
+    /// overtaking, leaves the cached rows up but doesn't count as Home's
+    /// first entry, so even Apple TV's quick return asks again.
+    @MainActor
+    func testOvertakenFirstFetchMakesTheNextEntryAsk() async throws {
+        let row = try makeRow("latest", itemID: "cached")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        var requests = 0
+        let model = HomeViewModel(
+            fetchHomeSections: {
+                requests += 1
+                if requests == 1 { throw CancellationError() }
+                return SectionsResponse(sections: [row])
+            },
+            recentHomeSections: { nil }
+        )
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["cached"])
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
+        XCTAssertEqual(requests, 2)
+        // Now a fetch has landed, a quick return keeps the rows.
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
+        XCTAssertEqual(requests, 2)
+    }
+
     @MainActor
     func testDroppedHomeCacheBeatsAppleTVsQuickReturn() async throws {
         ResponseCache.shared.remove(CacheKey.homeSections)
