@@ -155,8 +155,11 @@ final class LibrarySpotlightIndexer {
     private let removalRetryDelays: [Duration]
     /// The scheduled retry of a failed removal, if one is waiting.
     private var retryTask: Task<Void, Never>?
-    /// Retries used since the last removal that worked.
+    /// Retries used since the last removal that worked, or that a user or
+    /// viewer change started.
     private var retryAttempt = 0
+    /// Whether the check in progress was started by a retry.
+    private var isRetrying = false
 
     init(
         index: any LibrarySpotlightIndexing,
@@ -276,7 +279,7 @@ final class LibrarySpotlightIndexer {
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
         defaults.set(true, forKey: Self.removalPendingKey)
-        cancelRetry()
+        startRemovalAttempt()
         let removal = AsyncStream<Bool>.makeStream()
         index.deleteAll { succeeded in
             removal.continuation.yield(succeeded)
@@ -287,7 +290,9 @@ final class LibrarySpotlightIndexer {
             for await result in removal.stream { succeeded = result }
             // A cancelled run removes anything it added after this removal.
             await previous?.value
-            self?.removalEnded(token, succeeded: succeeded)
+            // If that clean-up failed, the run's items may still be there,
+            // so this removal doesn't count as done either.
+            self?.removalEnded(token, succeeded: succeeded && self?.stateKnown == true)
             self?.workEnded(token)
         }
     }
@@ -303,7 +308,7 @@ final class LibrarySpotlightIndexer {
         // The run starts by removing everything, so a removal is owed until
         // that works.
         defaults.set(true, forKey: Self.removalPendingKey)
-        cancelRetry()
+        startRemovalAttempt()
         let index = self.index
         let loadTitles = self.loadTitles
         work = Task.detached(priority: .utility) {
@@ -419,13 +424,22 @@ final class LibrarySpotlightIndexer {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.generation == token else { return }
             self.retryTask = nil
+            self.isRetrying = true
             self.revalidate()
+            self.isRetrying = false
             // A check that started nothing, as when the Keychain can't answer
             // yet, still counts as a retry, and the next one waits longer.
             if self.generation == token, self.defaults.bool(forKey: Self.removalPendingKey) {
                 self.scheduleRetry()
             }
         }
+    }
+
+    /// A removal or run is starting. One started by a user or viewer change
+    /// gets the full set of retries again; one a retry started keeps counting.
+    private func startRemovalAttempt() {
+        if !isRetrying { retryAttempt = 0 }
+        cancelRetry()
     }
 
     private func cancelRetry() {
@@ -446,6 +460,9 @@ final class LibrarySpotlightIndexer {
 
     /// Whether a retry of a failed removal is waiting. For tests.
     var isRetryScheduled: Bool { retryTask != nil }
+
+    /// Retries used in the current set. For tests.
+    var retriesUsed: Int { retryAttempt }
 
     /// Waits for the purge or run in progress, and any that follow it. For
     /// tests.

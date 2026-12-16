@@ -278,6 +278,7 @@ It removes everything it added when the switch is turned off or the rules stop h
 Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.
 A removal that fails is also retried while Vivid stays open, after 5 seconds, 30 seconds, 2 minutes and 10 minutes, then at the next check.
 A retry that can't start anything, as when the Keychain can't answer yet, still counts as one of the four.
+Each removal that turning the switch off or a viewer change starts gets its own four retries, and a removal doesn't count as done while a run it cancelled failed to remove what it had added.
 Indexing runs in the background in batches of 500 and checks the viewer before each one, so a change partway through stops it and removes what it added.
 Choosing a result opens `vivid://item/<id>`, and only for the viewer Vivid would open as now; an item left by another viewer does nothing.
 

@@ -131,6 +131,45 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
     }
 
+    /// A new removal from a user or viewer change gets its own retries, even
+    /// after an earlier failure used them all.
+    func testNewRemovalGetsItsOwnRetries() async throws {
+        // One retry, which never fires during the test.
+        let harness = try Harness(enabled: false, removalRetryDelays: [.seconds(60)])
+        defer { harness.tearDown() }
+        harness.index.deleteSucceeds = false
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.indexer.retriesUsed, 1, "the only retry is waiting")
+
+        harness.indexer.setEnabled(true)
+        harness.indexer.setEnabled(false)
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.indexer.retriesUsed, 1, "turning it off again starts a new set of retries")
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+    }
+
+    /// A removal that worked doesn't count as done when the run it cancelled
+    /// then failed to remove what it had added.
+    func testRemovalAfterACancelledRunThatLeftItemsStaysPending() async throws {
+        let titles = (0..<1_200).map {
+            StudioLibraryDatabase.SearchTitle(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        }
+        let harness = try Harness(titles: titles, removalRetryDelays: [.seconds(60)])
+        defer { harness.tearDown() }
+        // The run's first removal and the purge work; the run's clean-up fails.
+        harness.index.queueDeleteResults([true, true, false])
+        harness.index.afterIndex = { [harness] in
+            await MainActor.run { harness.viewerResult = .failure(.savedProfileLocked) }
+        }
+
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls.filter { $0 == .deleteAll }.count, 3)
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+    }
+
     /// Turning it off saves the choice at once; the removal counts as done
     /// only once Spotlight confirms it, even across a restart.
     func testPendingRemovalIsKeptUntilConfirmedAcrossARestart() async throws {
@@ -440,11 +479,18 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         set { lock.withLock { deleteResult = newValue } }
     }
 
+    private var queuedDeleteResults: [Bool] = []
+    /// Results for the next removals, in order, before `deleteSucceeds`.
+    func queueDeleteResults(_ results: [Bool]) {
+        lock.withLock { queuedDeleteResults = results }
+    }
+
     func deleteAll(completion: @escaping @Sendable (Bool) -> Void) {
         let succeeds = lock.withLock {
             recorded.append(.deleteAll)
-            if deleteResult { stored = [] }
-            return deleteResult
+            let result = queuedDeleteResults.isEmpty ? deleteResult : queuedDeleteResults.removeFirst()
+            if result { stored = [] }
+            return result
         }
         completion(succeeds)
     }
