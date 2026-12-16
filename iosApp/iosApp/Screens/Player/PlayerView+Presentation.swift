@@ -23,6 +23,9 @@ extension PlayerView {
         if let resumed = PlayerPresentationRestoration.consumeAdoption(matching: contentId) {
             player = resumed
             attachMobilePresentation(to: resumed)
+            // A server Stop or Terminate that arrived during the restore set
+            // its token before this cover could observe it.
+            if resumed.remoteDismissToken != nil { closePlayer() }
             return
         }
         #endif
@@ -115,18 +118,47 @@ extension PlayerView {
             UIView.performWithoutAnimation {
                 withTransaction(still) {
                     orientation.deactivatePlayer()
-                    finishClosing()
+                    finishClosing(endingSession: true)
                 }
             }
             return
         }
         orientation.deactivatePlayer()
         #endif
-        finishClosing()
+        finishClosing(endingSession: true)
     }
 
-    private func finishClosing() {
-        player.cleanup()
+    #if os(iOS)
+    /// Picture in Picture is taking the video from the player's own button.
+    /// The cover closes at once, without sliding down, so the page underneath
+    /// shows while the window flies into its corner. The session carries on
+    /// in the window: `playerPresentationDidDisappear` sees the engagement
+    /// and puts `cleanup()` off until the window closes.
+    func minimiseForPictureInPicture() {
+        // Only for the start that asked for it and is still under way: a
+        // cover adopting this session after a restore sees the token change
+        // from its placeholder model's, and a start that has already failed
+        // leaves the player up for its notice.
+        guard player.pictureInPictureMinimisePending else { return }
+        guard PictureInPictureCoordinator.shared.ownsEngagedSession(player) else {
+            // PiP ended before the cover could close, so it stays.
+            player.pictureInPictureMinimisePending = false
+            return
+        }
+        player.pictureInPictureCoverWillClose()
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        UIView.performWithoutAnimation {
+            withTransaction(still) {
+                orientation.deactivatePlayer()
+                finishClosing(endingSession: false)
+            }
+        }
+    }
+    #endif
+
+    private func finishClosing(endingSession: Bool) {
+        if endingSession { player.cleanup() }
         guard let onDismissRequested else {
             dismiss()
             return

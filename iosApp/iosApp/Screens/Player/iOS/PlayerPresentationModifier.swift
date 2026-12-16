@@ -7,12 +7,16 @@ import SwiftUI
 struct PlayerPresentationModifier: ViewModifier {
     @Bindable var router: AppRouter
     var detailPresentationID: UUID? = nil
+    /// Lives as long as this site does, whatever covers it, so Picture in
+    /// Picture restore knows which routers can still show a player.
+    @State private var siteRegistration = PlayerSiteRegistration()
 
     func body(content: Content) -> some View {
         // Captured when the body runs, so a dismissal from SwiftUI clears
         // exactly the payload this cover was built for, even if the router
         // has moved on since.
         let shown = router.playerPresentation(forDetailID: detailPresentationID)
+        let _ = registerRootSite()
         let cover = Binding<AppRouter.PlayerPresentation?>(
             get: { router.playerPresentation(forDetailID: detailPresentationID) },
             set: { newValue in
@@ -24,6 +28,10 @@ struct PlayerPresentationModifier: ViewModifier {
         content.fullScreenCover(item: cover) { presentation in
             playerScreen(for: presentation)
         }
+    }
+
+    private func registerRootSite() {
+        if detailPresentationID == nil { siteRegistration.bind(to: router) }
     }
 
     private func playerScreen(for presentation: AppRouter.PlayerPresentation) -> some View {
@@ -47,8 +55,30 @@ struct PlayerPresentationModifier: ViewModifier {
             #if DEBUG
             DiagTrace.breadcrumb(.essential, category: .focus, tag: "PlayButton", message: "player cover appeared")
             #endif
-            PlayerPresentationRestoration.presenter = router
-            PlayerPresentationRestoration.recordPresentation(presentation)
+            PlayerPresentationRestoration.recordPresentation(presentation, from: router)
+        }
+    }
+}
+
+/// Counts one root player site for its router while the site exists.
+/// Registered from `body` rather than `init`, since SwiftUI can build and
+/// throw away `@State` initial values; only the kept one is ever bound.
+@MainActor
+final class PlayerSiteRegistration {
+    private var routerID: ObjectIdentifier?
+
+    func bind(to router: AppRouter) {
+        let id = ObjectIdentifier(router)
+        guard routerID != id else { return }
+        if let routerID { PlayerPresentationRestoration.rootSiteRemoved(routerID) }
+        routerID = id
+        PlayerPresentationRestoration.rootSiteAdded(id)
+    }
+
+    deinit {
+        guard let routerID else { return }
+        MainActor.assumeIsolated {
+            PlayerPresentationRestoration.rootSiteRemoved(routerID)
         }
     }
 }

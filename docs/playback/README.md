@@ -124,6 +124,12 @@ Emby and Jellyfin sessions, downloads and an AirPlay hand-off don't have it; see
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
 PiP stays in place but disabled while preparing.
+Tapping PiP closes the player straight away, without sliding down, back to the page it was opened from, so the rest of the app can be used while the video plays on in the window.
+If PiP can't start, the player stays, or opens again if it had already closed, with a notice saying the video isn't ready for PiP yet or that iOS couldn't start it, and playback carries on.
+If Vivid has to rebuild the window for a new picture, for example when playback moves between the native and software video routes, the player opens again instead of playback ending.
+The window's restore button opens the player again on the same session, straight away rather than sliding up, so the window's own animation carries the video back; closing the window ends playback and saves progress.
+A server Stop or Terminate while the player is closed for PiP ends the session and closes the window.
+When Vivid goes to the background while a video is playing, iOS can start PiP by itself, except while an [AirPlay video](architecture.md#airplay-video) hand-off has the title; the player then stays open behind the window, so returning to Vivid puts the video back in the player.
 Loading uses four staggered white dots.
 On the iPhone Duo's cover screen the controls, the Skip Intro and Skip Credits buttons and the loading dots run under the side status strip, which centres the play and 10-second skip buttons and the loading dots on the whole screen, while the top row stays beside the strip, as the bottom rows and the Skip Intro and Skip Credits buttons do when the camera is at their end of it; see [iPhone Duo](../app-design.md#iphone-duo).
 There is no mobile Info pill.
@@ -216,7 +222,7 @@ End of Episode lets the episode play to its end and then stops there, and credit
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
 While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
-The timer lasts until the player closes and is never saved.
+The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 End of Episode isn't offered for a movie, which stops at its end anyway.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
@@ -290,6 +296,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Tries that fail wait 5, then 10 seconds before the next, and after three the viewer's own Retry is left.
 - Someone leaving takes nothing with them, because every device holds the whole state, and they can rejoin.
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
+  On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when the window or the player is closed.
 
 While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.

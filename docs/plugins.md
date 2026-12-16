@@ -325,6 +325,7 @@ Vivid sends your finished movies and episodes to Trakt and keeps Trakt's watchli
 > [!NOTE]
 > Trakt appears in **Settings > Plugins** only in Vivid builds that include Vivid's Trakt app registration.
 > Builds without it, such as one you build yourself without your own registration, don't show Trakt at all.
+> To build with your own, create an app at [developer.trakt.tv](https://developer.trakt.tv) and set its Client ID as described in the [signing sample](../iosApp/Signing/Local.xcconfig.sample); Trakt's current apps have no Client Secret, and Vivid doesn't need one.
 
 ### Set it up
 
