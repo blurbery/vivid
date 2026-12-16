@@ -919,6 +919,149 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertEqual((rows.last?["items"] as? [[String:Any]])?.first?["contentId"] as? String, item)
     }
 
+    /// A Home server with two libraries. `latest` answers each library's
+    /// Latest request by its ID; `playback` answers Resume and Next Up.
+    private func homeAdapter(
+        latest: @escaping (_ library: String) throws -> (Int, Any),
+        playback: @escaping () throws -> (Int, Any) = { (200, ["Items": [], "TotalRecordCount": 0]) }
+    ) -> JellyfinAdapter {
+        adapter { request in
+            switch request.url!.path {
+            case "/jellyfin/UserViews":
+                return (200, ["Items": [
+                    ["Id": "library1", "Name": "Films", "CollectionType": "movies"],
+                    ["Id": "library2", "Name": "Shows", "CollectionType": "tvshows"],
+                ]])
+            case "/jellyfin/Users/" + self.user:
+                return (200, ["Configuration": ["LatestItemsExcludes": []]])
+            case "/jellyfin/UserItems/Resume", "/jellyfin/Shows/NextUp":
+                return try playback()
+            case "/jellyfin/Items/Latest":
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+                return try latest(query.first { $0.name == "ParentId" }?.value ?? "")
+            default:
+                XCTFail("Unexpected home endpoint: \(request.url!.path)")
+                return (500, [:])
+            }
+        }
+    }
+
+    private func homeRows(_ adapter: JellyfinAdapter) async throws -> [(id: String, titles: [String], count: Int?)] {
+        let home = try await adapter.home()
+        let sections = try XCTUnwrap(home["sections"] as? [[String: Any]])
+        return sections.map { section in
+            let items = section["items"] as? [[String: Any]] ?? []
+            return (section["id"] as? String ?? "", items.compactMap { $0["title"] as? String }, section["totalCount"] as? Int)
+        }
+    }
+
+    func testHomeLoadsWhenTheServerRejectsALibraryItHasNeverShown() async throws {
+        HomeRowMemory.shared.removeAll()
+        defer { HomeRowMemory.shared.removeAll() }
+        var failing = true
+        let adapter = homeAdapter { library in
+            if library == "library2", failing { return (500, [:]) }
+            return (200, [["Id": self.item, "Name": "Example", "Type": "Movie"]])
+        }
+        var rows = try await homeRows(adapter)
+        XCTAssertEqual(rows.map(\.id), ["continue_watching", "next_up", "latestmedia_library1", "latestmedia_library2"])
+        XCTAssertEqual(rows[2].titles, ["Example"])
+        XCTAssertEqual(rows[3].titles, [], "The rejected row stays empty and the rest of Home loads")
+        XCTAssertNil(rows[3].count, "A row that failed has an unknown count; zero would read as an empty library")
+        XCTAssertEqual(rows[0].count, 0, "A row that loaded with nothing in it is empty for sure")
+
+        failing = false
+        rows = try await homeRows(adapter)
+        XCTAssertEqual(rows[3].titles, ["Example"])
+
+        // Now Home has shown it, a rejection fails Home as before, so Home
+        // keeps the row it shows and tries again.
+        failing = true
+        do {
+            _ = try await adapter.home()
+            XCTFail("A row on screen must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+    }
+
+    func testARejectedRowHomeHasShownStopsTheLibrariesAfterIt() async throws {
+        HomeRowMemory.shared.removeAll()
+        let asked = LockedList()
+        let libraries = (1...5).map { "library\($0)" }
+        let item = self.item
+        let adapter = adapter { request in
+            switch request.url!.path {
+            case "/jellyfin/UserViews":
+                return (200, ["Items": libraries.map { ["Id": $0, "Name": $0, "CollectionType": "movies"] }])
+            case "/jellyfin/Users/" + self.user:
+                return (200, ["Configuration": ["LatestItemsExcludes": []]])
+            case "/jellyfin/UserItems/Resume", "/jellyfin/Shows/NextUp":
+                return (200, ["Items": [], "TotalRecordCount": 0])
+            default:
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+                let library = query.first { $0.name == "ParentId" }?.value ?? ""
+                asked.append(library)
+                return library == "library1" ? (500, [:]) : (200, [["Id": item, "Name": "Example", "Type": "Movie"]])
+            }
+        }
+        do {
+            _ = try await adapter.home(shown: HomeRowRecovery.ShownRows(ids: ["latestmedia_library1"]))
+            XCTFail("A row on screen must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+        // The second request of the pair is cancelled, so it may or may not
+        // have reached the server; nothing after the pair is asked for.
+        let requested = Set(asked.values)
+        XCTAssertTrue(requested.contains("library1"))
+        XCTAssertTrue(requested.isSubset(of: ["library1", "library2"]), "Only the failed row's pair is asked for, as before")
+
+        // A row Home has never shown doesn't stop the rest.
+        asked.removeAll()
+        _ = try await adapter.home(shown: HomeRowRecovery.ShownRows.none)
+        XCTAssertEqual(Set(asked.values), Set(libraries))
+        HomeRowMemory.shared.removeAll()
+    }
+
+    func testHomeStillFailsWhenEveryRowFailsOrTheFailureIsNotAboutOneRow() async throws {
+        HomeRowMemory.shared.removeAll()
+        let item = self.item
+        let none = HomeRowRecovery.ShownRows.none
+        let loaded: (String) throws -> (Int, Any) = { _ in (200, [["Id": item, "Name": "Example", "Type": "Movie"]]) }
+
+        do {
+            _ = try await homeAdapter(latest: { _ in (500, [:]) }, playback: { (500, [:]) }).home(shown: none)
+            XCTFail("Home with no row loaded must fail")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+        do {
+            _ = try await homeAdapter(latest: { library in
+                if library == "library2" { throw URLError(.notConnectedToInternet) }
+                return try loaded(library)
+            }).home(shown: none)
+            XCTFail("A lost connection must fail Home")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        do {
+            _ = try await homeAdapter(latest: loaded, playback: { (401, [:]) }).home(shown: none)
+            XCTFail("An ended sign-in must fail Home")
+        } catch JellyfinError.signInRequired { }
+        for status in [408, 429] {
+            do {
+                _ = try await homeAdapter(latest: { library in
+                    library == "library2" ? (status, [:]) : try loaded(library)
+                }).home(shown: none)
+                XCTFail("HTTP \(status) isn't about one row and must fail Home")
+            } catch HTTPError.http(let failed, _) {
+                XCTAssertEqual(failed, status)
+            }
+        }
+        HomeRowMemory.shared.removeAll()
+    }
+
     func testFiltersAndDownloadCapabilitiesAvoidEmbyServices() async throws {
         let adapter = adapter { request in
             switch request.url!.path {
@@ -1763,6 +1906,15 @@ private final class RecordedValues: @unchecked Sendable {
         defer { values = [] }
         return values.sorted()
     }
+}
+
+/// Strings recorded from the request stub's thread and read by the test.
+private final class LockedList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    var values: [String] { lock.withLock { stored } }
+    func append(_ value: String) { lock.withLock { stored.append(value) } }
+    func removeAll() { lock.withLock { stored.removeAll() } }
 }
 
 private final class JellyfinRequestStub: URLProtocol {

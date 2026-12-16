@@ -36,6 +36,12 @@ struct BrowseView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: isOffline)
+            .onChange(of: isOffline) { _, offline in
+                // The server is back, so the page that failed is asked for again.
+                if !offline, model.loadMoreFailed {
+                    Task { await model.load(reset: false) }
+                }
+            }
             .refreshable { await model.load(reset: true) }
             .task(id: Configuration(libraryId: libraryId, libraryType: libraryType)) {
                 guard await model.configure(libraryId: libraryId, libraryType: libraryType) else { return }
@@ -54,6 +60,7 @@ struct BrowseView: View {
                         items: model.items,
                         isLoading: model.isLoading,
                         hasMore: model.hasMore,
+                        loadMoreFailed: model.loadMoreFailed,
                         forcesThreeColumnsOnPhone: libraryId != nil,
                         onLoadMore: { Task { await model.load(reset: false) } }
                     )

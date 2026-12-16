@@ -13,6 +13,21 @@ final class ThumbhashDecodingTests: XCTestCase {
         stride(from: 3, to: pixels.rgba.count, by: 4).map { pixels.rgba[$0] }
     }
 
+    func testDecodedPlaceholderIsReadBackWithoutWaiting() async throws {
+        let placeholder = await ThumbhashImage.placeholder(for: opaqueHash)
+        let decoded = try XCTUnwrap(placeholder)
+        // A view's body reads this, so a cached placeholder is in its first frame.
+        XCTAssertTrue(ThumbhashImage.cachedPlaceholder(for: opaqueHash) === decoded)
+        let again = await ThumbhashImage.placeholder(for: opaqueHash)
+        XCTAssertTrue(again === decoded, "A cached hash isn't decoded again")
+    }
+
+    func testHashThatCannotBeDecodedHasNoPlaceholder() async {
+        let decoded = await ThumbhashImage.placeholder(for: "not base64")
+        XCTAssertNil(decoded)
+        XCTAssertNil(ThumbhashImage.cachedPlaceholder(for: "not base64"))
+    }
+
     func testOpaqueHashIsSizedFromItsGrid() throws {
         let pixels = try XCTUnwrap(ThumbhashImage.decodePixels(opaqueHash))
         XCTAssertEqual(pixels.width, 23)

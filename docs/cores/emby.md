@@ -125,7 +125,10 @@ This is covered by request tests only and hasn't been checked against a live Emb
 </table>
 
 Library browsing and search request card metadata without cast, chapters, taglines, media sources or streams; Home rows add media sources, which carry their own streams, for format badges; detail and playback requests retain the full fields.
-Home rows load up to three at a time and are still shown in the server's order; if a row fails, the earliest failing row's error is reported as before.
+Home rows load up to three at a time and are still shown in the server's order.
+A row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
+A row Home has never shown is left empty instead, so one section the server can't list doesn't keep the rest of Home from loading.
+Home also still fails when every row it asked for fails, or when a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.
 Each row's result is matched to its own row by index.
 Optimised builds before iOS/iPadOS 0.14.3 (51) and tvOS 0.14.3 (49) filed every result under the first row, so Continue Watching could show another row's items while the other rows stayed empty; the iOS suite now also runs optimised in CI after each merge to main to catch this kind of fault.
 Native library-ID mappings are reused for five minutes and the server version for ten, partitioned by server, Emby user and login epoch.
