@@ -120,8 +120,10 @@ enum ApplePlaybackV3Capabilities {
             }
     }
 
+    /// `declaredSoftwareLimits` stands in for this device's probe in tests.
     static func snapshot(
-        videoCapabilityMode requestedMode: AppleDecodeCapabilities.StreamingVideoCapabilityMode? = nil
+        videoCapabilityMode requestedMode: AppleDecodeCapabilities.StreamingVideoCapabilityMode? = nil,
+        declaredSoftwareLimits: [AppleVideoDecodeCapability]? = nil
     ) -> ApplePlaybackV3CapabilitySnapshot {
         let hdrAvailability = ApplePlaybackHDRAvailability.probe()
         let output = outputSnapshot(hdrAvailability: hdrAvailability)
@@ -150,7 +152,14 @@ enum ApplePlaybackV3Capabilities {
             hdr: output.hdrDetails.map { $0.hdr10 || $0.hlg || !$0.dolbyVisionProfiles.isEmpty } ?? false,
             hdrDetails: output.hdrDetails,
             audioPassthrough: output.audioPassthrough,
-            videoDecode: usesLucidDeclaration ? [] : AppleDecodeCapabilities.playbackV3VideoDecodeAttestation()
+            // Silo reads a decode entry under the declared evidence as a
+            // limit on that codec's flat claim and leaves the other codecs
+            // unbounded, so the declaration names only the codecs this device
+            // decodes in software alone.
+            videoDecode: usesLucidDeclaration
+                ? AppleDecodeCapabilities.playbackV3VideoDecode(
+                    declaredSoftwareLimits ?? AppleDecodeCapabilities.deviceDeclaredSoftwareLimits)
+                : AppleDecodeCapabilities.playbackV3VideoDecodeAttestation()
         )
         // The app version, build and channel come from the same readers as the
         // HTTP headers, so the two can't disagree. Not through
