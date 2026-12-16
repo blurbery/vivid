@@ -178,6 +178,8 @@ targets:
         buildPhase: resources
       - path: Tests/Fixtures/Deinterlace/deinterlace_h264_progressive.mkv
         buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_hevc_fields_tff.mkv
+        buildPhase: resources
       # The options behind them and Audio Delay, for engines with and without
       # the limiter and compressor, and the changes made during playback.
       - path: Tests/AudioEngineOptionsTests.swift
