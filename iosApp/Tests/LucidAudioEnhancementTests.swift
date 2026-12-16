@@ -286,7 +286,9 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 if prefix == "af", text.contains("lavfi") { usedFilter = liveChange.map(\.isActive) ?? true }
             case MPV_EVENT_PLAYBACK_RESTART where liveChange != nil:
                 guard let change = pendingLiveChange else {
-                    XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, "pause", "no"), 0)
+                    let status = mpv_set_property_string(handle, "pause", "no")
+                    note("set pause=no -> \(status)", step: true)
+                    XCTAssertGreaterThanOrEqual(status, 0)
                     break
                 }
                 pendingLiveChange = nil
@@ -297,11 +299,15 @@ final class LucidAudioEnhancementTests: XCTestCase {
                     note("set \(change.name)=\(change.value) -> \(status)", step: true)
                     XCTAssertGreaterThanOrEqual(status, 0, "property \(change.name)")
                 }
-                XCTAssertGreaterThanOrEqual(
-                    mpv_set_property_string(handle, "audio-delay", VividMPVAudio.audioDelay(milliseconds: 250)), 0)
+                let delay = VividMPVAudio.audioDelay(milliseconds: 250)
+                let delayStatus = mpv_set_property_string(handle, "audio-delay", delay)
+                note("set audio-delay=\(delay) -> \(delayStatus)", step: true)
+                XCTAssertGreaterThanOrEqual(delayStatus, 0)
                 // mpv buffers audio even while paused. Discard the samples
                 // already queued with the old filters before resuming.
-                XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "seek 0 absolute+exact"), 0)
+                let seekStatus = mpv_command_string(handle, "seek 0 absolute+exact")
+                note("seek 0 absolute+exact -> \(seekStatus)", step: true)
+                XCTAssertGreaterThanOrEqual(seekStatus, 0)
             case MPV_EVENT_END_FILE:
                 ended = event.data?.load(as: mpv_event_end_file.self).reason
             default:
