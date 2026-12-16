@@ -234,6 +234,9 @@ Home refreshes Jellyfin on every foreground entry and every ten seconds after th
 Polling stops while Home is hidden, the app is inactive, or playback is presented.
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
 Home omits cast and chapters while preserving media sources, streams and user data.
+A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
+A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.
+Home also still fails when every row fails, the library list or user settings can't be read, or a failure isn't about one row: no connection, a timeout, a cancelled load, or a changed or ended sign-in.
 Updates still depend on the Jellyfin server completing its library scan and returning current data.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.

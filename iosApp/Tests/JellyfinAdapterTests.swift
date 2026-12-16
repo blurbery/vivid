@@ -919,6 +919,98 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertEqual((rows.last?["items"] as? [[String:Any]])?.first?["contentId"] as? String, item)
     }
 
+    /// A Home server with two libraries. `latest` answers each library's
+    /// Latest request by its ID; `playback` answers Resume and Next Up.
+    private func homeAdapter(
+        latest: @escaping (_ library: String) throws -> (Int, Any),
+        playback: @escaping () throws -> (Int, Any) = { (200, ["Items": [], "TotalRecordCount": 0]) }
+    ) -> JellyfinAdapter {
+        adapter { request in
+            switch request.url!.path {
+            case "/jellyfin/UserViews":
+                return (200, ["Items": [
+                    ["Id": "library1", "Name": "Films", "CollectionType": "movies"],
+                    ["Id": "library2", "Name": "Shows", "CollectionType": "tvshows"],
+                ]])
+            case "/jellyfin/Users/" + self.user:
+                return (200, ["Configuration": ["LatestItemsExcludes": []]])
+            case "/jellyfin/UserItems/Resume", "/jellyfin/Shows/NextUp":
+                return try playback()
+            case "/jellyfin/Items/Latest":
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+                return try latest(query.first { $0.name == "ParentId" }?.value ?? "")
+            default:
+                XCTFail("Unexpected home endpoint: \(request.url!.path)")
+                return (500, [:])
+            }
+        }
+    }
+
+    private func homeRows(_ adapter: JellyfinAdapter) async throws -> [(id: String, titles: [String])] {
+        let home = try await adapter.home()
+        let sections = try XCTUnwrap(home["sections"] as? [[String: Any]])
+        return sections.map { section in
+            let items = section["items"] as? [[String: Any]] ?? []
+            return (section["id"] as? String ?? "", items.compactMap { $0["title"] as? String })
+        }
+    }
+
+    func testHomeLoadsWhenTheServerRejectsALibraryItHasNeverShown() async throws {
+        HomeRowMemory.shared.removeAll()
+        defer { HomeRowMemory.shared.removeAll() }
+        var failing = true
+        let adapter = homeAdapter { library in
+            if library == "library2", failing { return (500, [:]) }
+            return (200, [["Id": self.item, "Name": "Example", "Type": "Movie"]])
+        }
+        var rows = try await homeRows(adapter)
+        XCTAssertEqual(rows.map(\.id), ["continue_watching", "next_up", "latestmedia_library1", "latestmedia_library2"])
+        XCTAssertEqual(rows[2].titles, ["Example"])
+        XCTAssertEqual(rows[3].titles, [], "The rejected row stays empty and the rest of Home loads")
+
+        failing = false
+        rows = try await homeRows(adapter)
+        XCTAssertEqual(rows[3].titles, ["Example"])
+
+        // Now Home has shown it, a rejection fails Home as before, so Home
+        // keeps the row it shows and tries again.
+        failing = true
+        do {
+            _ = try await adapter.home()
+            XCTFail("A row on screen must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+    }
+
+    func testHomeStillFailsWhenEveryRowFailsOrTheFailureIsNotAboutOneRow() async throws {
+        HomeRowMemory.shared.removeAll()
+        let item = self.item
+        let none = HomeRowRecovery.ShownRows.none
+        let loaded: (String) throws -> (Int, Any) = { _ in (200, [["Id": item, "Name": "Example", "Type": "Movie"]]) }
+
+        do {
+            _ = try await homeAdapter(latest: { _ in (500, [:]) }, playback: { (500, [:]) }).home(shown: none)
+            XCTFail("Home with no row loaded must fail")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+        do {
+            _ = try await homeAdapter(latest: { library in
+                if library == "library2" { throw URLError(.notConnectedToInternet) }
+                return try loaded(library)
+            }).home(shown: none)
+            XCTFail("A lost connection must fail Home")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        }
+        do {
+            _ = try await homeAdapter(latest: loaded, playback: { (401, [:]) }).home(shown: none)
+            XCTFail("An ended sign-in must fail Home")
+        } catch JellyfinError.signInRequired { }
+        HomeRowMemory.shared.removeAll()
+    }
+
     func testFiltersAndDownloadCapabilitiesAvoidEmbyServices() async throws {
         let adapter = adapter { request in
             switch request.url!.path {

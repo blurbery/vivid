@@ -564,8 +564,10 @@ struct JellyfinAdapter {
     /// Continue Watching, Next Up, then a Latest row for each movie, series
     /// or mixed library the user hasn't excluded (only the given library's,
     /// for a library page). Independent requests run together; Latest rows
-    /// load two at a time, in the server's order.
-    func home(library: String? = nil) async throws -> [String: Any] {
+    /// load two at a time, in the server's order. A row the server answers
+    /// with an error stays empty, unless `HomeRowRecovery` says the failure
+    /// fails Home. `shown` is the rows Home has shown before; nil reads them.
+    func home(library: String? = nil, shown: HomeRowRecovery.ShownRows? = nil) async throws -> [String: Any] {
         let parent: String?
         if let library { parent = try await libraryID(library) } else { parent = nil }
         var rowQuery = ["Limit": "20", "MediaTypes": "Video", "Fields": Self.homeFields]
@@ -574,8 +576,10 @@ struct JellyfinAdapter {
 
         async let viewsRequest = libraryViews()
         async let userRequest = connection.object("GET", "/Users/\(userID)")
-        async let resumeRequest = items("/UserItems/Resume", query: scope)
-        async let nextRequest = items("/Shows/NextUp", query: scope.merging(["EnableResumable": "false"]) { _, new in new })
+        async let resumeRequest = homeRow { try await items("/UserItems/Resume", query: scope) }
+        async let nextRequest = homeRow {
+            try await items("/Shows/NextUp", query: scope.merging(["EnableResumable": "false"]) { _, new in new })
+        }
         let (views, user) = try await (viewsRequest, userRequest)
 
         let excluded = Set((user["Configuration"] as? [String: Any])?["LatestItemsExcludes"] as? [String] ?? [])
@@ -589,36 +593,75 @@ struct JellyfinAdapter {
             return (id, name)
         }
 
-        var latestSections: [[String: Any]] = []
+        var latestRows: [HomeRow] = []
         for offset in stride(from: 0, to: libraries.count, by: 2) {
             try Task.checkCancellation()
-            async let first = latestHomeSection(id: libraries[offset].id, name: libraries[offset].name)
-            if offset + 1 < libraries.count {
-                async let second = latestHomeSection(id: libraries[offset + 1].id, name: libraries[offset + 1].name)
-                let pair = try await (first, second)
-                latestSections += [pair.0, pair.1]
+            let pair = Array(libraries[offset..<min(offset + 2, libraries.count)])
+            async let first = homeRow { try await latest(parent: pair[0].id) }
+            let loaded: [Result<[String: Any], Error>]
+            if pair.count > 1 {
+                async let second = homeRow { try await latest(parent: pair[1].id) }
+                loaded = await [first, second]
             } else {
-                latestSections.append(try await first)
+                loaded = [await first]
+            }
+            for (library, result) in zip(pair, loaded) {
+                // Without a connection the rest would only time out in turn.
+                if case .failure(let error) = result, HomeRowRecovery.failsHome(error) { throw error }
+                let title = String(localized: "Latest \(library.name)", comment: "Home row of a library's newest items; the library name comes from the server")
+                latestRows.append(HomeRow(id: "latestmedia_" + library.id, title: title, result: result))
             }
         }
 
-        let (resume, next) = try await (resumeRequest, nextRequest)
+        let (resume, next) = await (resumeRequest, nextRequest)
         try await connection.validate()
-        let playback = [
-            section("continue_watching", String(localized: "Continue Watching"), resume),
-            section("next_up", String(localized: "Next Up"), next),
-        ]
-        return ["sections": playback + latestSections]
+        let rows = [
+            HomeRow(id: "continue_watching", title: String(localized: "Continue Watching"), result: resume),
+            HomeRow(id: "next_up", title: String(localized: "Next Up"), result: next),
+        ] + latestRows
+        let failures = rows.compactMap { row -> HomeRowRecovery.Failure? in
+            guard case .failure(let error) = row.result else { return nil }
+            return HomeRowRecovery.Failure(id: row.id, sectionType: row.id, error: error)
+        }
+        let memoryScope = storagePrefix + "|" + (parent ?? "")
+        if !failures.isEmpty {
+            let shownRows: HomeRowRecovery.ShownRows
+            if let shown { shownRows = shown } else { shownRows = await HomeRowRecovery.shownRows(scope: memoryScope) }
+            if let failure = HomeRowRecovery.homeFailure(in: failures, rowsLoaded: rows.count, shown: shownRows) {
+                throw failure
+            }
+            HomeRowRecovery.noteLeftEmpty(failures)
+        }
+
+        return ["sections": rows.map { row in
+            guard case .success(let catalog) = row.result else { return section(row.id, row.title, [:]) }
+            let loaded = section(row.id, row.title, catalog)
+            if let items = loaded["items"] as? [Any], !items.isEmpty {
+                HomeRowMemory.shared.remember(id: row.id, sectionType: row.id, scope: memoryScope)
+            }
+            return loaded
+        }]
     }
 
-    private func latestHomeSection(id: String, name: String) async throws -> [String: Any] {
+    /// A Home row and how its request went.
+    private struct HomeRow {
+        let id: String
+        let title: String
+        let result: Result<[String: Any], Error>
+    }
+
+    /// Runs a row's request, keeping its failure for `home` to weigh.
+    private func homeRow(_ load: () async throws -> [String: Any]) async -> Result<[String: Any], Error> {
+        do { return .success(try await load()) } catch { return .failure(error) }
+    }
+
+    private func latest(parent: String) async throws -> [String: Any] {
         let latest = try await connection.request(
             "GET", "/Items/Latest",
-            query: ["ParentId": id, "Limit": "20", "Fields": Self.homeFields, "EnableUserData": "true"]
+            query: ["ParentId": parent, "Limit": "20", "Fields": Self.homeFields, "EnableUserData": "true"]
         )
         let rows = try convert(latest as? [[String: Any]] ?? [])
-        let title = String(localized: "Latest \(name)", comment: "Home row of a library's newest items; the library name comes from the server")
-        return section("latestmedia_" + id, title, ["items": rows, "total": rows.count])
+        return ["items": rows, "total": rows.count]
     }
 
     /// A Home row. On Continue Watching and Next Up, an episode card shows

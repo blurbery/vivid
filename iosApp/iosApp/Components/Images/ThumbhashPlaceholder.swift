@@ -28,9 +28,14 @@ struct ThumbhashImage: View {
     var body: some View {
         let _ = VividImageDiagnostics.shared.count("leaf.ThumbhashImage.body")
         let hash = hashInUse
+        // A placeholder decoded before is drawn in this view's first frame;
+        // only a hash not seen yet waits for the decode below.
+        let image = hash.flatMap { hash in
+            decoded?.hash == hash ? decoded?.image : Self.cachedPlaceholder(for: hash)
+        }
         Group {
-            if let decoded, decoded.hash == hash {
-                Image(platformImage: decoded.image)
+            if let image {
+                Image(platformImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
@@ -43,20 +48,36 @@ struct ThumbhashImage: View {
                 decoded = nil
                 return
             }
-            let image = await ThumbhashImageStore.shared.image(for: hash)
+            // Held here too, so the cache dropping the entry can't blank it.
+            let image = await Self.placeholder(for: hash)
             guard let image, !Task.isCancelled else { return }
             decoded = Decoded(hash: hash, image: image)
         }
     }
+
+    /// The placeholder for a hash, if it has already been decoded. Safe to
+    /// call from a view's body: it only reads the cache.
+    nonisolated static func cachedPlaceholder(for hash: String) -> PlatformImage? {
+        ThumbhashImageCache.shared.entry(for: hash)?.image
+    }
+
+    /// The placeholder for a hash, decoded off the main actor unless cached.
+    nonisolated static func placeholder(for hash: String) async -> PlatformImage? {
+        if let entry = ThumbhashImageCache.shared.entry(for: hash) { return entry.image }
+        return await ThumbhashDecoder.shared.image(for: hash)
+    }
 }
 
-/// Decoded placeholders, kept off the main actor. A hash that fails to decode
-/// is remembered as a failure, so it isn't decoded again while its entry stays
-/// in the cache.
-private actor ThumbhashImageStore {
-    static let shared = ThumbhashImageStore()
+/// Decoded placeholders, read from any thread. A hash that fails to decode
+/// is remembered as a failure, so it isn't decoded again while its entry
+/// stays in the cache.
+///
+/// `@unchecked Sendable`: `NSCache` is thread-safe and an entry never changes
+/// once made.
+private final class ThumbhashImageCache: @unchecked Sendable {
+    static let shared = ThumbhashImageCache()
 
-    private final class Entry {
+    final class Entry {
         let image: PlatformImage?
         init(image: PlatformImage?) { self.image = image }
     }
@@ -67,11 +88,24 @@ private actor ThumbhashImageStore {
         return cache
     }()
 
+    func entry(for hash: String) -> Entry? {
+        entries.object(forKey: hash as NSString)
+    }
+
+    func store(_ image: PlatformImage?, for hash: String) {
+        entries.setObject(Entry(image: image), forKey: hash as NSString)
+    }
+}
+
+/// Decodes placeholders off the main actor, one at a time.
+private actor ThumbhashDecoder {
+    static let shared = ThumbhashDecoder()
+
     func image(for hash: String) -> PlatformImage? {
-        let key = hash as NSString
-        if let entry = entries.object(forKey: key) { return entry.image }
+        let cache = ThumbhashImageCache.shared
+        if let entry = cache.entry(for: hash) { return entry.image }
         let image = ThumbhashImage.decodePixels(hash).flatMap(Self.makeImage)
-        entries.setObject(Entry(image: image), forKey: key)
+        cache.store(image, for: hash)
         return image
     }
 

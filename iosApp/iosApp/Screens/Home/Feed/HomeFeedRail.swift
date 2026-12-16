@@ -51,7 +51,6 @@ struct HomeFeedRow: View {
             .scrollClipDisabled()
             .scrollTargetBehavior(HorizontalMediaRailLayout.targetBehavior)
             .scrollPosition(id: $scrolledItemID, anchor: HorizontalMediaRailLayout.scrollAnchor)
-            .environment(\.itemDetailBrowseSource, ItemDetailBrowseSource(originID: "home:\(section.id)", contentIDs: itemIDs))
         }
         .onAppear {
             let ids = itemIDs
@@ -472,15 +471,14 @@ private struct HomeCardButton<Label: View>: View {
     @State private var zoomSourceID = UUID().uuidString
     @Environment(AppRouter.self) private var router
     @Environment(\.zoomNamespace) private var zoomNamespace
-    @Environment(\.itemDetailBrowseSource) private var browseSource
 
     var body: some View {
         Button {
             router.pendingZoomSourceID = zoomSourceID
             if opensResumeContext {
-                router.presentContinueWatchingDetail(for: item, browseSource: browseSource)
+                router.presentContinueWatchingDetail(for: item)
             } else {
-                router.presentItemDetail(contentId: item.contentId, browseSource: browseSource)
+                router.presentItemDetail(contentId: item.contentId)
             }
         } label: {
             label()

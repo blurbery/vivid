@@ -214,6 +214,7 @@ If no libraries load, the row's place shows the error with Retry, and the lists 
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
 Tapping a library pushes a page with a back button, the library's name and the Sort, Filter and A–Z controls over the poster grid.
+If more titles can't be loaded while scrolling, the end of the grid shows “Couldn’t load more titles” with a Try Again button, and the page asks again by itself when the device's connection, or a Silo server that had stopped answering, comes back.
 Holding a library card picks it up: the row zooms out a little so more libraries fit, the card follows the finger, and holding it near either end scrolls the row.
 Letting go drops the card and keeps the row on it.
 There is no wiggle mode and no save button; each move saves as it happens.

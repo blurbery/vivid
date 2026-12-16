@@ -222,13 +222,17 @@ extension EmbyAdapter {
 
     /// Loads the needed rows, a few at a time, and returns every row in its
     /// original order. A row that wasn't loaded keeps its name and ID (so
-    /// Settings can turn it back on) with no count. If rows fail, the
-    /// earliest failing row's error is thrown, as when rows loaded one by one.
+    /// Settings can turn it back on) with no count. So does a row the server
+    /// answers with an error, unless `HomeRowRecovery` says the failure fails
+    /// Home. `shown` is the rows Home has shown before; nil reads them.
     func loadHomeSections(
-        _ requests: [HomeSectionRequest], hidden: Set<String>, spotlight: [String]?, combine: Bool
+        _ requests: [HomeSectionRequest], hidden: Set<String>, spotlight: [String]?, combine: Bool,
+        shown: HomeRowRecovery.ShownRows? = nil
     ) async throws -> [[String: Any]] {
         var planned = requests
+        var suppliedNextUp: Int?
         if combine, !planned.contains(where: { $0.section["sectionType"] as? String == "next_up" }) {
+            suppliedNextUp = planned.count
             planned.append(HomeSectionRequest(section: section("next_up", String(localized: "Next Up"), [:])) {
                 // Keeps the combined row's rule that a failed Next Up is skipped.
                 let rows = try await supplyingCombinedNextUp([], enabled: true)
@@ -245,14 +249,40 @@ extension EmbyAdapter {
         let results = await Self.load(loads)
         try Task.checkCancellation()
 
-        return try planned.enumerated().map { index, request in
+        let failures = planned.enumerated().compactMap { index, request -> HomeRowRecovery.Failure? in
+            guard case .failure(let error)? = results[index] else { return nil }
+            return HomeRowRecovery.Failure(
+                id: request.section["id"] as? String ?? "",
+                sectionType: request.section["sectionType"] as? String ?? "",
+                error: error
+            )
+        }
+        let scope = storagePrefix
+        if !failures.isEmpty {
+            // The supplied Next Up skips its own failure, so it can't count
+            // towards every row having failed.
+            let supplied = suppliedNextUp.map { results[$0] != nil } ?? false
+            let shownRows: HomeRowRecovery.ShownRows
+            if let shown { shownRows = shown } else { shownRows = await HomeRowRecovery.shownRows(scope: scope) }
+            if let failure = HomeRowRecovery.homeFailure(
+                in: failures, rowsLoaded: results.count - (supplied ? 1 : 0), shown: shownRows
+            ) { throw failure }
+            HomeRowRecovery.noteLeftEmpty(failures)
+        }
+
+        return planned.enumerated().map { index, request in
             var row = request.section
-            if let result = results[index] {
-                let catalog = try result.get()
+            if case .success(let catalog)? = results[index] {
                 row["items"] = catalog["items"] ?? []
                 row["totalCount"] = catalog["total"]
+                if let items = row["items"] as? [Any], !items.isEmpty {
+                    HomeRowMemory.shared.remember(
+                        id: row["id"] as? String ?? "", sectionType: row["sectionType"] as? String ?? "", scope: scope
+                    )
+                }
             } else {
-                // A skipped row's count is unknown, not zero.
+                // A row that was skipped, or that failed, has an unknown
+                // count, not zero.
                 row.removeValue(forKey: "totalCount")
             }
             return row

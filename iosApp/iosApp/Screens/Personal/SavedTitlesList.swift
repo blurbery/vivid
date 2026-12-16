@@ -201,7 +201,6 @@ private struct SavedTitlesGrid: View {
     let onRemovedState: (String, MediaItemUserState) -> Void
 
     @State private var width: CGFloat = 0
-    @State private var browseOrigin = UUID().uuidString
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(AppRouter.self) private var router
 
@@ -237,10 +236,6 @@ private struct SavedTitlesGrid: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
             if abs(newWidth - width) >= 0.5 { width = newWidth }
         }
-        .environment(
-            \.itemDetailBrowseSource,
-            ItemDetailBrowseSource(originID: browseOrigin, contentIDs: items.map(\.contentId))
-        )
     }
 
     private var usesDuoWideLayout: Bool { PhoneDuo.usesWideLayout(horizontalSizeClass) }

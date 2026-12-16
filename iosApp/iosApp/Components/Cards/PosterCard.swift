@@ -57,7 +57,6 @@ struct MediaCard: View {
     @State private var zoomSourceID = UUID().uuidString
     @Environment(AppRouter.self) private var router
     @Environment(\.zoomNamespace) private var zoomNamespace
-    @Environment(\.itemDetailBrowseSource) private var browseSource
     #else
     @FocusState private var isStandaloneFocused: Bool
     @Environment(\.tvHomeStableRows) private var inHomeRows
@@ -285,7 +284,7 @@ struct MediaCard: View {
         }
         onOpen?()
         router.pendingZoomSourceID = zoomSourceID
-        router.presentItemDetail(contentId: contentId, browseSource: browseSource)
+        router.presentItemDetail(contentId: contentId)
     }
 
     #else

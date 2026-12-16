@@ -35,11 +35,16 @@ extension AppRootModel {
         reopenTrailerTitle(hadPendingLink: queuedLink != nil)
         #endif
 
+        // None of these reads another's answer, so they load together. The
+        // requests check alone keeps its place behind the overlay and image
+        // size requests: it never renews the session itself, and they do.
+        async let profile: Void = CurrentProfileStore.shared.refresh()
+        async let customisation: Void = UICustomizationPreferences.shared.refresh()
+        async let imageSizes: Void = ImageSizeCapability.shared.refresh()
         await hydrateOverlayPreferences(phase: "session_hydrate")
-        await ImageSizeCapability.shared.refresh()
+        await imageSizes
         await RequestsFeatureStore.shared.refresh()
-        await CurrentProfileStore.shared.refresh()
-        await UICustomizationPreferences.shared.refresh()
+        _ = await (profile, customisation)
     }
 
     func activeProfileChanged() async {
