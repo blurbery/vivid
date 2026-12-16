@@ -37,6 +37,9 @@ extension PlayerViewModel {
         viewingSubtitlePrefs = nil
         viewingAudioLanguage = nil
         viewingAudioSeedOrdinal = preferredAudioTrackIndex
+        // With Cinema Intros on, a movie's first load waits for the server's
+        // intros and plays them first.
+        if beginCinemaIntroLookup(for: request, resumePositionOverride: resumePositionOverride) { return }
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
@@ -102,6 +105,12 @@ extension PlayerViewModel {
         }
         isNextUpTransitioning = origin == .autoplay && showNextUpScreen
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
+        // Any load ends a pending intro lookup, and any load but an intro's
+        // ends the intros.
+        cinemaIntroLookupTask?.cancel()
+        cinemaIntroLookupTask = nil
+        if request.cinemaIntro == nil { cinemaIntroQueue = nil }
+        let outgoingIsCinemaIntro = isPlayingCinemaIntro
         let priorProgressEligible = progressIsEligible
         let priorCompletedContentId = completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
@@ -136,7 +145,8 @@ extension PlayerViewModel {
         } else {
             releaseOfflinePlaybackHold()
         }
-        contentIdsNeedingDetailRefresh.insert(request.contentId)
+        // An intro changes nothing a detail page shows.
+        if request.cinemaIntro == nil { contentIdsNeedingDetailRefresh.insert(request.contentId) }
         hasReachedEndOfFile = false
         // Retire the outgoing epoch now. The engine is only disposed several
         // awaits later, and until this is nil a late end or failure from the
@@ -222,7 +232,8 @@ extension PlayerViewModel {
                     )
                 }
                 #if os(iOS) || os(tvOS)
-                self.refreshHomeAfterPlaybackWrite?()
+                // An intro wrote nothing for Home to show.
+                if !outgoingIsCinemaIntro { self.refreshHomeAfterPlaybackWrite?() }
                 #endif
             }
             guard isCurrentLoad() else { return }
@@ -341,6 +352,10 @@ extension PlayerViewModel {
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible, completedContentId: self.completedPlaybackContentId
                 )
+                // An intro skipped while its failed load was being stopped
+                // has already been left: its failure mustn't skip what
+                // replaced it, or be shown over the movie.
+                if request.cinemaIntro != nil, freshGeneration != self.freshLoadGeneration { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {
@@ -436,12 +451,16 @@ extension PlayerViewModel {
         currentWatchDetail = prepared.watchDetail
         currentSelectedVersion = prepared.selectedVersion
         activePreparedProtocolV3 = prepared.protocolV3
-        PrismCenter.shared.playerPrepared(self)
+        // A Prism group never shares an intro: a session that arrives during
+        // one loads the group's title over it.
+        if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
+            PrismCenter.shared.playerPrepared(self)
+        }
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
         // Artwork is a catalogue fetch. A download has already published its
         // own poster.
-        if request.offlineDownloadId == nil {
+        if request.offlineDownloadId == nil, request.cinemaIntro == nil {
             pushNowPlayingArtwork(contentId: prepared.watchDetail.contentId)
         }
         // Next Up and On Deck wait for the first picture. During a Next Up
@@ -450,7 +469,8 @@ extension PlayerViewModel {
         // an ordinary load waits too, because On Deck reads the whole Home
         // payload plus up to a dozen items, which competes with startup. A
         // download looks only on the device, for the next downloaded episode.
-        nextUpPrefetchPending = !isNextUpTransitioning
+        // Nothing follows an intro but the next intro or the movie.
+        nextUpPrefetchPending = !isNextUpTransitioning && request.cinemaIntro == nil
         qualityOptions = Self.playbackQualityOptions(for: prepared)
         activeQualityId = prepared.activeQualityId
         activeBandwidthCap = prepared.bandwidthCap
@@ -458,7 +478,7 @@ extension PlayerViewModel {
         qualitySwitchError = nil
         duration = session.durationSeconds ?? prepared.selectedVersion.duration ?? 0
         currentTime = movieTime(for: session)
-        loadVividMarkers(for: prepared.watchDetail)
+        if request.cinemaIntro == nil { loadVividMarkers(for: prepared.watchDetail) }
     }
 
     /// Starts the server session, with an optional time limit. When the limit
@@ -485,7 +505,13 @@ extension PlayerViewModel {
         }
         defer { timeoutTask.cancel() }
         do {
-            return try await startTask.value
+            // A replaced load (a skipped intro, say) cancels the start too,
+            // so it can't finish later and hand the bridge its session.
+            return try await withTaskCancellationHandler {
+                try await startTask.value
+            } onCancel: {
+                startTask.cancel()
+            }
         } catch is CancellationError {
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
@@ -536,6 +562,7 @@ extension PlayerViewModel {
             }
             return String(describing: error)
         }()
+        if skipFailedCinemaIntro(message) { return }
 
         switch origin {
         case .userInitiated:
@@ -592,6 +619,7 @@ extension PlayerViewModel {
     /// start or re-plan that ended for good, from the server or from Vivid,
     /// recorded in place of one guessed from the message.
     func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
+        if skipFailedCinemaIntro(message) { return }
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif

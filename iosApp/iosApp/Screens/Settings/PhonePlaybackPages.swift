@@ -88,6 +88,13 @@ extension SettingsView {
                     }
                     .foregroundStyle(Color.vividOnSurface)
                 }
+                if CinemaIntroPolicy.isOffered {
+                    Toggle(isOn: $player.cinemaIntrosEnabled) {
+                        described("Cinema Intros",
+                                  "Play your server’s trailers and pre-rolls before a movie you start from the beginning.")
+                    }
+                    .foregroundStyle(Color.vividOnSurface)
+                }
             } header: { PhoneSettingsSectionHeader("Streaming") }
         }
 

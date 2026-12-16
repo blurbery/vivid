@@ -27,7 +27,7 @@ extension PlayerViewModel {
     /// neither is a native engine route. This is when the AirPlay button
     /// shows.
     var airPlayHandOffSupportedForLoad: Bool {
-        guard !isDisposed, airPlayReceiverStreamSource != nil,
+        guard !isDisposed, airPlayReceiverStreamSource != nil, !isPlayingCinemaIntro,
               hasActiveVividSession, !isAudioOnlyVividLoad,
               offlinePlaybackContext == nil, lastLoadRequest?.offlineDownloadId == nil,
               vividEngine.videoRoute == .sampleBuffer,
@@ -54,6 +54,12 @@ extension PlayerViewModel {
     /// Picture or Next Up gets out of the way.
     func evaluateAirPlayRoute() {
         guard !isDisposed else { return }
+        // An intro is never handed to a receiver. Choosing AirPlay during
+        // one goes straight to the movie, which is then checked as usual.
+        if isPlayingCinemaIntro, cinemaIntroQueue != nil, Self.airPlayRouteID() != nil {
+            skipCinemaIntro(all: true)
+            return
+        }
         vividPlaybackController.setAirPlayHandOffAvailable(airPlayHandOffSupportedForLoad)
         vividPlaybackController.airPlayRouteChanged(
             routeID: Self.airPlayRouteID(),

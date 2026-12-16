@@ -312,6 +312,15 @@ Playback/subtitle preferences and sync checkpoints remain device-local.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.
 Jellyfin users are server accounts, not Silo household viewing profiles.
 
+## Cinema intros
+
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for the item and for `GET /Items/{id}/Intros` together (`GET /Users/{userId}/Items/{id}/Intros` on a server seen to need the routes from before 10.9), through the connection's optional GET, which adds the account's `UserId`.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
+Jellyfin answers with whatever its intro providers supply, so a server without one, such as a cinema mode plugin, returns an empty list and the movie plays straight away.
+Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no start or progress report: only the ping, and then the `/Sessions/Playing/Stopped` marked `Failed` that ends a load which never reached its first frame, which carries no position and saves no watch state.
+The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
+The requests are covered by tests on stubbed replies only; they haven't been checked against a live Jellyfin server with an intro provider.
+
 ## Prism
 
 Prism, Vivid's SharePlay Watch Together, finds the group's title on a Jellyfin server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a season's episodes.

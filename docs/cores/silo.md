@@ -116,6 +116,7 @@ The connection supplies those identifiers.
 Item-level markers from other editions and realtime marker updates do not override the selected file.
 See [marker timing](../playback/architecture.md#introdb-marker-timing).
 No Silo server configuration is changed by that client behaviour.
+Silo has no cinema intros: its API lists a title's trailers for the detail page but nothing to play before a movie, so Settings > Playback > Cinema Intros isn't offered on a Silo server.
 
 The player's Audio menu lists the tracks Lucid finds in the opened media when the plan plays the original file (`original_http`).
 Silo packages every other delivery (`server_remux_progressive`, `server_remux_hls` and `server_transcode_hls`) with only the plan's selected audio stream and without stream titles or languages, so the opened media holds a single unnamed track however many the file has.

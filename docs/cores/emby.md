@@ -384,6 +384,17 @@ Physical iPad testing, all audio layouts, transcoding routes and live Emby Intro
 Historical full-suite CI results and optional live-fixture skips are recorded in [App Design](../app-design.md#responsive-layout-validation); automated mapping tests do not replace those live checks.
 Use these limits when planning further TestFlight checks.
 
+## Cinema intros
+
+With Settings > Playback > Cinema Intros on, opening the player on a streamed title asks for `GET /Users/{userId}/Items/{id}` and `GET /Users/{userId}/Items/{id}/Intros` together, through the connection's optional GET, so a refusal or an account switch leaves the title to play straight away.
+The list request is dropped as soon as the item turns out not to be a movie about to start from its beginning.
+The first answer says whether the item is a movie and whether it has a resume point (`UserData.PlaybackPositionTicks`); the second lists the intros Emby's Cinema Intros feature chose.
+Each intro is an item with its own ID and plays through the normal watch route, as local trailers do, but with no `/Sessions/Playing` report: only the ping, and the active-encoding cleanup when it was transcoded.
+An item whose `Type` or `ExtraType` is `Trailer` is labelled a trailer and anything else a pre-roll.
+A start cancelled while `EmbyPlayback` negotiates it, such as an intro skipped while it loads, retires its own session instead of handing it to the bridge, so it can't replace the movie's session.
+The behaviour in the player is described in [Cinema intros](../playback/README.md#cinema-intros).
+The requests are covered by tests on stubbed replies only; they haven't been checked against a live Emby server with Cinema Intros configured.
+
 ## Prism
 
 Prism, Vivid's SharePlay Watch Together, finds the group's title on an Emby server through the adapter's existing routes: the catalogue search (`SearchTerm` with `IncludeItemTypes`), item details with their `ProviderIds` and `MediaSources`, and a series' episodes from `/Shows/{id}/Episodes`.

@@ -73,7 +73,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
     }
 
     func prismApply(_ command: PrismPlayerCommand) {
-        guard !isDisposed else { return }
+        // The group's state is for its title, which loads over an intro.
+        guard !isDisposed, !isPlayingCinemaIntro else { return }
         switch command {
         case .play:
             guard !hasReachedEndOfFile else { return }
@@ -111,7 +112,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
 
     /// Reports something the viewer did. Does nothing without a session.
     func prismNote(_ intent: PrismLocalIntent) {
-        guard PrismCenter.shared.coordinator != nil else { return }
+        guard PrismCenter.shared.coordinator != nil, !isPlayingCinemaIntro else { return }
         PrismCenter.shared.localIntent(intent, from: self)
     }
 

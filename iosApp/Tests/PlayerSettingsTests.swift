@@ -445,11 +445,13 @@ final class PlayerSettingsTests: XCTestCase {
         harness.settings.preferredSubtitleLanguage = "ja"
         harness.settings.setSubtitleMatchesSystemAppearance(true)
         harness.settings.hideFutureEpisodeSpoilers = true
+        harness.settings.cinemaIntrosEnabled = true
         harness.settings.replaySubtitlesOnSkipBack = false
         await harness.settings.resetAllDeviceSettings()
         let restored = PlayerSettings(defaults: harness.defaults)
         XCTAssertFalse(restored.preferLosslessAudio)
         XCTAssertFalse(restored.hideFutureEpisodeSpoilers)
+        XCTAssertFalse(restored.cinemaIntrosEnabled)
         XCTAssertTrue(restored.replaySubtitlesOnSkipBack)
         XCTAssertEqual(restored.bufferAhead, .automatic)
         XCTAssertEqual(restored.playbackSpeed, 1)
