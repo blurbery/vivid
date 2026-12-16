@@ -425,6 +425,16 @@ final class PrismCenter {
     /// Watch with Prism: shares the playing title over SharePlay.
     func startWatching(from player: PlayerViewModel) {
         guard phase == .idle, !player.isDisposed, let watch = player.currentWatchDetail else { return }
+        // A cinema intro isn't the title: there is nothing to share yet.
+        guard !player.isPlayingCinemaIntro else {
+            player.showNotice(
+                title: String(localized: "Can't Share This", comment: "Prism notice title"),
+                message: String(localized: "Prism can only share movies and episodes from your library.",
+                                comment: "Prism notice"),
+                tone: .warning, duration: 5
+            )
+            return
+        }
         phase = .starting
         let attempt = UUID()
         startAttempt = attempt

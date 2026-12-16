@@ -22,7 +22,7 @@ extension PlayerView {
     /// capture view's Down would switch the HUD tab under the viewer.
     var remoteCaptureIsActive: Bool {
         let seeking = player.isHoldSeeking
-        let skipButtonShowing = player.showIntroSkip || player.showCreditsSkip
+        let skipButtonShowing = player.showIntroSkip || player.showCreditsSkip || player.showCinemaIntroSkip
         return !player.isLoading
             && !player.isHUDPresented
             && (!skipButtonShowing || seeking)

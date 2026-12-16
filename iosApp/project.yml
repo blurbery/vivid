@@ -199,6 +199,9 @@ targets:
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/SleepTimerTests.swift
+      # Cinema intros: the lookup on Emby and Jellyfin, and the player's
+      # side, which Apple TV shares with iPhone and iPad.
+      - path: Tests/CinemaIntrosTests.swift
       # Prism (SharePlay Watch Together): the shared sync, matching and
       # metadata, and the player's side, on Apple TV as on iPhone and iPad.
       - path: Tests/PrismTitleTests.swift

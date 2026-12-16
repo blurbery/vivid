@@ -70,6 +70,14 @@ extension TVSettingsView {
                             Task { model.setDirectConnectionsEnabled(enabled) }
                         }
                     }
+                    if CinemaIntroPolicy.isOffered {
+                        TVSettingsToggleRow(
+                            title: "Cinema Intros", isOn: player.cinemaIntrosEnabled,
+                            detail: "Play your server’s trailers and pre-rolls before a movie you start from the beginning."
+                        ) {
+                            player.cinemaIntrosEnabled.toggle()
+                        }
+                    }
                 }
                 TVSettingsFooter("Lucid manages buffering automatically. Preferences are saved for this profile on this Apple TV.")
                 TVSettingsSectionHeader("AUDIO")

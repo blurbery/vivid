@@ -169,6 +169,32 @@ Tapping the preview returns to the episode full screen, replaying the last ten s
 Preview sizing reserves room for the actions.
 On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it grows with the screen; [Playback architecture](architecture.md#mobile-presentation) has the sizes.
 
+## Cinema intros
+
+Cinema Intros plays an Emby or Jellyfin server's trailers and pre-rolls before a movie, as those servers' own apps do.
+It is a toggle in Settings > Playback, in the first group, off by default and saved per device and profile like the other playback preferences; Reset Playback Settings on iPhone and iPad turns it off again.
+The toggle only shows while the signed-in server is Emby or Jellyfin: Silo has no intros to play.
+blurbery approved the setting, the badge and the Skip controls on 16 December 2026.
+
+While it is on, opening the player on a streamed movie that will start from its beginning first asks the server for the movie and its intros, with three seconds for both answers.
+A movie with intros plays them in the server's order, at most ten, and then starts as it was asked to, with the file, audio and subtitle picks from its detail page.
+No answer in time, an error, an empty list, an episode or anything else that isn't a movie goes straight to the title.
+Intros never play before a resume (a saved resume point, unless Play from Beginning was chosen), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
+
+While an intro plays, a badge sits bottom right where Skip Intro does, reading "Trailer 1 of 2" or "Pre-roll 2 of 2" (just "Trailer" or "Pre-roll" for a single intro) and "Up next:" with the movie's title.
+Skip moves to the next intro, or to the movie after the last one, and Skip All, shown while another intro follows, goes straight to the movie.
+On Apple TV Skip takes focus as Skip Intro does, so Select skips; on iPhone and iPad the buttons also show while an intro is loading.
+An intro that ends moves on by itself, and one that fails to load or play is passed over without an error, so an intro can't keep the movie from playing; an intro's session start is given 15 seconds.
+
+An intro is never reported.
+Its session is only kept alive (`/Sessions/Playing/Ping`) and then ended without a position, clearing a transcode, so it writes no progress, no resume point and no watched state for the intro or the movie, and sends nothing to MDBList, Simkl or Trakt.
+The movie's own reports start at its first frame as usual.
+Next Up, On Deck, skip markers and the AirPlay button are left out during an intro, and an intro's end isn't the end the sleep timer's End of Episode waits for.
+Choosing an AirPlay route during an intro skips the rest and hands the movie over as usual, and a Prism session that arrives loads the group's title over the intro; Watch with Prism during an intro answers with the "Can't Share This" notice.
+
+The policy, parsing and both lookups are covered by `iosApp/Tests/CinemaIntrosTests.swift`, with the player's moves through a queue of intros.
+Cinema Intros hasn't been played against a live Emby or Jellyfin server with intros configured, on any device.
+
 ## Sleep timer
 
 The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode plays, streamed or downloaded.

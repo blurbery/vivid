@@ -34,6 +34,9 @@ extension PlayerViewModel {
         /// chose, so it stays on screen. The choice stays Auto's: switching
         /// audio afterwards still runs Auto again.
         var keepsAutomaticSubtitles = false
+        /// Set when this load plays one of the server's cinema intros before
+        /// a movie, not the title itself. Reloads of the intro keep it.
+        var cinemaIntro: CinemaIntro? = nil
 
         /// The same request, resuming at the reload's own position. A Play
         /// from Beginning ignores any resume override, so a retry or seek
@@ -82,6 +85,7 @@ extension PlayerViewModel {
                 request.preferredProtocolV3SubtitleIndex = preferredProtocolV3SubtitleIndex
             }
             request.prefersLastUsedVersion = prefersLastUsedVersion
+            request.cinemaIntro = cinemaIntro
             return request
         }
 

@@ -315,6 +315,11 @@ class PlayerViewModel {
     /// Shuffle. Next Up follows it instead of the series order, and every
     /// episode in it starts from the beginning.
     var shuffleQueue: EpisodeShuffleQueue?
+    /// The cinema intros playing before a movie, and the movie waiting
+    /// behind them. Nil once the movie itself loads.
+    var cinemaIntroQueue: CinemaIntroQueue?
+    /// Asks the server for a movie's intros before its first load.
+    @ObservationIgnored var cinemaIntroLookupTask: Task<Void, Never>?
     var nextUpOnDeckItems: [PlayerOnDeckItem] = []
     /// Nil until the catalogue answers, and when it has no artwork to give.
     var nextUpTitleArtwork: PlayerNextUpTitleArtwork?
@@ -784,7 +789,10 @@ class PlayerViewModel {
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
     var completedPlaybackContentId: String?
-    var progressIsEligible: Bool { hasStartedPlayback || completedPlaybackContentId != nil }
+    /// A cinema intro is never eligible: nothing about it is reported.
+    var progressIsEligible: Bool {
+        !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+    }
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
     static let nextUpHUDCountdownThresholdSeconds: Double = 100
@@ -1040,6 +1048,8 @@ class PlayerViewModel {
     func cleanup() {
         guard !isDisposed else { return }
         shuffleQueue = nil
+        cinemaIntroLookupTask?.cancel()
+        cinemaIntroLookupTask = nil
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerClosed()
         #endif

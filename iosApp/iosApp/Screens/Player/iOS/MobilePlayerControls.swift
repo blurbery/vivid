@@ -65,6 +65,10 @@ struct MobilePlayerControls: View {
                     creditsSkipPill
                 }
             }
+            // Up while an intro loads too, so a slow one can be skipped.
+            if viewModel.showCinemaIntroSkip, let prompt = viewModel.cinemaIntroPrompt {
+                cinemaIntroPill(prompt)
+            }
         }
         .environment(\.mobilePlayerControlPressChanged) { pressed in
             viewModel.touchControlPressChanged(pressed)
@@ -681,7 +685,7 @@ struct MobilePlayerControls: View {
 
     /// Bottom right, the same distance above the controls whether they're
     /// showing or hidden, and at the foot of the video when half folded.
-    private func skipPillPlacement<Pill: View>(@ViewBuilder _ pill: () -> Pill) -> some View {
+    func skipPillPlacement<Pill: View>(@ViewBuilder _ pill: () -> Pill) -> some View {
         VStack {
             Spacer()
             HStack {

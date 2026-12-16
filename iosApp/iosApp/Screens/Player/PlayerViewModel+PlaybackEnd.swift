@@ -26,6 +26,14 @@ extension PlayerViewModel {
     /// load or replan owns failures, the end is held for it instead.
     func handleEndOfFile() {
         guard !hasReachedEndOfFile else { return }
+        // An intro's end, wherever its timing puts it, only moves on: it
+        // completes nothing, opens no Next Up and isn't the item the Sleep
+        // Timer waits for.
+        if isPlayingCinemaIntro, cinemaIntroQueue != nil {
+            hasReachedEndOfFile = true
+            skipCinemaIntro()
+            return
+        }
         let observedPosition = currentTime
         let safeDuration = duration
         guard PlayerNextUpCompletionPolicy.isConfirmedEnd(currentTime: observedPosition, duration: safeDuration) else {
