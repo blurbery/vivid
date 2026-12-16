@@ -189,6 +189,26 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertFalse(HomeRowRecovery.ShownRows.none.contains(failure("next-row", "next_up")))
     }
 
+    func testOnlyRowsWithSomethingInThemCountAsShown() throws {
+        let sections = try JSONDecoder().decode([ResolvedSection].self, from: Data(#"""
+        [
+          {"id":"resume-row","sectionType":"continue_watching","title":"Continue Watching",
+           "items":[{"contentId":"a","type":"movie","title":"A"}]},
+          {"id":"latestmedia_library1","sectionType":"latestmedia_library1","title":"Latest Films","items":[]}
+        ]
+        """#.utf8))
+        let shown = HomeRowRecovery.ShownRows(sections: sections)
+        XCTAssertEqual(shown.ids, ["resume-row"])
+        XCTAssertEqual(shown.sectionTypes, ["continue_watching"], "An empty row was never on screen")
+    }
+
+    func testTheLogNamesARowsKindAndStatusButNoLibraryID() {
+        XCTAssertEqual(HomeRowRecovery.logKind("latestmedia_0123456789abcdef"), "latestmedia")
+        XCTAssertEqual(HomeRowRecovery.logKind("next_up"), "next_up")
+        XCTAssertEqual(HomeRowRecovery.logReason(HTTPError.http(statusCode: 500, body: "private")), "HTTP 500")
+        XCTAssertEqual(HomeRowRecovery.logReason(EmbyError.invalidResponse), "EmbyError")
+    }
+
     func testHomeStillFailsWhenEveryRowFailsOrTheFailureIsNotAboutOneRow() async throws {
         HomeRowMemory.shared.removeAll()
         let ids = ["a", "b", "c"]

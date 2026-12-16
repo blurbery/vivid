@@ -23,6 +23,18 @@ enum HomeRowRecovery {
 
         static let none = ShownRows()
 
+        init(ids: Set<String> = [], sectionTypes: Set<String> = []) {
+            self.ids = ids
+            self.sectionTypes = sectionTypes
+        }
+
+        /// The rows among these that have something in them.
+        init(sections: [ResolvedSection]) {
+            for section in sections where !section.items.isEmpty {
+                insert(id: section.id, sectionType: section.sectionType)
+            }
+        }
+
         /// Next Up can be shown inside a combined Continue Watching row, so
         /// it counts as shown whenever Continue Watching has been.
         func contains(_ failure: Failure) -> Bool {
@@ -73,20 +85,32 @@ enum HomeRowRecovery {
     /// Records the rows left empty, which nothing else reports.
     static func noteLeftEmpty(_ failures: [Failure]) {
         for failure in failures {
-            logger.notice("Home row \(failure.sectionType, privacy: .public) left empty: \(String(describing: failure.error), privacy: .public)")
+            logger.notice("Home row \(logKind(failure.sectionType), privacy: .public) left empty: \(logReason(failure.error), privacy: .public)")
         }
     }
 
-    /// The rows Home has shown: those loaded since the app started, and
-    /// those in the saved Home it opens with.
+    /// A row's kind for the log. A Latest row's type ends in the server's
+    /// own ID for its library, which stays out of the log.
+    static func logKind(_ sectionType: String) -> String {
+        sectionType.hasPrefix("latestmedia_") ? "latestmedia" : sectionType
+    }
+
+    /// Why a row failed, for the log: the status or the kind of error, never
+    /// anything the server sent.
+    static func logReason(_ error: Error) -> String {
+        if case HTTPError.http(let status, _) = error { return "HTTP \(status)" }
+        return String(describing: type(of: error))
+    }
+
+    /// The rows Home has shown: those loaded since the app started, those
+    /// in the Home cache, and those in the saved Home it opened with. The
+    /// saved Home outlasts the cache, which playback and watchlist changes
+    /// drop while its rows are still on screen.
     static func shownRows(scope: String) async -> ShownRows {
         let saved = await MainActor.run { () -> ShownRows in
-            var rows = ShownRows()
-            let sections = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
-            for section in sections where !section.items.isEmpty {
-                rows.insert(id: section.id, sectionType: section.sectionType)
-            }
-            return rows
+            let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
+            let snapshot = TVHomeMetadataCache.shared.snapshot.rows.map(\.section)
+            return ShownRows(sections: cached).union(ShownRows(sections: snapshot))
         }
         return saved.union(HomeRowMemory.shared.rows(scope: scope))
     }
@@ -94,8 +118,9 @@ enum HomeRowRecovery {
 
 /// The rows each account's Home has loaded with something in them since the
 /// app started, for `HomeRowRecovery`. A scope names one server, user and
-/// Home. The saved Home is dropped after playback and watchlist changes, so
-/// it alone can't say what is on screen.
+/// Home. The Home cache is dropped after playback and watchlist changes, and
+/// the saved Home isn't always written, so neither alone says what is on
+/// screen.
 final class HomeRowMemory: Sendable {
     static let shared = HomeRowMemory()
 

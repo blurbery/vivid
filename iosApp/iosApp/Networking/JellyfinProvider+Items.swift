@@ -601,19 +601,24 @@ struct JellyfinAdapter {
             let loaded: [Result<[String: Any], Error>]
             if pair.count > 1 {
                 async let second = homeRow { try await latest(parent: pair[1].id) }
-                loaded = await [first, second]
+                // Throwing here cancels the second request, so Home doesn't
+                // wait on it once the first has failed Home.
+                loaded = [try Self.unlessItFailsHome(await first), await second]
             } else {
                 loaded = [await first]
             }
             for (library, result) in zip(pair, loaded) {
                 // Without a connection the rest would only time out in turn.
-                if case .failure(let error) = result, HomeRowRecovery.failsHome(error) { throw error }
+                _ = try Self.unlessItFailsHome(result)
                 let title = String(localized: "Latest \(library.name)", comment: "Home row of a library's newest items; the library name comes from the server")
                 latestRows.append(HomeRow(id: "latestmedia_" + library.id, title: title, result: result))
             }
         }
 
-        let (resume, next) = await (resumeRequest, nextRequest)
+        // As above: a Continue Watching failure that fails Home doesn't wait
+        // for Next Up.
+        let resume = try Self.unlessItFailsHome(await resumeRequest)
+        let next = await nextRequest
         try await connection.validate()
         let rows = [
             HomeRow(id: "continue_watching", title: String(localized: "Continue Watching"), result: resume),
@@ -653,6 +658,12 @@ struct JellyfinAdapter {
         let id: String
         let title: String
         let result: Result<[String: Any], Error>
+    }
+
+    /// The row's result, unless its failure is one that fails Home.
+    private static func unlessItFailsHome(_ result: Result<[String: Any], Error>) throws -> Result<[String: Any], Error> {
+        if case .failure(let error) = result, HomeRowRecovery.failsHome(error) { throw error }
+        return result
     }
 
     /// Runs a row's request, keeping its failure for `home` to weigh.
