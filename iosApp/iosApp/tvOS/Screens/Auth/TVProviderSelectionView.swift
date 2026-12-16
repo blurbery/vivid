@@ -9,21 +9,7 @@ struct TVProviderSelectionView: View {
     var addingServer = false
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focusedProvider: Provider?
-
-    private enum Provider: String {
-        case silo = "Silo"
-        case emby = "Emby"
-        case jellyfin = "Jellyfin"
-
-        var imageName: String {
-            switch self {
-            case .silo: "SiloWordmark"
-            case .emby: "EmbyLogo"
-            case .jellyfin: "JellyfinLogo"
-            }
-        }
-    }
+    @FocusState private var focusedProvider: MediaServerProvider?
 
     var body: some View {
         if addingServer {
@@ -50,11 +36,17 @@ struct TVProviderSelectionView: View {
                 }
                 Spacer(minLength: 20)
                 VStack(spacing: spacing) {
-                    Text("Please select a media server to continue.")
-                        .font(.vividTitle)
-                        .foregroundStyle(Color.auroraInk)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // The same title and subtitle as iPhone and iPad.
+                    VStack(spacing: 12) {
+                        Text("Connect to your server")
+                            .font(.firstRunTitle)
+                            .foregroundStyle(Color.auroraInk)
+                        Text("Choose where your library lives.")
+                            .font(.vividCaption)
+                            .foregroundStyle(Color.auroraInkSecondary)
+                    }
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: spacing) {
                         Group {
@@ -111,6 +103,7 @@ struct TVProviderSelectionView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .defaultFocus($focusedProvider, .silo)
+        .background { FirstRunGlow() }
         .overlay(alignment: .bottom) {
             VividCopyrightFooter()
                 .padding(.bottom, 40)
@@ -127,13 +120,9 @@ struct TVProviderSelectionView: View {
         }
     }
 
-    private func providerCard(_ provider: Provider, width: CGFloat) -> some View {
+    private func providerCard(_ provider: MediaServerProvider, width: CGFloat) -> some View {
         VStack(spacing: VividTheme.smallPadding) {
-            Image(provider.imageName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: width * 0.58, height: 100)
-                .accessibilityLabel(provider.rawValue)
+            ProviderLogo(provider: provider, height: 84)
         }
         .frame(width: width, height: width / VividTheme.backdropAspectRatio)
         .background(
@@ -240,9 +229,12 @@ struct TVCloudRestoreView: View {
         .padding(.top, 64)
         .padding(.bottom, 64)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // A sheet draws its own system background; the theme backdrop keeps
-        // it the same as the first-run page underneath.
-        .background(VividAppBackdrop())
+        // A sheet draws its own system background; the theme backdrop and
+        // glow keep it the same as the first-run page underneath.
+        .background {
+            VividAppBackdrop()
+            FirstRunGlow()
+        }
         .ignoresSafeArea()
         .onExitCommand { dismiss() }
     }

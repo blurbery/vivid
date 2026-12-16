@@ -5,10 +5,10 @@ import SwiftUI
 enum FirstRunMetrics {
     #if os(tvOS)
     static let controlHeight: CGFloat = 72
-    static let cornerRadius: CGFloat = 12
+    static let cornerRadius: CGFloat = 18
     #else
-    static let controlHeight: CGFloat = 52
-    static let cornerRadius: CGFloat = 10
+    static let controlHeight: CGFloat = 54
+    static let cornerRadius: CGFloat = 16
     #endif
 
     /// Fill and text of a focused control.
@@ -105,7 +105,9 @@ private struct FirstRunCard: ViewModifier {
 
 // MARK: - Primary button
 
-/// The full-width main action, with a spinner while `isLoading`.
+/// The full-width main action, with a spinner while `isLoading`. It is
+/// glass, like Play on a detail page, and fills with the focus colour while
+/// it has focus on Apple TV.
 struct AuroraPrimaryButtonStyle: ButtonStyle {
     private let isLoading: Bool
 
@@ -136,20 +138,26 @@ private struct FirstRunPrimaryButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius)
+        let ink = isFocused ? FirstRunMetrics.activeInk : Color.auroraInk
         HStack(spacing: 10) {
             if isLoading {
                 ProgressView()
-                    .tint(FirstRunMetrics.activeInk)
+                    .tint(ink)
                     .scaleEffect(0.8)
             }
             configuration.label
         }
-        .font(.system(size: Self.fontSize, weight: .semibold))
-        .foregroundStyle(FirstRunMetrics.activeInk)
+        .font(.system(size: Self.fontSize, weight: .bold))
+        .foregroundStyle(ink)
         .padding(.horizontal, Self.sideInset)
         .frame(maxWidth: .infinity, minHeight: FirstRunMetrics.controlHeight)
         .background {
-            shape.fill(FirstRunMetrics.activeFill)
+            shape.fill(isFocused ? FirstRunMetrics.activeFill : Color.white.opacity(0.06))
+        }
+        .vividGlass(in: shape, interactive: true)
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(0.30), lineWidth: 1)
+                .opacity(isFocused ? 0 : 1)
         }
         .overlay {
             shape.stroke(Color.auroraAccent, lineWidth: 3)
@@ -217,69 +225,6 @@ private struct FirstRunGhostButton: View {
             .opacity(configuration.isPressed ? 0.7 : 1)
             .focusEffectDisabled()
             .animation(VividTheme.springAnimation, value: isFocused)
-    }
-}
-
-// MARK: - Segment
-
-/// One of a row of equal-width choices, such as HTTP or HTTPS. The enclosing
-/// button supplies the action and accessibility.
-struct AuroraSegment: View {
-    private let title: String
-    private let isSelected: Bool
-    private let isFocused: Bool
-
-    init<S: StringProtocol>(title: S, isSelected: Bool, isFocused: Bool) {
-        self.title = String(title)
-        self.isSelected = isSelected
-        self.isFocused = isFocused
-    }
-
-    #if os(tvOS)
-    private static let checkmarkSize: CGFloat = 16
-    private static let titleSize: CGFloat = 21
-    #else
-    private static let checkmarkSize: CGFloat = 11
-    private static let titleSize: CGFloat = 15
-    #endif
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius)
-        HStack(spacing: 8) {
-            if isSelected {
-                Image(systemName: "checkmark")
-                    .font(.system(size: Self.checkmarkSize, weight: .bold))
-            }
-            Text(verbatim: title)
-                .font(.system(size: Self.titleSize, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity)
-        .frame(height: FirstRunMetrics.controlHeight)
-        .background {
-            shape.fill(fill)
-        }
-        .overlay {
-            shape.stroke(outline, lineWidth: 1.5)
-        }
-        .animation(VividTheme.springAnimation, value: isFocused)
-    }
-
-    private var ink: Color {
-        if isFocused { return FirstRunMetrics.activeInk }
-        return isSelected ? Color.auroraInk : Color.auroraInkSecondary
-    }
-
-    private var fill: Color {
-        if isFocused { return FirstRunMetrics.activeFill }
-        return isSelected ? Color.auroraAccent.opacity(0.14) : Color.white.opacity(0.06)
-    }
-
-    private var outline: Color {
-        if isFocused { return .clear }
-        return isSelected ? Color.auroraAccent.opacity(0.52) : Color.white.opacity(0.14)
     }
 }
 
@@ -351,6 +296,7 @@ struct AuroraScreen<Content: View>: View {
     var body: some View {
         ZStack {
             VividAppBackdrop()
+            FirstRunGlow()
             GeometryReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {

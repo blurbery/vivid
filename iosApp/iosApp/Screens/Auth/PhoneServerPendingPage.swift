@@ -16,26 +16,26 @@ struct ServerNeedsSetupView: View {
 
     var body: some View {
         AuroraScreen(variant: .server, scrim: .soft) {
-            VividMarkView(width: 112)
+            VividMarkView(width: 76)
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 24)
+                .padding(.bottom, 22)
             AuroraEyebrow(text: "Server setup", centered: true)
                 .padding(.bottom, 16)
             badge
-            VStack(spacing: 12) {
+            VStack(spacing: 8) {
                 Text("This server isn't ready")
-                    .font(.vividTitle)
+                    .font(.firstRunTitle)
                     .foregroundStyle(Color.auroraInk)
                     .multilineTextAlignment(.center)
                 Text("Ask the server administrator to finish setup. When it's ready, return here and check again.")
-                    .font(.vividBody)
+                    .font(.system(size: 15))
                     .foregroundStyle(Color.auroraInkSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 22)
-            card
+            .padding(.bottom, 26)
+            actions
         }
         .navigationBarBackButtonHidden(true)
         .onDisappear(perform: cancelCheck)
@@ -54,7 +54,7 @@ struct ServerNeedsSetupView: View {
         .padding(.bottom, 18)
     }
 
-    private var card: some View {
+    private var actions: some View {
         VStack(spacing: 16) {
             if let message {
                 AuroraErrorLabel(message)
@@ -68,8 +68,6 @@ struct ServerNeedsSetupView: View {
                 .buttonStyle(AuroraGhostButtonStyle())
                 .frame(maxWidth: .infinity)
         }
-        .padding(22)
-        .auroraGlass(cornerRadius: 24, emphasized: true)
         .animation(.easeInOut(duration: 0.2), value: message)
     }
 

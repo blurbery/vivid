@@ -10,6 +10,7 @@ struct TVServerSetupView: View {
 
     @State private var form = ServerAddressForm()
     @FocusState private var focusedTarget: Target?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Target: Hashable {
         case address, advanced, protocolChoice(ServerProtocolChoice), port, connect, cancel
@@ -25,6 +26,7 @@ struct TVServerSetupView: View {
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
+            FirstRunGlow()
             VStack(spacing: 0) {
                 HStack {
                     VividLogoView(size: 96)
@@ -76,18 +78,20 @@ struct TVServerSetupView: View {
     private var chooser: some View {
         ZStack(alignment: .top) {
             card
-                .frame(width: 600, height: 580)
+                .frame(width: 600, height: 660)
                 .focusSection()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(spacing: 14) {
                 Text("Connect this Apple TV")
-                    .font(.vividTitle)
+                    .font(.firstRunTitle)
                     .foregroundStyle(Color.auroraInk)
                 Text("Enter the server address with the remote.")
                     .font(.vividCaption)
                     .foregroundStyle(Color.auroraInkSecondary)
             }
-            .offset(y: -24)
+            // Clear of the card, which is centred below and taller for its
+            // logo. The title takes no focus.
+            .offset(y: -48)
         }
         .frame(maxHeight: .infinity)
         .defaultFocus($focusedTarget, .address, priority: .userInitiated)
@@ -95,6 +99,9 @@ struct TVServerSetupView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 22) {
+            // The chosen server's logo heads the card, as a title's logo
+            // heads its detail page.
+            ProviderLogo(provider: form.provider, height: 56)
             Text("Enter the server address")
                 .font(.vividHeadline)
                 .foregroundStyle(Color.auroraInk)
@@ -183,17 +190,19 @@ struct TVServerSetupView: View {
                         Button {
                             form.protocolChoice = choice
                         } label: {
-                            AuroraSegment(
-                                title: choice.title,
-                                isSelected: form.protocolChoice == choice,
-                                isFocused: focusedTarget == .protocolChoice(choice)
-                            )
+                            protocolChip(choice)
                         }
                         .buttonStyle(.vividFlat)
                         .focused($focusedTarget, equals: .protocolChoice(choice))
+                        .accessibilityAddTraits(form.protocolChoice == choice ? .isSelected : [])
                     }
                 }
+                // Centred on the Port field beside them; a long translation
+                // shrinks to fit.
+                .minimumScaleFactor(0.75)
+                .frame(height: FirstRunMetrics.controlHeight)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 10) {
                 TVFieldLabel(text: String(localized: "Port"))
                 AuroraInputField(
@@ -206,8 +215,21 @@ struct TVServerSetupView: View {
                     keyboard: .numberPad
                 )
             }
-            .frame(width: 190)
+            .frame(width: 160)
         }
+    }
+
+    /// A protocol choice. A selected chip is as bright as a focused one, so
+    /// it is dimmed until it has focus and the focused chip lifts, as the
+    /// buttons do: only the control with focus is bright.
+    private func protocolChip(_ choice: ServerProtocolChoice) -> some View {
+        let isSelected = form.protocolChoice == choice
+        let isFocused = focusedTarget == .protocolChoice(choice)
+        return FirstRunChip(Text(verbatim: choice.title), isSelected: isSelected, isFocused: isFocused)
+            .opacity(isSelected && !isFocused ? 0.6 : 1)
+            .scaleEffect(isFocused && !reduceMotion ? 1.08 : 1)
+            .shadow(color: Color.auroraAccent.opacity(isFocused ? 0.28 : 0), radius: 14)
+            .animation(VividTheme.springAnimation, value: isFocused)
     }
 
     private static let portPlaceholder: String = "8096"

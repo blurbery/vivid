@@ -30,8 +30,20 @@ enum AuroraFieldKeyboard {
     }
 }
 
-/// A labelled first-run text field. It draws its own placeholder and lights
-/// up while focused; secure fields can offer a reveal button.
+extension View {
+    /// The glass a first-run field, card or pill sits on: the main button's
+    /// surface with a quieter rim, which brightens while `isLit`.
+    func firstRunGlass(in shape: some InsettableShape, isLit: Bool = false, interactive: Bool = false) -> some View {
+        background { shape.fill(Color.white.opacity(isLit ? 0.12 : 0.06)) }
+            .vividGlass(in: shape, interactive: interactive)
+            .overlay { shape.strokeBorder(Color.white.opacity(isLit ? 0.60 : 0.22), lineWidth: 1) }
+    }
+}
+
+/// A labelled first-run text field on glass. It draws its own placeholder,
+/// and its rim brightens while focused; secure fields can offer a reveal
+/// button. A group of fields under one heading can hide their own captions
+/// and name themselves in their placeholders.
 struct AuroraTextField<F: Hashable>: View {
     private let label: Text
     @Binding private var text: String
@@ -40,6 +52,7 @@ struct AuroraTextField<F: Hashable>: View {
     private let equals: F
     private let isSecure: Bool
     private let showsRevealToggle: Bool
+    private let showsCaption: Bool
     private let contentType: AuroraFieldContentType?
     private let keyboard: AuroraFieldKeyboard
     private let submitLabel: SubmitLabel
@@ -55,6 +68,7 @@ struct AuroraTextField<F: Hashable>: View {
         equals: F,
         isSecure: Bool = false,
         showsRevealToggle: Bool = false,
+        showsCaption: Bool = true,
         contentType: AuroraFieldContentType? = nil,
         keyboard: AuroraFieldKeyboard = .default,
         submitLabel: SubmitLabel = .next,
@@ -68,6 +82,7 @@ struct AuroraTextField<F: Hashable>: View {
             equals: equals,
             isSecure: isSecure,
             showsRevealToggle: showsRevealToggle,
+            showsCaption: showsCaption,
             contentType: contentType,
             keyboard: keyboard,
             submitLabel: submitLabel,
@@ -83,6 +98,7 @@ struct AuroraTextField<F: Hashable>: View {
         equals: F,
         isSecure: Bool = false,
         showsRevealToggle: Bool = false,
+        showsCaption: Bool = true,
         contentType: AuroraFieldContentType? = nil,
         keyboard: AuroraFieldKeyboard = .default,
         submitLabel: SubmitLabel = .next,
@@ -95,6 +111,7 @@ struct AuroraTextField<F: Hashable>: View {
         self.equals = equals
         self.isSecure = isSecure
         self.showsRevealToggle = showsRevealToggle
+        self.showsCaption = showsCaption
         self.contentType = contentType
         self.keyboard = keyboard
         self.submitLabel = submitLabel
@@ -104,15 +121,20 @@ struct AuroraTextField<F: Hashable>: View {
     private var isFocused: Bool { focus.wrappedValue == equals }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10)
+        let shape = RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius)
         VStack(alignment: .leading, spacing: 8) {
-            FirstRunFieldCaption(label: label)
+            if showsCaption {
+                FirstRunFieldCaption(label: label)
+            }
             HStack(spacing: 10) {
                 ZStack(alignment: .leading) {
                     if text.isEmpty {
                         placeholder
-                            .foregroundStyle(isFocused ? FirstRunMetrics.activePlaceholder : Color.auroraInkTertiary)
+                            .foregroundStyle(Color.auroraInkTertiary)
                             .allowsHitTesting(false)
+                            // With no caption the placeholder names the
+                            // field, which the field's own label already says.
+                            .accessibilityHidden(!showsCaption)
                     }
                     entry
                 }
@@ -122,14 +144,8 @@ struct AuroraTextField<F: Hashable>: View {
             }
             .font(.system(size: 17))
             .padding(.horizontal, 16)
-            .frame(height: 52)
-            .background {
-                shape.fill(isFocused ? FirstRunMetrics.activeFill : Color.vividSurfaceElevated.opacity(0.82))
-            }
-            .overlay {
-                shape.stroke(isFocused ? Color.auroraAccent : Color.white.opacity(0.16), lineWidth: isFocused ? 2 : 1)
-            }
-            .shadow(color: Color.auroraAccent.opacity(isFocused ? 0.22 : 0), radius: 12)
+            .frame(height: FirstRunMetrics.controlHeight)
+            .firstRunGlass(in: shape, isLit: isFocused)
             .animation(VividTheme.springAnimation, value: isFocused)
         }
     }
@@ -152,8 +168,8 @@ struct AuroraTextField<F: Hashable>: View {
             .autocorrectionDisabled()
             .submitLabel(submitLabel)
             .onSubmit(onSubmit)
-            .foregroundStyle(isFocused ? FirstRunMetrics.activeInk : Color.auroraInk)
-            .tint(isFocused ? FirstRunMetrics.activeInk : Color.auroraAccent)
+            .foregroundStyle(Color.auroraInk)
+            .tint(Color.auroraAccent)
             .accessibilityLabel(label)
     }
 
@@ -162,7 +178,7 @@ struct AuroraTextField<F: Hashable>: View {
             isRevealed.toggle()
         } label: {
             Image(systemName: isRevealed ? "eye.slash.fill" : "eye.fill")
-                .foregroundStyle(isFocused ? FirstRunMetrics.activeInk.opacity(0.7) : Color.auroraInkTertiary)
+                .foregroundStyle(isFocused ? Color.auroraInkSecondary : Color.auroraInkTertiary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isRevealed ? Text("Hide password") : Text("Show password"))

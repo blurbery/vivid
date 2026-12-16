@@ -23,6 +23,7 @@ struct TVServerNeedsSetupView: View {
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
+            FirstRunGlow()
             VStack(spacing: 0) {
                 HStack {
                     VividLogoView(size: 96)
