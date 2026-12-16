@@ -152,6 +152,40 @@ final class HomeSectionPreferences {
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
+    /// The hidden rows Home's Show Home Sections button turns back on: rows
+    /// with titles to show, in Home's order, as many as fit under the
+    /// six-row limit. Home passes only rows with titles, so the rows already
+    /// shown are also counted from the server's whole list, empty rows
+    /// included, the same count the limit and the Home Sections editor use.
+    /// Until that list is known again, such as after a reload from iCloud,
+    /// every row ever seen and not hidden counts, so the count can only be
+    /// too high, never too low.
+    func hiddenRowsToShow(in sections: [ResolvedSection]) -> [String] {
+        let arranged = arrangedSections(sections, includingHidden: true)
+        let known = rememberedRows.isEmpty
+            ? seenSectionIds.subtracting(hiddenSectionIds).count
+            : visibleRowCount
+        let shown = max(arranged.filter { !hiddenSectionIds.contains($0.id) }.count, known)
+        let room = max(0, Self.maximumVisibleRows - shown)
+        return Array(
+            arranged
+                .filter { hiddenSectionIds.contains($0.id) && !$0.items.isEmpty }
+                .map(\.id)
+                .prefix(room)
+        )
+    }
+
+    /// Shows `hiddenRowsToShow(in:)` in one change.
+    func showHiddenRows(in sections: [ResolvedSection]) {
+        let ids = hiddenRowsToShow(in: sections)
+        guard !ids.isEmpty else { return }
+        hiddenSectionIds.subtract(ids)
+        layoutRevision &+= 1
+        save()
+        TVHomeMetadataCache.shared.reconcilePreferences()
+        NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
+    }
+
     func setOrder(_ sectionIds: [String]) {
         var listed = Set<String>()
         let leading = sectionIds.filter { listed.insert($0).inserted }

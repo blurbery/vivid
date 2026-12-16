@@ -98,11 +98,7 @@ struct HomeView: View {
             VividLoadingDots()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !model.regularSections.isEmpty {
-            EmptyStateView(
-                icon: "eye.slash",
-                title: "Home sections are hidden",
-                subtitle: "Choose which rows appear in Settings \u{2192} General \u{2192} Home Sections."
-            )
+            hiddenSectionsState
         } else {
             EmptyStateView(
                 icon: "play.rectangle.on.rectangle",
@@ -110,6 +106,25 @@ struct HomeView: View {
                 subtitle: "Add media to your libraries or start watching to see it here."
             )
         }
+    }
+
+    /// On iPhone and iPad, a button shows the hidden rows again, as many as
+    /// fit under the six-row limit.
+    private var hiddenSectionsState: EmptyStateView {
+        let empty = EmptyStateView(
+            icon: "eye.slash",
+            title: "Home sections are hidden",
+            subtitle: "Choose which rows appear in Settings \u{2192} General \u{2192} Home Sections."
+        )
+        #if os(iOS)
+        let sections = model.regularSections
+        guard !layout.hiddenRowsToShow(in: sections).isEmpty else { return empty }
+        return empty.action("Show Home Sections", systemImage: "eye") {
+            layout.showHiddenRows(in: sections)
+        }
+        #else
+        return empty
+        #endif
     }
 
     private func openItem(_ destinationContentId: String, _ item: SectionItem) {
@@ -396,6 +411,7 @@ private struct HomeSpotlight: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.duoSideStrip) private var duoSideStrip
 
     /// On the iPhone Duo the slides run under the side status bar strip, so
@@ -413,8 +429,11 @@ private struct HomeSpotlight: View {
         }
     }
 
+    /// The slides hold still under VoiceOver, as on Apple TV, so a slide
+    /// doesn't change while it's being read.
     private var isRotating: Bool {
-        isOnScreen && scenePhase == .active && !reduceMotion && !router.isItemDetailPresentationActive
+        isOnScreen && scenePhase == .active && !reduceMotion && !voiceOverEnabled
+            && !router.isItemDetailPresentationActive
     }
 
     private func slideIndex(_ tag: Int, count: Int) -> Int {
@@ -546,6 +565,9 @@ private struct HomeSpotlight: View {
             CachedAsyncImage(url: logo, contentMode: .fit, alignment: .bottom, placeholderStyle: .clear)
                 .frame(maxWidth: 430)
                 .frame(height: min(max(height * 0.24, 104), 138))
+                // Its own element, so the title is read before the logo loads.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: item.title))
         } else {
             Text(verbatim: item.title)
                 .font(.title2.bold())
@@ -572,15 +594,21 @@ private struct HomeSpotlight: View {
     // MARK: Dots
 
     private func dots(count: Int, selectedIndex: Int) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             ForEach(0..<count, id: \.self) { index in
                 Button {
                     withAnimation(.easeInOut(duration: 0.4)) { selection = index }
                 } label: {
                     dot(isSelected: index == selectedIndex)
+                        // Half the 6-point gap on each side, so each dot takes
+                        // taps across its 44-point-tall frame and the gap,
+                        // rather than only the 8-point dot.
+                        .padding(.horizontal, 3)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Spotlight item \(index + 1)"))
+                .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
             }
         }
         .animation(.easeInOut(duration: 0.4), value: selection)
@@ -606,7 +634,8 @@ private struct HomeSpotlight: View {
     }
 
     private func cycleProgress(at date: Date) -> CGFloat {
-        guard !reduceMotion else { return 1 }
+        // Without rotation the selected dot is drawn full.
+        guard !reduceMotion, !voiceOverEnabled else { return 1 }
         let elapsed = (pausedAt ?? date).timeIntervalSince(cycleStart)
         return CGFloat(min(max(elapsed / Self.cycle, 0), 1))
     }

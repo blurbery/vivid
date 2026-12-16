@@ -149,6 +149,7 @@ struct ServerSetupView: View {
                             AuroraSegment(title: choice.title, isSelected: form.protocolChoice == choice, isFocused: false)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(form.protocolChoice == choice ? .isSelected : [])
                     }
                 }
             }

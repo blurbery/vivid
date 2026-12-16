@@ -69,13 +69,23 @@ struct BrowseView: View {
             ScrollView(.vertical) {
                 VStack(spacing: 16) {
                     controls
-                    EmptyStateView(icon: "film", title: "No items found", subtitle: "Try adjusting your filters")
+                    emptyState
                         .frame(minHeight: 320)
                         .padding(.horizontal, 16)
                 }
                 .frame(maxWidth: .infinity)
             }
             .reportsPageChromeScroll()
+        }
+    }
+
+    /// With filters on, the empty state offers Reset filters, the same as
+    /// the filter menu: it keeps the sort and letter.
+    private var emptyState: EmptyStateView {
+        let empty = EmptyStateView(icon: "film", title: "No items found", subtitle: "Try adjusting your filters")
+        guard model.filters.hasActiveFilters else { return empty }
+        return empty.action("Reset filters", systemImage: "xmark.circle") {
+            Task { await model.resetFilters() }
         }
     }
 

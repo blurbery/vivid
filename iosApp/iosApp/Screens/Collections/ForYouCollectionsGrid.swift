@@ -54,6 +54,8 @@ struct ForYouCollectionsGrid: View {
 
     let filter: PersonalListFilter
     var showsPlaylists = false
+    /// Clears the filter from the "No collections match" state.
+    var onClearFilters: (() -> Void)? = nil
 
     @State private var personal = PersonalCollectionsLoader()
     @State private var entries: [Entry] = []
@@ -85,12 +87,12 @@ struct ForYouCollectionsGrid: View {
                 } else if !isLoading && sections.isEmpty {
                     if showsPlaylists {
                         if activeFilter.isActive {
-                            EmptyStateView(icon: "line.3.horizontal.decrease", title: "No playlists match these filters")
+                            clearable(EmptyStateView(icon: "line.3.horizontal.decrease", title: "No playlists match these filters"))
                         } else {
                             EmptyStateView(icon: "square.stack", title: "No playlists", subtitle: "Your playlists will appear here.")
                         }
                     } else if activeFilter.isActive {
-                        EmptyStateView(icon: "line.3.horizontal.decrease", title: "No collections match these filters")
+                        clearable(EmptyStateView(icon: "line.3.horizontal.decrease", title: "No collections match these filters"))
                     } else {
                         EmptyStateView(icon: "square.stack", title: "No collections", subtitle: "Your collections will appear here.")
                     }
@@ -222,6 +224,11 @@ struct ForYouCollectionsGrid: View {
     }
 
     // MARK: Loading
+
+    private func clearable(_ view: EmptyStateView) -> EmptyStateView {
+        guard let onClearFilters else { return view }
+        return view.action("Clear filters", systemImage: "xmark.circle", perform: onClearFilters)
+    }
 
     private func load() async {
         if showsPlaylists {

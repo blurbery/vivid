@@ -223,7 +223,7 @@ private struct FirstRunGhostButton: View {
 // MARK: - Segment
 
 /// One of a row of equal-width choices, such as HTTP or HTTPS. The enclosing
-/// button supplies the action and accessibility.
+/// button supplies the action and accessibility, including the selected trait.
 struct AuroraSegment: View {
     private let title: String
     private let isSelected: Bool
@@ -249,6 +249,8 @@ struct AuroraSegment: View {
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.system(size: Self.checkmarkSize, weight: .bold))
+                    // The button's selected trait says this.
+                    .accessibilityHidden(true)
             }
             Text(verbatim: title)
                 .font(.system(size: Self.titleSize, weight: .semibold))

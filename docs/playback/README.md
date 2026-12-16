@@ -97,6 +97,7 @@ The host stays mounted during buffering and reloads, and open popovers pin the c
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
 More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
+On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.

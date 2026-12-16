@@ -5283,6 +5283,47 @@
         }
       }
     },
+    "%lld of %lld digits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld Ziffern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld digits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld dígitos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld chiffres sur %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld桁中%1$lld桁"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已输入 %1$lld 位，共 %2$lld 位"
+          }
+        }
+      }
+    },
     "%lld of %lld episodes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15427,8 +15468,43 @@
         }
       }
     },
-    "Captions apply across Home, Search, Movies, Series and For You. Title & Year, Title Only and Artwork Only keep the same text size and left alignment. Episodes show episode details instead of the year." : {
+    "Captions apply across Home, Search and Library. Title & Year, Title Only and Artwork Only keep the same text size and left alignment. Episodes show episode details instead of the year." : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Beschriftung gilt für Home, Suchen und Mediathek. „Titel & Jahr“, „Nur Titel“ und „Nur Bild“ behalten dieselbe Textgröße und linksbündige Ausrichtung. Folgen zeigen statt des Jahres Details zur Folge."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los rótulos se aplican en Inicio, Buscar y Biblioteca. Título y año, Solo título y Solo ilustración mantienen el mismo tamaño de texto y la alineación a la izquierda. Los episodios muestran sus detalles en lugar del año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les légendes s’appliquent à Accueil, Rechercher et Bibliothèque. Titre et année, Titre seul et Illustration seule conservent la même taille de texte et l’alignement à gauche. Les épisodes affichent les détails de l’épisode au lieu de l’année."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプションはホーム、検索、ライブラリに適用されます。「タイトルと年」「タイトルのみ」「アートワークのみ」では、文字サイズと左揃えが共通です。エピソードでは年の代わりにエピソードの詳細が表示されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说明文字适用于主页、搜索和资料库。“标题和年份”、“仅标题”和“仅图片”保持相同的文字大小和左对齐。单集会显示分集信息，而不是年份。"
+          }
+        }
+      }
+    },
+    "Captions apply across Home, Search, Movies, Series and For You. Title & Year, Title Only and Artwork Only keep the same text size and left alignment. Episodes show episode details instead of the year." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -23700,7 +23776,7 @@
       }
     },
     "Delete" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -44620,6 +44696,41 @@
     "Open Approval Page Again" : {
       "extractionState" : "manual"
     },
+    "Open Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Réglages"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定を開く"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开设置"
+          }
+        }
+      }
+    },
     "Open Simkl" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45955,7 +46066,7 @@
       }
     },
     "PIN" : {
-      "comment" : "An Emby Connect sign-in PIN",
+      "comment" : "An Emby Connect sign-in PIN\nThe profile PIN pad's four dots, read by VoiceOver",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -60981,6 +61092,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示强制字幕"
+          }
+        }
+      }
+    },
+    "Show Home Sections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home-Bereiche einblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar secciones de Inicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les sections de l’accueil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームのセクションを表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示主页栏目"
           }
         }
       }

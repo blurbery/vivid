@@ -96,6 +96,8 @@ struct HomeSectionHeader: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, HomeFeedMetrics.gutter)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

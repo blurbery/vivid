@@ -41,6 +41,8 @@ struct SavedTitlesList: View {
 
     let kind: Kind
     let filter: PersonalListFilter
+    /// Clears the filter from the "No titles match" state.
+    var onClearFilters: (() -> Void)? = nil
 
     @State private var items: [BrowseItem] = []
     @State private var isLoading = false
@@ -106,7 +108,7 @@ struct SavedTitlesList: View {
         } else if isLoading {
             Color.clear
         } else if filter.isActive {
-            EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
+            clearableEmptyState(EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters"))
         } else if kind == .watchlist {
             EmptyStateView(
                 icon: "bookmark",
@@ -126,6 +128,11 @@ struct SavedTitlesList: View {
                 subtitle: "Tap the heart icon on any item to add it here"
             )
         }
+    }
+
+    private func clearableEmptyState(_ view: EmptyStateView) -> EmptyStateView {
+        guard let onClearFilters else { return view }
+        return view.action("Clear filters", systemImage: "xmark.circle", perform: onClearFilters)
     }
 
     private func load() async {

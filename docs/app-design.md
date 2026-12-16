@@ -111,6 +111,7 @@ Detail pages keep their credit, playback-readout and action rows at fixed baseli
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
 On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles, 14 points apart and centred, over a hairline.
+Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 A long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
@@ -154,6 +155,7 @@ The tab bar is one continuous glass capsule in the bottom trailing corner on iPh
 It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
 Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title, the player or one of the tab's own sheets.
 Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
+The tabs and Search are symbols and the profile is its picture, so at the larger accessibility text sizes touching and holding one shows its name in the Large Content Viewer, as the system tab bar does.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
 Pages keep room under their content for the bar, so the last row scrolls clear of it.
@@ -230,6 +232,7 @@ On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and 
 On iPhone and iPad the button is always offered, because every list has at least the A–Z choice, or for History, Show.
 Each list keeps its own filter.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
+On iPhone and iPad it says the same, as does History, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
 Mine includes the profile's own collections whether or not they are shared into a library.
 On Apple TV, iPhone and iPad, a Silo profile's Collections has two headed groups: User Collections (the profile's own and those shared into a library) above the server's Collections, each A to Z, skipping a leading The, A or An.
@@ -253,6 +256,7 @@ On iPhone and iPad, History shows the 100 most recently watched titles, as Watch
 See [Watch History and Playlists](server-connections.md#watch-history-and-playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
+On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.
 The library is chosen from Library's row, so the page has no library selector.
 Music and pinned library destinations are excluded from the Apple menu and its editor.
 The client no longer reads, caches or retries navigation-shortcut preferences; older cache entries are discarded while card settings and supported tab order remain.
@@ -297,6 +301,7 @@ Air times are looked up the same way on Silo, Emby and Jellyfin, because the Cal
 Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Upcoming into local notifications on the device.
 It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
 Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
+While they're off, an Open Settings button under the switch opens Vivid's notification settings in the Settings app, and coming back to Vivid checks the permission again.
 An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
 An episode that has already notified, even if the notification was swiped away, isn't announced again if its time moves by less than 36 hours, such as when TVmaze adds a time to a day-only date or after a time-zone change; a postponed episode is announced on its new day.
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
@@ -345,6 +350,9 @@ Swiping still pages the carousel; the indicator buttons select slides separately
 The carousel wraps in both directions using duplicate boundary pages and an unanimated reset after the transition.
 Its active indicator expands and fills over six seconds, matching TV timing.
 Reduce Motion disables automatic rotation and progress animation.
+VoiceOver pauses automatic rotation too, as on Apple TV, so a slide doesn't change while it's being read, and the selected indicator is drawn full as with Reduce Motion.
+VoiceOver reads a slide's logo as the title's name, and marks the selected page indicator as selected.
+Each indicator takes taps across its 44-point-tall frame and half the gap on either side of it, not only the 8-point dot.
 Continue Watching has no play icon in its heading.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
@@ -378,6 +386,7 @@ The wobble honours Reduce Motion.
 
 iPhone and iPad Home pin a Collections row below the last server row, outside the six-row limit, with the same Large posters, captions, heading and spacing as the other rows.
 As on Apple TV, it only shows when Home has another row or a Spotlight; otherwise Home shows its empty state.
+When the server has rows but every row with titles is hidden, that empty state says "Home sections are hidden"; on iPhone and iPad it adds a Show Home Sections button, which turns the hidden rows with titles back on in Home's order, as many as fit under the six-row limit alongside the rows still shown, empty ones included.
 Each poster opens the collection's page.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
 Settings > General > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.

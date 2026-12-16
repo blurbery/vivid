@@ -1,11 +1,19 @@
 import SwiftUI
 
 /// A centred symbol, title and optional subtitle for a page with nothing to
-/// show. Fills the space it's offered.
+/// show, with an optional button that fixes it, such as Clear filters.
+/// Fills the space it's offered.
 struct EmptyStateView: View {
+    private struct Action {
+        let title: LocalizedStringKey
+        let systemImage: String
+        let perform: () -> Void
+    }
+
     private let icon: String
     private let title: Text
     private let subtitle: Text?
+    private var buttonAction: Action?
 
     init(icon: String, title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil) {
         self.icon = icon
@@ -42,8 +50,28 @@ struct EmptyStateView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, VividTheme.largePadding)
             }
+
+            if let buttonAction {
+                Button(action: buttonAction.perform) {
+                    Label(buttonAction.title, systemImage: buttonAction.systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .padding(.horizontal, VividTheme.smallPadding)
+                        .frame(minHeight: 36)
+                }
+                .buttonBorderShape(.capsule)
+                .vividGlassButtonStyle()
+                .tint(.white)
+                .padding(.top, VividTheme.smallPadding)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Adds a button under the text, styled like the error panel's.
+    func action(_ title: LocalizedStringKey, systemImage: String, perform: @escaping () -> Void) -> EmptyStateView {
+        var view = self
+        view.buttonAction = Action(title: title, systemImage: systemImage, perform: perform)
+        return view
     }
 }
 
