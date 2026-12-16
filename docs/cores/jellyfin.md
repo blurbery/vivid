@@ -8,6 +8,10 @@
 Jellyfin has its own server core.
 Its provider card opens Vivid's existing server and username/password forms on iPhone, iPad and Apple TV, with [Quick Connect](#quick-connect) as a second way to sign in.
 The connection supplies metadata and playable sources to Vivid's shared player; it does not use Silo Protocol V3 or the Emby adapter.
+Setup probes `/System/Info/Public` at the address as typed, which Emby answers too, without its `/emby` base.
+A reply with no product name and an Emby version (below 10) is turned down, and the address form offers to continue as Emby; see [server type detection](../server-connections.md#server-type-detection).
+A reply naming Jellyfin in `ProductName`, or with version 10 or later, is accepted as before.
+This is covered by `ServerTypeDetectionTests` and hasn't been checked against a live server.
 
 ## Ownership and authentication
 
