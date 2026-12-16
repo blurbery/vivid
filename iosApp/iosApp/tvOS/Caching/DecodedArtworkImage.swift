@@ -197,20 +197,22 @@ struct CachedAsyncImage: View {
             .onChange(of: state.error != nil) { _, failed in
                 // A saved copy that has since gone (evicted, or the disk
                 // cleared) falls back to the drawn width.
-                guard failed, case .wider = savedCopy, let wanted = display?.url else { return }
-                ServerArtworkSavedCopies.shared.record(nil, for: wanted, cacheScope: source.scope)
+                guard failed, case .wider = savedCopy, let drawn else { return }
+                PosterImageCache.recordSavedCopy(nil, for: drawn)
                 savedCopyRevision &+= 1
             }
         }
         #if !os(tvOS)
         .task(id: savedCopy == .pending ? display?.url : nil) {
             // Off the main thread: it reads saved responses from disk.
-            guard savedCopy == .pending, let wanted = display?.url, let original = source.url else { return }
+            guard savedCopy == .pending, let drawn, let wanted = display?.url, let original = source.url else { return }
             let scope = source.scope
             let wider = await Task.detached(priority: .userInitiated) {
                 PosterImageCache.cachedWiderURL(for: original, wanted: wanted, cacheScope: scope)
             }.value
-            ServerArtworkSavedCopies.shared.record(wider, for: wanted, cacheScope: scope)
+            // Kept under the drawn request's own link, the one `savedCopy`
+            // reads, which may have moved onto the server's current address.
+            PosterImageCache.recordSavedCopy(wider, for: drawn)
             if !Task.isCancelled { savedCopyRevision &+= 1 }
         }
         #endif

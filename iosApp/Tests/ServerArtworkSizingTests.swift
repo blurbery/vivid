@@ -246,6 +246,36 @@ final class ServerArtworkSizingTests: XCTestCase {
         XCTAssertEqual(PosterImageCache.savedCopy(for: elsewhere, original: poster, sizesArtwork: true), .pending)
     }
 
+    /// A link saved on another of the server's addresses is moved onto the
+    /// one in use when its request is built. The disk check's answer must be
+    /// kept under that moved link, or the card would wait for it forever.
+    func testSavedCopyAnswerFollowsTheAddressInUse() {
+        let previous = VividImageRequest.rebasedURL
+        VividImageRequest.rebasedURL = { url in
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if parts?.host == "media.example" { parts?.host = "remote.example" }
+            return parts?.url ?? url
+        }
+        defer {
+            VividImageRequest.rebasedURL = previous
+            ServerArtworkSavedCopies.shared.removeAll()
+        }
+        let scope = "sizing-" + UUID().uuidString
+        let saved = ServerArtworkSizing.url(poster, width: 500)
+        let drawn = PosterImageCache.displayRequest(url: saved, pixelSize: CGSize(width: 396, height: 594), cacheScope: scope)
+        XCTAssertEqual(drawn.url.host, "remote.example")
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .pending)
+        PosterImageCache.recordSavedCopy(poster, for: drawn)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .wider(poster))
+        PosterImageCache.recordSavedCopy(nil, for: drawn)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .none)
+        // A warm's answer, from the saved link, is found by the card too.
+        let other = ServerArtworkSizing.url(backdrop, width: 500)
+        let otherDrawn = PosterImageCache.displayRequest(url: other, pixelSize: CGSize(width: 480, height: 270), cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.warmURL(for: other, cacheScope: scope, sizesArtwork: true), other)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: otherDrawn, original: backdrop, sizesArtwork: true), .none)
+    }
+
     func testSavedCopyIsSkippedWhereItCantHelp() {
         let scope = "sizing-" + UUID().uuidString
         let box = CGSize(width: 396, height: 594)

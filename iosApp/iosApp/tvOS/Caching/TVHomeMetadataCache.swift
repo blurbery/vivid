@@ -75,6 +75,11 @@ final class TVHomeMetadataCache {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var warmedURLs = Set<URL>()
+    #if os(iOS)
+    /// Bumped each time the artwork warm is worked out again, so an earlier
+    /// off-main check can't start a stale warm.
+    @ObservationIgnored private var artworkWarmGeneration = 0
+    #endif
     @ObservationIgnored private let writer: HomeMetadataWriter
     @ObservationIgnored private let snapshotDirectory: URL?
     @ObservationIgnored private let currentScope: () -> String?
@@ -471,13 +476,26 @@ final class TVHomeMetadataCache {
             pipeline.cache.removeCachedImage(for: PosterImageCache.cardWarmRequest(for: url), caches: .memory)
         }
         prefetcher.priority = .low
-        prefetcher.startPrefetching(with: desired
-            .filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
-            // On iPhone and iPad a row card's width can already be covered by
-            // a wider copy saved earlier; the card loads that copy instead.
-            .filter { PosterImageCache.warmURL(for: $0) == $0 }
-            .map { VividImageRequest(url: $0, priority: .low) })
+        let missing = desired.filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
         warmedURLs = desired
+        #if os(iOS)
+        // A row card's width can already be covered by a wider copy saved
+        // earlier, which the card loads instead. Finding one reads saved
+        // responses, so it runs off the main thread, and its result is used
+        // only if the snapshot and account are still the ones it checked.
+        artworkWarmGeneration &+= 1
+        let generation = artworkWarmGeneration
+        let scope = VividCacheScope.artwork
+        Task { @MainActor [weak self, prefetcher] in
+            let uncovered = await Task.detached(priority: .utility) {
+                missing.filter { PosterImageCache.warmURL(for: $0, cacheScope: scope) == $0 }
+            }.value
+            guard let self, self.artworkWarmGeneration == generation, VividCacheScope.artwork == scope else { return }
+            prefetcher.startPrefetching(with: uncovered.map { VividImageRequest(url: $0, priority: .low) })
+        }
+        #else
+        prefetcher.startPrefetching(with: missing.map { VividImageRequest(url: $0, priority: .low) })
+        #endif
     }
 
     // MARK: Spotlight details

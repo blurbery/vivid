@@ -165,6 +165,12 @@ enum PosterImageCache {
         }
     }
 
+    /// Keeps the answer of a disk check for `drawn`, under the same link and
+    /// scope ``savedCopy(for:original:sizesArtwork:)`` reads.
+    static func recordSavedCopy(_ wider: URL?, for drawn: VividImageRequest) {
+        ServerArtworkSavedCopies.shared.record(wider, for: drawn.url, cacheScope: drawn.cacheScope)
+    }
+
     /// A wider copy of `original`'s artwork already saved on disk, when the
     /// width `wanted` asks for isn't: loading it costs no download and still
     /// works offline, such as after an update when the disk holds only the
@@ -192,7 +198,9 @@ enum PosterImageCache {
         guard sizesArtwork, let artwork = ServerArtworkSizing.artwork(in: url) else { return url }
         let cache = VividImagePipeline.shared.cache
         let chosen = warmURL(for: artwork) { cache.containsData(for: VividImageRequest(url: $0, cacheScope: cacheScope)) }
-        ServerArtworkSavedCopies.shared.record(chosen == url ? nil : chosen, for: url, cacheScope: cacheScope)
+        // Kept under the link as the card's request will hold it.
+        let drawn = VividImageRequest(url: url, cacheScope: cacheScope)
+        recordSavedCopy(chosen == url ? nil : chosen, for: drawn)
         return chosen
     }
 
@@ -278,12 +286,17 @@ enum PosterImageCache {
 
     /// ``prefetchCardArtwork(_:)`` after swapping each Emby or Jellyfin link
     /// for a wider copy already saved on disk (``warmURL(for:cacheScope:sizesArtwork:)``),
-    /// worked out off the main thread. Apple TV warms the links as given.
+    /// worked out off the main thread. The work stays in the account it
+    /// started in: nothing is queued if the account changed meanwhile.
+    /// Apple TV warms the links as given.
     static func prefetchCardArtworkReusingSavedCopies(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         guard ServerArtworkSizing.platformSizesArtwork else { return prefetchCardArtwork(urls) }
+        let scope = VividCacheScope.artwork
         Task.detached(priority: .utility) {
-            prefetchCardArtwork(urls.map { warmURL(for: $0) })
+            let chosen = urls.map { warmURL(for: $0, cacheScope: scope) }
+            guard VividCacheScope.artwork == scope else { return }
+            prefetcher.startPrefetching(with: chosen.map { cardRequest(for: $0, cacheScope: scope) })
         }
     }
 
