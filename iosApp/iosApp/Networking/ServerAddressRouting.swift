@@ -201,11 +201,9 @@ extension ServerAddressProbe {
                     continue
                 case .object(let info):
                     if let product = ServerProduct.provider(forPublicInfo: info) { return product }
-                    guard info["Id"] is String, info["Version"] is String else { continue }
-                    // Emby sends no product name, so an answer under its own
-                    // prefix that names none is taken as Emby, and one at the
-                    // picked type's own path is that type.
-                    if provider == .emby || provider == picked { return provider }
+                    // A reply that could be either type counts only at the
+                    // picked type's own path, where its own check accepts it.
+                    if provider == picked, info["Id"] is String, info["Version"] is String { return provider }
                 }
             }
         }
