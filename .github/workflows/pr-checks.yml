@@ -7,8 +7,9 @@ name: PR checks
 #   [skip release] when nothing in the app changes), the branch name and the
 #   description. Editing the title or description runs it again.
 # - When the release tooling, the release workflow, the diagnostics or TMDb relay,
-#   the PR, docs or action pin checker, round preparation, the PR template or this workflow
-#   change, their tests run here before merge.
+#   the PR, docs, action pin, translation or Silo upstream checker, the PR
+#   template, round preparation, player regression or this workflow change,
+#   their tests run here before merge.
 #   The release workflow runs only the release tests, and only after merge.
 # - "Docs" runs scripts/ci/check-docs.py: every relative Markdown link and
 #   anchor (a broken one the base already had is only reported), repository
@@ -21,6 +22,9 @@ name: PR checks
 # - "Action pins" runs scripts/ci/check-action-pins.py, which fails any
 #   workflow that uses an action or reusable workflow by tag or branch rather
 #   than a full commit SHA with its version in a trailing comment.
+# - "Translations" runs scripts/ci/check-translations.py, which fails when a
+#   string the app uses has no translation in one of its languages, or a
+#   translation's format specifiers don't match English's.
 # "PR checks result" always runs and fails when any job above failed or was
 # cancelled; a job skipped because its files did not change counts as passed.
 # Branch protection on main requires it, "PR title, branch and description"
@@ -75,6 +79,8 @@ jobs:
               scripts/tests/check-pr-tests.py|scripts/ci/check-docs.py|\
               scripts/tests/check-docs-tests.py|scripts/ci/check-action-pins.py|\
               scripts/tests/check-action-pins-tests.py|.github/PULL_REQUEST_TEMPLATE.md|\
+              scripts/ci/check-translations.py|\
+              scripts/tests/check-translations-tests.py|\
               scripts/ci/check-silo-direct-upstream.py|\
               scripts/tests/check-silo-direct-upstream-tests.py|\
               scripts/ci/prepare-round.py|scripts/tests/prepare-round-tests.py|\
@@ -132,11 +138,12 @@ jobs:
         run: npm run test:release
       - name: Check the diagnostics and TMDb relays
         run: npm run test:relay
-      - name: Check the PR, docs, action pin and Silo upstream checkers
+      - name: Check the PR, docs, action pin, translation and Silo upstream checkers and round preparation
         run: |
           python3 scripts/tests/check-pr-tests.py
           python3 scripts/tests/check-docs-tests.py
           python3 scripts/tests/check-action-pins-tests.py
+          python3 scripts/tests/check-translations-tests.py
           python3 scripts/tests/check-silo-direct-upstream-tests.py
           python3 scripts/tests/prepare-round-tests.py
 
@@ -172,10 +179,22 @@ jobs:
       - name: Check that every action is pinned to a commit SHA
         run: python3 scripts/ci/check-action-pins.py
 
+  translations:
+    name: Translations
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that every string is translated into every language
+        run: python3 scripts/ci/check-translations.py
+
   result:
     name: PR checks result
     if: always()
-    needs: [changes, pr, tooling, docs, pins]
+    needs: [changes, pr, tooling, docs, pins, translations]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

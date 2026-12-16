@@ -26,13 +26,12 @@ struct TVLoginView: View {
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
+            FirstRunGlow()
             VStack(spacing: 0) {
                 HStack(spacing: 18) {
                     VividLogoView(size: 96)
                     if let host {
-                        Label(host, systemImage: "server.rack")
-                            .font(.vividCaption)
-                            .foregroundStyle(Color.auroraInkSecondary)
+                        FirstRunChip(Text(verbatim: host))
                     }
                     Spacer(minLength: 0)
                 }
@@ -40,7 +39,7 @@ struct TVLoginView: View {
                 card
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 108)
+            .padding(.horizontal, 96)
             .padding(.top, 64)
             .padding(.bottom, 64)
         }
@@ -67,6 +66,9 @@ struct TVLoginView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 24) {
+            // The server's logo heads the card, as a title's logo heads its
+            // detail page.
+            ProviderLogo(provider: .active, height: 56)
             if codeSignIn.isActive {
                 codeFields
             } else if offer.passwordSignIn {
@@ -76,9 +78,9 @@ struct TVLoginView: View {
             }
             bottomRow
         }
-        .padding(48)
+        .padding(46)
         .frame(maxWidth: 780, alignment: .leading)
-        .auroraGlass(cornerRadius: 30)
+        .auroraGlass(cornerRadius: 28)
         .animation(.easeInOut(duration: 0.2), value: form.message)
         .animation(.easeInOut(duration: 0.2), value: codeSignIn.phase)
         .focusSection()
@@ -87,7 +89,7 @@ struct TVLoginView: View {
     @ViewBuilder
     private var passwordFields: some View {
         Text("Sign in with a password")
-            .font(.vividTitle)
+            .font(.firstRunTitle)
             .foregroundStyle(Color.auroraInk)
         if let host {
             Text("Use the account credentials for \(host).")
@@ -154,7 +156,7 @@ struct TVLoginView: View {
     @ViewBuilder
     private func deviceSignInOnly(_ service: CodeSignIn.Service) -> some View {
         Text(verbatim: service.signInTitle)
-            .font(.vividTitle)
+            .font(.firstRunTitle)
             .foregroundStyle(Color.auroraInk)
         Text("This server doesn’t use passwords. Sign in with \(service.title) instead.")
             .font(.vividBody)
@@ -180,7 +182,7 @@ struct TVLoginView: View {
     private var codeFields: some View {
         let service = codeSignIn.service
         Text(verbatim: service.signInTitle)
-            .font(.vividTitle)
+            .font(.firstRunTitle)
             .foregroundStyle(Color.auroraInk)
         if let code = codeSignIn.code, let approval = codeSignIn.approval {
             // The QR code sits beside the instructions and code, as on the
@@ -319,8 +321,8 @@ private struct TVFormMessage: View {
     }
 }
 
-/// The show or hide password button: a small square that fills in when
-/// focused.
+/// The show or hide password button: a small glass square that fills in
+/// when focused.
 private struct TVIconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         IconButton(configuration: configuration)
@@ -334,11 +336,11 @@ private struct TVIconButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: VividTheme.cornerRadius)
             configuration.label
                 .frame(width: 56, height: 56)
-                .foregroundStyle(isFocused ? Color.vividBackground : Color.white.opacity(0.7))
+                .foregroundStyle(isFocused ? Color.vividBackground : Color.auroraInkSecondary)
                 .background {
                     shape
-                        .fill(isFocused ? Color.vividOnSurface : Color.vividSurfaceVariant)
-                        .overlay(shape.stroke(isFocused ? Color.clear : Color.vividOutline, lineWidth: 1))
+                        .fill(isFocused ? Color.vividOnSurface : Color.white.opacity(0.08))
+                        .overlay(shape.stroke(isFocused ? Color.clear : Color.white.opacity(0.22), lineWidth: 1))
                 }
                 .scaleEffect(isFocused ? 1.04 : 1)
                 .opacity(configuration.isPressed ? 0.75 : 1)

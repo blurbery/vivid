@@ -144,12 +144,13 @@ final class LucidAudioEnhancementTests: XCTestCase {
         let result = try Self.render(channels: 6, mask: 0x60F, frequency: 1_000, enhancement: .off, liveChange: live)
         XCTAssertTrue(result.usedFilter)
         let others = Self.toneLevel + 3.52 - 6
-        Self.assertLevels(result.levels, [others, others, Self.toneLevel + 3.52, others, others, others])
+        Self.assertLevels(result.levels, [others, others, Self.toneLevel + 3.52, others, others, others],
+                          "after the live change", diagnostics: result.diagnostics)
         // And back off again before playing: the tone is untouched.
         let cleared = try Self.render(channels: 2, mask: 0x3, frequency: 1_000,
                                       enhancement: VividAudioEnhancement(boostPercent: 200, enhancedDialogue: true),
                                       liveChange: .off)
-        Self.assertLevels(cleared.levels, [Self.toneLevel, Self.toneLevel])
+        Self.assertLevels(cleared.levels, [Self.toneLevel, Self.toneLevel], "after clearing", diagnostics: cleared.diagnostics)
     }
 
     func testNightModeSetDuringPlaybackAppliesWithoutAFilterError() throws {
@@ -160,11 +161,11 @@ final class LucidAudioEnhancementTests: XCTestCase {
         let quiet = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
                                     enhancement: .off, liveChange: night)
         XCTAssertTrue(quiet.usedFilter)
-        Self.assertLevels(quiet.levels, [-43.01 + 6.02, -43.01 + 6.02])
+        Self.assertLevels(quiet.levels, [-43.01 + 6.02, -43.01 + 6.02], "after the live change", diagnostics: quiet.diagnostics)
         // And off again before playing: the tone is untouched.
         let cleared = try Self.render(channels: 2, mask: 0x3, frequency: 1_000, amplitude: 0.01,
                                       enhancement: night, liveChange: .off)
-        Self.assertLevels(cleared.levels, [-43.01, -43.01])
+        Self.assertLevels(cleared.levels, [-43.01, -43.01], "after clearing", diagnostics: cleared.diagnostics)
     }
 
     // MARK: - Harness
@@ -174,13 +175,31 @@ final class LucidAudioEnhancementTests: XCTestCase {
         /// The largest sample magnitude on any channel; 1 is full scale.
         var peak: Double
         var usedFilter: Bool
+        /// What the render did and when, and the output's level over time.
+        /// Only read when the levels come out wrong.
+        var diagnostics: String
     }
 
+    /// With `diagnostics`, wrong levels also print them and attach them to
+    /// the test: the live-change tests fail intermittently in CI for a
+    /// reason not yet known, and this is what should say why.
     private static func assertLevels(_ levels: [Double], _ expected: [Double], _ context: String = "",
+                                     diagnostics: @autoclosure () -> String = "",
                                      file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(levels.count, expected.count, context, file: file, line: line)
         for (index, (level, target)) in zip(levels, expected).enumerated() {
             XCTAssertEqual(level, target, accuracy: tolerance, "channel \(index) \(context)", file: file, line: line)
+        }
+        let matches = levels.count == expected.count
+            && zip(levels, expected).allSatisfy { abs($0 - $1) <= tolerance }
+        let report = matches ? "" : diagnostics()
+        guard !report.isEmpty else { return }
+        print("LucidAudioEnhancementTests diagnostics (\(context)):\n\(report)")
+        XCTContext.runActivity(named: "Audio render diagnostics \(context)") { activity in
+            let attachment = XCTAttachment(string: report)
+            attachment.name = "audio-render-diagnostics"
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
         }
     }
 
@@ -218,6 +237,25 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(mpv_request_log_messages(handle, "v"), 0)
         XCTAssertGreaterThanOrEqual(mpv_initialize(handle), 0)
         XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "loadfile \"\(input.path)\""), 0)
+        // For the diagnostics: what happened, timed from the load. The
+        // engine's log is long, so only its newest lines are kept; the few
+        // steps of a live change are kept apart so they are never dropped.
+        let started = Date()
+        var trace: [String] = []
+        var steps: [String] = []
+        func note(_ text: String, step: Bool = false) {
+            let line = String(format: "+%.3fs ", Date().timeIntervalSince(started)) + text
+            if step { steps.append(line) }
+            trace.append(line)
+            if trace.count > Self.traceLimit { trace.removeFirst(trace.count - Self.traceLimit) }
+        }
+        func state() -> String {
+            Self.traceProperties.map { name -> String in
+                guard let value = mpv_get_property_string(handle, name) else { return "\(name)=(none)" }
+                defer { mpv_free(value) }
+                return "\(name)=\(String(cString: value))"
+            }.joined(separator: " ")
+        }
 
         var problems: [String] = []
         var usedFilter = false
@@ -226,12 +264,21 @@ final class LucidAudioEnhancementTests: XCTestCase {
         let deadline = Date().addingTimeInterval(30)
         while ended == nil, Date() < deadline {
             guard let event = mpv_wait_event(handle, 1)?.pointee else { continue }
+            if event.event_id != MPV_EVENT_LOG_MESSAGE, event.event_id != MPV_EVENT_NONE {
+                // With a live change, where playback is and what is set when
+                // each of these arrives: the restart that takes the change
+                // shows the state before it, and what follows the state after.
+                let name = String(cString: mpv_event_name(event.event_id))
+                let framesChange = liveChange != nil && Self.traceEvents.contains(event.event_id)
+                note("event \(name)" + (framesChange ? ": " + state() : ""), step: framesChange)
+            }
             switch event.event_id {
             case MPV_EVENT_LOG_MESSAGE:
                 guard let message = event.data?.load(as: mpv_event_log_message.self) else { break }
                 let prefix = message.prefix.map { String(cString: $0) } ?? ""
                 let level = message.level.map { String(cString: $0) } ?? ""
                 let text = message.text.map { String(cString: $0) } ?? ""
+                note("[\(prefix)] \(level): \(text.trimmingCharacters(in: .whitespacesAndNewlines))")
                 if level == "error" || level == "fatal" || text.contains("Disabling filter") {
                     problems.append("[\(prefix)] \(text)")
                 }
@@ -239,21 +286,28 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 if prefix == "af", text.contains("lavfi") { usedFilter = liveChange.map(\.isActive) ?? true }
             case MPV_EVENT_PLAYBACK_RESTART where liveChange != nil:
                 guard let change = pendingLiveChange else {
-                    XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, "pause", "no"), 0)
+                    let status = mpv_set_property_string(handle, "pause", "no")
+                    note("set pause=no -> \(status)", step: true)
+                    XCTAssertGreaterThanOrEqual(status, 0)
                     break
                 }
                 pendingLiveChange = nil
                 let changes = VividMPVAudio.liveChanges(from: enhancement, to: change.supported(by: linked),
                                                         rate: 1, passesThroughCodec: false, capabilities: linked)
                 for change in changes {
-                    XCTAssertGreaterThanOrEqual(mpv_set_property_string(handle, change.name, change.value), 0,
-                                                "property \(change.name)")
+                    let status = mpv_set_property_string(handle, change.name, change.value)
+                    note("set \(change.name)=\(change.value) -> \(status)", step: true)
+                    XCTAssertGreaterThanOrEqual(status, 0, "property \(change.name)")
                 }
-                XCTAssertGreaterThanOrEqual(
-                    mpv_set_property_string(handle, "audio-delay", VividMPVAudio.audioDelay(milliseconds: 250)), 0)
+                let delay = VividMPVAudio.audioDelay(milliseconds: 250)
+                let delayStatus = mpv_set_property_string(handle, "audio-delay", delay)
+                note("set audio-delay=\(delay) -> \(delayStatus)", step: true)
+                XCTAssertGreaterThanOrEqual(delayStatus, 0)
                 // mpv buffers audio even while paused. Discard the samples
                 // already queued with the old filters before resuming.
-                XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "seek 0 absolute+exact"), 0)
+                let seekStatus = mpv_command_string(handle, "seek 0 absolute+exact")
+                note("seek 0 absolute+exact -> \(seekStatus)", step: true)
+                XCTAssertGreaterThanOrEqual(seekStatus, 0)
             case MPV_EVENT_END_FILE:
                 ended = event.data?.load(as: mpv_event_end_file.self).reason
             default:
@@ -266,8 +320,19 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertNil(pendingLiveChange, "the live change should be applied during playback")
         XCTAssertEqual(problems, [])
         let measured = try levels(of: Data(contentsOf: output), tailOnly: liveChange != nil)
-        return Rendered(levels: measured.rms, peak: measured.peak, usedFilter: usedFilter)
+        let diagnostics = ([measured.profile, "The live change's steps, timed from the load:"] + steps
+            + ["Events and engine log, newest \(Self.traceLimit) lines:"] + trace).joined(separator: "\n")
+        return Rendered(levels: measured.rms, peak: measured.peak, usedFilter: usedFilter, diagnostics: diagnostics)
     }
+
+    /// The newest engine log lines and events kept for the diagnostics.
+    private static let traceLimit = 400
+    /// The events that frame a live change: the state is read at each.
+    private static let traceEvents = [MPV_EVENT_FILE_LOADED, MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_SEEK, MPV_EVENT_END_FILE]
+    /// Where playback is and what is set, read around a live change.
+    private static let traceProperties = [
+        "pause", "core-idle", "eof-reached", "time-pos", "audio-pts", "af", "volume-gain", "audio-delay", "audio-out-params/format",
+    ]
 
     private static let layouts = [1: "mono", 2: "stereo", 6: "5.1(side)", 8: "7.1"]
 
@@ -296,7 +361,9 @@ final class LucidAudioEnhancementTests: XCTestCase {
     }
 
     /// Each channel's RMS level in dBFS and the peak, excluding startup and EOF transients.
-    private static func levels(of wav: Data, tailOnly: Bool) throws -> (rms: [Double], peak: Double) {
+    /// `profile` is the first channel's level through the whole output, for
+    /// the diagnostics.
+    private static func levels(of wav: Data, tailOnly: Bool) throws -> (rms: [Double], peak: Double, profile: String) {
         func read<T: FixedWidthInteger>(_ type: T.Type, at offset: Int) -> T {
             wav.subdata(in: offset..<offset + MemoryLayout<T>.size).withUnsafeBytes { $0.loadUnaligned(as: T.self) }.littleEndian
         }
@@ -341,6 +408,26 @@ final class LucidAudioEnhancementTests: XCTestCase {
             }
         }
         let counted = Double(end - start)
-        return (sums.map { 10 * log10(max($0 / counted, 1e-20)) }, peak)
+        // The first channel's RMS in each quarter second of the whole
+        // output, which shows where a live change took effect.
+        let window = max(rate / 4, 1)
+        var windows: [String] = []
+        pcm.withUnsafeBytes { raw in
+            var frame = 0
+            while frame < frames {
+                let last = min(frame + window, frames)
+                var sum = 0.0
+                for index in frame..<last {
+                    let bits = raw.loadUnaligned(fromByteOffset: index * channels * 4, as: UInt32.self)
+                    let value = Double(Float32(bitPattern: UInt32(littleEndian: bits)))
+                    sum += value * value
+                }
+                windows.append(String(format: "%.1f", 10 * log10(max(sum / Double(last - frame), 1e-20))))
+                frame = last
+            }
+        }
+        let profile = "Output: \(frames) frames at \(rate) Hz, \(channels) channels; measured frames \(start) to \(end). "
+            + "Channel 0 dBFS RMS per quarter second: " + windows.joined(separator: " ")
+        return (sums.map { 10 * log10(max($0 / counted, 1e-20)) }, peak, profile)
     }
 }

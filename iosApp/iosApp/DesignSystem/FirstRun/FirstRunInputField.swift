@@ -4,7 +4,8 @@ import UIKit
 
 /// A first-run text field for Apple TV. The view draws the text itself; the
 /// real field sits invisibly on top so the remote can focus it and open the
-/// system keyboard. Submit labels and actions come from the caller.
+/// system keyboard. Submit labels and actions come from the caller. At rest
+/// it is glass like the buttons beside it; the bright fill shows focus.
 struct AuroraInputField<F: Hashable>: View {
     @Binding private var text: String
     private let placeholder: Text
@@ -59,7 +60,7 @@ struct AuroraInputField<F: Hashable>: View {
     private var isFocused: Bool { focus.wrappedValue == equals }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
+        let shape = RoundedRectangle(cornerRadius: FirstRunMetrics.cornerRadius)
         ZStack(alignment: .leading) {
             shownText
                 .lineLimit(1)
@@ -80,12 +81,12 @@ struct AuroraInputField<F: Hashable>: View {
         .font(.system(size: 26))
         .padding(.horizontal, 22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 72)
+        .frame(height: FirstRunMetrics.controlHeight)
         .background {
-            shape.fill(isFocused ? FirstRunMetrics.activeFill : Color.vividSurfaceElevated.opacity(0.82))
+            shape.fill(isFocused ? FirstRunMetrics.activeFill : Color.white.opacity(0.08))
         }
         .overlay {
-            shape.stroke(isFocused ? Color.auroraAccent : Color.white.opacity(0.16), lineWidth: isFocused ? 3 : 1)
+            shape.stroke(isFocused ? Color.auroraAccent : Color.white.opacity(0.22), lineWidth: isFocused ? 3 : 1)
         }
         .shadow(color: Color.auroraAccent.opacity(isFocused ? 0.28 : 0), radius: 16)
         .animation(VividTheme.springAnimation, value: isFocused)

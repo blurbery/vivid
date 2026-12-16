@@ -395,7 +395,7 @@ struct TVSavedAccountEditor: View {
                         .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
                     }
                 }
-                if let error = store.error { Text(error).foregroundStyle(.red).font(.tvSettings(21)) }
+                if let error = store.error { Text(error).foregroundStyle(Color.requestRose).font(.tvSettings(21)) }
                 if let message { Text(message).font(.tvSettings(21)) }
                 if store.busy || checksServerType { ProgressView() }
             }

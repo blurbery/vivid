@@ -111,6 +111,8 @@ extension View {
  // The harness never runs on the Duo, where PhoneDuo leaves every view as it is.
  func onDuo(@ViewBuilder _ transform: (Self) -> some View) -> some View { self }
 }
+// The splash's iPhone status text uses Vivid's headline type.
+extension Font { static let vividHeadline = Font.headline }
 @MainActor enum StartupContentPrefetcher {
  static func prefetchForInitialRoute(_ state: AppRouter.AuthState) async -> Bool { true }
 }

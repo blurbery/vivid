@@ -6,8 +6,9 @@ import SwiftUI
 struct ServerTypeNotice: View {
     let detected: MediaServerProvider
     let chosen: MediaServerProvider
-    /// The first-run caption, or the Settings type in Apple TV's editor.
-    var font: Font = .vividCaption
+    /// The Settings type in Apple TV's editor. Without one it is the
+    /// first-run caption, which follows Dynamic Type on iPhone and iPad.
+    var font: Font?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -22,7 +23,7 @@ struct ServerTypeNotice: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .font(font)
+        .modifier(NoticeFont(font: font))
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
         .accessibilityElement(children: .combine)
@@ -31,6 +32,18 @@ struct ServerTypeNotice: View {
             AccessibilityNotification.Announcement(
                 ServerTypeMismatch.title(for: detected) + " " + ServerTypeMismatch.detail(chosen: chosen)
             ).post()
+        }
+    }
+}
+
+private struct NoticeFont: ViewModifier {
+    let font: Font?
+
+    func body(content: Content) -> some View {
+        if let font {
+            content.font(font)
+        } else {
+            content.vividFont(.caption)
         }
     }
 }

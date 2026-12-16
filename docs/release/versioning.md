@@ -279,10 +279,10 @@ A failure that outlasts the retries still fails the job.
 PR checks (`pr-checks.yml`) runs on every pull request, and again whenever its title or description is edited, it moves between draft and ready, or a label is added or removed, on standard Ubuntu runners.
 `scripts/ci/check-pr.py` checks that the title is a Conventional Commit; that a PR changing nothing shipped in the app (nothing under `iosApp/` outside `iosApp/Tests/`, and nothing under `scripts/xcode/`, which holds the app targets' build phases) has `[skip release]` in its title; that a branch in this repository is named `<type>/<short-description>` (with `release/`, `experiment/` and GitHub's own `revert-<number>-` branches also allowed); and that the description completes every section of the PR template, with the documentation box ticked.
 Draft PRs get warnings for the description until they are marked ready, branches in forks are not checked, and bot PRs such as Dependabot's skip the branch and description checks but not the title check.
-When the release tooling, the release workflow, the diagnostics relay, the TMDb relay, the PR, docs, action pin or Silo upstream checker, the PR template or this workflow change, the workflow also runs `npm run test:release`, `npm run test:relay`, `scripts/tests/check-pr-tests.py`, `scripts/tests/check-docs-tests.py`, `scripts/tests/check-action-pins-tests.py` and `scripts/tests/check-silo-direct-upstream-tests.py`, so they pass before merge; the release workflow runs only the release tests, and only after merge.
-Its `PR checks result` job always runs and fails when any of its other jobs failed or was cancelled.
-Changes to the round helper, its tests or the player regression workflow trigger the tooling tests too.
-These include `python3 scripts/tests/prepare-round-tests.py` for round preparation and the player workflow's branch filter.
+The tooling tests run when the release tooling, either relay, the PR template, the PR, docs, action pin, translation or Silo upstream checker, `scripts/ci/prepare-round.py`, their tests, or the workflows `release.yml`, `player-regression.yml` or `pr-checks.yml` change.
+The job runs `npm run test:release`, `npm run test:relay`, `scripts/tests/check-pr-tests.py`, `scripts/tests/check-docs-tests.py`, `scripts/tests/check-action-pins-tests.py`, `scripts/tests/check-translations-tests.py`, `scripts/tests/check-silo-direct-upstream-tests.py` and `scripts/tests/prepare-round-tests.py` before merge.
+The release workflow runs only the release tests after merge.
+The `PR checks result` job always runs and fails when any of its other jobs failed or was cancelled.
 Its checking jobs skip closed PRs, where the result job still runs and passes.
 Editing a title or description, or adding or removing a label, doesn't change the commit, and the result job only reports once the jobs it waits for finish, so branch protection also requires the `PR title, branch and description` and `Docs` jobs, which report as soon as the run starts; a merge then waits until the edit or label change is checked.
 
@@ -313,6 +313,8 @@ The Actions and npm pull requests change nothing that ships in the app, so their
 As with any change to those workflows, an Actions update that touches `player-regression.yml` runs its iOS and Apple TV suites, and one that touches `lucid-engine.yml` runs the engine's macOS jobs; most touch both, since both use checkout and upload-artifact.
 The `Action pins` job in PR checks runs `scripts/ci/check-action-pins.py`, which parses each workflow as YAML (with Ruby, which GitHub's runners include) and fails any job or step `uses:` that names a tag or branch rather than a full commit SHA, or whose line has no trailing version comment; local `./` actions and `docker://` images aren't checked.
 Dependabot updates the version comment with the SHA.
+The `Translations` job in PR checks runs `scripts/ci/check-translations.py` on every pull request.
+It fails when a string the app uses has no translation in one of Vivid's languages, or when a translation's format specifiers don't match English's; [the localisation guide](../localisation.md#the-translation-check) describes its rules.
 
 Branch protection on `main` requires a pull request and these checks from GitHub Actions: `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result`.
 Every workflow behind them starts on every pull request, and a job skipped because nothing it covers changed counts as passed.

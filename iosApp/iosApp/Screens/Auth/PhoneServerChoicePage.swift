@@ -15,34 +15,44 @@ struct PhoneProviderSelectionView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                VividLogoView(size: 140)
-                Text("Please select a media server to continue.")
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.72))
+        AuroraScreen(variant: .server, scrim: .soft) {
+            // The footer scrolls with the page rather than floating over the
+            // cards on a short screen; the spacers keep the rest centred
+            // above it.
+            Spacer(minLength: 0)
+            VividMarkView(width: 76)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 22)
+            heading
+            VStack(spacing: 16) {
                 providerLink(.silo)
                 providerLink(.emby)
                 providerLink(.jellyfin)
                 if let onRestore {
-                    Button(action: onRestore) {
-                        Label("Restore from iCloud", systemImage: "icloud.and.arrow.down")
-                    }
-                    .buttonStyle(.bordered)
+                    restoreButton(onRestore)
+                        .padding(.top, 8)
                 }
             }
-            .frame(maxWidth: 480)
-            .padding(24)
-            .frame(maxWidth: .infinity)
-        }
-        .background(VividAppBackdrop())
-        .safeAreaInset(edge: .bottom) {
+            Spacer(minLength: 32)
             VividCopyrightFooter()
-                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
-                .background(Color.black)
         }
+    }
+
+    private var heading: some View {
+        VStack(spacing: 8) {
+            Text("Connect to your server")
+                .vividFont(.firstRunTitle)
+                .foregroundStyle(Color.auroraInk)
+                .multilineTextAlignment(.center)
+            Text("Choose where your library lives.")
+                .vividFont(size: 15)
+                .foregroundStyle(Color.auroraInkSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 26)
     }
 
     private func providerLink(_ provider: MediaServerProvider) -> some View {
@@ -53,32 +63,34 @@ struct PhoneProviderSelectionView: View {
         }
         .buttonStyle(.plain)
     }
+
+    private func restoreButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label("Restore from iCloud", systemImage: "icloud.and.arrow.down")
+                .vividFont(size: 15, weight: .semibold)
+                .foregroundStyle(Color.auroraInk)
+                .padding(.horizontal, 20)
+                .frame(height: 44)
+                .contentShape(Capsule())
+                .firstRunGlass(in: Capsule(), interactive: true)
+        }
+        .plainOrDuoPressButtonStyle()
+    }
 }
 
 private struct ProviderLogoCard: View {
     let provider: MediaServerProvider
 
-    private var logo: String {
-        switch provider {
-        case .silo: "SiloWordmark"
-        case .emby: "EmbyLogo"
-        case .jellyfin: "JellyfinLogo"
-        }
-    }
-
     var body: some View {
-        VStack(spacing: 12) {
-            Image(logo)
-                .resizable()
-                .scaledToFit()
-                .frame(height: 48)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 110)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: provider.name))
+        let shape = RoundedRectangle(cornerRadius: 24)
+        ProviderLogo(provider: provider, height: 48)
+            .frame(maxWidth: .infinity)
+            .frame(height: 110)
+            // Glass alone doesn't take taps between the logo and the card's edge.
+            .contentShape(shape)
+            .firstRunGlass(in: shape, interactive: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: provider.name))
     }
 }
 #endif

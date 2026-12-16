@@ -38,7 +38,12 @@ struct VividStartupView: View {
                 VStack {
                     Spacer().frame(height: 620)
                     Text(statusText)
+                        #if os(iOS)
+                        // The Apple TV size is too large for iPhone and iPad.
+                        .font(.vividHeadline)
+                        #else
                         .font(.system(size: 28, weight: .medium, design: .rounded))
+                        #endif
                         .foregroundStyle(.white.opacity(0.85))
                         .id(statusText)
                         .transition(.opacity)
