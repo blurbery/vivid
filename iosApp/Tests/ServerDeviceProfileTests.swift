@@ -95,14 +95,13 @@ final class ServerDeviceProfileTests: XCTestCase {
     }
 
     /// Neither server keeps HDR when it encodes, but a copy carries it, so
-    /// an HDR or Dolby Vision source on a display without HDR is offered
-    /// H.264 only, which is encoded to SDR as before.
+    /// an HDR source on a display without HDR is offered H.264 only, which
+    /// is encoded to SDR as before.
     func testHDRSourcesOnlyCopyHEVCToAnHDRDisplay() {
         let sdrDisplay = ServerHLSTranscode(hevc: true, hdrDisplay: false, audioChannels: 6)
         let hdrSources: [[String: Any]] = [
             uhdHEVC,
-            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "DvProfile": 5]]],
-            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "DOVIWithHDR10"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "HDR10Plus"]]],
             ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "HLG"]]],
             ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "HyperLogGamma"]]],
             ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "Hdr10Plus"]]],
@@ -152,6 +151,42 @@ final class ServerDeviceProfileTests: XCTestCase {
         }
         XCTAssertFalse(ServerHLSTranscode.isHDR(["MediaStreams": [["Type": "Video", "VideoRange": "SDR"],
                                                                    ["Type": "Audio", "VideoRange": "HDR"]]]))
+    }
+
+    /// A copy without its Dolby Vision configuration record decodes a
+    /// profile 5 base layer with the wrong colours, and Jellyfin only keeps
+    /// the record for a client declaring `DOVI`, so no Dolby Vision source
+    /// is offered HEVC, even on an HDR display.
+    func testDolbyVisionSourcesAreNeverOfferedHEVC() {
+        let dolbyVision: [[String: Any]] = [
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "DvProfile": 5]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "DvProfile": 8, "VideoRangeType": "DOVIWithHDR10"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRangeType": "DOVI"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "VideoRange": "Dolby Vision"]]],
+            ["MediaStreams": [["Type": "Video", "Codec": "hevc", "ExtendedVideoType": "DolbyVision"]]],
+        ]
+        for source in dolbyVision {
+            XCTAssertTrue(ServerHLSTranscode.isDolbyVision(source), "\(source)")
+            XCTAssertTrue(ServerHLSTranscode.isHDR(source), "\(source)")
+            XCTAssertEqual(surround.videoCodecs(for: .jellyfin, source: source), ["h264"], "\(source)")
+            XCTAssertEqual(surround.videoCodecs(for: .emby(fragmentedMP4: true), source: source), ["h264"], "\(source)")
+            XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: source), "\(source)")
+        }
+        XCTAssertFalse(ServerHLSTranscode.isDolbyVision(uhdHEVC))
+    }
+
+    /// The variant playlist is used only while the URL still allows a copy:
+    /// a size or range change, or a subtitle drawn in, is encoded, and its
+    /// master playlist has no SDR versions beside it.
+    func testOnlyACopyingTranscodeURLUsesTheVariantPlaylist() throws {
+        func allows(_ query: String) throws -> Bool {
+            try ServerHLSTranscode.urlAllowsVideoCopy(XCTUnwrap(URL(string: "https://media.example.test/videos/1/master.m3u8?" + query)))
+        }
+        XCTAssertTrue(try allows("VideoCodec=hevc,h264&TranscodeReasons=AudioCodecNotSupported"))
+        XCTAssertTrue(try allows("AllowVideoStreamCopy=true&SubtitleMethod=Hls"))
+        XCTAssertFalse(try allows("VideoCodec=hevc,h264&AllowVideoStreamCopy=false"))
+        XCTAssertFalse(try allows("allowvideostreamcopy=False"))
+        XCTAssertFalse(try allows("SubtitleStreamIndex=3&SubtitleMethod=Encode"))
     }
 
     /// Without a hardware HEVC decoder (Apple TV HD, the simulator) a

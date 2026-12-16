@@ -1025,7 +1025,7 @@ final class EmbyAdapterTests: XCTestCase {
     /// and MPEG-TS from an older server or one whose version can't be read.
     @MainActor
     func testPlaybackAsksForFragmentedMP4FromEmby4_7_0_16() async throws {
-        func container(version: String?) async throws -> String? {
+        func container(version: String?, refusal: Int = 500) async throws -> String? {
             var bodies: [[String: Any]] = []
             let media: [String: Any] = ["Id": "source-1", "Container": "mkv", "RunTimeTicks": 6_000_000_000,
                 "SupportsDirectPlay": false, "SupportsTranscoding": true,
@@ -1033,7 +1033,7 @@ final class EmbyAdapterTests: XCTestCase {
                                  ["Type": "Audio", "Index": 1, "Codec": "aac"]]]
             let adapter = stubbedAdapter { request in
                 if request.url!.path == "/emby/System/Info/Public" {
-                    guard let version else { return (500, [:]) }
+                    guard let version else { return (refusal, [:]) }
                     return (200, ["Id": "server", "Version": version])
                 }
                 guard request.url!.path.hasSuffix("/PlaybackInfo") else { return (200, [:]) }
@@ -1059,6 +1059,9 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(older, "ts")
         let unknown = try await container(version: nil)
         XCTAssertEqual(unknown, "ts")
+        // A proxy refusing the optional lookup doesn't stop playback.
+        let refused = try await container(version: nil, refusal: 401)
+        XCTAssertEqual(refused, "ts")
     }
 
     func testQualityAndHDRPreferencesConstrainEmbyNegotiation() {

@@ -209,7 +209,7 @@ final class JellyfinPlayback {
             method = "DirectPlay"
         } else if let rawURL = playable["TranscodingUrl"] as? String,
                   let resolved = Self.transcodeStreamURL(serverURL: connection.serverURL, transcodingURL: rawURL) {
-            url = transcode.mayCopyHDR(to: .jellyfin, source: source)
+            url = transcode.mayCopyHDR(to: .jellyfin, source: source) && ServerHLSTranscode.urlAllowsVideoCopy(resolved)
                 ? ServerHLSTranscode.variantPlaylistURL(resolved) : resolved
             method = "Transcode"
         } else {

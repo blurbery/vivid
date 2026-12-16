@@ -99,6 +99,19 @@ final class EmbyPlayback {
         body["DeviceProfile"] = profile
     }
 
+    /// The server's version for choosing the HLS container: the cached one,
+    /// or `/System/Info/Public` read as an optional reply, so a proxy that
+    /// refuses it (even with a 401) never signs anyone out. Empty when
+    /// unknown, which keeps MPEG-TS.
+    static func hlsServerVersion(_ connection: EmbyConnection) async -> String {
+        if let cached = await EmbyServerDirectory.shared.version(connection: connection) { return cached }
+        guard let data = await connection.optionalData("/System/Info/Public"),
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = info["Version"] as? String, !version.isEmpty else { return "" }
+        await EmbyServerDirectory.shared.rememberVersion(version, connection: connection)
+        return version
+    }
+
     /// The `POST /Items/{id}/PlaybackInfo` body.
     nonisolated static func playbackInfoBody(userID: String, sourceID: String, start: Double, audioIndex: Int?,
                                              subtitleIndex: Int?, bitrateKbps: Int?, source: [String: Any],
@@ -173,8 +186,7 @@ final class EmbyPlayback {
               let sourceID = source["Id"] as? String else { throw EmbyError.playbackUnavailable }
         let audioStreams = (source["MediaStreams"] as? [[String: Any]] ?? []).filter { $0["Type"] as? String == "Audio" }
         let audioIndex = audioOrdinal.flatMap { audioStreams.indices.contains($0) ? audioStreams[$0]["Index"] as? Int : nil }
-        // Cached for ten minutes. Unknown (the request failed) keeps MPEG-TS.
-        let serverVersion = (try? await EmbyAdapter(connection: connection).serverVersion()) ?? ""
+        let serverVersion = await hlsServerVersion(connection)
 
         let body = playbackInfoBody(userID: connection.userID!, sourceID: sourceID, start: start, audioIndex: audioIndex,
                                     subtitleIndex: subtitleIndex, bitrateKbps: bitrateKbps, source: source,

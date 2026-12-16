@@ -86,16 +86,20 @@ struct ServerHLSTranscode: Equatable, Sendable {
     /// The video codecs a transcode may carry, in the order the server
     /// should encode them. A source codec anywhere in the list can be copied.
     ///
-    /// HEVC is offered only with a hardware decoder, and never for an HDR or
-    /// Dolby Vision source on a display that can't show HDR: both servers
-    /// encode to SDR, but a copy would carry HDR, so that source
-    /// is encoded to SDR H.264 as before. Jellyfin lists HEVC first, which
+    /// HEVC is offered only with a hardware decoder, and never for an HDR
+    /// source on a display that can't show HDR: both servers encode to SDR,
+    /// but a copy would carry HDR, so that source is encoded to SDR H.264 as
+    /// before. It's never offered for a Dolby Vision source either: Jellyfin
+    /// keeps the Dolby Vision configuration record in a copy only for a
+    /// client that declares the `DOVI` range type, which would also change
+    /// direct play, and a profile 5 copy without it decodes with the wrong
+    /// colours (Emby's handling isn't documented). Jellyfin lists HEVC first, which
     /// only takes effect when its admin turns on HEVC encoding
     /// (`AllowHevcEncoding`, off by default; otherwise Jellyfin moves HEVC
     /// behind H.264). Emby lists it second, so its encodes stay H.264, since
     /// Emby's HEVC encoding is experimental.
     func videoCodecs(for server: Server, source: [String: Any]) -> [String] {
-        guard hevc, hdrDisplay || !Self.isHDR(source) else { return ["h264"] }
+        guard hevc, !Self.isDolbyVision(source), hdrDisplay || !Self.isHDR(source) else { return ["h264"] }
         switch server {
         case .jellyfin: return ["hevc", "h264"]
         case .emby: return ["h264", "hevc"]
@@ -106,6 +110,18 @@ struct ServerHLSTranscode: Equatable, Sendable {
     /// with HEVC offered.
     func mayCopyHDR(to server: Server, source: [String: Any]) -> Bool {
         Self.isHDR(source) && videoCodecs(for: server, source: source).contains("hevc")
+    }
+
+    /// Whether the transcode URL leaves the video to be copied: no
+    /// `AllowVideoStreamCopy=false` (a size or range change) and no subtitle
+    /// drawn in (`SubtitleMethod=Encode`). Jellyfin adds its SDR versions
+    /// only to a copy.
+    static func urlAllowsVideoCopy(_ url: URL) -> Bool {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value?.lowercased()
+        }
+        return value("AllowVideoStreamCopy") != "false" && value("SubtitleMethod") != "encode"
     }
 
     /// Jellyfin's variant playlist (`main.m3u8`, with the same query) in
@@ -127,10 +143,21 @@ struct ServerHLSTranscode: Equatable, Sendable {
     /// Whether the source's video is HDR or Dolby Vision: the range the
     /// playback limits read, plus Emby's `ExtendedVideoType`.
     static func isHDR(_ source: [String: Any]) -> Bool {
-        let video = (source["MediaStreams"] as? [[String: Any]] ?? []).first { $0["Type"] as? String == "Video" } ?? [:]
-        let range = ((video["VideoRangeType"] as? String ?? "") + " " + (video["VideoRange"] as? String ?? "")
+        isDolbyVision(source) || ["hdr", "hlg", "hyperloggamma"].contains { rangeText(source).contains($0) }
+    }
+
+    /// Whether the source's video is Dolby Vision, of any profile.
+    static func isDolbyVision(_ source: [String: Any]) -> Bool {
+        (video(source)["DvProfile"] as? Int ?? 0) > 0 || ["dovi", "dolby"].contains { rangeText(source).contains($0) }
+    }
+
+    private static func video(_ source: [String: Any]) -> [String: Any] {
+        (source["MediaStreams"] as? [[String: Any]] ?? []).first { $0["Type"] as? String == "Video" } ?? [:]
+    }
+
+    private static func rangeText(_ source: [String: Any]) -> String {
+        let video = video(source)
+        return ((video["VideoRangeType"] as? String ?? "") + " " + (video["VideoRange"] as? String ?? "")
             + " " + (video["ExtendedVideoType"] as? String ?? "")).lowercased()
-        return (video["DvProfile"] as? Int ?? 0) > 0
-            || ["dovi", "dolby", "hdr", "hlg", "hyperloggamma"].contains { range.contains($0) }
     }
 }

@@ -159,11 +159,12 @@ H.264 is limited to 8-bit at up to 60 fps.
 Anything outside those limits, including 4K, HEVC, 10-bit H.264 and PAL DVD video, is left for Emby to transcode to H.264 HLS at 1080p or lower.
 If the account can't transcode, or Emby returns no transcoding URL, that title won't play on Apple TV HD.
 These limits are covered by request tests only; they haven't been checked on Apple TV HD hardware or against a live Emby server.
-When Emby transcodes for Lucid Engine, Vivid asks for HLS with fragmented MP4 segments (`Container` `m4s,ts`, which Emby's own web client sends to Emby 4.7.0.16 and later, as client logs on the [Emby forum](https://emby.media/community/topic/123811-recordings-not-completing/page/2/) show), or MPEG-TS on an older server or when `/System/Info/Public` can't be read.
+When Emby transcodes for Lucid Engine, Vivid asks for HLS with fragmented MP4 segments (`Container` `m4s,ts`, which Emby's own web client sends to Emby 4.7.0.16 and later, as client logs on the [Emby forum](https://emby.media/community/topic/123811-recordings-not-completing/page/2/) show), or MPEG-TS on an older server or when `/System/Info/Public` can't be read (that lookup never signs anyone out, even on a 401 from a proxy).
 `Container` `mp4`, which Jellyfin uses, isn't sent, because Emby's handling of it isn't documented.
 The video may be H.264 or HEVC, with H.264 first, so Emby still encodes H.264 (its HEVC encoding, added in 4.9, is marked experimental) and copies an HEVC source when only the audio or container has to change.
 HEVC is offered only where VideoToolbox decodes it in hardware, so Apple TV HD and the simulators still get H.264.
-A copy carries HDR, so an HDR or Dolby Vision source (by `VideoRange` or `ExtendedVideoType`) is offered HEVC only when the display reports HDR10 or HLG; on any other display it's encoded to SDR H.264 as before.
+A copy carries HDR, so an HDR source (by `VideoRange` or `ExtendedVideoType`) is offered HEVC only when the display reports HDR10 or HLG; on any other display it's encoded to SDR H.264 as before.
+A Dolby Vision source is never offered HEVC, because it isn't documented whether Emby keeps the Dolby Vision configuration record in a copy, and a profile 5 copy without it decodes with the wrong colours; it's encoded to SDR H.264 as before.
 The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
 Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
 These transcodes are covered by request tests only and haven't been checked against a live Emby server.
