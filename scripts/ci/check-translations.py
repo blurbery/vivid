@@ -24,9 +24,10 @@ language the app offers, checks each string the app still uses:
 The languages are the cases of `VividAppLanguage`, so adding one there makes
 the check ask for it. English is the source and needs no entry. A catalog
 with translations in a language the enum doesn't list fails too, so a
-language the check couldn't read from the enum isn't quietly left out.
+language the check couldn't read from the enum isn't quietly left out. That
+looks at every entry, stale ones included.
 
-Two kinds of entry are skipped: stale ones, which the code no longer uses and
+The per-string checks skip two kinds of entry: stale ones, which the code no longer uses and
 scripts/l10n/sync-string-catalog.sh keeps only for their translations, and
 ones marked Don't Translate (`"shouldTranslate" : false`). A string that reads
 the same in every language, such as a product name or `%@ · %@`, still needs

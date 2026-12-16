@@ -117,7 +117,8 @@ A translation marked for review fails the check until it is checked and marked t
 A string that reads the same in every language, such as a product name, a unit or `%@ · %@`, still needs an entry in each language with the same text.
 That is how the check tells "the same on purpose" from "forgotten".
 A catalog with translations in a language `VividAppLanguage` doesn't list fails as well, so a language the check couldn't read from the enum isn't quietly left out.
-Stale entries are skipped, because the code no longer uses them, and so is an entry marked Don't Translate (`"shouldTranslate" : false`), which is for text that is never shown in words, such as the empty string.
+That one looks at every entry in the catalog, stale ones included.
+The per-string checks skip stale entries, because the code no longer uses them, and entries marked Don't Translate (`"shouldTranslate" : false`), which is for text that is never shown in words, such as the empty string.
 
 The check can't see a string written in Swift that was never synced into a catalog, so run the sync script first.
 
