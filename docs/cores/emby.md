@@ -23,7 +23,7 @@ That Emby sends the address without `/emby` comes from how its clients join it, 
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
-The signed-in account's requests report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public` under the `/emby` base, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Emby server going down.
+The signed-in account's requests, apart from optional ones that answer nothing on any failure (such as people search and a title's extras), report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public` under the `/emby` base, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Emby server going down.
 Address fallback, TMDb lookup, direct-play HDR options and download checks remain scoped to Emby.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` under the `/emby` base without following redirects.
 

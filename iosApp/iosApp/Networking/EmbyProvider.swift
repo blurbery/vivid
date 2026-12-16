@@ -210,7 +210,7 @@ struct EmbyConnection: Sendable {
     /// `TransientRequestRetry`), though not after a timeout, which has
     /// already waited 30 seconds here. A connection with no sign-in (a
     /// sign-in page checking an address) reports nothing and isn't retried.
-    private func roundTrip(_ request: URLRequest, retries: Bool = true, isSecondAttempt: Bool = false) async throws -> (Data, URLResponse) {
+    private func roundTrip(_ request: URLRequest, retries: Bool = true, firstFailureEpoch: Int? = nil) async throws -> (Data, URLResponse) {
         do {
             let reply = try await (sessionOverride ?? Self.session).data(for: request)
             if identity != nil, reply.1 is HTTPURLResponse {
@@ -219,15 +219,15 @@ struct EmbyConnection: Sendable {
             return reply
         } catch {
             guard identity != nil else { throw error }
-            if retries, !isSecondAttempt,
-               await TransientRequestRetry.shouldRetry(method: request.httpMethod, error: error, retriesTimeout: false) {
+            if retries, firstFailureEpoch == nil,
+               let epoch = await TransientRequestRetry.retryEpoch(method: request.httpMethod, error: error, retriesTimeout: false) {
                 try await Task.sleep(for: TransientRequestRetry.backoff())
                 try await validate()
-                return try await roundTrip(request, isSecondAttempt: true)
+                return try await roundTrip(request, firstFailureEpoch: epoch)
             }
             // The address in use may have stopped answering while another
             // of the server's addresses still does.
-            ServerRouteCoordinator.nativeRequestFailed(error, serverURL: serverURL, askedTwice: isSecondAttempt)
+            ServerRouteCoordinator.nativeRequestFailed(error, serverURL: serverURL, askedTwiceSince: firstFailureEpoch)
             throw error
         }
     }

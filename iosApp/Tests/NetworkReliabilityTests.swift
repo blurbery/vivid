@@ -115,6 +115,24 @@ final class NetworkReliabilityTests: XCTestCase {
         XCTAssertEqual(monitor.consecutiveFailures, 0)
     }
 
+    /// A GET's second failure counts as two only while its first one still
+    /// stands. A reply from the server between the attempts starts the
+    /// count again, so the second failure is then an ordinary first one.
+    @MainActor
+    func testSecondAttemptCountsOnceWhenAReplyCameBetweenTheAttempts() {
+        let monitor = ConnectionMonitor.shared
+        let firstFailureEpoch = monitor.failureEpoch
+        monitor.noteServerResponded()
+        monitor.noteServerUnreachable(askedTwiceSince: firstFailureEpoch)
+
+        XCTAssertNotEqual(monitor.serverStatus, .unreachable)
+        XCTAssertEqual(monitor.consecutiveFailures, 1)
+
+        monitor.noteServerResponded()
+        monitor.noteServerUnreachable(askedTwiceSince: monitor.failureEpoch)
+        XCTAssertEqual(monitor.serverStatus, .unreachable, "With nothing in between, both attempts count")
+    }
+
     @MainActor
     func testRetryIsHeldBackWhileTheServerIsFailing() throws {
         let monitor = ConnectionMonitor.shared

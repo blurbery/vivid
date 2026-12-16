@@ -48,8 +48,13 @@ final class ConnectionMonitor {
 
     /// Transport failures in a row that mark the server unreachable.
     static let failuresBeforeUnreachable = 2
-    /// Transport failures since the server last answered.
-    private(set) var consecutiveFailures = 0
+    /// Transport failures since the server last answered. Not observed:
+    /// nothing redraws for it, and it is written after every request.
+    @ObservationIgnored private(set) var consecutiveFailures = 0
+    /// Steps each time the count starts again (a reply, or the network
+    /// coming back), so a GET that is sent again can tell whether its first
+    /// failure still stands when the second one comes in.
+    @ObservationIgnored private(set) var failureEpoch = 0
 
     /// Whether a GET that got no reply is worth one quiet second attempt:
     /// not while the device is offline, the server is marked unreachable or
@@ -112,7 +117,7 @@ final class ConnectionMonitor {
     /// settings, whose reply lands back here: reporting every time caused a
     /// settings request every few seconds.
     func noteServerResponded() {
-        consecutiveFailures = 0
+        startFailureCountAgain()
         if serverStatus != .reachable {
             Self.logger.info("Server marked reachable")
             trace("server reachable", outcome: "reachable")
@@ -125,11 +130,15 @@ final class ConnectionMonitor {
     /// A request failed with no HTTP response. Callers don't report
     /// cancellations here. The first failure since the server last answered
     /// only asks it again; the second in a row, which that check's own
-    /// failure can be, marks it unreachable. `askedTwice` is for a GET whose
-    /// second attempt failed too: the server has already been asked again,
-    /// so it counts as both. Traced once per outage, not once per failure.
-    func noteServerUnreachable(askedTwice: Bool = false) {
+    /// failure can be, marks it unreachable. `askedTwiceSince` is for a GET
+    /// whose second attempt failed too, with the `failureEpoch` its first
+    /// failure saw: the server has already been asked again, so it counts
+    /// as both, unless a reply or a new network came between the two, when
+    /// the first no longer counts. Traced once per outage, not once per
+    /// failure.
+    func noteServerUnreachable(askedTwiceSince firstFailureEpoch: Int? = nil) {
         guard serverStatus != .unreachable else { return }
+        let askedTwice = firstFailureEpoch != nil && firstFailureEpoch == failureEpoch
         consecutiveFailures += askedTwice ? Self.failuresBeforeUnreachable : 1
         guard consecutiveFailures >= Self.failuresBeforeUnreachable else {
             checkAfterFirstFailure()
@@ -142,6 +151,11 @@ final class ConnectionMonitor {
         startProbing()
         // A server with other addresses may still answer at one of them.
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+    }
+
+    private func startFailureCountAgain() {
+        consecutiveFailures = 0
+        failureEpoch &+= 1
     }
 
     /// Asks the server again straight after a first failure. The answer, or
@@ -215,7 +229,7 @@ final class ConnectionMonitor {
         }
         // A failure counted on the network the device has just left says
         // nothing about this one.
-        if serverStatus != .unreachable { consecutiveFailures = 0 }
+        if serverStatus != .unreachable { startFailureCountAgain() }
         // Probing pauses while offline, so pick it up again and check now
         // rather than waiting for the next request.
         if serverStatus == .unreachable {

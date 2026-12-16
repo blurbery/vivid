@@ -26,7 +26,7 @@ extension HTTPClient {
             return try await transport(request)
         }
         let usesV2: Bool
-        var discoveryAskedTwice = false
+        var discoveryFirstFailureEpoch: Int?
         do {
             do {
                 usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
@@ -35,15 +35,15 @@ extension HTTPClient {
                 // one out, so it meets the stale socket. It is a GET whatever
                 // the request it's for, and gets the same second attempt.
                 guard reportReachability, isDispatchOpen(at: dispatchRevision),
-                      await TransientRequestRetry.shouldRetry(method: "GET", error: error) else { throw error }
+                      let epoch = await TransientRequestRetry.retryEpoch(method: "GET", error: error) else { throw error }
                 try await Task.sleep(for: TransientRequestRetry.backoff())
                 try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
-                discoveryAskedTwice = true
+                discoveryFirstFailureEpoch = epoch
                 usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
             }
         } catch let error as URLError {
             try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
-            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwice: discoveryAskedTwice) }
+            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwiceSince: discoveryFirstFailureEpoch) }
             throw HTTPError.network(underlying: error)
         }
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
@@ -70,7 +70,7 @@ extension HTTPClient {
         dispatchRevision: UInt64,
         reportReachability: Bool = true,
         keepsFinishedReply: Bool = false,
-        canRetryTransient: Bool = true
+        firstFailureEpoch: Int? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         #if os(iOS) || os(tvOS)
         // The URL holds the host and query, so only its template is kept
@@ -104,8 +104,9 @@ extension HTTPClient {
             // A GET that got no reply for a reason that passes (a stale
             // socket after resuming, a network still coming back) goes out
             // once more before anyone hears about it.
-            if canRetryTransient, reportReachability,
-               await TransientRequestRetry.shouldRetry(method: request.httpMethod, error: error, retriesTimeout: timeout == .standard) {
+            if firstFailureEpoch == nil, reportReachability,
+               let epoch = await TransientRequestRetry.retryEpoch(
+                   method: request.httpMethod, error: error, retriesTimeout: timeout == .standard) {
                 #if os(iOS) || os(tvOS)
                 trace.transportFailureBeforeRetry(error)
                 #endif
@@ -116,13 +117,13 @@ extension HTTPClient {
                 }
                 return try await performTransport(
                     request: request, timeout: timeout, dispatchRevision: dispatchRevision,
-                    reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply, canRetryTransient: false
+                    reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply, firstFailureEpoch: epoch
                 )
             }
             // Every transport failure, apart from a cancellation, tells the
             // connection monitor the server may be down. A second attempt
             // that failed too has already asked it twice.
-            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwice: !canRetryTransient) }
+            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwiceSince: firstFailureEpoch) }
             #if os(iOS) || os(tvOS)
             trace.transportFailure(error)
             #endif
@@ -159,9 +160,9 @@ extension HTTPClient {
 
     /// The only signal that a server is unreachable is having no HTTP
     /// response, and a cancellation says nothing either way.
-    static func noteServerUnreachable(for error: Error, askedTwice: Bool = false) async {
+    static func noteServerUnreachable(for error: Error, askedTwiceSince firstFailureEpoch: Int? = nil) async {
         guard let urlError = error as? URLError, urlError.code != .cancelled else { return }
-        await MainActor.run { ConnectionMonitor.shared.noteServerUnreachable(askedTwice: askedTwice) }
+        await MainActor.run { ConnectionMonitor.shared.noteServerUnreachable(askedTwiceSince: firstFailureEpoch) }
     }
 
     /// Throws `HTTPError.http` with the body for a non-2xx. A status in

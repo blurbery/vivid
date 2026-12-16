@@ -25,12 +25,17 @@ enum TransientRequestRetry {
         return retryableCodes.contains(code)
     }
 
-    /// `isRetryable`, and the connection monitor has nothing against it: the
-    /// device is online and the server isn't already failing, when a second
-    /// attempt would only double the wait for the error.
-    static func shouldRetry(method: String?, error: Error, retriesTimeout: Bool = true) async -> Bool {
-        guard isRetryable(method: method, error: error, retriesTimeout: retriesTimeout) else { return false }
-        return await MainActor.run { ConnectionMonitor.shared.allowsTransientRetry }
+    /// Non-nil when the request should go out again: it is `isRetryable`,
+    /// and the connection monitor has nothing against it (the device is
+    /// online and the server isn't already failing, when a second attempt
+    /// would only double the wait for the error). The value is the
+    /// monitor's `failureEpoch` at this first failure, to hand back with
+    /// the second one.
+    static func retryEpoch(method: String?, error: Error, retriesTimeout: Bool = true) async -> Int? {
+        guard isRetryable(method: method, error: error, retriesTimeout: retriesTimeout) else { return nil }
+        return await MainActor.run {
+            ConnectionMonitor.shared.allowsTransientRetry ? ConnectionMonitor.shared.failureEpoch : nil
+        }
     }
 
     /// 200 to 500 ms, spread out so requests that failed together don't all
