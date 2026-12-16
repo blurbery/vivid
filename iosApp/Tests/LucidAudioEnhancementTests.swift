@@ -198,7 +198,8 @@ final class LucidAudioEnhancementTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let input = folder.appendingPathComponent("tone.wav")
         let output = folder.appendingPathComponent("out.wav")
-        try toneWAV(channels: channels, mask: mask, frequency: frequency, amplitude: amplitude).write(to: input)
+        try toneWAV(channels: channels, mask: mask, frequency: frequency, amplitude: amplitude,
+                    duration: liveChange == nil ? 1.5 : 4).write(to: input)
 
         let handle = try XCTUnwrap(mpv_create())
         var options = [
@@ -220,6 +221,7 @@ final class LucidAudioEnhancementTests: XCTestCase {
         var problems: [String] = []
         var usedFilter = false
         var ended: mpv_end_file_reason?
+        var appliedLiveChange = false
         let deadline = Date().addingTimeInterval(30)
         while ended == nil, Date() < deadline {
             guard let event = mpv_wait_event(handle, 1)?.pointee else { continue }
@@ -234,8 +236,10 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 }
                 // A graph cleared before playback starts was set up and removed.
                 if prefix == "af", text.contains("lavfi") { usedFilter = liveChange.map(\.isActive) ?? true }
-            case MPV_EVENT_FILE_LOADED:
-                guard let liveChange else { break }
+            case MPV_EVENT_PLAYBACK_RESTART:
+                // The initial playback pipeline is ready, even though we started paused.
+                guard let liveChange, !appliedLiveChange else { break }
+                appliedLiveChange = true
                 let changes = VividMPVAudio.liveChanges(from: enhancement, to: liveChange.supported(by: linked),
                                                         rate: 1, passesThroughCodec: false, capabilities: linked)
                 for change in changes {
@@ -254,16 +258,18 @@ final class LucidAudioEnhancementTests: XCTestCase {
         // Destroying the handle closes the file and writes its final header.
         mpv_terminate_destroy(handle)
         XCTAssertEqual(ended, MPV_END_FILE_REASON_EOF)
+        XCTAssertEqual(appliedLiveChange, liveChange != nil)
         XCTAssertEqual(problems, [])
-        let measured = try levels(of: Data(contentsOf: output))
+        let measured = try levels(of: Data(contentsOf: output), tailOnly: liveChange != nil)
         return Rendered(levels: measured.rms, peak: measured.peak, usedFilter: usedFilter)
     }
 
     private static let layouts = [1: "mono", 2: "stereo", 6: "5.1(side)", 8: "7.1"]
 
-    /// A 1.5 s, 48 kHz, 32-bit float tone with the same sine on every channel.
-    private static func toneWAV(channels: Int, mask: UInt32, frequency: Double, amplitude: Double) -> Data {
-        let rate = 48_000, frames = rate * 3 / 2
+    /// A 48 kHz, 32-bit float tone with the same sine on every channel.
+    private static func toneWAV(channels: Int, mask: UInt32, frequency: Double, amplitude: Double, duration: Double) -> Data {
+        let rate = 48_000
+        let frames = Int(Double(rate) * duration)
         var samples = Data(capacity: frames * channels * 4)
         for frame in 0..<frames {
             let value = Float32(amplitude * sin(2 * .pi * frequency * Double(frame) / Double(rate)))
@@ -284,8 +290,8 @@ final class LucidAudioEnhancementTests: XCTestCase {
         return data
     }
 
-    /// Each channel's RMS level in dBFS and the largest sample, skipping the first and last 0.2 s.
-    private static func levels(of wav: Data) throws -> (rms: [Double], peak: Double) {
+    /// Each channel's RMS level in dBFS and the peak, excluding startup and EOF transients.
+    private static func levels(of wav: Data, tailOnly: Bool) throws -> (rms: [Double], peak: Double) {
         func read<T: FixedWidthInteger>(_ type: T.Type, at offset: Int) -> T {
             wav.subdata(in: offset..<offset + MemoryLayout<T>.size).withUnsafeBytes { $0.loadUnaligned(as: T.self) }.littleEndian
         }
@@ -310,11 +316,17 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertEqual(bits, 32, "expected 32-bit float output")
         let frames = pcm.count / (4 * max(channels, 1))
         let skip = rate / 5
-        XCTAssertGreaterThan(frames, skip * 3, "output too short")
+        // The PCM sink can write startup samples before the paused load
+        // reaches the test. Measure the settled output after a live change.
+        let end = frames - skip
+        let start = tailOnly ? end - rate : skip
+        guard rate > 0, channels > 0, frames > skip * 3, start >= skip else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSDebugDescriptionErrorKey: "PCM output too short"])
+        }
         var sums = [Double](repeating: 0, count: channels)
         var peak = 0.0
         pcm.withUnsafeBytes { raw in
-            for frame in skip..<(frames - skip) {
+            for frame in start..<end {
                 for channel in 0..<channels {
                     let bits = raw.loadUnaligned(fromByteOffset: (frame * channels + channel) * 4, as: UInt32.self)
                     let value = Double(Float32(bitPattern: UInt32(littleEndian: bits)))
@@ -323,7 +335,7 @@ final class LucidAudioEnhancementTests: XCTestCase {
                 }
             }
         }
-        let counted = Double(frames - 2 * skip)
+        let counted = Double(end - start)
         return (sums.map { 10 * log10(max($0 / counted, 1e-20)) }, peak)
     }
 }
