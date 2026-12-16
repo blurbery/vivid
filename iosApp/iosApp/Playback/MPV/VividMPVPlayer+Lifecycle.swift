@@ -34,6 +34,7 @@ extension VividMPVPlayer {
         }
         sessionSampler?.cancel()
         sessionSampler = nil
+        stopCacheMemoryWatch()
         generation &+= 1
         #if VIVID_P8_TRIAL
         audioTraceTask?.cancel()

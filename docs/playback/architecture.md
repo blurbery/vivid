@@ -39,7 +39,7 @@ The Apple bridge respects Match Content.
 `PlaybackTrialTrace` records source-free timing events and numeric audio and buffer diagnostics.
 See the [Lucid Engine guide](../cores/player-engine.md) for the output architecture and device checks.
 
-Lucid Engine uses a 256 MiB forward packet buffer limit and a 16 MiB back buffer; on Apple TV it also reads at most 60 seconds ahead.
+Lucid Engine sizes its packet cache for each device, so a skip back plays from memory; on Apple TV it also reads at most 60 seconds ahead (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)).
 Credential updates use Vivid’s existing reload boundary.
 
 ## iPhone and iPad pipeline

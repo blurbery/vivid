@@ -131,6 +131,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var cacheSnapshot: [String: Any] = [:]
     var trace: PlaybackTrialTrace?
     var sessionSampler: Task<Void, Never>?
+    /// Watches for a memory warning during one load (`startCacheMemoryWatch`).
+    var cacheMemoryWarningObserver: NSObjectProtocol?
     #if VIVID_P8_TRIAL
     var audioTraceTask: Task<Void, Never>?
     #endif
@@ -280,6 +282,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var audioLanguages: [String] = []
     var plannedAudio: (streamIndex: Int32?, ordinal: Int?) = (nil, nil)
     var airPlayPCM = false
+    var cacheBudget = VividDemuxerCacheBudget.floor
 
     override var selectsAudioWhilePreloading: Bool {
         plannedAudio.streamIndex != nil || plannedAudio.ordinal != nil
@@ -315,8 +318,8 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
          ("sid", "no"),
          ("secondary-sid", "no"),
          ("cache", "yes"),
-         ("demuxer-max-bytes", "268435456"),
-         ("demuxer-max-back-bytes", "16777216"),
+         ("demuxer-max-bytes", String(cacheBudget.forwardBytes)),
+         ("demuxer-max-back-bytes", String(cacheBudget.backBytes)),
          ("alang", audioLanguages.joined(separator: ",")),
          ("terminal", "no")]
     }
@@ -336,8 +339,10 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         // An FFmpeg built with OpenSSL has no trust store on Apple platforms.
         checkError(LucidTLS.apply(to: mpv), option: "tls-verify")
         #if os(tvOS)
-        // Reads at most a minute ahead. On a fast link the 256 MiB packet cache
-        // otherwise fills over a long play, a large share of Apple TV's memory.
+        // Reads at most a minute ahead. This doesn't cap memory: mpv lends the
+        // back buffer whatever forward space is unused, so when a minute of the
+        // stream is smaller than the forward limit, the rest of the budget
+        // keeps what was just played, for skipping back.
         checkError(mpv_set_option_string(mpv, "cache-secs", "60"))
         if airPlayPCM {
             checkError(mpv_set_option_string(mpv, "ao-avfoundation-max-lookahead", "4"))

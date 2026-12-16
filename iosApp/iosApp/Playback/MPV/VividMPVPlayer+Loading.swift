@@ -116,6 +116,7 @@ extension VividMPVPlayer {
             instance.observeProperty(observation.name, format: observation.format)
         }
         startSessionSampler(token: token)
+        startCacheMemoryWatch(token: token)
         videoRoute = options.audioOnly ? .audio : .sampleBuffer
         trace?.event("mpv_initialised", fields: "backend=mpv compressed_sink=avplayer pcm_sink=samplebuffer")
         let layouts = instance.airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"
@@ -169,6 +170,9 @@ extension VividMPVPlayer {
         #if os(tvOS)
         instance.airPlayPCM = session.currentRoute.outputs.contains { $0.portType == .airPlay }
         #endif
+        let availableMemory = VividDemuxerCacheBudget.availableMemory()
+        instance.cacheBudget = VividDemuxerCacheBudget.current(availableMemory: availableMemory)
+        recordCacheBudget(instance.cacheBudget, availableMemory: availableMemory)
         return instance
     }
 

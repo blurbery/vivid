@@ -310,7 +310,7 @@ The ceiling is never re-derived from the carried quality's name, which previousl
 A new in-player choice still sets its own ceiling, and an offline item hands the next episode the saved Settings ceiling.
 
 Playback preferences remain local per device/profile.
-Lucid Engine uses a 256 MiB forward packet buffer limit and a 16 MiB back buffer; on Apple TV it also reads at most 60 seconds ahead.
+Lucid Engine sizes its packet cache for each device, from 272 MiB on Apple TV HD and 3 GB iPhones and iPads to 512 MiB on 8 GB devices, with a back buffer that keeps a 10 second skip back of an 80 Mbps remux in memory on Apple TV 4K and on iPhones and iPads with 4 GB or more; on Apple TV it also reads at most 60 seconds ahead (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)).
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
 Receiver output requires device verification.
