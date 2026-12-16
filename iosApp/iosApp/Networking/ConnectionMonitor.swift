@@ -200,10 +200,10 @@ final class ConnectionMonitor {
     /// counts. Only that boolean is traced, never the interface, SSID or
     /// anything else about the path that could reveal a location.
     private func devicePathChanged(online: Bool) {
+        Self.deviceOnlineSnapshot.withLock { $0 = online }
         hasInitialPath = true
         guard online != isDeviceOnline else { return }
         isDeviceOnline = online
-        Self.deviceOnlineSnapshot.withLock { $0 = online }
         AppHealthMonitor.deviceOnlineChanged(online)
         let state = online ? "online" : "offline"
         Self.logger.info("Device network path: \(state, privacy: .public)")
