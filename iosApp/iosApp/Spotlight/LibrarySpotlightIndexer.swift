@@ -300,6 +300,9 @@ final class LibrarySpotlightIndexer {
         runningMarker = target.marker
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
+        // The run starts by removing everything, so a removal is owed until
+        // that works.
+        defaults.set(true, forKey: Self.removalPendingKey)
         cancelRetry()
         let index = self.index
         let loadTitles = self.loadTitles
@@ -417,6 +420,12 @@ final class LibrarySpotlightIndexer {
             guard !Task.isCancelled, let self, self.generation == token else { return }
             self.retryTask = nil
             self.revalidate()
+            // A check that started nothing, as when the Keychain can't answer
+            // yet, didn't use this retry: wait the same time and try again.
+            if self.generation == token, self.defaults.bool(forKey: Self.removalPendingKey) {
+                self.retryAttempt -= 1
+                self.scheduleRetry()
+            }
         }
     }
 
