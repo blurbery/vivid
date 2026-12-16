@@ -141,10 +141,14 @@ final class Requests: @unchecked Sendable {
             let own = parts(try client.item(episode.merging(["BackdropImageTags":["mine"]]) {_,v in v}).backdrop!.large)
             assert(own.path.hasSuffix("/Items/episode-version/Images/Backdrop") && own.tag == "mine" && own.width == "3840")
             // A background is only used when the server names one. A film has no still to fall back on.
-            let untagged = try [["ImageTags":["Primary":"own"]], ["ParentBackdropItemId":"box"]].map {
+            // Nor does it take a parent's, which would be its collection's or library folder's.
+            let boxed: [String:Any] = ["ParentBackdropItemId":"box", "ParentBackdropImageTags":["art"]]
+            let none = try [["ImageTags":["Primary":"own"]], ["ParentBackdropItemId":"box"], boxed].map {
                 try client.item(["Id":"film", "Type":"Movie", "Name":"Film"].merging($0) {_,v in v}).backdrop
             }
-            assert(untagged == [nil, nil])
+            assert(none == [nil, nil, nil])
+            let filmOwn = try client.item(boxed.merging(["Id":"film", "Type":"Movie", "Name":"Film", "BackdropImageTags":["mine"]]) {_,v in v})
+            assert(parts(filmOwn.backdrop!.standard).path.hasSuffix("/Items/film/Images/Backdrop"))
             let unstarted = try client.item(["Id":"film", "Type":"Movie", "Name":"Film", "RunTimeTicks":20_000_000_000, "Overview":" \n"])
             assert(unstarted.remainingSeconds == nil && unstarted.durationSeconds == 2000 && unstarted.summary == nil)
             do { _ = try client.item(["Id":"../invalid", "Name":"Bad"]); fatalError("Invalid ID accepted") }

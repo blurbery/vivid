@@ -129,20 +129,22 @@ struct TopShelfNativeClient {
         )
     }
 
-    /// The item's own background, or the one the server names from its
-    /// series or season. An episode with neither falls back to its still,
-    /// which is wide too. Unlike a poster, a background is only used when
-    /// the server says it has one: without a tag there's no telling, and a
-    /// missing picture would leave the whole screen empty.
+    /// The item's own background. An episode without one takes the one the
+    /// server names from its series or season, and then its still, which is
+    /// wide too. A film never takes a parent's: that would be its
+    /// collection's or library folder's. Unlike a poster, a background is
+    /// only used when the server says it has one: without a tag there's no
+    /// telling, and a missing picture would leave the whole screen empty.
     private func backdrop(for raw: [String: Any], id: String, kind: ShelfEntry.Kind, stillTag: String?) -> ShelfArtwork? {
         func tagged(_ imageID: String?, _ imageKind: String, _ tag: String?) -> ShelfArtwork? {
             guard let imageID, let tag, !tag.isEmpty else { return nil }
             return try? artwork(imageID, kind: imageKind, tag: tag, widths: Self.backdropWidths)
         }
         if let own = tagged(id, "Backdrop", (raw["BackdropImageTags"] as? [String])?.first) { return own }
+        guard kind == .episode else { return nil }
         let parentTag = (raw["ParentBackdropImageTags"] as? [String])?.first
         if let parent = tagged(raw["ParentBackdropItemId"] as? String, "Backdrop", parentTag) { return parent }
-        return kind == .episode ? tagged(id, "Primary", stillTag) : nil
+        return tagged(id, "Primary", stillTag)
     }
 
     /// Server ticks (100 ns) as seconds, never negative.

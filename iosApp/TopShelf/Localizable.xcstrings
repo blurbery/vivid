@@ -197,7 +197,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seguir viendo · quedan %@"
+            "value" : "Seguir viendo · tiempo restante: %@"
           }
         },
         "fr" : {
