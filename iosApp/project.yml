@@ -22,6 +22,9 @@ targets:
           - "**/*.xcodeproj"
           - "**/*.xcworkspace"
           - "Info.plist"
+          # iPhone and iPad's App Shortcut phrases; Apple TV has no App
+          # Shortcuts provider.
+          - "AppIntents/AppShortcuts.xcstrings"
 
       - path: CShims/VividStillC/VividStillC.c
         # Plain includes: the packaged FFmpeg module maps don't build.

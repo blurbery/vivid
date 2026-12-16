@@ -750,7 +750,7 @@ Its posters and loading placeholders use Home’s Large poster size.
     <tr><td>Catalogue grids</td><td><a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterGrid.swift">TVCatalogGrid</a>, <a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterArtworkPrefetch.swift">artwork window</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPagingModel.swift">Library paging</a></td></tr>
     <tr><td>Library tab</td><td><a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift">Library page</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryCardRow.swift">library row</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPage.swift">pushed library page</a>, <a href="../iosApp/iosApp/Components/LibraryRowOrderStore.swift">row order</a></td></tr>
     <tr><td>Navigation and Settings</td><td><a href="../iosApp/iosApp/tvOS/Shell/AppleTVShell.swift">TVMainTabView</a>, <a href="../iosApp/iosApp/tvOS/Screens/Settings/TVGeneralPane.swift">General</a></td></tr>
-    <tr><td>Siri search</td><td><a href="../iosApp/iosApp/tvOS/Siri/SearchVividIntent.swift">SearchVividIntent and search link</a>, <a href="../iosApp/iosApp/Screens/Search/SearchPage.swift">SearchView</a></td></tr>
+    <tr><td>Siri search</td><td><a href="../iosApp/iosApp/AppIntents/SearchVividIntent.swift">SearchVividIntent and search link</a>, <a href="../iosApp/iosApp/Screens/Search/SearchPage.swift">SearchView</a></td></tr>
     <tr><td>Startup</td><td><a href="../iosApp/iosApp/tvOS/Components/VividStartupView.swift">VividStartupView</a>, <a href="../iosApp/iosApp/Startup/StartupPrefetch.swift">StartupContentPrefetcher</a></td></tr>
   </tbody>
 </table>

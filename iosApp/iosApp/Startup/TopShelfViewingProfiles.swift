@@ -3,9 +3,10 @@ import Foundation
 import TVServices
 #endif
 
-/// Keeps the Top Shelf's copy of each Silo account's viewing profiles. The
-/// extension can't ask the server who has a PIN before it decides whether to
-/// show anything, so the app saves the answer whenever it loads the list.
+/// Keeps the Top Shelf's copy of each Silo account's viewing profiles, which
+/// the iPhone and iPad widgets and Spotlight read too. The extensions can't
+/// ask the server who has a PIN before they decide whether to show anything,
+/// so the app saves the answer whenever it loads the list.
 enum TopShelfViewingProfiles {
     /// Saves the record for `serverID`, removes the legacy count, and reports whether the stored value changed.
     @discardableResult
@@ -23,7 +24,6 @@ enum TopShelfViewingProfiles {
         return true
     }
 
-    #if os(tvOS)
     /// Saves the list a profile request returned. `requestIdentity` is the
     /// account that was signed in when the request started.
     static func record(_ profiles: [UserProfile], for requestIdentity: RefreshAccountIdentity?) async {
@@ -44,8 +44,12 @@ enum TopShelfViewingProfiles {
             lockedProfileIDs: profiles.filter(\.hasPin).map(\.id)
         )
         if record(viewingProfiles, serverID: serverID, defaults: .shared) {
+            #if os(tvOS)
             TVTopShelfContentProvider.topShelfContentDidChange()
+            #else
+            // The Home Screen widgets and Spotlight check the same list.
+            await HomeScreenSurfaces.viewerMayHaveChanged()
+            #endif
         }
     }
-    #endif
 }

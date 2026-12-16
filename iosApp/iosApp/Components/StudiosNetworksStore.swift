@@ -731,6 +731,9 @@ final class StudiosNetworksStore {
         // lookup opens the new one.
         if library?.scope == scope { library = nil }
         movieLookupRevision &+= 1
+        #if os(iOS)
+        HomeScreenSurfaces.libraryDidChange()
+        #endif
         guard let saved = openLibrary(scope) else { throw CocoaError(.fileReadUnknown) }
         return saved
     }

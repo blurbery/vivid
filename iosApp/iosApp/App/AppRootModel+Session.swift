@@ -11,6 +11,9 @@ extension AppRootModel {
 
     func authStateChanged() async {
         ThemeMusicCenter.shared.sessionDidChange(signedIn: router.authState == .authenticated)
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         #if os(iOS)
         DownloadSettings.shared.reloadForCurrentProfile()
@@ -24,10 +27,7 @@ extension AppRootModel {
         #endif
 
         let queuedLink = pendingDeepLink
-        if let queuedLink {
-            pendingDeepLink = nil
-            handleDeepLink(queuedLink)
-        }
+        openPendingDeepLink()
         #if os(tvOS)
         reopenTrailerTitle(hadPendingLink: queuedLink != nil)
         #endif
@@ -41,6 +41,9 @@ extension AppRootModel {
 
     func activeProfileChanged() async {
         ThemeMusicCenter.shared.sessionDidChange()
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         guard router.authState == .authenticated else { return }
         await UICustomizationPreferences.shared.refresh()
     }
@@ -51,6 +54,9 @@ extension AppRootModel {
         // requests back; nothing server-scoped may run before it commits.
         guard await HTTPClient.shared.waitForRequestDispatchOpen(), !Task.isCancelled else { return }
         await TokenStore.shared.switchActiveServer(serverId: ServerRegistry.shared.activeServerId ?? "")
+        #if os(iOS)
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
         OverlayPrefsStore.shared.clear()
         guard !Task.isCancelled else { return }
         Task { await AuthService.shared.refreshActiveServerName() }
@@ -129,17 +135,29 @@ extension AppRootModel {
 
         if phase == .background {
             applyBackgroundAwayClock()
+            #if os(iOS)
+            // After the away clock is stamped, so the widgets can plan when
+            // the time-away lock hides them.
+            HomeScreenSurfaces.viewerMayHaveChanged()
+            #endif
         } else if phase == .active, router.authState == .authenticated {
             let launch = ProfileLaunchPreferences.shared
             if isPictureInPictureEngaged {
                 launch.clearBackgroundedAt()
             } else if launch.requiresSelectionAfterBackground() {
+                #if os(iOS)
+                HomeScreenSurfaces.viewerMayHaveChanged()
+                #endif
                 Task { await applyProfileReturnLock() }
                 return
             } else {
                 launch.clearBackgroundedAt()
             }
         }
+        #if os(iOS)
+        // Catches anything that changed while Vivid was away or closed.
+        if phase == .active { HomeScreenSurfaces.viewerMayHaveChanged() }
+        #endif
 
         guard phase == .active, router.authState == .authenticated else { return }
         Task { await hydrateOverlayPreferences(phase: "foreground_refresh") }

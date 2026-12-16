@@ -88,7 +88,18 @@ final class CalendarStore {
     /// A stand-in saved while TVmaze or TMDb was busy is tried again sooner.
     nonisolated static let retryLifetime: TimeInterval = 30 * 60
 
-    private(set) var upcoming: [UpcomingEpisode] = []
+    private(set) var upcoming: [UpcomingEpisode] = [] {
+        didSet {
+            #if os(iOS)
+            // The Upcoming widget shows the soonest of these, once the list
+            // is known: saved from an earlier visit, or just read.
+            HomeScreenSurfaces.upcomingDidChange(upcoming, isKnown: upcomingIsKnown)
+            #endif
+        }
+    }
+    /// Whether `upcoming` comes from an Upcoming read, saved or just made,
+    /// rather than standing empty because Upcoming has never loaded.
+    @ObservationIgnored private(set) var upcomingIsKnown = false
     private(set) var trendingSeries: [TrendingTitle] = []
     private(set) var trendingMovies: [TrendingTitle] = []
     /// TMDb's most popular titles that came out in the past year, for the
@@ -139,6 +150,7 @@ final class CalendarStore {
         trendingLoad = nil
         savedURL = Self.savedFileURL()
         saved = Self.read(savedURL)
+        upcomingIsKnown = saved.upcomingLoadedAt != nil
         upcoming = Self.upcoming(for: saved.candidates, saved: saved.series, window: Self.upcomingWindow())
         upcomingFailed = false
         let today = Calendar.current.startOfDay(for: Date())
@@ -154,6 +166,12 @@ final class CalendarStore {
     }
 
     // MARK: Upcoming
+
+    /// Shows what's saved for the current profile, without asking anything.
+    /// The Upcoming widget uses it when Calendar hasn't been opened yet.
+    func showSavedUpcoming() {
+        prepare(context)
+    }
 
     func loadUpcoming(force: Bool = false) async {
         let context = context
@@ -185,6 +203,8 @@ final class CalendarStore {
         let candidates = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
         let window = Self.upcomingWindow()
         saved.candidates = candidates
+        saved.upcomingLoadedAt = Date()
+        upcomingIsKnown = true
         upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
         upcomingFailed = false
 
@@ -795,6 +815,10 @@ final class CalendarStore {
         /// Optional, so a file saved before the Popular rails still reads.
         var popularSeries: [TrendingTitle]?
         var popularMovies: [TrendingTitle]?
+        /// When Upcoming last read the profile's series. A file saved by a
+        /// Trending visit alone has none, so the Upcoming widget doesn't take
+        /// its empty list as "nothing coming". Optional for older files.
+        var upcomingLoadedAt: Date?
     }
 
     /// Reads and writes in order, off the main thread.

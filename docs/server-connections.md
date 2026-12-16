@@ -212,6 +212,41 @@ An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same pla
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
 When the server has turned password sign-in off, Vivid hides the password fields there and offers only Device Sign-In.
 
+### Widgets, Siri and Spotlight on iPhone and iPad
+
+The Continue Watching and Upcoming widgets, the Resume Watching App Shortcut and Spotlight follow Top Shelf's rules above: they show the last active viewer's rows only when that viewer passes every rule Top Shelf checks.
+So a profile with a PIN, a signed-out profile, a launch that asks who's watching every time, an expired time-away lock or a pending profile choice keeps them on their placeholder.
+Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhone and iPad too, so a Silo viewer appears only once that list is saved.
+
+The widgets never contact the server and have no credentials.
+Vivid saves what they show in the App Group container (`Library/Application Support/HomeWidgets`): the titles, episode numbers, progress and air dates of the first few Continue Watching, Next Up and Upcoming entries, their item IDs, and their artwork, fetched by Vivid and saved as small JPEGs with hashed file names.
+The snapshot names the server, saved profile, profile and sign-in it belongs to only as SHA-256 hashes, because an Emby or Jellyfin server ID carries the server's address, and holds no token, server address, image link or user name.
+Vivid checks the rules in full, including the PINs kept in the Keychain, before it saves the snapshot.
+It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, a launch setting that asks every time, or a server's removal.
+Rows Home fetched for one profile never reach the snapshot after a switch to another.
+A Keychain that can't answer yet, as before the first unlock after a restart, leaves the snapshot as it is until it can.
+The widget extension checks again everything the App Group defaults say each time WidgetKit asks it for a timeline.
+With a time-away lock, the rows stay until the lock would ask who's watching, then the timeline switches to the placeholder; while Vivid is on screen, the timeline asks again within one lock period in case the reload Vivid requests as it leaves is refused.
+Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
+While the device is locked, the cards' titles, details, progress and artwork are redacted, and they appear once it's unlocked.
+Tapping a card opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
+A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
+
+The Upcoming widget shows the Calendar's Upcoming list.
+Until Upcoming has loaded once for the profile, it shows its placeholder rather than an empty list; a visit to Trending alone doesn't count.
+While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it from the Calendar saved on the device whenever the viewer may have changed, and refreshes the Calendar as visiting it would, at most every half hour, with the same lookups (see the privacy policy's Calendar section).
+
+Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
+Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
+
+Show Library in Spotlight, in Settings > General, is off by default and is kept on the device only.
+When it's on, Vivid adds the active viewer's [library index](#library-index) to Spotlight on this device, in its own index named `VividLibrary`: each title's name, a line with its type and year such as "Movie · 2024", and its content type, under a hash of the server, saved profile and profile IDs, with no artwork, link or server details.
+Nothing is added until a complete library read has been saved, and a completed read replaces the items with the new library.
+It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
+It removes everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
+Indexing runs in the background in batches of 500 and checks the viewer before each one, so a change partway through stops it and removes what it added.
+Choosing a result opens `vivid://item/<id>`, and only for the viewer Vivid would open as now; an item left by another viewer does nothing.
+
 ### Extra server addresses
 
 A saved server can have up to four addresses besides its main one, for a server reached differently from different devices or places.

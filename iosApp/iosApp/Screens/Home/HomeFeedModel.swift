@@ -5,7 +5,14 @@ import Observation
 /// card actions that change them.
 @Observable @MainActor
 final class HomeViewModel {
-    var sections: [ResolvedSection] = []
+    var sections: [ResolvedSection] = [] {
+        didSet {
+            #if os(iOS)
+            // The Home Screen widgets show Continue Watching and Next Up.
+            if sections != oldValue { HomeScreenSurfaces.homeSectionsDidChange(sections, readFor: sectionsSession) }
+            #endif
+        }
+    }
     var isLoading = false
     var isRefreshing = false
     var error: ErrorState?
@@ -23,6 +30,11 @@ final class HomeViewModel {
     /// Moves on whenever a running fetch's answer has gone stale.
     @ObservationIgnored private var fetchGeneration = 0
     @ObservationIgnored private var hasEnteredHome = false
+    #if os(iOS)
+    /// The session the latest fetched rows were asked for, so rows that land
+    /// after a profile switch never reach the widgets as the new profile's.
+    @ObservationIgnored private var sectionsSession: HomeWidgetPublisher.Session?
+    #endif
 
     // The `VividAPI` defaults are `@Sendable` because complete concurrency
     // checking rejects a non-Sendable default that calls another actor from
@@ -50,6 +62,10 @@ final class HomeViewModel {
         if let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) {
             HomeSectionPreferences.shared.enforceVisibleRowLimit(in: cached.sections)
             sections = cached.sections.filter { !$0.items.isEmpty }
+            #if os(iOS)
+            // didSet doesn't run in an initialiser.
+            HomeScreenSurfaces.homeSectionsDidChange(sections, readFor: nil)
+            #endif
         }
     }
 
@@ -139,6 +155,9 @@ final class HomeViewModel {
 
     private func fetchAndApply() async throws {
         let generation = fetchGeneration
+        #if os(iOS)
+        let session = HomeWidgetPublisher.currentSession()
+        #endif
         let response = try await fetchHomeSections()
         lastRefreshFailed = false
         // A playback refresh, dismissal or watched change while this was in
@@ -146,6 +165,9 @@ final class HomeViewModel {
         guard generation == fetchGeneration else { return }
         HomeSectionPreferences.shared.enforceVisibleRowLimit(in: response.sections)
         let rows = response.sections.filter { !$0.items.isEmpty }
+        #if os(iOS)
+        sectionsSession = session
+        #endif
         if rows != sections {
             sections = rows
         }

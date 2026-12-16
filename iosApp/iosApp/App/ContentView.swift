@@ -24,6 +24,11 @@ struct ContentView: View {
             .onOpenURL { url in
                 NotificationCenter.default.post(name: .vividDeepLink, object: nil, userInfo: ["url": url])
             }
+            #if os(iOS)
+            .onContinueUserActivity(LibrarySpotlightIndexer.openActivityType) { activity in
+                LibrarySpotlightIndexer.shared.open(activity)
+            }
+            #endif
             .task(id: model.startupAttempt) {
                 await model.runStartupCheckIfNeeded()
             }
@@ -37,6 +42,17 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .vividDeepLink)) { notification in
                 model.receiveDeepLink(notification)
             }
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: .vividSavedProfileChosen)) { _ in
+                guard model.router.authState == .authenticated else { return }
+                model.openPendingDeepLink()
+            }
+            // A search that waited for the player opens once it closes.
+            .onChange(of: router.presentedPlayer == nil) { _, closed in
+                guard closed, router.authState == .authenticated, !TVSavedAccountStore.shared.showsSelector else { return }
+                model.openPendingDeepLink()
+            }
+            #endif
             .onAppear {
                 model.rootViewAppeared()
             }

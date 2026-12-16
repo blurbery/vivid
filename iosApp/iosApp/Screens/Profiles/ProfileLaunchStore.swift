@@ -156,15 +156,17 @@ final class ProfileLaunchPreferences {
             return false
         }
         let key = SharedStorage.profileLaunchStateKey
-        #if os(tvOS)
         let stored = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ProfileLaunchState.self, from: $0) }
-        #endif
         defaults.set(data, forKey: key)
         let saved = defaults.data(forKey: key) == data
         #if os(tvOS)
         if saved, stored != state {
             TVTopShelfContentProvider.topShelfContentDidChange()
         }
+        #else
+        // At once, so a time-away stamp reaches the widgets before iOS
+        // suspends Vivid.
+        if saved, stored != state { HomeScreenSurfaces.viewerMayHaveChanged() }
         #endif
         return saved
     }

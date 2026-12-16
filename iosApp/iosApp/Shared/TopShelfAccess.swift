@@ -21,6 +21,10 @@ enum TopShelfAccess {
         case accountChanged = "account-changed"
         case viewingProfileLocked = "viewing-profile-locked"
         case viewingProfilesUnknown = "viewing-profiles-unknown"
+        /// The Keychain can't answer yet, as before the first unlock after a
+        /// restart. Only the iPhone and iPad Home Screen surfaces use it: they
+        /// leave things as they are until it can.
+        case keychainUnavailable = "keychain-unavailable"
     }
 
     /// One Silo account's viewing profiles, as last read by the app.

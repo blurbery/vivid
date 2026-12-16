@@ -20,6 +20,9 @@ final class AppRootModel {
 
     /// One link waits at a time; the latest wins.
     @ObservationIgnored var pendingDeepLink: URL?
+    /// The saved profile that was active when a link was queued behind the
+    /// saved-profile picker. The link opens only if that profile is chosen.
+    @ObservationIgnored var pendingDeepLinkAccountID: String?
     @ObservationIgnored var isApplyingReturnLock = false
     @ObservationIgnored private var didAppear = false
     @ObservationIgnored private var startupRun: UUID?
@@ -207,9 +210,8 @@ final class AppRootModel {
         LaunchTimeline.recordRootViewAppeared()
         #if os(iOS)
         if let url = NotificationDeepLinkCoordinator.shared.takePendingURL() { handleDeepLink(url) }
-        #else
-        if let url = TVSiriSearchLink.consumePending() { handleDeepLink(url) }
         #endif
+        if let url = IntentDeepLink.consumePending() { handleDeepLink(url) }
     }
 
     // MARK: Signed-out flow

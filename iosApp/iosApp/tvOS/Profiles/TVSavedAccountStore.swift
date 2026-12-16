@@ -151,6 +151,8 @@ final class TVSavedAccountStore {
         defaults.set(activeID, forKey: activeKey)
         #if os(tvOS)
         TVTopShelfContentProvider.topShelfContentDidChange()
+        #else
+        HomeScreenSurfaces.viewerMayHaveChanged()
         #endif
     }
 
@@ -764,6 +766,8 @@ final class TVSavedAccountStore {
         UICustomizationPreferences.shared.restoreCachedPreferences()
         await PlayerSettings.shared.reloadForCurrentProfile()
         router.dismissItemDetail()
+        // A player shown for the profile before must not carry over.
+        router.presentedPlayer = nil
         #endif
         // Prepare the local snapshot before rebuilding an already-visible
         // Home for a saved-account switch. Network refresh remains async.
@@ -779,6 +783,10 @@ final class TVSavedAccountStore {
         } else {
             router.resetToHome()
         }
+        #if os(iOS)
+        // A link that waited behind the picker can open now Home is set up.
+        NotificationCenter.default.post(name: .vividSavedProfileChosen, object: nil)
+        #endif
     }
 
     // MARK: Signing out and expiry
