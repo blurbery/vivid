@@ -92,6 +92,34 @@ Pass a fresh derived data path to drop strings from Swift files that were delete
 
 A key added to a catalog by hand is removed on the next sync unless it has a translation, so write every interface string in Swift.
 
+### The translation check
+
+The `Translations` job in [PR checks](release/versioning.md#validation) runs `scripts/ci/check-translations.py` on every pull request, and fails when a string the app uses lacks a translation.
+It reads every `.xcstrings` file under `iosApp/` and takes the languages from `VividAppLanguage`, so it needs no build.
+Run it with no arguments before opening a pull request that adds or changes interface text:
+
+```bash
+python3 scripts/ci/check-translations.py
+```
+
+For each string, in French, German, Spanish, Japanese and Simplified Chinese, it checks that:
+
+- there is a translation, with every part of it, each plural form included, marked translated and not empty, and every plural has an `other` form;
+- the format specifiers match English's: `%@` stays `%@` and `%lld` stays `%lld`, numbered (`%2$@`) when the order changes, with none added and numbered and unnumbered ones not mixed;
+- the translation keeps every argument English has, though a plural form may leave the count out, as "One episode" does;
+- a percent sign in a string with arguments is written `%%`;
+- each `${token}` is kept, such as the `${applicationName}` in an App Shortcut phrase.
+
+To translate a new string, run the sync script so the catalog has its key, then give it a value in each language in Xcode's catalog editor, or add the language's `stringUnit` with `"state" : "translated"` to the entry in the `.xcstrings` file.
+Use the existing translations as the glossary, so the same term reads the same across the app.
+A translation marked for review fails the check until it is checked and marked translated again.
+
+A string that reads the same in every language, such as a product name, a unit or `%@ · %@`, still needs an entry in each language with the same text.
+That is how the check tells "the same on purpose" from "forgotten".
+Stale entries are skipped, because the code no longer uses them, and so is an entry marked Don't Translate (`"shouldTranslate" : false`), which is for text that is never shown in words, such as the empty string.
+
+The check can't see a string written in Swift that was never synced into a catalog, so run the sync script first.
+
 ## Writing translatable code
 
 - **SwiftUI literals** passed to `Text`, `Button`, `Label` and similar are translatable already.
@@ -117,8 +145,9 @@ A key added to a catalog by hand is removed on the next sync unless it has a tra
 ## Adding a language
 
 1. Add a case to `VividAppLanguage` with its native name and TMDb code.
-2. Translate the four catalogs in Xcode's catalog editor, or export with `xcodebuild -exportLocalizations` and import the translated `.xcloc`.
+2. Translate the catalogs in Xcode's catalog editor, or export with `xcodebuild -exportLocalizations` and import the translated `.xcloc`.
    Plural keys need the language's plural forms.
+   [The translation check](#the-translation-check) reads the new case and fails until every string has that language.
 3. Run the sync script so the catalogs match both apps.
 4. Check iPhone, iPad and Apple TV in that language, including long strings in buttons, tab bars and Apple TV menus.
 
