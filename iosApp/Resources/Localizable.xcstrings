@@ -43515,6 +43515,42 @@
         }
       }
     },
+    "Not Yet" : {
+      "comment" : "Prism notice title: Watch with Prism pressed while a cinema intro plays before a movie",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ開始できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法开始"
+          }
+        }
+      }
+    },
     "Not available" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -81895,6 +81931,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顶部菜单最多可显示 64 个标签。"
+          }
+        }
+      }
+    },
+    "You can start Prism once the movie begins." : {
+      "comment" : "Prism notice: Watch with Prism pressed while a trailer or pre-roll plays before a movie",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst Prism starten, sobald der Film beginnt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrás iniciar Prism cuando empiece la película."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pourrez lancer Prism dès que le film commencera."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "映画が始まったらPrismを開始できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电影开始后即可开始 Prism。"
           }
         }
       }

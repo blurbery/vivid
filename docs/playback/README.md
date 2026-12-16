@@ -194,7 +194,7 @@ Its session is only kept alive (`/Sessions/Playing/Ping`) and then ended the way
 So an intro writes no progress, no resume point and no watched state for the intro or the movie, and sends nothing to MDBList, Simkl or Trakt.
 The movie's own reports start at its first frame as usual.
 Next Up, On Deck, skip markers and the AirPlay button are left out during an intro, and an intro's end isn't the end the sleep timer's End of Episode waits for.
-Choosing an AirPlay route during an intro skips the rest and hands the movie over as usual, and a Prism session that arrives loads the group's title over the intro; Watch with Prism during an intro answers with the "Can't Share This" notice.
+Choosing an AirPlay route during an intro skips the rest and hands the movie over as usual, and a Prism session that arrives loads the group's title over the intro; Watch with Prism during an intro shows a "Not Yet" notice saying Prism can start once the movie begins.
 
 The policy, parsing and both lookups are covered by `iosApp/Tests/CinemaIntrosTests.swift`, with the player's moves through a queue of intros.
 Cinema Intros hasn't been played against a live Emby or Jellyfin server with intros configured, on any device.

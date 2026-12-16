@@ -430,10 +430,10 @@ final class PrismCenter {
         // A cinema intro isn't the title: there is nothing to share yet.
         guard !player.isPlayingCinemaIntro else {
             player.showNotice(
-                title: String(localized: "Can't Share This", comment: "Prism notice title"),
-                message: String(localized: "Prism can only share movies and episodes from your library.",
-                                comment: "Prism notice"),
-                tone: .warning, duration: 5
+                title: String(localized: "Not Yet", comment: "Prism notice title: Watch with Prism pressed while a cinema intro plays before a movie"),
+                message: String(localized: "You can start Prism once the movie begins.",
+                                comment: "Prism notice: Watch with Prism pressed while a trailer or pre-roll plays before a movie"),
+                tone: .info, duration: 5
             )
             return
         }
