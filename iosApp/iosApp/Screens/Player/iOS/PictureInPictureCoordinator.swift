@@ -61,13 +61,18 @@ final class PictureInPictureCoordinator {
         var restoreInterface: ((@escaping (Bool) -> Void) -> Void)?
         /// AVKit reports a start that never happened only to its delegate.
         var startFailure: ((StartFailure) -> Void)?
+        /// A start asked for with the player's own PiP button is under way,
+        /// so the full-screen player should step aside for the rest of the
+        /// app while the window flies into place.
+        var startedFromPlayer: (() -> Void)?
 
         /// Each hook from `newer`, or this value's hook where `newer` has none.
         func overlaid(with newer: Callbacks) -> Callbacks {
             Callbacks(
                 engagementEnded: newer.engagementEnded ?? engagementEnded,
                 restoreInterface: newer.restoreInterface ?? restoreInterface,
-                startFailure: newer.startFailure ?? startFailure
+                startFailure: newer.startFailure ?? startFailure,
+                startedFromPlayer: newer.startedFromPlayer ?? startedFromPlayer
             )
         }
     }
@@ -118,6 +123,9 @@ final class PictureInPictureCoordinator {
     /// The new picture needs a different controller, so the running window
     /// has to stop first.
     @ObservationIgnored private var stopForRebind = false
+    /// The pending start came from `toggle()`, the player's own button,
+    /// rather than AVKit starting it automatically as the app went away.
+    @ObservationIgnored private var startRequestedFromPlayer = false
 
     private init() {}
 
@@ -131,12 +139,14 @@ final class PictureInPictureCoordinator {
         owner: AnyObject,
         onEngagementEnded: (() -> Void)? = nil,
         onRestoreUserInterface: ((@escaping (Bool) -> Void) -> Void)? = nil,
-        onStartFailure: ((StartFailure) -> Void)? = nil
+        onStartFailure: ((StartFailure) -> Void)? = nil,
+        onStartedFromPlayer: (() -> Void)? = nil
     ) {
         let incoming = Callbacks(
             engagementEnded: onEngagementEnded,
             restoreInterface: onRestoreUserInterface,
-            startFailure: onStartFailure
+            startFailure: onStartFailure,
+            startedFromPlayer: onStartedFromPlayer
         )
         let ownerUnchanged = self.owner === owner
 
@@ -216,6 +226,7 @@ final class PictureInPictureCoordinator {
         }
         guard !isSuppressed else { return }
         if pipController.isPictureInPicturePossible {
+            startRequestedFromPlayer = true
             pipController.startPictureInPicture()
         } else {
             Self.log.info("PiP start ignored; not possible yet")
@@ -497,6 +508,7 @@ final class PictureInPictureCoordinator {
         isActive = false
         isTransitioning = false
         restoreConfirmed = false
+        startRequestedFromPlayer = false
     }
 
     /// Lets go of the bound engine and controller.
@@ -577,6 +589,17 @@ final class PictureInPictureCoordinator {
         isTransitioning = true
         restoreConfirmed = false
         applyNativeSubtitleOwnership()
+        // An automatic start leaves the player where it is: the app is on its
+        // way to the background, and coming back restores the window into
+        // that same player. A start from the button means the viewer wants
+        // the rest of the app back. It's handed over here rather than at
+        // did-start, which only arrives once the window has finished flying
+        // into its corner and left the player showing until then.
+        let fromPlayer = startRequestedFromPlayer
+        startRequestedFromPlayer = false
+        if fromPlayer, !stopForRebind {
+            callbacks.startedFromPlayer?()
+        }
     }
 
     fileprivate func pictureDidStart() {
@@ -619,6 +642,7 @@ final class PictureInPictureCoordinator {
     }
 
     fileprivate func pictureDidStop() {
+        startRequestedFromPlayer = false
         boundEngine?.pictureInPictureActive = false
         isTransitioning = false
         isActive = false
@@ -635,6 +659,7 @@ final class PictureInPictureCoordinator {
     }
 
     fileprivate func pictureFailedToStart(_ error: Error) {
+        startRequestedFromPlayer = false
         boundEngine?.pictureInPictureActive = false
         isTransitioning = false
         isActive = false

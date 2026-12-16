@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import OSLog
+import SwiftUI
 
 /// Puts the full-screen player back when Picture in Picture restores it.
 ///
@@ -60,7 +61,16 @@ enum PlayerPresentationRestoration {
         // The detail the player came from may have closed during PiP. Return
         // above whatever detail is showing now, never a sheet that's gone.
         presentation.detailPresentationID = router.presentedItemDetail?.id
-        router.presentedPlayer = presentation
+        // No slide up. AVKit holds its window until the cover reports it's on
+        // screen and only then flies the video back into it, so an animated
+        // presentation would run first and the window's flight after it. An
+        // instant cover lets AVKit's own animation be the whole transition,
+        // the same way the player leaves when PiP starts.
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) {
+            router.presentedPlayer = presentation
+        }
         return true
     }
 

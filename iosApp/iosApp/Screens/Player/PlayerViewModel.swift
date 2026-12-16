@@ -571,6 +571,14 @@ class PlayerViewModel {
     #endif
     #if os(iOS)
     var isPlayerPresentationVisible = false
+    /// Set when Picture in Picture starts from the player's own button, so
+    /// the full-screen player closes and leaves the session playing in the
+    /// window. See `pictureInPictureWillStartFromPlayer`.
+    var pictureInPictureMinimiseToken: UUID?
+    /// The cover closed for a PiP start that hasn't landed yet. If AVKit
+    /// then fails to start, the player comes back instead of the session
+    /// ending out of sight.
+    @ObservationIgnored var closedForPictureInPictureStart = false
     /// AVKit's restore completion handler, held while the re-presented cover
     /// is still on its way to `PlayerView.onAppear`. See
     /// `restorePictureInPictureUserInterface`.

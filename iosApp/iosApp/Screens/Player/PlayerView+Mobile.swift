@@ -40,6 +40,9 @@ extension PlayerView {
             },
             onStartFailure: { [weak model] failure in
                 model?.reportPictureInPictureStartFailure(failure)
+            },
+            onStartedFromPlayer: { [weak model] in
+                model?.pictureInPictureWillStartFromPlayer()
             }
         )
     }
