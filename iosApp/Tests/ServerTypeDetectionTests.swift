@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Telling Silo, Emby and Jellyfin apart when the address answers as another
 /// type than the one picked.

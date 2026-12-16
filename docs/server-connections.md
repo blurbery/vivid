@@ -87,6 +87,20 @@ A local Silo address typed with `https://` and no port also goes on to plain HTT
 A public hostname never falls back to plain HTTP on its own, so a failed HTTPS connection doesn't quietly send the password unencrypted over the internet.
 A denied Local Network permission also gets the general message: Vivid only uses documented APIs here, and none of them reports that refusal for a particular server.
 
+### Server type detection
+
+When the address answers as a different type of server than the one picked, the form says so ("This is an Emby server.") and offers Continue with Emby, with Cancel beside it, instead of failing.
+Continue carries on as that type at the address that answered: Connect in first-run setup, or opening the sign-in page in Add Server, exactly as if that type had been picked.
+Editing the address, port or protocol, or Cancel, drops the offer; on Apple TV focus moves to Continue when it appears and back to Connect when it goes.
+Emby and Jellyfin both answer `/System/Info/Public` without credentials, and Emby answers it without its `/emby` prefix too, so before this an Emby server picked as Jellyfin, or a Jellyfin server picked as Emby, could be saved as the wrong type.
+Jellyfin names itself in that reply's `ProductName`; Emby sends none, and its versions are 3.x and 4.x where Jellyfin's started at 10.
+Each provider's check now turns down a reply that clearly comes from the other one, and a reply that could be either (version 10 or later with no product name) is still accepted as before.
+When no address answers as the type picked, each address whose host did reply (an HTTP error or an unusable reply, rather than no connection) is asked what it is: Jellyfin's `/System/Info/Public` at the address as typed, the same under Emby's `/emby` prefix, and Silo's `/api/v2/system/identity` then `/api/v1/health`, Emby and Jellyfin first.
+Only the typed address is asked, no credentials are sent, nothing is saved, and the whole check ends after 10 seconds; an address with nothing behind it fails as quickly as before.
+Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
+When nothing answers there, or no type claims the address, sign-in goes ahead as before.
+Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
+
 The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.
 Keychain can outlive an uninstall, so the next clean Vivid installation clears Vivid’s local Keychain audience before it restores anything from iCloud.
