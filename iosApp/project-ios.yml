@@ -157,6 +157,7 @@ targets:
           - "Fixtures/SiloDirect/**"
           - "Fixtures/Stills/README.md"
           - "Fixtures/SongClips/README.md"
+          - "Fixtures/Deinterlace/README.md"
       # The vendored settings contract. SettingsConformanceTests reads both
       # files out of the test bundle at runtime and fails hard when either is
       # missing, so the build phase is stated rather than left to XcodeGen's
@@ -169,6 +170,10 @@ targets:
       # How the song identification fixtures were made. Out of the bundle
       # for the same reason.
       - path: Tests/Fixtures/SongClips/README.md
+        buildPhase: none
+      # How the deinterlacing fixtures were made. Out of the bundle for the
+      # same reason.
+      - path: Tests/Fixtures/Deinterlace/README.md
         buildPhase: none
       - path: Tests/Fixtures/SettingsContract/conformance.json
         buildPhase: resources

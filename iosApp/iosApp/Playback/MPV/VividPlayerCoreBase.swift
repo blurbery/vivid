@@ -191,6 +191,14 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
 
     // MARK: Context
 
+    /// Video filter options every player gets. `deinterlace=auto` makes mpv
+    /// deinterlace only frames the decoder flags as interlaced (broadcast,
+    /// DVD, VC-1), with FFmpeg's `bwdif` at the field rate; progressive
+    /// frames, Dolby Vision included, never enter the filter. VideoToolbox
+    /// frames are copied to memory for it. Display criteria follow
+    /// `deinterlace-active` and ask for the doubled rate.
+    static let videoFilterOptions: [(name: String, value: String)] = [("deinterlace", "auto")]
+
     /// Creates the mpv context drawing into the layer at `wid`, configures it
     /// and publishes it. Main thread, inside `initialize`.
     ///
@@ -219,6 +227,9 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         checkError(mpv_set_option_string(handle, "hwdec-codecs", "all"))
         checkError(mpv_set_option_string(handle, "hwdec-software-fallback", "yes"))
         checkError(mpv_set_option_string(handle, "target-colorspace-hint", "auto"))
+        for option in Self.videoFilterOptions {
+            checkError(mpv_set_option_string(handle, option.name, option.value), option: option.name)
+        }
         // The last frame stays on screen under Next Up at the end of a file.
         checkError(mpv_set_option_string(handle, "keep-open", "yes"))
         configurePlatformMpvOptions(mpv: handle)

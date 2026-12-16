@@ -31,12 +31,21 @@ A separate commit lock serialises the early and cached writes with source transi
 Consecutive episodes retain the existing display-criteria reuse.
 Apple TV testing confirmed the earlier switch; other display routes and extended episode chaining remain unverified.
 
-The iOS adapter exposes its sample-buffer layer to the Picture in Picture coordinator and honours background-playback preferences.
-Scrub previews use the server's preview sheets first, on every platform; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
-Without them, native AVAsset frame extraction supplies iOS scrub previews for formats Apple can read.
-Sources AVFoundation cannot play are excluded from AVAsset image generation; timeline scrubbing remains available.
-Apple TV has no AVAsset frame extraction; its stills without server sheets come from the keyframe reader.
-A keyframe still reader that calls Lucid Engine's FFmpeg directly, outside the player's libmpv context, makes the stills where the server has no preview sheets, on iPhone, iPad and Apple TV; see the same section for its gates.
+### Interlaced video
+
+Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), so mpv deinterlaces only frames the decoder flags as interlaced: broadcast and Live TV recordings, DVDs and interlaced VC-1.
+It uses FFmpeg's `bwdif` at the field rate, so 1080i50 and 576i play at 50 frames a second and 1080i59.94 at 59.94.
+Match Content follows mpv's `deinterlace-active` and asks for the doubled rate.
+Progressive frames never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
+VideoToolbox frames are copied to memory for the filter, which costs one copy and a format conversion per frame for interlaced sources only.
+The filter and its conversions were already in the engine, so this works with every published engine release.
+`LucidDeinterlaceTests` plays interlaced MPEG-2 and H.264 fixtures and a progressive control through Lucid's own mpv and FFmpeg in software, as the simulators decode; the VideoToolbox copy runs only on devices ([patch specification](../playback/lucid-engine-patch-spec.md#14-lucid-engine-040), section 14.1).
+
+### HDR10+
+
+HDR10+ metadata in HEVC SEI messages already reaches VideoToolbox: FFmpeg passes those messages into each compressed sample, and VideoToolbox copies the metadata to the decoded buffer, which the display layer receives ([patch specification](../playback/lucid-engine-patch-spec.md#514-hdr10-metadata), section 5.14).
+This was checked on a Mac with a real VideoToolbox session, not yet on iPhone, iPad or Apple TV, and the engine's VideoToolbox glue test keeps the messages in the sample.
+HDR10+ carried outside the bitstream, as VP9 in WebM carries it, does not reach VideoToolbox.
 
 ## Player bridge
 
