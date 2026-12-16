@@ -130,6 +130,53 @@ final class DemuxerCacheBudgetTests: XCTestCase {
         }
     }
 
+    // MARK: - Reloads of the same title
+
+    func testAReloadOfTheSameTitleReusesItsSplit() throws {
+        let film = try XCTUnwrap(URL(string: "https://media.example/Videos/1/stream.mkv?MediaSourceId=a"))
+        var measurements = 0
+        // A 3 GB iPhone with 600 MiB left: 200 MiB of its 272 MiB target.
+        let first = VividDemuxerCacheBudget.forLoad(source: film, previous: nil, platform: .iOS,
+                                                    physicalMemory: 2_900_000_000) {
+            measurements += 1
+            return UInt64(600 * self.mib)
+        }
+        XCTAssertFalse(first.reused)
+        XCTAssertEqual(measurements, 1)
+        XCTAssertLessThanOrEqual(first.memo.budget.totalBytes, 200 * mib)
+        // A reconnect reloads the film while the old load's cache still
+        // counts against the process: it keeps the split instead of measuring.
+        let reload = VividDemuxerCacheBudget.forLoad(source: film, previous: first.memo, platform: .iOS,
+                                                     physicalMemory: 2_900_000_000) {
+            measurements += 1
+            return UInt64(300 * self.mib)
+        }
+        XCTAssertTrue(reload.reused)
+        XCTAssertEqual(measurements, 1)
+        XCTAssertEqual(reload.memo, first.memo)
+    }
+
+    func testANewTitleVersionOrMemoryClassMeasuresAgain() throws {
+        let film = try XCTUnwrap(URL(string: "https://media.example/Videos/1/stream.mkv?MediaSourceId=a"))
+        let otherVersion = try XCTUnwrap(URL(string: "https://media.example/Videos/1/stream.mkv?MediaSourceId=b"))
+        let nextEpisode = try XCTUnwrap(URL(string: "https://media.example/Videos/2/stream.mkv?MediaSourceId=c"))
+        let first = VividDemuxerCacheBudget.forLoad(source: film, previous: nil, platform: .iOS,
+                                                    physicalMemory: 7_900_000_000) { nil }
+        for (url, memory) in [(otherVersion, UInt64(7_900_000_000)), (nextEpisode, 7_900_000_000),
+                              (film, 3_900_000_000)] {
+            var measured = false
+            let next = VividDemuxerCacheBudget.forLoad(source: url, previous: first.memo, platform: .iOS,
+                                                       physicalMemory: memory) {
+                measured = true
+                return UInt64(450 * self.mib)
+            }
+            XCTAssertFalse(next.reused, "\(url) \(memory)")
+            XCTAssertTrue(measured)
+            XCTAssertEqual(next.memo.source, url)
+            XCTAssertLessThanOrEqual(next.memo.budget.totalBytes, 150 * mib)
+        }
+    }
+
     // MARK: - The options Lucid gets
 
     func testAMemoryWarningKeepsOnlyTheFloorBehindThePlayhead() {

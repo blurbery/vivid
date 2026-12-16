@@ -6,15 +6,15 @@ import UIKit
 // MARK: - The packet cache's memory
 
 extension VividMPVPlayer {
-    /// Traces the load's split with the memory it was chosen from. On a
-    /// reload the previous load's cache may not be freed yet, so the split
-    /// can come out smaller than the device's target.
-    func recordCacheBudget(_ budget: VividDemuxerCacheBudget, availableMemory: UInt64?) {
+    /// Traces the load's split with the memory it was chosen from, and
+    /// whether it was reused from an earlier load of the same title.
+    func recordCacheBudget(_ memo: VividDemuxerCacheBudget.Memo, reused: Bool) {
         let mib = VividDemuxerCacheBudget.mebibyte
-        trace?.event("mpv_cache_budget", fields: "forward_mib=\(budget.forwardBytes / mib) "
-            + "back_mib=\(budget.backBytes / mib) "
+        trace?.event("mpv_cache_budget", fields: "forward_mib=\(memo.budget.forwardBytes / mib) "
+            + "back_mib=\(memo.budget.backBytes / mib) "
             + "physical_mib=\(ProcessInfo.processInfo.physicalMemory / UInt64(mib)) "
-            + "available_mib=\(availableMemory.map { String($0 / UInt64(mib)) } ?? "unknown")")
+            + "available_mib=\(memo.availableMemory.map { String($0 / UInt64(mib)) } ?? "unknown") "
+            + "reused=\(reused)")
     }
 
     /// Until this load stops, a memory warning cuts its back buffer to the
@@ -38,6 +38,9 @@ extension VividMPVPlayer {
     func shedCacheAfterMemoryWarning(token: UInt64) {
         guard generation == token, let core else { return }
         stopCacheMemoryWatch()
+        // A reload after a warning measures again rather than restoring the
+        // full split.
+        cacheBudgetMemo = nil
         for option in VividDemuxerCacheBudget.memoryWarningOptions {
             core.setProperty(option.name, value: option.value)
         }

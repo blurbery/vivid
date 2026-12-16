@@ -318,11 +318,13 @@ Read-ahead stays at 256 MiB on 4 GB devices and up; on Apple TV HD, the first tw
 The split is also checked against the memory the process has left, from `os_proc_available_memory`: the cache may take at most a third of it, because decoders, the video output's pools and subtitles allocate after the load.
 Past that both sides shrink in proportion, never below 64 MiB ahead and 16 MiB behind; a side held at that floor takes the difference from the other, so the total stays within the third whenever the floor fits.
 On a device a report of 0 means the process is already over its limit, so the split drops to that floor; the Simulator reports 0 because it has no limit, so there the device's split always applies.
-On a reload the previous load's cache may not be freed yet when the split is chosen, so a reload on a device short of memory can get a smaller split than the first load.
+A reload of the same title in the same playback session (the same stream URL, so the same item and version, on a device of the same memory class) reuses the first load's split instead of measuring again, because the previous load's cache may not be freed yet and would make the rest of the title run with a smaller back buffer.
+This holds whatever triggers the reload: a reconnect, audio recovery or a header refresh.
+A new title or version, the end of the playback session, or a memory warning during the title makes the next load measure afresh.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
 mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
 The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
-The trace records the split as `mpv_cache_budget`, with the memory it was chosen from, and a memory warning's cut as `mpv_cache_shed_requested`.
+The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.
 
 On Apple TV Lucid also reads at most 60 seconds ahead (`cache-secs`).
 That doesn't lower the ceiling, but when a minute of the stream is smaller than the read-ahead limit, the rest of the budget keeps what was just played: below about 27 to 36 Mbps the back buffer holds more than the table shows.

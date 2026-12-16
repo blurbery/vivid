@@ -119,6 +119,35 @@ struct VividDemuxerCacheBudget: Equatable, Sendable {
              availableMemory: availableMemory)
     }
 
+    /// The split chosen for one title, kept so a reload of the same title in
+    /// the same playback session reuses it.
+    struct Memo: Equatable, Sendable {
+        /// The URL the split was chosen for. A stream URL names one version
+        /// of one item on one server.
+        let source: URL
+        /// The device's target when it was chosen, standing for its memory class.
+        let target: VividDemuxerCacheBudget
+        let budget: VividDemuxerCacheBudget
+        /// What `os_proc_available_memory` reported then, nil if unknown.
+        let availableMemory: UInt64?
+    }
+
+    /// The split for a load of `source`. A reload of the title `previous` was
+    /// chosen for, on a device of the same memory class, reuses its split:
+    /// measuring again would count the previous load's cache, which may not
+    /// be freed yet, and give the rest of the title a smaller back buffer.
+    /// Anything else measures afresh. `availableMemory` is only called then.
+    static func forLoad(source: URL, previous: Memo?, platform: Platform, physicalMemory: UInt64,
+                        availableMemory: () -> UInt64?) -> (memo: Memo, reused: Bool) {
+        let target = target(platform: platform, physicalMemory: physicalMemory)
+        if let previous, previous.source == source, previous.target == target {
+            return (previous, true)
+        }
+        let available = availableMemory()
+        let budget = make(platform: platform, physicalMemory: physicalMemory, availableMemory: available)
+        return (Memo(source: source, target: target, budget: budget, availableMemory: available), false)
+    }
+
     /// Set during playback after a memory warning. mpv drops everything
     /// behind the playhead beyond the floor's back buffer and stops lending
     /// it unused forward space. The forward buffer is left alone, so playback

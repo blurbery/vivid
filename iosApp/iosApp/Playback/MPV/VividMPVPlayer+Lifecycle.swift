@@ -31,6 +31,8 @@ extension VividMPVPlayer {
     func stop(resetDisplayCriteria: Bool, endsSessionRecording: Bool) {
         if endsSessionRecording {
             PlaybackSessionRecorder.shared.end(reason: state == .ended ? "ended" : "stopped")
+            // The playback session is over, so the next load measures again.
+            cacheBudgetMemo = nil
         }
         sessionSampler?.cancel()
         sessionSampler = nil

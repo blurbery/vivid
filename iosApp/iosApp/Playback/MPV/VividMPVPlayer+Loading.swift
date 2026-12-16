@@ -170,9 +170,13 @@ extension VividMPVPlayer {
         #if os(tvOS)
         instance.airPlayPCM = session.currentRoute.outputs.contains { $0.portType == .airPlay }
         #endif
-        let availableMemory = VividDemuxerCacheBudget.availableMemory()
-        instance.cacheBudget = VividDemuxerCacheBudget.current(availableMemory: availableMemory)
-        recordCacheBudget(instance.cacheBudget, availableMemory: availableMemory)
+        let choice = VividDemuxerCacheBudget.forLoad(
+            source: url, previous: cacheBudgetMemo, platform: .current,
+            physicalMemory: ProcessInfo.processInfo.physicalMemory,
+            availableMemory: VividDemuxerCacheBudget.availableMemory)
+        cacheBudgetMemo = choice.memo
+        instance.cacheBudget = choice.memo.budget
+        recordCacheBudget(choice.memo, reused: choice.reused)
         return instance
     }
 

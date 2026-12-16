@@ -133,6 +133,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var sessionSampler: Task<Void, Never>?
     /// Watches for a memory warning during one load (`startCacheMemoryWatch`).
     var cacheMemoryWarningObserver: NSObjectProtocol?
+    /// The packet cache's split for the title playing, reused by its reloads.
+    var cacheBudgetMemo: VividDemuxerCacheBudget.Memo?
     #if VIVID_P8_TRIAL
     var audioTraceTask: Task<Void, Never>?
     #endif
