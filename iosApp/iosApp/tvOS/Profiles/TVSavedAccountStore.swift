@@ -69,11 +69,14 @@ final class TVSavedAccountStore {
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
 
-    /// The shared services the saved-profile rules below call, besides the
-    /// store's own defaults and Keychain, so a test can stand in for every
-    /// one of them. ``live`` calls exactly what those rules called before
-    /// this existed. Signing in, switching, capturing the live session,
-    /// signing out and deleting still call the shared services directly.
+    /// The shared services most of the saved-profile rules below call,
+    /// besides the store's own defaults and Keychain, so a test can stand in
+    /// for them. ``live`` calls exactly what those rules called before this
+    /// existed. These still call the shared services directly, so a test
+    /// must not run them: restoring the saved session at launch, signing in,
+    /// switching, capturing the live session, the Silo viewing profile's
+    /// target and committing its choice, saving the profile order, signing
+    /// out and deleting.
     struct Collaborators: Sendable {
         var activeServerID: @MainActor @Sendable () -> String?
         var serverEntry: @MainActor @Sendable (_ serverID: String) -> ServerEntry?

@@ -10,10 +10,12 @@ import XCTest
 /// decides when to ask who's watching, and applies what iCloud sync brings.
 ///
 /// Every test builds its own store over its own defaults suites and Keychain
-/// service, with a stand-in for each shared service the store calls, so no
-/// test can reach the real saved profiles, the live session or iCloud.
-/// Signing in, switching, capturing the live session, signing out and
-/// deleting call the shared services directly and are not covered here.
+/// service, with a stand-in for each shared service the tested rules call,
+/// so no test can reach the real saved profiles, the live session or iCloud.
+/// Restoring the saved session at launch, signing in, switching, capturing
+/// the live session, the Silo viewing profile's target and committing its
+/// choice, saving the profile order, signing out and deleting call the
+/// shared services directly and are not covered here.
 @MainActor
 final class TVSavedAccountStoreTests: XCTestCase {
     // MARK: Loading and saving
