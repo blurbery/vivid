@@ -253,7 +253,8 @@ A local `ios-arm64-simulator` build on an Apple silicon Mac with Xcode 27.3 (not
 The `ios-arm64` slice went from 69,828,856 bytes of media libraries (without `VDC`) to 40,173,744 in the same local build.
 These are archive sizes, not what the app grows by, because the app's link dead-strips unused code.
 An unsigned Release build of the iOS app for devices, from the same source with only the engine package changed (release `0.3.0`'s frameworks against those local slices, each as a local package), measured: the `Vivid` executable 88,439,032 bytes against 73,473,984, the zipped `Payload` (an unsigned IPA) 36,411,165 bytes against 31,428,846, and the executable's static initialisers (`__init_offsets`) 39 against none.
-Different Xcode versions built the two engines, so the figures are indicative until a CI build on Xcode 26.6 is measured the same way.
+Launches of simulator Release builds of the same two packages, recorded with `xctrace`'s App Launch template on the iPhone 18 Pro simulator (iOS 27.2), five of each, alternating: the `Vivid` image ran 39 static initialisers taking 3.47 to 4.23 ms (median 3.82 ms) with release `0.3.0` and none with the local slices, the process as a whole 450 against 411, and dyld's Launch Executable phase took a median of 1.33 s against 1.31 s, a difference inside the simulator's run-to-run spread.
+Different Xcode versions built the two engines, so the figures are indicative until a CI build on Xcode 26.6 is measured the same way, and no device launch was measured.
 The libraries this change does not touch differ from `0.3.0` by a few kilobytes at most, from the different Xcode.
 
 ### Link-time optimisation
