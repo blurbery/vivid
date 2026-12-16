@@ -69,7 +69,9 @@
 // readable by anyone who unpacks it.
 //
 // VIVID_TRAKT_CLIENT_ID     = your-trakt-client-id
-// VIVID_TRAKT_CLIENT_SECRET = your-trakt-client-secret (optional)
+//
+// Optional, only for a Trakt app that has a Client Secret:
+// VIVID_TRAKT_CLIENT_SECRET = your-trakt-client-secret
 //
 // ----- Development team --------------------------------------------------
 //

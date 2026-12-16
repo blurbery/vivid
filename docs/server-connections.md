@@ -920,7 +920,8 @@ Vivid sends `client_secret` only for an older Trakt app that has one, and never 
 Vivid's Trakt registration isn't committed.
 The `VIVID_TRAKT_CLIENT_ID` and optional `VIVID_TRAKT_CLIENT_SECRET` build settings, empty in `iosApp/Signing/Vivid.xcconfig` and `iosApp/Signing/VividTV.xcconfig` and set in the ignored `iosApp/Signing/Local.xcconfig`, reach the app as the `VividTraktClientID` and `VividTraktClientSecret` Info.plist keys.
 Refresh also sends `redirect_uri` `urn:ietf:wg:oauth:2.0:oob`, so the Trakt app must list that redirect URI.
-While the client ID is empty, `TraktApp.isAvailable` is false: the plugin is hidden and every Trakt hook does nothing, so CI and contributor builds need no setting.
+While the client ID is empty, `TraktApp.isAvailable` is false: the plugin is hidden and sign-in and sync do nothing, so CI and contributor builds need no setting.
+Removing a saved account still runs `TraktSyncStore.forget`, which deletes any Trakt token, sync checkpoint and cached watchlist kept for it; without a client ID the revoke request is refused before it reaches Trakt.
 The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
 The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
 Each device signs in separately.
@@ -961,7 +962,9 @@ Jellyfin routes watchlist and watched writes through its own [native core](cores
 Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-It has no simulated end-to-end check like Simkl's, and live Trakt accounts haven't been tested.
+It has no simulated end-to-end check like Simkl's.
+On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
+A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
 It applies to that revision and does not establish every live account, quota, subtitle or cross-device scenario.
 
