@@ -593,46 +593,51 @@ struct JellyfinAdapter {
             return (id, name)
         }
 
+        // Read once, when the first row fails.
+        var shownRows = shown
+        let memoryScope = storagePrefix + "|" + (parent ?? "")
+
         var latestRows: [HomeRow] = []
         for offset in stride(from: 0, to: libraries.count, by: 2) {
             try Task.checkCancellation()
             let pair = Array(libraries[offset..<min(offset + 2, libraries.count)])
             async let first = homeRow { try await latest(parent: pair[0].id) }
-            let loaded: [Result<[String: Any], Error>]
+            var loaded: [Result<[String: Any], Error>]
             if pair.count > 1 {
                 async let second = homeRow { try await latest(parent: pair[1].id) }
-                // Throwing here cancels the second request, so Home doesn't
-                // wait on it once the first has failed Home.
-                loaded = [try Self.unlessItFailsHome(await first), await second]
+                // A failure that fails Home throws as soon as its row
+                // answers, as it always has: that cancels the second request
+                // and asks for no more libraries.
+                loaded = [await first]
+                try await throwIfFailsHome(loaded[0], id: "latestmedia_" + pair[0].id, shown: &shownRows, scope: memoryScope)
+                loaded.append(await second)
             } else {
                 loaded = [await first]
             }
             for (library, result) in zip(pair, loaded) {
-                // Without a connection the rest would only time out in turn.
-                _ = try Self.unlessItFailsHome(result)
+                let id = "latestmedia_" + library.id
+                try await throwIfFailsHome(result, id: id, shown: &shownRows, scope: memoryScope)
                 let title = String(localized: "Latest \(library.name)", comment: "Home row of a library's newest items; the library name comes from the server")
-                latestRows.append(HomeRow(id: "latestmedia_" + library.id, title: title, result: result))
+                latestRows.append(HomeRow(id: id, title: title, result: result))
             }
         }
 
-        // As above: a Continue Watching failure that fails Home doesn't wait
-        // for Next Up.
-        let resume = try Self.unlessItFailsHome(await resumeRequest)
+        let resume = await resumeRequest
+        try await throwIfFailsHome(resume, id: "continue_watching", shown: &shownRows, scope: memoryScope)
         let next = await nextRequest
+        try await throwIfFailsHome(next, id: "next_up", shown: &shownRows, scope: memoryScope)
         try await connection.validate()
         let rows = [
             HomeRow(id: "continue_watching", title: String(localized: "Continue Watching"), result: resume),
             HomeRow(id: "next_up", title: String(localized: "Next Up"), result: next),
         ] + latestRows
+        // What's left failed in rows Home has never shown.
         let failures = rows.compactMap { row -> HomeRowRecovery.Failure? in
             guard case .failure(let error) = row.result else { return nil }
             return HomeRowRecovery.Failure(id: row.id, sectionType: row.id, error: error)
         }
-        let memoryScope = storagePrefix + "|" + (parent ?? "")
         if !failures.isEmpty {
-            let shownRows: HomeRowRecovery.ShownRows
-            if let shown { shownRows = shown } else { shownRows = await HomeRowRecovery.shownRows(scope: memoryScope) }
-            if let failure = HomeRowRecovery.homeFailure(in: failures, rowsLoaded: rows.count, shown: shownRows) {
+            if let failure = HomeRowRecovery.homeFailure(in: failures, rowsLoaded: rows.count, shown: shownRows ?? .none) {
                 throw failure
             }
             HomeRowRecovery.noteLeftEmpty(failures)
@@ -660,10 +665,17 @@ struct JellyfinAdapter {
         let result: Result<[String: Any], Error>
     }
 
-    /// The row's result, unless its failure is one that fails Home.
-    private static func unlessItFailsHome(_ result: Result<[String: Any], Error>) throws -> Result<[String: Any], Error> {
-        if case .failure(let error) = result, HomeRowRecovery.failsHome(error) { throw error }
-        return result
+    /// Throws a row's failure when it fails Home whatever the other rows do:
+    /// one that isn't about the row, or one from a row Home has shown.
+    private func throwIfFailsHome(
+        _ result: Result<[String: Any], Error>, id: String, shown: inout HomeRowRecovery.ShownRows?, scope: String
+    ) async throws {
+        guard case .failure(let error) = result else { return }
+        if HomeRowRecovery.failsHome(error) { throw error }
+        let rows: HomeRowRecovery.ShownRows
+        if let shown { rows = shown } else { rows = await HomeRowRecovery.shownRows(scope: scope) }
+        shown = rows
+        if rows.contains(HomeRowRecovery.Failure(id: id, sectionType: id, error: error)) { throw error }
     }
 
     /// Runs a row's request, keeping its failure for `home` to weigh.

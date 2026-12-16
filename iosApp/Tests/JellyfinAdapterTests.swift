@@ -985,6 +985,41 @@ final class JellyfinAdapterTests: XCTestCase {
         }
     }
 
+    func testARejectedRowHomeHasShownStopsTheLibrariesAfterIt() async throws {
+        HomeRowMemory.shared.removeAll()
+        let asked = LockedList()
+        let libraries = (1...5).map { "library\($0)" }
+        let item = self.item
+        let adapter = adapter { request in
+            switch request.url!.path {
+            case "/jellyfin/UserViews":
+                return (200, ["Items": libraries.map { ["Id": $0, "Name": $0, "CollectionType": "movies"] }])
+            case "/jellyfin/Users/" + self.user:
+                return (200, ["Configuration": ["LatestItemsExcludes": []]])
+            case "/jellyfin/UserItems/Resume", "/jellyfin/Shows/NextUp":
+                return (200, ["Items": [], "TotalRecordCount": 0])
+            default:
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+                let library = query.first { $0.name == "ParentId" }?.value ?? ""
+                asked.append(library)
+                return library == "library1" ? (500, [:]) : (200, [["Id": item, "Name": "Example", "Type": "Movie"]])
+            }
+        }
+        do {
+            _ = try await adapter.home(shown: HomeRowRecovery.ShownRows(ids: ["latestmedia_library1"]))
+            XCTFail("A row on screen must not be emptied")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 500)
+        }
+        XCTAssertEqual(Set(asked.values), ["library1", "library2"], "Only the failed row's pair is asked for, as before")
+
+        // A row Home has never shown doesn't stop the rest.
+        asked.removeAll()
+        _ = try await adapter.home(shown: HomeRowRecovery.ShownRows.none)
+        XCTAssertEqual(Set(asked.values), Set(libraries))
+        HomeRowMemory.shared.removeAll()
+    }
+
     func testHomeStillFailsWhenEveryRowFailsOrTheFailureIsNotAboutOneRow() async throws {
         HomeRowMemory.shared.removeAll()
         let item = self.item
@@ -1822,6 +1857,15 @@ private final class RecordedValues: @unchecked Sendable {
         defer { values = [] }
         return values.sorted()
     }
+}
+
+/// Strings recorded from the request stub's thread and read by the test.
+private final class LockedList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    var values: [String] { lock.withLock { stored } }
+    func append(_ value: String) { lock.withLock { stored.append(value) } }
+    func removeAll() { lock.withLock { stored.removeAll() } }
 }
 
 private final class JellyfinRequestStub: URLProtocol {
