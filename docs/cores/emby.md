@@ -33,8 +33,8 @@ Logos and people's photos keep their widths.
 A filled box can need more width than it has: until an image has been seen, a background is assumed to be 16:9 and a primary image a 2:3 poster, and a primary image that turns out wider, such as an episode still in a poster card, asks again at a width that covers the card while the first image stays up.
 Home's saved rows and Home's and Browse's first cards are warmed at the width those cards ask for; a card warmed wider is drawn from that copy instead of asking for its own width, and one warmed narrower stands in while its own width loads.
 The Home widget, the profile poster wall and the background tint sample keep full widths.
-A box that crosses a width step, after a rotation or a fold, loads the new width from the server and keeps the old image up meanwhile.
-When a card's own width isn't saved on disk but a wider copy of the same artwork is, the card loads that copy, so artwork saved by an earlier build still shows offline.
+A box that crosses a width step, after a rotation or a fold, loads the new width from the server unless a wider copy is already saved, and keeps the old image up meanwhile.
+When a card's own width isn't saved on disk but a wider copy of the same artwork is, the card loads that copy, so artwork saved by an earlier build still shows offline; the disk is checked once per artwork and width each session, before the card loads.
 Apple TV keeps the links exactly as the Emby core builds them.
 Emby item artwork shares in-flight image bytes across display, crop and palette sizes of the same link, with one retry for a timeout or lost connection; prefetching does not retry HTTP failures.
 On iOS and tvOS, the shared artwork view adds up to three recovery attempts after 2, 5 and 15 seconds for temporary transport failures and HTTP 408/500/502/503/504 responses.

@@ -473,6 +473,9 @@ final class TVHomeMetadataCache {
         prefetcher.priority = .low
         prefetcher.startPrefetching(with: desired
             .filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
+            // On iPhone and iPad a row card's width can already be covered by
+            // a wider copy saved earlier; the card loads that copy instead.
+            .filter { PosterImageCache.warmURL(for: $0) == $0 }
             .map { VividImageRequest(url: $0, priority: .low) })
         warmedURLs = desired
     }

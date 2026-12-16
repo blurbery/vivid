@@ -99,46 +99,113 @@ enum PosterImageCache {
     /// Emby and Jellyfin artwork asks for a width that fits the box on iPhone
     /// and iPad (``ServerArtworkSizing``). A card warmed at a width that's big
     /// enough is loaded at that width rather than fetched again at a smaller
-    /// one, and one warmed smaller stands in while the right width loads.
-    /// Nothing loads for an empty box: it waits for layout, so a first pass
-    /// can't fetch a width it then throws away. Other links load as given.
+    /// one, and one warmed smaller stands in while the right width loads
+    /// (`standsIn`). Nothing loads for an empty box: it waits for layout, so a
+    /// first pass can't fetch a width it then throws away. Other links load
+    /// as given.
     static func displayArtwork(
         for url: URL,
         pixelSize: CGSize,
         fills: Bool,
         cacheScope: String,
         sizesArtwork: Bool = ServerArtworkSizing.platformSizesArtwork
-    ) -> (url: URL?, warmed: PlatformImage?) {
+    ) -> (url: URL?, warmed: PlatformImage?, standsIn: Bool) {
         guard sizesArtwork, let artwork = ServerArtworkSizing.artwork(in: url) else {
-            return (url, warmedCardImage(for: url, cacheScope: cacheScope))
+            return (url, warmedCardImage(for: url, cacheScope: cacheScope), false)
         }
         let aspect = ServerArtworkAspects.shared.aspect(of: artwork)
-        guard let needed = artwork.width(pixelSize: pixelSize, fills: fills, aspect: aspect) else { return (nil, nil) }
+        guard let needed = artwork.width(pixelSize: pixelSize, fills: fills, aspect: aspect) else { return (nil, nil, false) }
         let sized = artwork.url(width: needed)
-        if let warmed = warmedCardImage(for: sized, cacheScope: cacheScope) { return (sized, warmed) }
+        if let warmed = warmedCardImage(for: sized, cacheScope: cacheScope) { return (sized, warmed, false) }
         let others = artwork.availableWidths.filter { $0 != needed }
         for width in others where width > needed {
             let larger = artwork.url(width: width)
-            if let warmed = warmedCardImage(for: larger, cacheScope: cacheScope) { return (larger, warmed) }
+            if let warmed = warmedCardImage(for: larger, cacheScope: cacheScope) { return (larger, warmed, false) }
         }
         for width in others.reversed() where width < needed {
             if let warmed = warmedCardImage(for: artwork.url(width: width), cacheScope: cacheScope) {
-                return (sized, warmed)
+                return (sized, warmed, true)
             }
         }
-        return (sized, nil)
+        return (sized, nil, false)
+    }
+
+    /// What a box should load instead of `drawn`, from what's saved on disk.
+    enum SavedCopy: Equatable {
+        /// Not an Emby or Jellyfin link below its full width, or `drawn` is
+        /// already decoded in memory: load it as it is.
+        case notNeeded
+        /// Not checked yet: hold the load until the check finishes.
+        case pending
+        /// Checked: nothing wider is saved, so load `drawn`.
+        case none
+        /// Checked: this wider copy is saved, so load it instead.
+        case wider(URL)
+    }
+
+    /// Whether `drawn` should load as it is, wait for a disk check, or load a
+    /// wider copy saved earlier. Reads only memory, so it's cheap in a body;
+    /// the disk check itself is ``cachedWiderURL(for:wanted:cacheScope:)``,
+    /// and its answer is kept for the session in ``ServerArtworkSavedCopies``.
+    static func savedCopy(
+        for drawn: VividImageRequest?,
+        original: URL?,
+        sizesArtwork: Bool = ServerArtworkSizing.platformSizesArtwork
+    ) -> SavedCopy {
+        guard sizesArtwork, let drawn, let original,
+              let ceiling = ServerArtworkSizing.artwork(in: original)?.maxWidth,
+              let width = ServerArtworkSizing.artwork(in: drawn.url)?.maxWidth,
+              width < ceiling,
+              VividImagePipeline.shared.cache[drawn] == nil
+        else { return .notNeeded }
+        switch ServerArtworkSavedCopies.shared.answer(for: drawn.url, cacheScope: drawn.cacheScope) {
+        case nil: return .pending
+        case .some(nil): return .none
+        case .some(.some(let wider)): return .wider(wider)
+        }
     }
 
     /// A wider copy of `original`'s artwork already saved on disk, when the
     /// width `wanted` asks for isn't: loading it costs no download and still
     /// works offline, such as after an update when the disk holds only the
-    /// widths an earlier build asked for. Reads the disk cache's index, so
-    /// call it off the main thread.
+    /// widths an earlier build asked for. Reads saved responses from the disk
+    /// cache, so call it off the main thread, once per artwork and width.
     static func cachedWiderURL(for original: URL, wanted: URL, cacheScope: String) -> URL? {
         let cache = VividImagePipeline.shared.cache
         return cachedWiderURL(for: original, wanted: wanted) { url in
             cache.containsData(for: VividImageRequest(url: url, cacheScope: cacheScope))
         }
+    }
+
+    /// What a warm should load for `url`: `url` itself, or a wider copy of
+    /// the same artwork already saved on disk when `url` isn't, so a warm
+    /// never downloads a width the disk can already cover (as after an
+    /// update, when the disk holds the full widths an earlier build saved).
+    /// The answer is kept in ``ServerArtworkSavedCopies`` for the card that
+    /// draws it. Reads saved responses from disk, so call it off the main
+    /// thread, or only for links not already on disk.
+    static func warmURL(
+        for url: URL,
+        cacheScope: String = VividCacheScope.artwork,
+        sizesArtwork: Bool = ServerArtworkSizing.platformSizesArtwork
+    ) -> URL {
+        guard sizesArtwork, let artwork = ServerArtworkSizing.artwork(in: url) else { return url }
+        let cache = VividImagePipeline.shared.cache
+        let chosen = warmURL(for: artwork) { cache.containsData(for: VividImageRequest(url: $0, cacheScope: cacheScope)) }
+        ServerArtworkSavedCopies.shared.record(chosen == url ? nil : chosen, for: url, cacheScope: cacheScope)
+        return chosen
+    }
+
+    /// ``warmURL(for:cacheScope:sizesArtwork:)`` with the disk check passed
+    /// in. Any of Vivid's widths above the link's own counts, since the warm
+    /// doesn't know the width the server core first asked for.
+    static func warmURL(for artwork: ServerArtworkSizing.Artwork, isOnDisk: (URL) -> Bool) -> URL {
+        guard !isOnDisk(artwork.url) else { return artwork.url }
+        for width in ServerArtworkSizing.widths where width > artwork.maxWidth {
+            let wider = artwork.url(width: width)
+            if isOnDisk(wider) { return wider }
+        }
+        return artwork.url
     }
 
     /// ``cachedWiderURL(for:wanted:cacheScope:)`` with the disk check passed
@@ -156,18 +223,6 @@ enum PosterImageCache {
             if isOnDisk(wider) { return wider }
         }
         return nil
-    }
-
-    /// `cachedWider` in place of `url` when it's a wider copy of the same
-    /// artwork; `url` otherwise.
-    static func preferring(_ cachedWider: URL?, over url: URL) -> URL {
-        guard let cachedWider,
-              let wider = ServerArtworkSizing.artwork(in: cachedWider),
-              let wanted = ServerArtworkSizing.artwork(in: url),
-              wider.maxWidth > wanted.maxWidth,
-              wider.identity == wanted.identity
-        else { return url }
-        return cachedWider
     }
 
     #if os(iOS)
@@ -221,6 +276,17 @@ enum PosterImageCache {
         prefetcher.startPrefetching(with: urls.map(cardWarmRequest(for:)))
     }
 
+    /// ``prefetchCardArtwork(_:)`` after swapping each Emby or Jellyfin link
+    /// for a wider copy already saved on disk (``warmURL(for:cacheScope:sizesArtwork:)``),
+    /// worked out off the main thread. Apple TV warms the links as given.
+    static func prefetchCardArtworkReusingSavedCopies(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard ServerArtworkSizing.platformSizesArtwork else { return prefetchCardArtwork(urls) }
+        Task.detached(priority: .utility) {
+            prefetchCardArtwork(urls.map { warmURL(for: $0) })
+        }
+    }
+
     static func stopPrefetchingCardArtwork(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         prefetcher.stopPrefetching(with: urls.map(cardWarmRequest(for:)))
@@ -240,6 +306,7 @@ enum PosterImageCache {
     static func resetForAccountSwitch() async {
         prefetcher.stopPrefetching()
         ServerArtworkAspects.shared.removeAll()
+        ServerArtworkSavedCopies.shared.removeAll()
         await VividImagePipeline.shared.cancelForAccountSwitch()
     }
 }

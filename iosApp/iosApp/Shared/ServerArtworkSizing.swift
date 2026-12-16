@@ -11,13 +11,13 @@ import Synchronization
 /// links ask for 780 pixels (1920 for backgrounds). On iPhone and iPad most
 /// artwork is drawn far smaller than that, so the drawn width at the screen's
 /// scale is rounded up to one of a few widths and written into the link.
-/// The widths are Silo's own image sizes, so the three servers' artwork comes
-/// in the same steps, and a handful of sizes keeps cache hits high.
+/// The widths match those Silo publishes for its own images, and a handful of
+/// sizes keeps cache hits high.
 ///
 /// A link never asks for more than it did: the width it was built with is the
 /// ceiling, so heroes and backgrounds drawn large keep the link exactly as the
-/// server core made it. Apple TV keeps every link as it is, as it does for
-/// Silo, where it asks for large artwork.
+/// server core made it. Apple TV keeps every link exactly as the server core
+/// builds it.
 ///
 /// Only `/Items/{id}/Images/{Primary, Backdrop or Thumb}` links with a
 /// numeric `maxWidth` change. Logos, people's photos (already 300 pixels),
@@ -208,5 +208,39 @@ final class ServerArtworkAspects: Sendable {
 
     func removeAll() {
         aspects.withLock { $0.removeAll() }
+    }
+}
+
+/// What the disk held when a box last checked for a wider saved copy of its
+/// artwork, per scope and drawn link, so each artwork and width is read from
+/// disk once a session rather than on every appearance. Bounded like
+/// ``ServerArtworkAspects``, and cleared on an account switch.
+final class ServerArtworkSavedCopies: Sendable {
+    static let shared = ServerArtworkSavedCopies()
+
+    private static let limit = 4096
+    /// nil inside: checked, and nothing wider is saved.
+    private let answers = Mutex<[String: URL?]>([:])
+
+    private static func key(_ url: URL, _ scope: String) -> String {
+        scope + "|" + url.absoluteString
+    }
+
+    /// nil when not checked; `.some(nil)` when nothing wider is saved.
+    func answer(for drawn: URL, cacheScope: String) -> URL?? {
+        let key = Self.key(drawn, cacheScope)
+        return answers.withLock { $0[key] }
+    }
+
+    func record(_ wider: URL?, for drawn: URL, cacheScope: String) {
+        let key = Self.key(drawn, cacheScope)
+        answers.withLock { answers in
+            if answers[key] == nil, answers.count >= Self.limit { answers.removeAll(keepingCapacity: true) }
+            answers[key] = .some(wider)
+        }
+    }
+
+    func removeAll() {
+        answers.withLock { $0.removeAll() }
     }
 }

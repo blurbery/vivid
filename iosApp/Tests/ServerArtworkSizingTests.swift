@@ -192,6 +192,7 @@ final class ServerArtworkSizingTests: XCTestCase {
         let display = PosterImageCache.displayArtwork(for: poster, pixelSize: CGSize(width: 396, height: 594), fills: true, cacheScope: scope, sizesArtwork: true)
         XCTAssertEqual(display.url, warmed)
         XCTAssertNotNil(display.warmed)
+        XCTAssertFalse(display.standsIn)
     }
 
     func testCardWarmedNarrowerStandsInWhileTheWidthLoads() {
@@ -202,6 +203,8 @@ final class ServerArtworkSizingTests: XCTestCase {
         let display = PosterImageCache.displayArtwork(for: poster, pixelSize: CGSize(width: 396, height: 594), fills: true, cacheScope: scope, sizesArtwork: true)
         XCTAssertEqual(display.url.flatMap(width), 500)
         XCTAssertNotNil(display.warmed)
+        // Only a stand-in: the box still checks the disk for a wider copy.
+        XCTAssertTrue(display.standsIn)
     }
 
     /// Artwork an earlier build saved at full width still shows: a card
@@ -226,13 +229,57 @@ final class ServerArtworkSizingTests: XCTestCase {
         XCTAssertNil(PosterImageCache.cachedWiderURL(for: poster, wanted: other) { _ in true })
     }
 
-    func testOnlyAWiderCopyOfTheSameArtworkReplacesTheDrawnWidth() {
-        let wanted = ServerArtworkSizing.url(poster, width: 500)
-        XCTAssertEqual(PosterImageCache.preferring(poster, over: wanted), poster)
-        XCTAssertEqual(PosterImageCache.preferring(nil, over: wanted), wanted)
-        XCTAssertEqual(PosterImageCache.preferring(ServerArtworkSizing.url(poster, width: 300), over: wanted), wanted)
-        let other = URL(string: "https://media.example/emby/Items/zzz/Images/Primary?tag=t1&maxWidth=780&quality=90")!
-        XCTAssertEqual(PosterImageCache.preferring(other, over: wanted), wanted)
+    /// The disk is checked once per artwork and width, before the drawn
+    /// width loads, and never for artwork already decoded in memory.
+    func testSavedCopyIsCheckedOnceBeforeTheDrawnWidthLoads() {
+        let scope = "sizing-" + UUID().uuidString
+        let box = CGSize(width: 396, height: 594)
+        let drawn = PosterImageCache.displayRequest(url: ServerArtworkSizing.url(poster, width: 500), pixelSize: box, cacheScope: scope)
+        defer { ServerArtworkSavedCopies.shared.removeAll() }
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .pending)
+        ServerArtworkSavedCopies.shared.record(poster, for: drawn.url, cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .wider(poster))
+        ServerArtworkSavedCopies.shared.record(nil, for: drawn.url, cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .none)
+        // Another account's scope is checked on its own.
+        let elsewhere = PosterImageCache.displayRequest(url: drawn.url, pixelSize: box, cacheScope: scope + "-other")
+        XCTAssertEqual(PosterImageCache.savedCopy(for: elsewhere, original: poster, sizesArtwork: true), .pending)
+    }
+
+    func testSavedCopyIsSkippedWhereItCantHelp() {
+        let scope = "sizing-" + UUID().uuidString
+        let box = CGSize(width: 396, height: 594)
+        // Full width, Apple TV, no link, and links this doesn't size.
+        let full = PosterImageCache.displayRequest(url: poster, pixelSize: box, cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: full, original: poster, sizesArtwork: true), .notNeeded)
+        let drawn = PosterImageCache.displayRequest(url: ServerArtworkSizing.url(poster, width: 500), pixelSize: box, cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: false), .notNeeded)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: nil, original: poster, sizesArtwork: true), .notNeeded)
+        let other = URL(string: "https://artwork.example/backdrop")!
+        let plain = PosterImageCache.displayRequest(url: other, pixelSize: box, cacheScope: scope)
+        XCTAssertEqual(PosterImageCache.savedCopy(for: plain, original: other, sizesArtwork: true), .notNeeded)
+        // Already decoded in memory: shown straight away, no disk read.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 3)).image { _ in }
+        VividImagePipeline.shared.cache[drawn] = VividImageContainer(image)
+        defer { VividImagePipeline.shared.cache.removeCachedImage(for: drawn, caches: .memory) }
+        XCTAssertEqual(PosterImageCache.savedCopy(for: drawn, original: poster, sizesArtwork: true), .notNeeded)
+    }
+
+    /// Warms never download a width the disk already covers with a wider
+    /// copy, as after an update when only full widths are saved.
+    func testWarmsReuseAWiderSavedCopy() throws {
+        let card = try XCTUnwrap(ServerArtworkSizing.artwork(in: ServerArtworkSizing.url(backdrop, width: 500)))
+        let at780 = ServerArtworkSizing.url(backdrop, width: 780)
+        XCTAssertEqual(PosterImageCache.warmURL(for: card) { $0 == at780 || $0 == self.backdrop }, at780)
+        XCTAssertEqual(PosterImageCache.warmURL(for: card) { $0 == card.url }, card.url)
+        XCTAssertEqual(PosterImageCache.warmURL(for: card) { _ in false }, card.url)
+        // A poster link's full width, beyond any wider step it never asked for.
+        let posterCard = try XCTUnwrap(ServerArtworkSizing.artwork(in: ServerArtworkSizing.url(poster, width: 500)))
+        XCTAssertEqual(PosterImageCache.warmURL(for: posterCard) { $0 == self.poster }, poster)
+        // Apple TV and links this doesn't size warm as given, without a disk read.
+        XCTAssertEqual(PosterImageCache.warmURL(for: ServerArtworkSizing.url(poster, width: 500), sizesArtwork: false), ServerArtworkSizing.url(poster, width: 500))
+        let other = URL(string: "https://artwork.example/backdrop")!
+        XCTAssertEqual(PosterImageCache.warmURL(for: other), other)
     }
 
     func testAppleTVLoadsTheLinkAsGiven() {

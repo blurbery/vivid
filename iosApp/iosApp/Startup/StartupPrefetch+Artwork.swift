@@ -60,14 +60,14 @@ extension StartupContentPrefetcher {
         }
         let unwarmed = cards.filter { PosterImageCache.warmedCardImage(for: $0) == nil }
         if !unwarmed.isEmpty {
-            PosterImageCache.prefetchCardArtwork(unwarmed)
+            PosterImageCache.prefetchCardArtworkReusingSavedCopies(unwarmed)
         }
     }
 
     static func warmBrowseArtwork(_ response: CatalogResponse) {
         let urls = distinctArtworkURLs(response.items.map(\.posterUrl), limit: 12).map(browseCardWarmURL)
         if !urls.isEmpty {
-            PosterImageCache.prefetchCardArtwork(urls)
+            PosterImageCache.prefetchCardArtworkReusingSavedCopies(urls)
         }
     }
 

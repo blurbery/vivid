@@ -39,9 +39,9 @@ struct CachedAsyncImage: View {
     /// Bumped when a decoded image turns out wider than its kind suggested,
     /// so the box asks again for a width that covers it.
     @State private var aspectRevision = 0
-    /// A wider copy of the artwork already on disk, which loads in place of
-    /// the drawn width: it costs no download and still shows offline.
-    @State private var cachedWider: URL?
+    /// Bumped when a check for a wider saved copy finishes, so the box
+    /// loads with its answer (``ServerArtworkSavedCopies``).
+    @State private var savedCopyRevision = 0
     #if os(tvOS)
     @Environment(\.tvHomeStableRows) private var inStableRows
     @Environment(\.tvHomeRowArtworkGate) private var rowGate
@@ -133,16 +133,23 @@ struct CachedAsyncImage: View {
             )
         }
         let cardImage = softening == nil ? display?.warmed : nil
-        let loadURL = display?.warmed == nil
-            ? display?.url.map { PosterImageCache.preferring(cachedWider, over: $0) }
-            : display?.url
-        let request = loadURL.map {
+        let _ = savedCopyRevision
+        let drawn = display?.url.map {
             PosterImageCache.displayRequest(
                 url: $0,
                 pixelSize: pixelSize,
                 cacheScope: source.scope,
                 softening: softening
             )
+        }
+        // A wider copy saved on disk loads instead of the drawn width. The
+        // drawn width waits for that check, once per artwork and width.
+        let savedCopy = display?.warmed == nil || display?.standsIn == true
+            ? PosterImageCache.savedCopy(for: drawn, original: source.url)
+            : .notNeeded
+        let request: VividImageRequest? = switch savedCopy {
+        case .wider(let url): drawn?.replacingURL(VividImageRequest(url: url).url)
+        case .notNeeded, .none, .pending: drawn
         }
         let animates = !source.inHomeRow && !reduceMotion && cardImage == nil
         var transaction = Transaction(animation: animates ? .easeOut(duration: VividTheme.slowDuration) : nil)
@@ -158,9 +165,10 @@ struct CachedAsyncImage: View {
         return VividLazyImage(
             request: request,
             transaction: transaction,
-            isLoadingEnabled: source.mayLoad,
+            isLoadingEnabled: source.mayLoad && savedCopy != .pending,
             keepsImageAcrossSizes: keepsImageAcrossSizes
         ) { state in
+            Group {
             if let image = state.image ?? cardImage.map({ Image(platformImage: $0) }) {
                 image
                     .resizable()
@@ -185,17 +193,25 @@ struct CachedAsyncImage: View {
                         }
                     }
             }
+            }
+            .onChange(of: state.error != nil) { _, failed in
+                // A saved copy that has since gone (evicted, or the disk
+                // cleared) falls back to the drawn width.
+                guard failed, case .wider = savedCopy, let wanted = display?.url else { return }
+                ServerArtworkSavedCopies.shared.record(nil, for: wanted, cacheScope: source.scope)
+                savedCopyRevision &+= 1
+            }
         }
         #if !os(tvOS)
-        .task(id: display?.warmed == nil ? display?.url : nil) {
-            // Off the main thread: it reads the disk cache's index.
-            guard let wanted = display?.url, display?.warmed == nil, let original = source.url,
-                  ServerArtworkSizing.platformSizesArtwork else { return }
+        .task(id: savedCopy == .pending ? display?.url : nil) {
+            // Off the main thread: it reads saved responses from disk.
+            guard savedCopy == .pending, let wanted = display?.url, let original = source.url else { return }
             let scope = source.scope
             let wider = await Task.detached(priority: .userInitiated) {
                 PosterImageCache.cachedWiderURL(for: original, wanted: wanted, cacheScope: scope)
             }.value
-            if !Task.isCancelled, wider != cachedWider { cachedWider = wider }
+            ServerArtworkSavedCopies.shared.record(wider, for: wanted, cacheScope: scope)
+            if !Task.isCancelled { savedCopyRevision &+= 1 }
         }
         #endif
         #if os(tvOS)
