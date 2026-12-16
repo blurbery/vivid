@@ -1093,7 +1093,7 @@ Transitions:
 
 - **Start of file** (`MPV_EVENT_START_FILE`), before anything else for that event: take the source-transition exclusion, then the cache guard; reset the measured cadence to 0 and the deinterlace flag to false; advance the epoch; set "early snapshot wanted"; set held.
   Release the cache guard, then the exclusion.
-- **End of file** (`MPV_EVENT_END_FILE`), before the `end-file` dispatch: the same, except "early snapshot wanted" is cleared and the cadence is left alone.
+- **End of file** (`MPV_EVENT_END_FILE`), before the `end-file` dispatch: the same, except "early snapshot wanted" is cleared and the cadence and the deinterlace flag are left alone.
 - **Playback restart**: the snapshot in section 8.4 releases the hold.
 - **Dispose**: sets the hold and resets the caches (section 6.17.2).
 
