@@ -275,42 +275,29 @@ final class HomeFeedBehaviourTests: XCTestCase {
     // MARK: Model refresh
 
     @MainActor
-    func testJellyfinReloadsOnEveryEntry() async throws {
-        ResponseCache.shared.remove(CacheKey.homeSections)
-        var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [])
-        })
-
-        await model.refreshForHomeEntry(sinceLastHidden: nil, provider: .jellyfin)
-        await model.refreshForHomeEntry(sinceLastHidden: Date().addingTimeInterval(-1), provider: .jellyfin)
-        XCTAssertEqual(requests, 2)
-
-        XCTAssertEqual(HomeViewModel.televisionRefreshInterval(provider: .jellyfin), .seconds(10))
-        XCTAssertEqual(HomeViewModel.televisionRefreshInterval(provider: .silo), .seconds(1_800))
-        XCTAssertNil(HomeViewModel.televisionRefreshInterval(provider: .emby))
-    }
-
-    @MainActor
     func testCachedRowsShowAtOnceAndReturnsWaitAMinute() async throws {
         let row = makeRow("latest", type: "latest", total: 1, items: [try makeItem("movie")])
         prime([row])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [row])
-        })
+        let model = HomeViewModel(
+            fetchHomeSections: {
+                requests += 1
+                return SectionsResponse(sections: [row])
+            },
+            recentHomeSections: { nil }
+        )
         XCTAssertEqual(model.sections.map(\.id), ["latest"])
         XCTAssertFalse(model.isLoading)
 
-        let now = Date()
-        await model.refreshForHomeEntry(sinceLastHidden: nil, now: now, provider: .silo)
+        let entry = Date()
+        await model.refreshForHomeEntry(sinceLastHidden: nil, now: entry)
         XCTAssertEqual(requests, 1)
-        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-59), now: now, provider: .silo)
+        // Past the fresh window, Apple TV's return still waits a minute away.
+        let now = entry.addingTimeInterval(120)
+        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-59), now: now)
         XCTAssertEqual(requests, 1)
-        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-60), now: now, provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: now.addingTimeInterval(-60), now: now)
         XCTAssertEqual(requests, 2)
     }
 
@@ -340,22 +327,25 @@ final class HomeFeedBehaviourTests: XCTestCase {
         let original = makeRow("latest", type: "latest", total: 1, items: [try makeItem("original")])
         let updated = makeRow("latest", type: "latest", total: 1, items: [try makeItem("updated")])
         var requests = 0
-        let model = HomeViewModel(fetchHomeSections: {
-            requests += 1
-            return SectionsResponse(sections: [requests == 1 ? original : updated])
-        })
+        let model = HomeViewModel(
+            fetchHomeSections: {
+                requests += 1
+                return SectionsResponse(sections: [requests == 1 ? original : updated])
+            },
+            recentHomeSections: { nil }
+        )
 
-        await model.refreshForHomeEntry(sinceLastHidden: nil, provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: nil)
         XCTAssertEqual(requests, 1)
         await model.refreshPlaybackSections(refreshImmediately: false)
         await model.refreshPlaybackSections(refreshImmediately: false)
         XCTAssertEqual(requests, 1)
 
-        await model.refreshForHomeEntry(sinceLastHidden: Date(), provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
         XCTAssertEqual(requests, 2)
         XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["updated"])
 
-        await model.refreshForHomeEntry(sinceLastHidden: Date(), provider: .silo)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
         XCTAssertEqual(requests, 2)
     }
 

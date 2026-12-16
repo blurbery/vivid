@@ -22,6 +22,20 @@ enum StartupContentPrefetcher {
 
     private static var generations = Generations()
 
+    /// What the last shared Home fetch returned. Cleared by every reset or
+    /// invalidation that would have cut that fetch off.
+    private(set) static var latestHomeSections: RecentHomeSections?
+
+    /// The last shared Home fetch, while the Home cache still holds it, so
+    /// Home's first showing right after the launch prefetch takes these rows
+    /// up instead of asking again. Anything that drops the cached Home rows
+    /// to make the next visit fetch fresh, such as a watchlist change, ends
+    /// this too.
+    static var currentHomeSections: RecentHomeSections? {
+        guard ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) != nil else { return nil }
+        return latestHomeSections
+    }
+
     /// The resets that cut a fetch off.
     private enum ResetScope {
         case all
@@ -41,6 +55,7 @@ enum StartupContentPrefetcher {
 
     static func resetProfileScopedPrefetches() {
         generations.profile += 1
+        latestHomeSections = nil
         homeFetches.cancelAll()
         libraryFetches.cancelAll()
         browseFetches.cancelAll()
@@ -55,6 +70,7 @@ enum StartupContentPrefetcher {
 
     static func invalidateHomeSectionsInFlight() {
         generations.home += 1
+        latestHomeSections = nil
         homeFetches.cancelAll()
     }
 
@@ -84,6 +100,9 @@ enum StartupContentPrefetcher {
 
     static func fetchHomeSections() async throws -> SectionsResponse {
         let requestProfile = AuthService.shared.profileId
+        #if os(iOS)
+        let session = HomeWidgetPublisher.currentSession()
+        #endif
         let response: SectionsResponse
         do {
             response = try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
@@ -102,6 +121,11 @@ enum StartupContentPrefetcher {
 
         let capped = TVHomeMetadataCache.capped(response)
         ResponseCache.shared.set(capped, for: CacheKey.homeSections)
+        #if os(iOS)
+        latestHomeSections = RecentHomeSections(response: capped, fetchedAt: Date(), session: session)
+        #else
+        latestHomeSections = RecentHomeSections(response: capped, fetchedAt: Date())
+        #endif
         TVHomeMetadataCache.shared.store(capped)
         let seriesRowItems = capped.sections
             .filter { HomeSeriesBackdrops.applies(toSectionType: $0.sectionType) }

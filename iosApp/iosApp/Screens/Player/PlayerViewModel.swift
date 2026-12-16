@@ -1197,6 +1197,17 @@ class PlayerViewModel {
                     )
                 }
                 #endif
+                #if os(iOS)
+                // Emby and Jellyfin apply their resume thresholds to the Stop
+                // report, which can clear or finish what the progress write
+                // just put in Continue Watching. Apple TV reloads Home once
+                // cleanup ends; iPhone and iPad ask again here, as Home no
+                // longer polls.
+                if progressResult == .success, stopProgressResult == .success,
+                   MediaServerProvider.active != .silo {
+                    refreshHome?()
+                }
+                #endif
             }
             await scrubPreviewShutdown?.value
             await realtimeClient.unbind()

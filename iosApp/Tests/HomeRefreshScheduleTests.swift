@@ -1,0 +1,288 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// Home's fallback refresh, its retries after a failure, and the entry rules
+/// that use rows fetched moments ago instead of asking again. Runs on iPhone
+/// and Apple TV, which share the schedule.
+final class HomeRefreshScheduleTests: XCTestCase {
+    private struct StubFailure: Error {}
+
+    private func makeRow(_ id: String, itemID: String) throws -> ResolvedSection {
+        let json: [String: Any] = ["contentId": itemID, "type": "movie", "title": "Test Item"]
+        let item = try JSONDecoder().decode(SectionItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return ResolvedSection(
+            id: id, sectionType: "latest", title: id, featured: false, itemLimit: nil,
+            totalCount: 1, isCustom: false, customized: false, items: [item]
+        )
+    }
+
+    private func seconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    }
+
+    /// Stands in for the shared Home fetch: each fetch records its rows and
+    /// time as `StartupContentPrefetcher` does, and `dropCache` stands in for
+    /// a change that removes the cached Home rows.
+    @MainActor
+    private final class SharedFetch {
+        /// Each fetch answers with the next row as Home's only row.
+        var rows: [ResolvedSection]
+        var requests = 0
+        var fails = false
+        var recent: RecentHomeSections?
+
+        init(_ rows: ResolvedSection...) { self.rows = rows }
+
+        func fetch() throws -> SectionsResponse {
+            requests += 1
+            if fails { throw StubFailure() }
+            let response = SectionsResponse(sections: rows.isEmpty ? [] : [rows[min(requests, rows.count) - 1]])
+            recent = RecentHomeSections(response: response, fetchedAt: Date())
+            return response
+        }
+
+        func dropCache() { recent = nil }
+
+        @MainActor
+        func model(fallbackInterval: Duration? = nil) -> HomeViewModel {
+            HomeViewModel(
+                fetchHomeSections: { try await self.fetch() },
+                recentHomeSections: { self.recent },
+                fallbackInterval: fallbackInterval
+            )
+        }
+    }
+
+    // MARK: Schedule
+
+    func testNothingFetchedYetIsDueAtOnce() {
+        XCTAssertEqual(HomeRefreshSchedule().delay(at: Date()), .zero)
+    }
+
+    func testFallbackCountsFromTheLastSuccess() {
+        let start = Date()
+        var schedule = HomeRefreshSchedule()
+        schedule.recordSuccess(at: start)
+
+        XCTAssertEqual(schedule.fallbackInterval, .seconds(300))
+        XCTAssertEqual(seconds(schedule.delay(at: start)), 300, accuracy: 0.01)
+        XCTAssertEqual(seconds(schedule.delay(at: start.addingTimeInterval(100))), 200, accuracy: 0.01)
+        XCTAssertEqual(schedule.delay(at: start.addingTimeInterval(300)), .zero)
+        XCTAssertEqual(schedule.delay(at: start.addingTimeInterval(3_600)), .zero)
+
+        // A later refresh, such as one after playback, moves the next one back.
+        schedule.recordSuccess(at: start.addingTimeInterval(250))
+        XCTAssertEqual(seconds(schedule.delay(at: start.addingTimeInterval(300))), 250, accuracy: 0.01)
+    }
+
+    func testOnlyAppleTVSiloKeepsTheHalfHour() {
+        for provider in [MediaServerProvider.silo, .emby, .jellyfin] {
+            XCTAssertEqual(HomeRefreshSchedule.fallbackInterval(for: provider, onTelevision: false), .seconds(300))
+        }
+        XCTAssertEqual(HomeRefreshSchedule.fallbackInterval(for: .silo, onTelevision: true), .seconds(1_800))
+        XCTAssertEqual(HomeRefreshSchedule.fallbackInterval(for: .emby, onTelevision: true), .seconds(300))
+        XCTAssertEqual(HomeRefreshSchedule.fallbackInterval(for: .jellyfin, onTelevision: true), .seconds(300))
+    }
+
+    func testFailuresBackOffToAMinute() {
+        XCTAssertEqual(HomeRefreshSchedule.retryDelay(afterFailures: 0), .zero)
+        let delays = (1...6).map { seconds(HomeRefreshSchedule.retryDelay(afterFailures: $0)) }
+        XCTAssertEqual(delays, [10, 20, 40, 60, 60, 60])
+        XCTAssertEqual(HomeRefreshSchedule.retryDelay(afterFailures: 10_000), .seconds(60))
+    }
+
+    func testRetryCountsFromTheLastFailureAndSuccessResetsIt() {
+        let start = Date()
+        var schedule = HomeRefreshSchedule()
+        schedule.recordSuccess(at: start)
+        schedule.recordFailure(at: start.addingTimeInterval(60))
+        XCTAssertEqual(seconds(schedule.delay(at: start.addingTimeInterval(60))), 10, accuracy: 0.01)
+
+        schedule.recordFailure(at: start.addingTimeInterval(70))
+        XCTAssertEqual(schedule.consecutiveFailures, 2)
+        XCTAssertEqual(seconds(schedule.delay(at: start.addingTimeInterval(75))), 15, accuracy: 0.01)
+
+        schedule.recordSuccess(at: start.addingTimeInterval(90))
+        XCTAssertEqual(schedule.consecutiveFailures, 0)
+        XCTAssertNil(schedule.lastFailureAt)
+        XCTAssertEqual(seconds(schedule.delay(at: start.addingTimeInterval(90))), 300, accuracy: 0.01)
+    }
+
+    func testFreshnessLastsThirtySecondsAndIgnoresAClockSetBack() {
+        let start = Date()
+        XCTAssertTrue(HomeRefreshSchedule.isFresh(start, at: start.addingTimeInterval(29.9)))
+        XCTAssertFalse(HomeRefreshSchedule.isFresh(start, at: start.addingTimeInterval(30)))
+        XCTAssertFalse(HomeRefreshSchedule.isFresh(start, at: start.addingTimeInterval(-60)))
+
+        // Set back an hour, the wait is still at most the interval.
+        var schedule = HomeRefreshSchedule()
+        schedule.recordSuccess(at: start)
+        XCTAssertEqual(schedule.delay(at: start.addingTimeInterval(-3_600)), .seconds(300))
+    }
+
+    // MARK: Home entry
+
+    @MainActor
+    func testEntryTakesUpRowsTheLaunchPrefetchJustFetched() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let prefetched = try makeRow("latest", itemID: "prefetched")
+        let shared = SharedFetch(try makeRow("latest", itemID: "fetched"))
+        let fetchedAt = Date()
+        shared.recent = RecentHomeSections(response: SectionsResponse(sections: [prefetched]), fetchedAt: fetchedAt)
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0, now: fetchedAt.addingTimeInterval(5))
+        XCTAssertEqual(shared.requests, 0)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["prefetched"])
+        XCTAssertEqual(model.refreshSchedule.lastSuccessAt, fetchedAt)
+
+        // Once they're old, Home asks.
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0, now: fetchedAt.addingTimeInterval(31))
+        XCTAssertEqual(shared.requests, 1)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["fetched"])
+    }
+
+    @MainActor
+    func testEntryAsksWhenThePrefetchIsOld() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("latest", itemID: "fresh"))
+        shared.recent = RecentHomeSections(
+            response: SectionsResponse(sections: [try makeRow("latest", itemID: "old")]),
+            fetchedAt: Date().addingTimeInterval(-31)
+        )
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil)
+        XCTAssertEqual(shared.requests, 1)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["fresh"])
+    }
+
+    @MainActor
+    func testEveryReturnAsksOnceRowsAreNoLongerFresh() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("latest", itemID: "movie"))
+        let model = shared.model()
+
+        let now = Date()
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0, now: now)
+        XCTAssertEqual(shared.requests, 1)
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0, now: now.addingTimeInterval(10))
+        XCTAssertEqual(shared.requests, 1)
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0, now: now.addingTimeInterval(60))
+        XCTAssertEqual(shared.requests, 2)
+    }
+
+    @MainActor
+    func testDroppedHomeCacheMakesTheNextEntryAsk() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("latest", itemID: "movie"))
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 1)
+        // A watchlist or favourite change drops the cached Home rows.
+        shared.dropCache()
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 2)
+    }
+
+    @MainActor
+    func testQueuedRefreshAndShowingErrorBeatFreshRows() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let before = try makeRow("continue", itemID: "before")
+        let after = try makeRow("continue", itemID: "after")
+        let shared = SharedFetch(before, after, after)
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 1)
+
+        // Apple TV queues a playback refresh while Home is hidden.
+        await model.refreshPlaybackSections(refreshImmediately: false)
+        await model.refreshForHomeEntry(sinceLastHidden: Date())
+        XCTAssertEqual(shared.requests, 2)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["after"])
+
+        model.error = ErrorState(StubFailure())
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 3)
+    }
+
+    @MainActor
+    func testFailedRefreshIsRetriedOnTheNextReturnAndSoonAfter() async throws {
+        let row = try makeRow("latest", itemID: "cached")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let shared = SharedFetch(row)
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 1)
+        shared.fails = true
+        await model.loadSections()
+        XCTAssertEqual(shared.requests, 2)
+        XCTAssertEqual(model.refreshSchedule.consecutiveFailures, 1)
+        XCTAssertNil(model.error, "cached rows stay instead of an error")
+        XCTAssertLessThanOrEqual(model.refreshSchedule.delay(at: Date()), Duration.seconds(10))
+
+        // The earlier success is still within thirty seconds, but a failure
+        // since then means a return asks again.
+        shared.fails = false
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 3)
+        XCTAssertEqual(model.refreshSchedule.consecutiveFailures, 0)
+        XCTAssertGreaterThan(model.refreshSchedule.delay(at: Date()), Duration.seconds(290))
+    }
+
+    @MainActor
+    func testCancelledFetchIsNotAFailure() async throws {
+        let row = try makeRow("latest", itemID: "cached")
+        ResponseCache.shared.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let model = HomeViewModel(
+            fetchHomeSections: { throw CancellationError() },
+            recentHomeSections: { nil }
+        )
+
+        await model.loadSections()
+        XCTAssertEqual(model.refreshSchedule.consecutiveFailures, 0)
+    }
+
+    @MainActor
+    func testPlaybackRefreshBeatsFreshRows() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch(try makeRow("continue", itemID: "before"), try makeRow("continue", itemID: "after"))
+        let model = shared.model()
+
+        await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+        XCTAssertEqual(shared.requests, 1)
+        await model.refreshPlaybackSections()
+        XCTAssertEqual(shared.requests, 2)
+        XCTAssertEqual(model.sections.first?.items.map(\.contentId), ["after"])
+    }
+
+    @MainActor
+    func testModelUsesTheFallbackItIsGiven() {
+        let model = SharedFetch().model(fallbackInterval: .seconds(1_800))
+        XCTAssertEqual(model.refreshSchedule.fallbackInterval, .seconds(1_800))
+    }
+
+    @MainActor
+    func testFallbackLoopStopsWhenHomeLeavesTheFront() async throws {
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        let shared = SharedFetch()
+        let model = shared.model()
+
+        await model.refreshWhileInFront { false }
+        XCTAssertEqual(shared.requests, 0)
+
+        let task = Task { await model.refreshWhileInFront { true } }
+        task.cancel()
+        await task.value
+        XCTAssertEqual(shared.requests, 0)
+    }
+}

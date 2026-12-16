@@ -230,8 +230,8 @@ On Home their episode cards show the episode's backdrop, kept in `seriesBackdrop
 The Home spotlight shows the same background for those episodes; the same rows elsewhere, such as the player's On Deck, keep the episode preview image.
 Episode stills remain separate for the episode lists inside detail pages.
 
-Home refreshes Jellyfin on every foreground entry and every ten seconds after the previous refresh completes while visible on iOS and tvOS.
-Polling stops while Home is hidden, the app is inactive, or playback is presented.
+Home refreshes Jellyfin as it does every provider, following the [Home refresh policy](../server-connections.md#home-refresh): on entry, after playback and watched changes, on pull to refresh, and five minutes after the last successful refresh while Home is visible.
+The fallback timer stops while Home is hidden, the app is inactive, or playback is presented.
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
 Home omits cast and chapters while preserving media sources, streams and user data.
 Updates still depend on the Jellyfin server completing its library scan and returning current data.

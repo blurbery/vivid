@@ -185,16 +185,7 @@ struct HomeView: View {
                 }
                 await model.refreshForHomeEntry(sinceLastHidden: hiddenSince)
                 if !Task.isCancelled { hiddenSince = nil }
-                while !Task.isCancelled, isInFront,
-                      let interval = HomeViewModel.televisionRefreshInterval(provider: .active) {
-                    do {
-                        try await Task.sleep(for: interval)
-                    } catch {
-                        return
-                    }
-                    guard isInFront, !Task.isCancelled else { return }
-                    await model.loadSections()
-                }
+                await model.refreshWhileInFront { isInFront }
             }
     }
 
@@ -206,10 +197,6 @@ struct HomeView: View {
 
     private var showsContent: Bool {
         !shownRows.isEmpty || !TVHomeSpotlightPreferences.shared.slides(from: shownRows).isEmpty
-    }
-
-    private var retriesFailedEmbyLoad: Bool {
-        isInFront && model.lastRefreshFailed && MediaServerProvider.active == .emby
     }
 
     private var platformBody: some View {
@@ -226,34 +213,13 @@ struct HomeView: View {
         .task {
             HomeSectionPreferences.shared.refresh()
             TVHomeSpotlightPreferences.shared.refresh()
-            await model.loadSections()
+            await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
             TVHomeSpotlightPreferences.shared.initializeIfNeeded(from: model.sections)
         }
         .task(id: isInFront) {
             guard isInFront else { return }
-            await model.loadSections()
-            guard MediaServerProvider.active != .emby else { return }
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(10))
-                } catch {
-                    return
-                }
-                guard isInFront else { return }
-                await model.loadSections()
-            }
-        }
-        .task(id: retriesFailedEmbyLoad) {
-            guard retriesFailedEmbyLoad else { return }
-            while !Task.isCancelled, model.lastRefreshFailed {
-                do {
-                    try await Task.sleep(for: .seconds(10))
-                } catch {
-                    return
-                }
-                guard isInFront, !Task.isCancelled else { return }
-                await model.loadSections()
-            }
+            await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+            await model.refreshWhileInFront { isInFront }
         }
     }
 
