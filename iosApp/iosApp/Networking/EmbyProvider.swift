@@ -284,6 +284,8 @@ struct EmbyConnection: Sendable {
     static func probe(serverURL: String) async throws -> String? {
         let info = try await anonymous(serverURL).object("GET", "/System/Info/Public")
         guard info["Id"] is String, info["Version"] is String else { throw EmbyError.invalidResponse }
+        // Jellyfin can answer Emby's prefixed path too, but names itself.
+        if ServerProduct.provider(forPublicInfo: info) == .jellyfin { throw ServerTypeMismatch(detected: .jellyfin) }
         return info["ServerName"] as? String
     }
 

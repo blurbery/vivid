@@ -140,6 +140,56 @@ private extension URL {
     }
 }
 
+extension ServerAddressProbe {
+    /// Which type of server answers at `address`, asking each type in
+    /// `order` its public identity endpoint until one claims it: Jellyfin's
+    /// `/System/Info/Public`, the same under Emby's `/emby` prefix, and
+    /// Silo's identity and health. Only `address` is asked, without
+    /// credentials, and nothing is saved. Nothing answering, no type
+    /// claiming the replies, or `timeout` twice over passing, gives nil.
+    static func identify(_ address: String, order: [MediaServerProvider]) async -> MediaServerProvider? {
+        await withTaskGroup(of: MediaServerProvider?.self) { group in
+            group.addTask { await identifyWithoutDeadline(address, order: order) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout * 2))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private static func identifyWithoutDeadline(_ address: String, order: [MediaServerProvider]) async -> MediaServerProvider? {
+        var asked = Set<URL>()
+        for provider in order {
+            guard !Task.isCancelled else { return nil }
+            switch provider {
+            case .silo:
+                if case .answered = await checkWithoutDeadline(address, provider: .silo) { return .silo }
+            case .emby, .jellyfin:
+                let url = provider == .emby
+                    ? try? EmbyConnection.url(serverURL: address, path: "/System/Info/Public")
+                    : try? JellyfinConnection.url(serverURL: address, path: "/System/Info/Public")
+                // An address already ending in /emby is the same request both ways.
+                guard let url, asked.insert(url).inserted else { continue }
+                switch await get(url, session: nativeSession) {
+                case .transportFailure:
+                    return nil
+                case .other:
+                    continue
+                case .object(let info):
+                    if let product = ServerProduct.provider(forPublicInfo: info) { return product }
+                    // Emby sends no product name, so an answer under its own
+                    // prefix that names none is taken as Emby.
+                    if provider == .emby, info["Id"] is String, info["Version"] is String { return .emby }
+                }
+            }
+        }
+        return nil
+    }
+}
+
 /// Which address to use, decided from answers as they arrive.
 ///
 /// The identity to match is the saved one, or else the one the main address

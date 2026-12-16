@@ -164,6 +164,11 @@ struct TVSavedAccountEditor: View {
     @State private var passwordSignIn = true
     /// The host and port `passwordSignIn` answers for.
     @State private var checkedHost: String?
+    /// The type a new server's address turned out to be, offered in place of
+    /// the one picked, and the type chosen from that offer.
+    @State private var detectedProvider: MediaServerProvider?
+    @State private var acceptedProvider: MediaServerProvider?
+    @State private var checksServerType = false
     @FocusState private var focusedRow: SignInRow?
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -178,10 +183,11 @@ struct TVSavedAccountEditor: View {
     /// The sign-in rows focus is tracked on, to move it to Device Sign-In
     /// only when the row it was on goes away.
     private enum SignInRow: Hashable {
-        case username, password, submit, codeSignIn
+        case username, password, submit, codeSignIn, continueDetected
     }
     private var selectedProvider: MediaServerProvider {
         account.map { MediaServerProvider.forServerID($0.serverID) }
+            ?? acceptedProvider
             ?? selectedServerProvider
             ?? (MediaServerProvider(rawValue: provider.lowercased()) ?? .silo)
     }
@@ -278,18 +284,29 @@ struct TVSavedAccountEditor: View {
                                     .focused($focusedRow, equals: .password)
                             }
                             Button {
-                                Task {
-                                    _ = await store.authenticate(id: accountID, serverURL: serverURL,
-                                        username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
-                                    password = ""
-                                }
+                                Task { await signInWithPassword() }
                             } label: {
                                 TVSettingsRowLabel(title: account?.requiresLogin == true ? "Sign In" : (account == nil ? (addingServer ? "Add Server & Profile" : "Add Profile") : "Update Login"),
                                                    detail: "Validate and save this account’s login on the Apple TV.")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
-                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
+                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser)
+                                      || checksServerType)
                             .focused($focusedRow, equals: .submit)
+                            if let detected = detectedProvider {
+                                ServerTypeNotice(detected: detected, chosen: selectedProvider)
+                                    .padding(.horizontal, TVSettingsLayout.scaled(24))
+                                    .padding(.vertical, TVSettingsLayout.scaled(12))
+                                Button {
+                                    acceptedProvider = detected
+                                    detectedProvider = nil
+                                    Task { await signInWithPassword() }
+                                } label: {
+                                    TVSettingsRowLabel(title: ServerTypeMismatch.continueTitle(for: detected), detail: nil)
+                                }
+                                .buttonStyle(TVSettingsPaneRowStyle())
+                                .focused($focusedRow, equals: .continueDetected)
+                            }
                         }
                         if let service = CodeSignIn.Service(selectedProvider) {
                             // One row for starting and replacing a code, so focus stays put.
@@ -376,7 +393,7 @@ struct TVSavedAccountEditor: View {
                 }
                 if let error = store.error { Text(error).foregroundStyle(.red).font(.tvSettings(21)) }
                 if let message { Text(message).font(.tvSettings(21)) }
-                if store.busy { ProgressView() }
+                if store.busy || checksServerType { ProgressView() }
             }
             .frame(maxWidth: TVSettingsLayout.scaled(1080), alignment: .leading)
             .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.top, TVSettingsLayout.scaled(48)).padding(.bottom, TVSettingsLayout.scaled(64))
@@ -423,10 +440,22 @@ struct TVSavedAccountEditor: View {
             }
         }
         .onChange(of: provider) {
+            acceptedProvider = nil
+            detectedProvider = nil
             if codeSignIn.canCancel { codeSignIn.cancel() }
             if account == nil { serverURL = registry.address(serverURL, keptFor: selectedProvider) }
         }
-        .onChange(of: serverURL) { if codeSignIn.canCancel { codeSignIn.cancel() } }
+        .onChange(of: serverURL) {
+            detectedProvider = nil
+            if codeSignIn.canCancel { codeSignIn.cancel() }
+        }
+        .onChange(of: detectedProvider) { _, detected in
+            if detected != nil {
+                focusedRow = .continueDetected
+            } else if focusedRow == .continueDetected {
+                focusedRow = .submit
+            }
+        }
         .task(id: "\(selectedProvider.rawValue)|\(requestAddress)") {
             guard selectedProvider == .silo, !requestAddress.isEmpty else {
                 passwordSignIn = true
@@ -476,6 +505,29 @@ struct TVSavedAccountEditor: View {
                 if let account { Task { await household.add(profile, pin: pin, for: account) } }
             }
         }
+    }
+
+    /// Signs in with the username and password. A new server's address is
+    /// asked first which type of server it is, without credentials, so a
+    /// wrong pick offers the right type instead of sending the password to
+    /// it as the wrong one. A saved server's address isn't asked.
+    private func signInWithPassword() async {
+        if account == nil, acceptedProvider == nil, !requestAddress.isEmpty,
+           registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil {
+            let chosen = selectedProvider, address = requestAddress
+            checksServerType = true
+            let found = await ServerAddressProbe.identify(address, order: [chosen] + ServerProduct.otherTypes(than: chosen))
+            checksServerType = false
+            // Nothing answering, or no type claiming it, signs in as before.
+            guard address == requestAddress, chosen == selectedProvider else { return }
+            if let found, found != chosen {
+                detectedProvider = found
+                return
+            }
+        }
+        _ = await store.authenticate(id: accountID, serverURL: serverURL,
+            username: username.trimmingCharacters(in: .whitespacesAndNewlines), password: password, router: router, provider: selectedProvider)
+        password = ""
     }
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
