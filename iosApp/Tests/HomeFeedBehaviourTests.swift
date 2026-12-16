@@ -183,6 +183,27 @@ final class HomeFeedBehaviourTests: XCTestCase {
     }
 
     @MainActor
+    func testShowHomeSectionsCountsSeenRowsBeforeTheServerListIsBack() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        // A reload (from iCloud, say) before the next fetch: the store knows
+        // the saved layout but not the server's whole list, and Home still
+        // shows only its rows with titles. The two empty rows still shown
+        // must count.
+        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let hidden = populated.map(\.id)
+        let stored = """
+        {"orderedSectionIds":[],"hiddenSectionIds":\(hidden),"seenSectionIds":\(hidden + ["continue", "next"])}
+        """
+        SharedDefaults.shared.set(Data(stored.utf8), forKey: key)
+        let store = makeLayoutStore(key: key)
+
+        XCTAssertEqual(store.hiddenRowsToShow(in: populated), ["p1", "p2", "p3", "p4"])
+        store.showHiddenRows(in: populated)
+        XCTAssertEqual(store.hiddenSectionIds, ["p5", "p6"])
+    }
+
+    @MainActor
     func testShowHomeSectionsChangesNothingWithoutHiddenRows() throws {
         let key = layoutKey()
         defer { SharedDefaults.shared.removeObject(forKey: key) }

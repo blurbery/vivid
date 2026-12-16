@@ -157,9 +157,15 @@ final class HomeSectionPreferences {
     /// six-row limit. Home passes only rows with titles, so the rows already
     /// shown are also counted from the server's whole list, empty rows
     /// included, the same count the limit and the Home Sections editor use.
+    /// Until that list is known again, such as after a reload from iCloud,
+    /// every row ever seen and not hidden counts, so the count can only be
+    /// too high, never too low.
     func hiddenRowsToShow(in sections: [ResolvedSection]) -> [String] {
         let arranged = arrangedSections(sections, includingHidden: true)
-        let shown = max(arranged.filter { !hiddenSectionIds.contains($0.id) }.count, visibleRowCount)
+        let known = rememberedRows.isEmpty
+            ? seenSectionIds.subtracting(hiddenSectionIds).count
+            : visibleRowCount
+        let shown = max(arranged.filter { !hiddenSectionIds.contains($0.id) }.count, known)
         let room = max(0, Self.maximumVisibleRows - shown)
         return Array(
             arranged
