@@ -2,7 +2,13 @@
 # Appendix A of docs/cores/lucid-engine-build-facts.md (today's binaries), less
 # the decided removals: the whip muxer, the dtls, ffrtmpcrypt, rtmpe and
 # rtmpte protocols (no OpenSSL) and the GPL-only delogo filter, plus the
-# decided additions: the LGPL alimiter and acompressor filters.
+# decided additions: the LGPL alimiter and acompressor filters. Since Lucid
+# Engine stopped building Vulkan (MoltenVK, shaderc and Little CMS), it also
+# leaves out every encoder and every muxer but spdif (the player only
+# demuxes, and mpv's ad_spdif needs spdif for passthrough), the six Vulkan
+# hwaccels, the eleven *_vulkan filters and the libplacebo filter, which
+# needs libplacebo's Vulkan API. Checked against config_components.h of an
+# ios-arm64-simulator build; nothing else changed as a side effect.
 #
 # `lucid.py check` compares each section with the CONFIG_*_<KIND> switches
 # in the build's config_components.h, except [filter-symbols].
@@ -68,27 +74,7 @@ wbmp wcmv webp webvtt wmalossless wmapro wmav1 wmav2 wmavoice wmv1 wmv2 wmv3
 wmv3image wnv1 wrapped_avframe ws_snd1 xan_dpcm xan_wc3 xan_wc4 xbin xbm xface
 xl xma1 xma2 xpm xsub xwd y41p ylc yop yuv4 zero12v zerocodec zlib zmbv
 
-[encoder]  # 190
-a64multi a64multi5 aac aac_at ac3 ac3_fixed adpcm_adx adpcm_argo adpcm_g722
-adpcm_g726 adpcm_g726le adpcm_ima_alp adpcm_ima_amv adpcm_ima_apm adpcm_ima_qt
-adpcm_ima_ssi adpcm_ima_wav adpcm_ima_ws adpcm_ms adpcm_swf adpcm_yamaha alac
-alac_at alias_pix amv anull apng aptx aptx_hd ass asv1 asv2 av1_vulkan avrp
-avui bitpacked bmp cfhd cinepak cljr comfortnoise dca dfpwm dnxhd dpx dvbsub
-dvdsub dvvideo dxv eac3 exr ffv1 ffv1_vulkan ffvhuff fits flac flashsv
-flashsv2 flv g723_1 gif h261 h263 h263p h264_videotoolbox h264_vulkan hdr
-hevc_videotoolbox hevc_vulkan huffyuv ilbc_at jpeg2000 jpegls ljpeg magicyuv
-mjpeg mlp movtext mp2 mp2fixed mpeg1video mpeg2video mpeg4 msmpeg4v2 msmpeg4v3
-msrle msvideo1 nellymoser opus pam pbm pcm_alaw pcm_alaw_at pcm_bluray pcm_dvd
-pcm_f32be pcm_f32le pcm_f64be pcm_f64le pcm_mulaw pcm_mulaw_at pcm_s16be
-pcm_s16be_planar pcm_s16le pcm_s16le_planar pcm_s24be pcm_s24daud pcm_s24le
-pcm_s24le_planar pcm_s32be pcm_s32le pcm_s32le_planar pcm_s64be pcm_s64le
-pcm_s8 pcm_s8_planar pcm_u16be pcm_u16le pcm_u24be pcm_u24le pcm_u32be
-pcm_u32le pcm_u8 pcm_vidc pcx pfm pgm pgmyuv phm png ppm prores prores_aw
-prores_ks prores_videotoolbox qoi qtrle r10k r210 ra_144 rawvideo roq roq_dpcm
-rpza rv10 rv20 s302m sbc sgi smc snow sonic sonic_ls speedhq srt ssa subrip
-sunrast svq1 targa text tiff truehd tta ttml utvideo v210 v308 v408 v410 vbn
-vc2 vnull vorbis wavpack wbmp webvtt wmav1 wmav2 wmv1 wmv2 wrapped_avframe xbm
-xface xsub xwd y41p yuv4 zlib zmbv
+[encoder]  # 0
 
 [demuxer]  # 358
 aa aac aax ac3 ac4 ace acm act adf adp ads adx aea afc aiff aix alp amr amrnb
@@ -124,23 +110,8 @@ tiertexseq tmv truehd tta tty txd ty usm v210 v210x vag vc1 vc1t vividas vivo
 vmd vobsub voc vpk vplayer vqf vvc w64 wady wav wavarc wc3 webm_dash_manifest
 webvtt wsaud wsd wsvqa wtv wv wve xa xbin xmd xmv xvag xwma yop yuv4mpegpipe
 
-[muxer]  # 182
-a64 ac3 ac4 adts adx aea aiff alp amr amv apm apng aptx aptx_hd apv argo_asf
-argo_cvg asf asf_stream ass ast au avi avif avm2 avs2 avs3 bit caf cavsvideo
-codec2 codec2raw crc dash data daud dfpwm dirac dnxhd dts dv eac3 evc f4v
-ffmetadata fifo filmstrip fits flac flv framecrc framehash framemd5 g722
-g723_1 g726 g726le gif gsm gxf h261 h263 h264 hash hds hevc hls iamf ico ilbc
-image2 image2pipe ipod ircam ismv ivf jacosub kvag latm lc3 lrc m4v matroska
-matroska_audio mcc md5 microdvd mjpeg mkvtimestamp_v2 mlp mmf mov mp2 mp3 mp4
-mpeg1system mpeg1vcd mpeg1video mpeg2dvd mpeg2svcd mpeg2video mpeg2vob mpegts
-mpjpeg mxf mxf_d10 mxf_opatom null nut obu oga ogg ogv oma opus pcm_alaw
-pcm_f32be pcm_f32le pcm_f64be pcm_f64le pcm_mulaw pcm_s16be pcm_s16le
-pcm_s24be pcm_s24le pcm_s32be pcm_s32le pcm_s8 pcm_u16be pcm_u16le pcm_u24be
-pcm_u24le pcm_u32be pcm_u32le pcm_u8 pcm_vidc psp rawvideo rcwt rm roq rso rtp
-rtp_mpegts rtsp sap sbc scc segafilm segment smjpeg smoothstreaming sox spdif
-spx srt stream_segment streamhash sup swf tee tg2 tgp truehd tta ttml
-uncodedframecrc vc1 vc1t voc vvc w64 wav webm webm_chunk webm_dash_manifest
-webp webvtt wsaud wtv wv yuv4mpegpipe
+[muxer]  # 1
+spdif
 
 [parser]  # 64
 aac aac_latm ac3 adx amr apv av1 avs2 avs3 bmp cavsvideo cook cri dca dirac
@@ -161,38 +132,32 @@ setts showinfo smpte436m_to_eia608 text2movsub trace_headers truehd_core
 vp9_metadata vp9_raw_reorder vp9_superframe vp9_superframe_split vvc_metadata
 vvc_mp4toannexb
 
-[hwaccel]  # 15
-av1_videotoolbox av1_vulkan ffv1_vulkan h263_videotoolbox h264_videotoolbox
-h264_vulkan hevc_videotoolbox hevc_vulkan mpeg1_videotoolbox
-mpeg2_videotoolbox mpeg4_videotoolbox prores_raw_vulkan prores_videotoolbox
-vp9_videotoolbox vp9_vulkan
+[hwaccel]  # 9
+av1_videotoolbox h263_videotoolbox h264_videotoolbox hevc_videotoolbox
+mpeg1_videotoolbox mpeg2_videotoolbox mpeg4_videotoolbox prores_videotoolbox
+vp9_videotoolbox
 
 [protocol]  # 37
 async cache concat concatf crypto data fd ffrtmphttp file ftp gopher gophers
 hls http httpproxy https icecast ipfs_gateway ipns_gateway md5 mmsh mmst pipe
 prompeg rtmp rtmps rtmpt rtmpts rtp srtp subfile tcp tee tls udp udplite unix
 
-[filter]  # 60
+[filter]  # 48
 acompressor aformat alimiter amix anull aresample areverse asetrate atempo
-atrim equalizer firequalizer loudnorm pan superequalizer volume ass
-avgblur_vulkan
-blend_vulkan bwdif bwdif_vulkan chromaber_vulkan crop estdif flip_vulkan
-format fps gblur_vulkan hflip hflip_vulkan hwdownload hwmap hwupload idet
-lenscorrection libplacebo lut lut1d lut2 lut3d lutrgb lutyuv negate
-nlmeans_vulkan null overlay overlay_vulkan palettegen paletteuse rotate scale
-setpts subtitles transpose trim vflip vflip_vulkan w3fdif xfade_vulkan yadif
+atrim equalizer firequalizer loudnorm pan superequalizer volume ass bwdif crop
+estdif format fps hflip hwdownload hwmap hwupload idet lenscorrection lut
+lut1d lut2 lut3d lutrgb lutyuv negate null overlay palettegen paletteuse
+rotate scale setpts subtitles transpose trim vflip w3fdif yadif
 
-[filter-symbols]  # 65
+[filter-symbols]  # 53
 af_acompressor af_aformat af_alimiter af_amix af_anull af_aresample
 af_areverse af_asetrate af_atempo af_atrim af_equalizer af_firequalizer
-af_loudnorm af_pan af_superequalizer af_volume asink_abuffer asrc_abuffer vf_ass vf_avgblur_vulkan vf_blend_vulkan
-vf_bwdif vf_bwdif_vulkan vf_chromaber_vulkan vf_crop vf_estdif vf_flip_vulkan
-vf_format vf_fps vf_gblur_vulkan vf_hflip vf_hflip_vulkan vf_hwdownload
-vf_hwmap vf_hwupload vf_idet vf_lenscorrection vf_libplacebo vf_lut vf_lut1d
-vf_lut2 vf_lut3d vf_lutrgb vf_lutyuv vf_negate vf_nlmeans_vulkan vf_null
-vf_overlay vf_overlay_vulkan vf_palettegen vf_paletteuse vf_rotate vf_scale
-vf_scale2ref vf_setpts vf_subtitles vf_transpose vf_trim vf_vflip
-vf_vflip_vulkan vf_w3fdif vf_xfade_vulkan vf_yadif vsink_buffer vsrc_buffer
+af_loudnorm af_pan af_superequalizer af_volume asink_abuffer asrc_abuffer
+vf_ass vf_bwdif vf_crop vf_estdif vf_format vf_fps vf_hflip vf_hwdownload
+vf_hwmap vf_hwupload vf_idet vf_lenscorrection vf_lut vf_lut1d vf_lut2
+vf_lut3d vf_lutrgb vf_lutyuv vf_negate vf_null vf_overlay vf_palettegen
+vf_paletteuse vf_rotate vf_scale vf_scale2ref vf_setpts vf_subtitles
+vf_transpose vf_trim vf_vflip vf_w3fdif vf_yadif vsink_buffer vsrc_buffer
 
 [indev]  # 0
 

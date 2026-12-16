@@ -50,8 +50,16 @@
 --disable-dxva2
 --disable-vaapi
 --disable-vdpau
---enable-muxers
---enable-encoders
+# changed --enable-muxers to --disable-muxers and --enable-muxer=spdif: the
+# player only demuxes; mpv's ad_spdif needs the spdif muxer to wrap
+# compressed audio for passthrough, and nothing else in the engine or the
+# app writes a container (no encoding, no screenshots)
+--disable-muxers
+--enable-muxer=spdif
+# changed --enable-encoders to --disable-encoders: nothing encodes. mpv never
+# runs its encoding mode or screenshots, and the app's own FFmpeg users
+# (VividStillC, VividAudioClipC, VividAudioFilterC) only decode and filter
+--disable-encoders
 --enable-protocols
 --enable-demuxers
 --enable-bsfs
@@ -102,17 +110,9 @@
 --enable-filter=acompressor
 --enable-filter=w3fdif
 --enable-filter=yadif
---enable-filter=avgblur_vulkan
---enable-filter=blend_vulkan
---enable-filter=bwdif_vulkan
---enable-filter=chromaber_vulkan
---enable-filter=flip_vulkan
---enable-filter=gblur_vulkan
---enable-filter=hflip_vulkan
---enable-filter=nlmeans_vulkan
---enable-filter=overlay_vulkan
---enable-filter=vflip_vulkan
---enable-filter=xfade_vulkan
+# removed --enable-filter=avgblur_vulkan, blend_vulkan, bwdif_vulkan,
+# chromaber_vulkan, flip_vulkan, gblur_vulkan, hflip_vulkan, nlmeans_vulkan,
+# overlay_vulkan, vflip_vulkan and xfade_vulkan: Vulkan is gone (see below)
 --disable-debug
 --enable-stripping
 --enable-optimizations
@@ -130,11 +130,14 @@
 --enable-libass
 --enable-filter=ass
 --enable-filter=subtitles
---enable-vulkan
---enable-libshaderc
---enable-lcms2
---enable-libplacebo
---enable-filter=libplacebo
+# removed --enable-vulkan, --enable-libshaderc, --enable-lcms2,
+# --enable-libplacebo and --enable-filter=libplacebo: the engine's only video
+# output is mpv's avfoundation VO, which renders without Vulkan, so MoltenVK,
+# shaderc and Little CMS are no longer built. libplacebo stays for mpv, but
+# FFmpeg's libplacebo filter needs libplacebo's Vulkan API.
+# added --disable-vulkan: Vulkan is autodetected; with no Vulkan headers it
+# would be off anyway, but this keeps it off whatever the build finds
+--disable-vulkan
 --enable-libdav1d
 --enable-decoder=libdav1d
 --enable-libuavs3d

@@ -541,7 +541,9 @@ final class VividPlayerEngineTests: XCTestCase {
         XCTAssertEqual(core.calls.count, 1)
     }
 
-    func testPreloadHookIsNotRegisteredWhenSwitchedOff() async throws {
+    /// The hook now runs for every file (for the deinterlace mode), but a
+    /// core that doesn't choose audio there is never asked for a track.
+    func testPreloadHookChoosesNoAudioWhenSwitchedOff() async throws {
         let core = PreloadCore()
         core.selects = false
         let recorder = EngineRecorder()
@@ -549,6 +551,31 @@ final class VividPlayerEngineTests: XCTestCase {
         _ = try loadedId(await command(core, ["loadfile", try fixturePath()]))
         try await waitUntil("file loaded") { !recorder.events(named: "file-loaded").isEmpty }
         XCTAssertTrue(core.calls.isEmpty)
+    }
+
+    // MARK: Deinterlace mode per file (patch spec 14.1)
+
+    /// The player's own context: `auto` for H.264 and MPEG-2, `no` for a file
+    /// with HEVC video, decided again for every file in `on_preloaded`.
+    func testEachFileGetsItsDeinterlaceModeBeforeDecoding() async throws {
+        let core = VividPlayerCore()
+        let recorder = EngineRecorder()
+        try start(core, recorder)
+        core.observeProperty("deinterlace", format: "string")
+        let files = [(try fixturePath(), "auto"), (try deinterlaceFixture("deinterlace_hevc_fields_tff", "mkv"), "no"),
+                     (try deinterlaceFixture("deinterlace_mpeg2_tff", "ts"), "auto")]
+        for (index, (path, expected)) in files.enumerated() {
+            _ = try loadedId(await command(core, ["loadfile", path]))
+            try await waitUntil("file \(index) loaded") { recorder.events(named: "file-loaded").count == index + 1 }
+            // Set in the hook, before file-loaded; the latest delivery is the value.
+            try await waitUntil("deinterlace \(expected) for file \(index)") {
+                recorder.values(named: "deinterlace").last?.value as? String == expected
+            }
+        }
+    }
+
+    private func deinterlaceFixture(_ name: String, _ ext: String) throws -> String {
+        try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext)).path
     }
 
     // MARK: Teardown (section 6.17)

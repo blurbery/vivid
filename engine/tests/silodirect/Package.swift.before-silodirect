@@ -9,9 +9,8 @@ import PackageDescription
 /// Release assets of this repository, built by Vivid's pipeline.
 let release = "https://github.com/blurbery/lucid-engine/releases/download/v9.8.7"
 
-/// A framework (or MoltenVK's static library) Vivid's pipeline builds. The
-/// checksum is the SHA-256 of the zip, as listed in the release's
-/// `SHA256SUMS`.
+/// A framework Vivid's pipeline builds. The checksum is the SHA-256 of the
+/// zip, as listed in the release's `SHA256SUMS`.
 func built(_ name: String, _ checksum: String) -> Target {
     .binaryTarget(name: name, url: "\(release)/\(name).xcframework.zip", checksum: checksum)
 }
@@ -19,7 +18,7 @@ func built(_ name: String, _ checksum: String) -> Target {
 let binaries: [Target] = [
     built("Libass", "0000000000000000000000000000000000000000000000000000000000000001"),
     built("Libmpv", "0000000000000000000000000000000000000000000000000000000000000002"),
-    built("MoltenVK", "0000000000000000000000000000000000000000000000000000000000000003"),
+    built("Libplacebo", "0000000000000000000000000000000000000000000000000000000000000003"),
 ]
 
 let binaryNames = binaries.map(\.name)

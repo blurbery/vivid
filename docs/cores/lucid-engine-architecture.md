@@ -27,6 +27,10 @@ Release `0.2.0` is also the first with the `SiloDirect` product, which holds `VD
 Before `0.1.0`, the app pinned the prerelease `0.1.0-interim.1` (since deleted), which had only some of the libraries built here.
 Keep the two apart when you read earlier results, notices or device reports.
 
+The pipeline itself has since been slimmed: it no longer builds Little CMS, shaderc, MoltenVK or libbluray, and FFmpeg no longer builds its encoders, its muxers apart from `spdif`, its Vulkan code or its libplacebo filter, because the engine's only video output is mpv's `avfoundation` VO, which needs no Vulkan ([build guide](lucid-engine-build.md#what-the-engine-no-longer-builds)).
+A package release built from it will have 18 static frameworks instead of 21 frameworks and MoltenVK's static library.
+The release the app pins still contains everything this section and [The libraries](#the-libraries) list, until the pin moves.
+
 <table width="100%">
   <thead>
     <tr><th align="left"></th><th align="left">Release <code>0.1.0</code> (commit <code>53ebeac</code>), built at <code>fcb6782</code>; releases <code>0.2.0</code> and <code>0.3.0</code> (the one the app pins) have the same media libraries without mpv's C plugin loader, and <code>0.3.0</code> adds FFmpeg's <code>alimiter</code> and <code>acompressor</code> filters</th><th align="left" width="10000">Earlier prerelease <code>0.1.0-interim.1</code> (commit <code>11d60dc</code>), since deleted</th></tr>
@@ -265,8 +269,8 @@ Its series gives static events today's change reports and font behaviour (engine
     <tr><td>FreeType, FriBidi, HarfBuzz, libunibreak</td><td>2.12.1, 1.0.12, 8.1.1, 6.1</td><td>none</td><td>Fonts, bidirectional text, shaping and line breaking for libass, so every text subtitle.</td></tr>
     <tr><td>uchardet</td><td>0.0.8</td><td>none</td><td>Encoding detection for text subtitles that are neither UTF-8 nor marked by a byte-order mark.</td></tr>
     <tr><td>uavs3d</td><td>1.2</td><td><code>0001</code> (BSD-3-Clause)</td><td>AVS3 video, decoded in software.</td></tr>
-    <tr><td>libbluray, with libudfread 1.2.0</td><td>1.4.0</td><td><code>0001</code> (LGPL-2.1-or-later)</td><td>Linked, not reached.</td></tr>
-    <tr><td>Little CMS, shaderc, MoltenVK</td><td>2.17, 2025.5, 1.4.1</td><td>none</td><td>Linked because Vulkan stays enabled, not reached; MoltenVK's and glslang's static initialisers run at launch.</td></tr>
+    <tr><td>libbluray, with libudfread 1.2.0</td><td>1.4.0</td><td><code>0001</code> (LGPL-2.1-or-later)</td><td>Linked by the release the app pins, not reached. The pipeline no longer builds it.</td></tr>
+    <tr><td>Little CMS, shaderc, MoltenVK</td><td>2.17, 2025.5, 1.4.1</td><td>none</td><td>Linked by the release the app pins because Vulkan was enabled, not reached; MoltenVK's and glslang's static initialisers run at launch. The pipeline no longer builds them and disables Vulkan, so the next release drops them.</td></tr>
   </tbody>
 </table>
 
@@ -567,7 +571,7 @@ The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are t
   </thead>
   <tbody>
     <tr><td><code>check-allowlist</code></td><td><code>build</code>, <code>libdovi-test</code>, <code>libass-test</code>, <code>silodirect</code></td><td>Every fetch is pinned, from an allowlisted upstream project and host, through the single download function, with a SHA-256; sources follow the build order and each has a series; workflow actions are pinned by commit.</td><td>Passes</td></tr>
-    <tr><td><code>check --strict</code></td><td><code>build</code></td><td>Provenance and patched trees, licences, TLS, Dolby Vision references, decoder log levels, the audio output's log formats and markers, the video output's registration, options and symbols, the eleven libraries against their recorded facts, reproducibility, symbol closure and the test link.</td><td>683 of 683 checks per slice</td></tr>
+    <tr><td><code>check --strict</code></td><td><code>build</code></td><td>Provenance and patched trees, licences, TLS, Dolby Vision references, decoder log levels, the audio output's log formats and markers, the video output's registration, options and symbols, the dependencies against their recorded facts (eleven then, seven now), reproducibility, symbol closure and the test link.</td><td>683 of 683 checks per slice</td></tr>
     <tr><td><code>test-audio</code></td><td><code>build</code></td><td>The audio output's decisions: the vectors of engine 9.3, built from the slice's patched tree with address and undefined-behaviour sanitisers (<code>engine/tests/ao_avfoundation_vectors.c</code>). <code>check</code> fails unless they ran and passed.</td><td>140 vectors per slice, none failed</td></tr>
     <tr><td><code>test-vo</code></td><td><code>build</code> (<code>ios-arm64-simulator</code> only)</td><td>The video output's modules built for the host from the patched tree: estimator, servo, readiness and recovery, timebase, geometry, uploads, blends and composites, kernels against their scalar forms, subtitles, the centre with and without the tvOS conditionals against fake layers, and the layers module behind a UIKit shim (<code>engine/tests/vo/</code>; engine 9.4).</td><td>1,920 cases passed</td></tr>
     <tr><td><code>test</code></td><td><code>build</code></td><td>The decoder suites from the patched FFmpeg and libdovi trees: a scripted libdovi, the real libdovi, and FFmpeg's VideoToolbox glue against a fake VideoToolbox under AddressSanitizer, including engine 13.2's failed configuration record at initialisation and at a restart (<code>engine/tests/ffmpeg/</code>).</td><td>534, 199,060 and 5,937 checks (2,016 of them in engine 13.2's 12 runs), none failed</td></tr>
@@ -606,7 +610,7 @@ app pin                          -> iosApp/project-ios.yml, iosApp/project.yml, 
 ### Pins, series and checksums
 
 - **Pins.**
-  [`engine/pins.ini`](../../engine/pins.ini) lists every input with its exact URL, version or commit, and SHA-256: the 16 upstream source archives (`[source:*]`), the archives some trees are assembled from (`[part:*]`), the build tools (`[tool:*]`), Rust 1.98.0 (`[rust:*]`), the Go toolchain (`[go:toolchain]`), the Silo direct engine's module pins (`[silodirect]`) and the toolchain settings (`[toolchain]`).
+  [`engine/pins.ini`](../../engine/pins.ini) lists every input with its exact URL, version or commit, and SHA-256: the 12 upstream source archives (`[source:*]`), the archives some trees are assembled from (`[part:*]`), the build tools (`[tool:*]`), Rust 1.98.0 (`[rust:*]`), the Go toolchain (`[go:toolchain]`), the Silo direct engine's module pins (`[silodirect]`) and the toolchain settings (`[toolchain]`).
   `lucid.py fetch` refuses a file whose hash differs and compares the commit each GitHub archive embeds with the pinned one; libdovi's crates are fetched and checked against its pinned `Cargo.lock`, and its build runs offline.
   The Silo direct engine's Go module files are fetched and checked against its `go.sum` the same way, and its build runs offline too.
   `lucid.py check-allowlist` refuses any other fetch.
@@ -621,7 +625,7 @@ app pin                          -> iosApp/project-ios.yml, iosApp/project.yml, 
 ### Building a slice
 
 The four slices are `ios-arm64`, `ios-arm64-simulator`, `tvos-arm64` and `tvos-arm64-simulator`, arm64 only.
-A slice builds libdovi first, then the eleven dependencies, then dav1d, libass, FFmpeg and libmpv, with minimum OS 14.0 for Vivid's own libraries and each dependency's own as before.
+A slice builds libdovi first, then the seven dependencies, then dav1d, libass, FFmpeg and libmpv, with minimum OS 14.0 for Vivid's own libraries and each dependency's own as before.
 `ZERO_AR_DATE=1` and a fixed `SOURCE_DATE_EPOCH` make unchanged inputs give byte-identical binaries.
 
 **Per-slice dependency caches.**
@@ -638,7 +642,7 @@ It is Vivid's Go wrapper, [`engine/silodirect`](../../engine/silodirect), around
 ```text
 engine/silodirect (Go)           -> lucid.py test-silodirect: unit tests, end-to-end test through the C API
 lucid.py build-silodirect        -> VDC.framework for all four slices, built twice, checked
-package job                      -> VDC.xcframework.zip beside the 22 others
+package job                      -> VDC.xcframework.zip beside the media engine's zips
 publish_package.py               -> the SiloDirect product, separate from LucidEngine
 ```
 
@@ -648,7 +652,7 @@ Release `0.2.0` of the package is the first that contains it, and both apps embe
 
 ### Packaging and release assets
 
-The `package` job turns the four slices into `<Name>.xcframework.zip` for each of the 21 frameworks, for `libMoltenVK.a` and, from the `silodirect` job, for `VDC.framework`, with fixed timestamps and ordering, packages them twice and fails unless both sets are identical, and uploads them with `SHA256SUMS` and the provenance reports as the artefact `lucid-engine-xcframeworks` (kept for three days).
+The `package` job turns the four slices into `<Name>.xcframework.zip` for each of the 18 frameworks and, from the `silodirect` job, for `VDC.framework`, with fixed timestamps and ordering, packages them twice and fails unless both sets are identical, and uploads them with `SHA256SUMS` and the provenance reports as the artefact `lucid-engine-xcframeworks` (kept for three days).
 
 The Lucid Engine build workflow does not publish anything, and the package repository has no workflow of its own.
 [`engine/publish_package.py`](../../engine/publish_package.py) prepares each package release from one green run: it checks the run and its artefact, writes `Package.swift`, `README.md`, `NOTICE`, `LICENSE` and `LICENSES/` in a checkout of the package, stages the assets and prints the release command ([build guide](lucid-engine-build.md#publishing-the-package)).
@@ -661,7 +665,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
 ### The package and the app's pin
 
 - **`Package.swift`** at release `0.3.0` (package commit `79a6bd5`), as at `0.2.0` (`ea151e9`), declares 23 binary targets, the 21 frameworks, MoltenVK and `VDC`, each with its release asset's URL and checksum, and names no other URL; at release `0.1.0` (`53ebeac`) it declared the first 22, and at `0.1.0-interim.1` (`11d60dc`) eleven, plus the eleven interim binaries by URL and SHA-256.
-  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of [`engine/config/app-link.txt`](../../engine/config/app-link.txt), plus the 22 binary targets of the media engine.
+  Its `LucidEngine` library product is a small wrapper target, which links exactly the system frameworks and libraries of `engine/config/app-link.txt` as it was at that release's pipeline commit (`54c023b`; IOSurface included, which [today's file](../../engine/config/app-link.txt) no longer lists), plus the 22 binary targets of the media engine.
   Its `SiloDirect` product is a dynamic library of the target `SiloDirectShim`, whose one dependency is the binary target `VDC`.
   Platforms are iOS 14 and tvOS 14. The package's `NOTICE` and `LICENSES` folder list every library with its version, upstream commit and licence text, and its `LICENSE` puts the package's own files under LGPL-2.1-or-later.
 - **The app's pin.**
@@ -684,7 +688,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
     <tr><td>libass <code>0010</code></td><td>ISC, like libass</td></tr>
     <tr><td>libdovi <code>0001</code></td><td>MIT, like libdovi</td></tr>
-    <tr><td>libbluray <code>0001</code></td><td>LGPL-2.1-or-later, like libbluray</td></tr>
+    <tr><td>libbluray <code>0001</code>, in releases up to the one the app pins (no longer built)</td><td>LGPL-2.1-or-later, like libbluray</td></tr>
     <tr><td>uavs3d <code>0001</code></td><td>BSD-3-Clause, like uavs3d</td></tr>
     <tr><td>mpv and FFmpeg as built</td><td>LGPL-2.1-or-later: mpv with <code>-Dgpl=false</code>, FFmpeg without <code>--enable-gpl</code> or <code>--enable-version3</code>, and no OpenSSL</td></tr>
     <tr><td>The bridge and the adapter</td><td>GPL-3.0-only with Vivid's Apple distribution permission (their SPDX headers)</td></tr>

@@ -38,6 +38,25 @@ Sources AVFoundation cannot play are excluded from AVAsset image generation; tim
 Apple TV has no AVAsset frame extraction; its stills without server sheets come from the keyframe reader.
 A keyframe still reader that calls Lucid Engine's FFmpeg directly, outside the player's libmpv context, makes the stills where the server has no preview sheets, on iPhone, iPad and Apple TV; see the same section for its gates.
 
+### Interlaced video
+
+Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`).
+With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced: broadcast and Live TV recordings, DVDs and interlaced VC-1, with FFmpeg's `bwdif` at the field rate, so 1080i50 and 576i play at 50 frames a second and 1080i59.94 at 59.94.
+HEVC is left out because it codes interlaced video as separate field pictures, which FFmpeg outputs one at a time, each flagged interlaced; deinterlacing those would treat every field as a woven frame, so interlaced HEVC plays as before.
+Progressive pictures never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
+A flag is not the same as content, though: progressive films carried in interlaced coding (25p films on 1080i channels, many PAL film DVDs, MBAFF-coded files) are flagged interlaced and are now deinterlaced too, at 50 frames a second, as other players with automatic deinterlacing do.
+Match Content follows mpv's `deinterlace-active` and asks for the doubled rate; once the deinterlacer has run in a file, the field rate stays for the rest of that file, so a stream that switches between interlaced and progressive pictures changes the display mode once, not at every switch.
+mpv removes the filter without draining it when the pictures turn progressive, so one frame is lost at each such switch; that is upstream mpv behaviour.
+VideoToolbox frames are copied to memory for the filter, converted from NV12 or P010 to 4:2:0 planar (`bwdif` takes no semi-planar format), deinterlaced into two frames (with NEON only for 8-bit) and uploaded again by the video output; this cost applies to interlaced sources only and has not been measured on a device.
+The filter and its conversions were already in the engine, so this works with every published engine release.
+`LucidDeinterlaceTests` plays interlaced MPEG-2 and H.264, field-coded HEVC and a progressive control through Lucid's own mpv and FFmpeg in software, as the simulators decode, with the player's own per-file decision; the VideoToolbox copy runs only on devices ([patch specification](../playback/lucid-engine-patch-spec.md#14-lucid-engine-040), section 14.1).
+
+### HDR10+
+
+HDR10+ metadata in HEVC prefix SEI messages already reaches VideoToolbox: FFmpeg passes those messages into each compressed sample, and VideoToolbox copies the metadata to the decoded buffer, which the display layer receives ([patch specification](../playback/lucid-engine-patch-spec.md#514-hdr10-metadata), section 5.14).
+This was checked on a Mac with a real VideoToolbox session, not yet on iPhone, iPad or Apple TV, and the engine's VideoToolbox glue test keeps the messages in the sample.
+HDR10+ carried outside the bitstream, as VP9 in WebM carries it, does not reach VideoToolbox.
+
 ## Player bridge
 
 Vivid's own Swift bridge connects `VividMPVPlayer` to libmpv.

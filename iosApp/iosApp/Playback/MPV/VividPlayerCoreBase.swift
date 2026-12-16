@@ -58,6 +58,9 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         var backgrounded = false
         var handle: OpaquePointer?
         var relay: UnsafeMutableRawPointer?
+        /// Whether the audio track is chosen in `on_preloaded`, fixed when the
+        /// context starts (`selectsAudioWhilePreloading` at that moment).
+        var selectsAudioWhilePreloading = false
     }
 
     private let livenessLock = NSLock()
@@ -191,6 +194,29 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
 
     // MARK: Context
 
+    /// Video filter options every player gets. `deinterlace=auto` makes mpv
+    /// deinterlace only frames the decoder flags as interlaced (broadcast,
+    /// DVD, VC-1), with FFmpeg's `bwdif` at the field rate; progressive
+    /// frames, Dolby Vision included, never enter the filter. VideoToolbox
+    /// frames are copied to memory for it. Display criteria follow
+    /// `deinterlace-active` and ask for the doubled rate. Each file then
+    /// gets `deinterlaceMode(forTracks:)` in `on_preloaded`.
+    static let videoFilterOptions: [(name: String, value: String)] = [("deinterlace", "auto")]
+
+    /// The `deinterlace` value for one file, from its `track-list`, set before
+    /// any decoder exists. HEVC codes interlaced video as separate field
+    /// pictures, which FFmpeg outputs one by one, half height, each flagged
+    /// interlaced: `bwdif` would treat every field as a woven frame. So a
+    /// file with an HEVC video track keeps today's behaviour (`no`), and
+    /// every other file gets `auto`.
+    static func deinterlaceMode(forTracks tracks: [[String: Any]]) -> String {
+        let hevc = tracks.contains { track in
+            track["type"] as? String == "video" && track["albumart"] as? Bool != true
+                && (track["codec"] as? String)?.lowercased() == "hevc"
+        }
+        return hevc ? "no" : "auto"
+    }
+
     /// Creates the mpv context drawing into the layer at `wid`, configures it
     /// and publishes it. Main thread, inside `initialize`.
     ///
@@ -219,6 +245,9 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         checkError(mpv_set_option_string(handle, "hwdec-codecs", "all"))
         checkError(mpv_set_option_string(handle, "hwdec-software-fallback", "yes"))
         checkError(mpv_set_option_string(handle, "target-colorspace-hint", "auto"))
+        for option in Self.videoFilterOptions {
+            checkError(mpv_set_option_string(handle, option.name, option.value), option: option.name)
+        }
         // The last frame stays on screen under Next Up at the end of a file.
         checkError(mpv_set_option_string(handle, "keep-open", "yes"))
         configurePlatformMpvOptions(mpv: handle)
@@ -251,13 +280,15 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         }
 
         let selectsAudio = selectsAudioWhilePreloading
+        livenessLock.lock()
+        liveness.selectsAudioWhilePreloading = selectsAudio
+        livenessLock.unlock()
         return withLiveHandle { handle in
             for (index, observation) in Self.internalObservations.enumerated() {
                 _ = mpv_observe_property(handle, UInt64(index + 1), observation.name, observation.format)
             }
-            if selectsAudio {
-                checkError(mpv_hook_add(handle, 0, "on_preloaded", 0))
-            }
+            // Every file: the deinterlace mode, and the audio track when asked.
+            checkError(mpv_hook_add(handle, 0, "on_preloaded", 0))
             return true
         } ?? false
     }
@@ -472,7 +503,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         case MPV_EVENT_HOOK:
             guard let hook = event.data?.load(as: mpv_event_hook.self) else { return }
             if let name = hook.name, VividPlayerMPVConversion.string(name) == "on_preloaded" {
-                selectAudioWhilePreloading()
+                applyPreloadedFileOptions()
             }
             // mpv waits for every hook to be continued, so always continue.
             _ = withLiveHandle { mpv_hook_continue($0, hook.id) }
@@ -587,12 +618,26 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         return VividPlayerMPVConversion.value(of: node)
     }
 
+    /// Runs in `on_preloaded`, before mpv's default track pick and before any
+    /// decoder exists: the file's deinterlace mode, and the planned audio
+    /// track when this core chooses it there.
+    private func applyPreloadedFileOptions() {
+        guard let handle = handleForEventQueue() else { return }
+        let tracks = fetchMaps("track-list")
+        // Always set, so a file never inherits the previous file's mode; when
+        // the tracks can't be read, that's `auto`, the option's own value.
+        checkError(mpv_set_property_string(handle, "deinterlace", Self.deinterlaceMode(forTracks: tracks ?? [])),
+                   option: "deinterlace")
+        livenessLock.lock()
+        let selectsAudio = liveness.selectsAudioWhilePreloading
+        livenessLock.unlock()
+        if selectsAudio, let tracks { selectAudioWhilePreloading(tracks: tracks, handle: handle) }
+    }
+
     /// Before mpv's default track pick, an `aid` set here is the selection mpv
     /// starts with, rather than a switch that needs another seek.
-    private func selectAudioWhilePreloading() {
-        guard let tracks = fetchMaps("track-list"),
-              let id = preloadedAudioTrackID(tracks: tracks),
-              let handle = handleForEventQueue() else { return }
+    private func selectAudioWhilePreloading(tracks: [[String: Any]], handle: OpaquePointer) {
+        guard let id = preloadedAudioTrackID(tracks: tracks) else { return }
         checkError(mpv_set_property_string(handle, "aid", String(id)), option: "aid")
     }
 
@@ -651,7 +696,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         let request = VividPlayerDisplayCriteria.earlyRequest(
             outputParams: output, videoTrack: videoInfo, width: width, height: height,
             containerFps: containerFps, measuredFps: measuredFps, deinterlaced: deinterlacing)
-        displayCriteria.finishEarlySnapshot()
+        displayCriteria.finishEarlySnapshot(deinterlaced: deinterlacing)
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isTerminal else { return }
             self.displayCriteria.commitEarly(request, epoch: epoch, write: self.commitDisplayCriteria) {

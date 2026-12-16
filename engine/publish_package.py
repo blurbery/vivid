@@ -15,8 +15,8 @@ untracked files before writing anything):
    direct engine job and the packaging job successful, and its commit
    present in this repository;
 2. downloads its lucid-engine-xcframeworks artefact with the GitHub CLI and
-   verifies it: exactly the 21 framework zips, MoltenVK's and VDC's (the
-   Silo direct engine), each zip's SHA-256 against SHA256SUMS and against
+   verifies it: exactly the 18 framework zips and VDC's (the Silo direct
+   engine), each zip's SHA-256 against SHA256SUMS and against
    `swift package compute-checksum`, each zip's layout and Info.plist (the
    four arm64 slices), each slice's provenance report (built from the run's
    commit, every check passed) and the Silo direct engine's, whose recorded
@@ -92,7 +92,7 @@ REQUIRED_JOBS = tuple(f"Build {s}" for s in SLICES) + (
 VDC = L.VDC
 
 # Each library in the package, in the order README.md and NOTICE list them:
-# its source pin, name, framework (or library) names, the version as shown,
+# its source pin, name, framework names, the version as shown,
 # where its upstream source lives, the licence it is used under, its
 # licence texts in LICENSES/ and any further notes. Versions and commits
 # come from pins.ini at the run's commit.
@@ -133,15 +133,6 @@ LIBRARIES = (
     {"pin": "unibreak", "name": "libunibreak", "version": "6.1 (release tarball of tag libunibreak_6_1)",
      "home": "https://github.com/adah1972/libunibreak", "licence": "Zlib",
      "texts": ("libunibreak/LICENCE",)},
-    {"pin": "lcms2", "name": "Little CMS", "version": "2.17 (tag lcms2.17)",
-     "home": "https://github.com/mm2/Little-CMS", "licence": "MIT",
-     "texts": ("lcms2/LICENSE",)},
-    {"pin": "shaderc", "name": "shaderc", "version": "2025.5 (tag v2025.5)",
-     "home": "https://github.com/google/shaderc", "licence": "Apache-2.0",
-     "texts": ("shaderc/LICENSE",), "parts_from": "the revisions in its DEPS file"},
-    {"pin": "moltenvk", "name": "MoltenVK", "version": "1.4.1 (tag v1.4.1)",
-     "home": "https://github.com/KhronosGroup/MoltenVK", "licence": "Apache-2.0",
-     "texts": ("MoltenVK/LICENSE",), "parts_from": "the revisions in its ExternalRevisions folder"},
     {"pin": "libplacebo", "name": "libplacebo", "version": "7.351.0 (tag v7.351.0)",
      "home": "https://github.com/haasn/libplacebo", "licence": "LGPL-2.1-or-later",
      "texts": ("libplacebo/LICENSE",), "parts_from": "its 3rdparty submodules at that commit",
@@ -149,12 +140,6 @@ LIBRARIES = (
     {"pin": "uavs3d", "name": "uavs3d", "version": "1.2",
      "home": "https://github.com/uavs3/uavs3d", "licence": "BSD-3-Clause",
      "texts": ("uavs3d/COPYING",)},
-    {"pin": "libbluray", "name": "libbluray", "version": "1.4.0 (release tarball of tag 1.4.0)",
-     "home": "https://code.videolan.org/videolan/libbluray", "licence": "LGPL-2.1-or-later",
-     "texts": ("libbluray/COPYING",),
-     "notes": ("Contains libudfread 1.2.0 (its contrib/libudfread submodule,",
-               "https://code.videolan.org/videolan/libudfread), LGPL-2.1-or-later:",
-               "LICENSES/libbluray/libudfread/COPYING")},
     {"pin": "uchardet", "name": "uchardet", "version": "0.0.8 (release tarball of tag v0.0.8)",
      "home": "https://gitlab.freedesktop.org/uchardet/uchardet",
      "licence": "MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later; LGPL-2.1-or-later is used",
@@ -164,18 +149,6 @@ LIBRARIES = (
 # The parts compiled into the frameworks, with their homes and licences as
 # NOTICE gives them (jinja and markupsafe only generate code while building).
 PARTS = {
-    "glslang": ("glslang", "https://github.com/KhronosGroup/glslang",
-                "BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and other terms, as its licence file gives them",
-                ("shaderc/glslang/LICENSE.txt",)),
-    "spirv-tools": ("SPIRV-Tools", "https://github.com/KhronosGroup/SPIRV-Tools", "Apache-2.0",
-                    None),
-    "spirv-headers": ("SPIRV-Headers", "https://github.com/KhronosGroup/SPIRV-Headers",
-                      "MIT (Khronos terms)", None),
-    "spirv-cross": ("SPIRV-Cross", "https://github.com/KhronosGroup/SPIRV-Cross", "Apache-2.0",
-                    None),
-    "cereal": ("cereal", "https://github.com/USCiLab/cereal", "BSD-3-Clause", None),
-    "vulkan-headers-1.4.334": ("Vulkan-Headers", "https://github.com/KhronosGroup/Vulkan-Headers",
-                               "Apache-2.0 OR MIT (MIT used)", None),
     "vulkan-headers-1.4.310": ("Vulkan-Headers", "https://github.com/KhronosGroup/Vulkan-Headers",
                                "Apache-2.0 OR MIT (MIT used)", None),
     "fast-float": ("fast_float", "https://github.com/fastfloat/fast_float",
@@ -183,15 +156,12 @@ PARTS = {
     "glad": ("glad (generated loader)", "https://github.com/Dav1dde/glad", "MIT", None),
 }
 # Folder names under LICENSES/<library>/ for each part.
-PART_FOLDERS = {"spirv-tools": "SPIRV-Tools", "spirv-headers": "SPIRV-Headers",
-                "spirv-cross": "SPIRV-Cross", "cereal": "cereal", "glslang": "glslang",
-                "vulkan-headers-1.4.334": "Vulkan-Headers", "vulkan-headers-1.4.310": "Vulkan-Headers",
-                "fast-float": "fast_float", "glad": "glad"}
+PART_FOLDERS = {"vulkan-headers-1.4.310": "Vulkan-Headers", "fast-float": "fast_float",
+                "glad": "glad"}
 LICENSES_DIR_OF = {"mpv": "mpv", "ffmpeg": "FFmpeg", "libass": "libass", "dav1d": "dav1d",
                    "libdovi": "libdovi", "freetype": "FreeType", "fribidi": "FriBidi",
-                   "harfbuzz": "HarfBuzz", "unibreak": "libunibreak", "lcms2": "lcms2",
-                   "shaderc": "shaderc", "moltenvk": "MoltenVK", "libplacebo": "libplacebo",
-                   "uavs3d": "uavs3d", "libbluray": "libbluray", "uchardet": "uchardet"}
+                   "harfbuzz": "HarfBuzz", "unibreak": "libunibreak", "libplacebo": "libplacebo",
+                   "uavs3d": "uavs3d", "uchardet": "uchardet"}
 
 # LICENSES/<path>: (pins.ini section, the file's path inside that archive,
 # below the archive's top folder).
@@ -210,26 +180,12 @@ LICENCE_FILES = {
     "HarfBuzz/COPYING": ("source:harfbuzz", "COPYING"),
     "HarfBuzz/ms-use-COPYING": ("source:harfbuzz", "src/ms-use/COPYING"),
     "libunibreak/LICENCE": ("source:unibreak", "LICENCE"),
-    "lcms2/LICENSE": ("source:lcms2", "LICENSE"),
-    "shaderc/LICENSE": ("source:shaderc", "LICENSE"),
-    "shaderc/glslang/LICENSE.txt": ("part:glslang", "LICENSE.txt"),
-    "shaderc/SPIRV-Tools/LICENSE": ("part:spirv-tools", "LICENSE"),
-    "shaderc/SPIRV-Headers/LICENSE": ("part:spirv-headers", "LICENSE"),
-    "MoltenVK/LICENSE": ("source:moltenvk", "LICENSE"),
-    "MoltenVK/SPIRV-Cross/LICENSE": ("part:spirv-cross", "LICENSE"),
-    "MoltenVK/SPIRV-Tools/LICENSE": ("part:spirv-tools", "LICENSE"),
-    "MoltenVK/SPIRV-Headers/LICENSE": ("part:spirv-headers", "LICENSE"),
-    "MoltenVK/cereal/LICENSE": ("part:cereal", "LICENSE"),
-    "MoltenVK/Vulkan-Headers/LICENSE.md": ("part:vulkan-headers-1.4.334", "LICENSE.md"),
-    "MoltenVK/Vulkan-Headers/MIT.txt": ("part:vulkan-headers-1.4.334", "LICENSES/MIT.txt"),
     "libplacebo/LICENSE": ("source:libplacebo", "LICENSE"),
     "libplacebo/fast_float/LICENSE-MIT": ("part:fast-float", "LICENSE-MIT"),
     "libplacebo/glad/LICENSE": ("part:glad", "LICENSE"),
     "libplacebo/Vulkan-Headers/LICENSE.md": ("part:vulkan-headers-1.4.310", "LICENSE.md"),
     "libplacebo/Vulkan-Headers/MIT.txt": ("part:vulkan-headers-1.4.310", "LICENSES/MIT.txt"),
     "uavs3d/COPYING": ("source:uavs3d", "COPYING"),
-    "libbluray/COPYING": ("source:libbluray", "COPYING"),
-    "libbluray/libudfread/COPYING": ("source:libbluray", "contrib/libudfread/COPYING"),
     "uchardet/COPYING": ("source:uchardet", "COPYING"),
 }
 # The crates compiled into Libdovi (dolby_vision with its capi feature, as
@@ -291,7 +247,7 @@ VIVID_LICENCE_FILES = ("LICENSE", "LICENSE-APPLE-EXCEPTION")
 # Vivid's own patches are licensed like the library they patch; mpv 0001 and
 # libass 0001 and 0002 are unchanged upstream changes.
 PATCH_LICENCES = {"mpv": "LGPL-2.1-or-later", "ffmpeg": "LGPL-2.1-or-later", "libass": "ISC",
-                  "libdovi": "MIT", "libbluray": "LGPL-2.1-or-later", "uavs3d": "BSD-3-Clause"}
+                  "libdovi": "MIT", "uavs3d": "BSD-3-Clause"}
 UPSTREAM_PATCHES = {("mpv", "0001"), ("libass", "0001"), ("libass", "0002")}
 
 PACKAGE_LICENCE_HEADER = """\
@@ -427,7 +383,7 @@ def check_run(run_id: int, repo: str, branch: str) -> dict:
 # ------------------------------------------------------------- artefacts
 
 def expected_names() -> list[str]:
-    return sorted(L.BUILT_FRAMEWORKS | L.BUILT_LIBRARIES)
+    return sorted(L.BUILT_FRAMEWORKS)
 
 
 def verify_artefact(art: Path, sha: str | None) -> tuple[dict[str, str], dict]:
@@ -544,7 +500,7 @@ def check_zip(z: Path, name: str) -> None:
     libs = {lib["LibraryIdentifier"]: lib for lib in info.get("AvailableLibraries", [])}
     if sorted(libs) != sorted(SLICES):
         raise Failure(f"{z.name}: slices {sorted(libs)}, expected {sorted(SLICES)}")
-    path = "libMoltenVK.a" if name in L.BUILT_LIBRARIES else f"{name}.framework"  # VDC too
+    path = f"{name}.framework"  # VDC too
     for ident, lib in libs.items():
         if lib.get("SupportedArchitectures") != ["arm64"] or lib.get("LibraryPath") != path:
             raise Failure(f"{z.name}: {ident} is {lib.get('LibraryPath')} for "
@@ -687,16 +643,15 @@ def package_swift(version: str, sha: str, release: str, sums: dict[str, str],
     source = f"""/// Release assets of this repository, built by Vivid's pipeline.
 let release = "{release}"
 
-/// A framework (or MoltenVK's static library) Vivid's pipeline builds. The
-/// checksum is the SHA-256 of the zip, as listed in the release's
-/// `SHA256SUMS`.
+/// A framework Vivid's pipeline builds. The checksum is the SHA-256 of the
+/// zip, as listed in the release's `SHA256SUMS`.
 func built(_ name: String, _ checksum: String) -> Target {{
     .binaryTarget(name: name, url: "\\(release)/\\(name).xcframework.zip", checksum: checksum)
 }}"""
     if local:
         source = f"""/// A LOCAL package for trying on this machine. It cannot be published: its
 /// binary targets are folders beside this file, not release assets.
-/// A framework (or MoltenVK's static library) Vivid's pipeline builds.
+/// A framework Vivid's pipeline builds.
 func built(_ name: String, _ checksum: String) -> Target {{
     .binaryTarget(name: name, path: "{LOCAL_ARTEFACTS}/\\(name).xcframework")
 }}"""
@@ -838,18 +793,18 @@ Lucid Engine is the media engine of [Vivid](https://github.com/blurbery/vivid), 
 Add the `LucidEngine` product to the app target and import the frameworks by name, for example `import Libmpv`. The product also links the system frameworks and libraries the engine needs (Vivid's [`engine/config/app-link.txt`]({blob}/engine/config/app-link.txt)). The package's second product, `SiloDirect`, is not part of it and is used differently: see [Silo direct engine](#silo-direct-engine-silodirect).
 
 - Slices: `ios-arm64`, `ios-arm64-simulator`, `tvos-arm64` and `tvos-arm64-simulator`. There are no x86_64 simulator, arm64e or macOS slices, so the package supports only these four.
-- Platforms: iOS 14 and tvOS 14. Each library keeps its own deployment target, as before: 14.0 for libmpv, FFmpeg, libass, dav1d and libdovi, and 13.0 to 15.0 for the others (uavs3d 15.0; MoltenVK 14.5 on tvOS). Vivid's apps target iOS 18 and tvOS 26.
+- Platforms: iOS 14 and tvOS 14. Each library keeps its own deployment target, as before: 14.0 for libmpv, FFmpeg, libass, dav1d, libdovi and libplacebo, 13.0 for FreeType, FriBidi, HarfBuzz, libunibreak and uchardet (14.0 on the simulators), and 15.0 for uavs3d. Vivid's apps target iOS 18 and tvOS 26.
 - The `Libavutil` module does not import, because its module map includes FFmpeg's hardware headers for other platforms (AMF, DRM, MediaCodec and OpenHarmony). Its functions still link.
 
 ## Release {version}
 
-Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series. The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives. The release assets are the {len(sums)} xcframework zips (21 static frameworks, MoltenVK's static library and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
+Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`{sha}`), {where}. Every library is built from its upstream source with Vivid's patch series. The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives. The release assets are the {len(sums)} xcframework zips ({len(sums) - 1} static frameworks and the dynamic `VDC`), `SHA256SUMS` (each zip's SHA-256, which is also its SwiftPM checksum), the provenance report of each slice and the Silo direct engine's.
 
 | Frameworks | Library | Version | Upstream source | Licence as built | Patches |
 | --- | --- | --- | --- | --- | --- |
 {chr(10).join(rows)}
 
-The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv, FFmpeg and libbluray, ISC for libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv `0001` and libass `0001` and `0002` are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
+The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv `0001` and libass `0001` and `0002` are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
 
 {silo_direct_readme(vdc, tree, blob)}## Rebuilding
 
@@ -913,9 +868,9 @@ def notice(version: str, run: dict, pins, vdc: dict) -> str:
              f"Pipeline: https://github.com/blurbery/vivid/tree/{sha}/engine",
              "Every library below is built from its upstream source. Vivid's patches are in",
              "engine/patches at that commit. Vivid's own patches are licensed like the",
-             "library they patch: LGPL-2.1-or-later for mpv, FFmpeg and libbluray, ISC for",
-             "libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv patch 0001 and",
-             "libass patches 0001 and 0002 are upstream changes, unchanged.", ""]
+             "library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass,",
+             "MIT for libdovi and BSD-3-Clause for uavs3d. mpv patch 0001 and libass",
+             "patches 0001 and 0002 are upstream changes, unchanged.", ""]
     for lib in LIBRARIES:
         pin = pins[f"source:{lib['pin']}"]
         frameworks = ", ".join(frameworks_of(pins, lib))
@@ -973,9 +928,9 @@ def release_notes(version: str, run: dict, run_id: int, pins, vdc: dict) -> str:
     versions = [f"{lib['name'].split(',')[0]} {pins['source:' + lib['pin']]['version']}"
                 for lib in LIBRARIES]
     return "\n".join([
-        f"- Lucid Engine {version} as a Swift package: one `LucidEngine` product with 22 static "
-        "xcframeworks (21 frameworks and MoltenVK's static library) for iOS and tvOS, on arm64 "
-        "devices and arm64 simulators.",
+        f"- Lucid Engine {version} as a Swift package: one `LucidEngine` product with "
+        f"{len(expected_names())} static xcframeworks for iOS and tvOS, on arm64 devices and arm64 "
+        "simulators.",
         f"- Every library is built from its upstream source by Vivid's pipeline at blurbery/vivid "
         f"`{sha}` (GitHub Actions run {run_id}), with Vivid's patch series. The one prebuilt "
         "part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` "
@@ -987,7 +942,7 @@ def release_notes(version: str, run: dict, run_id: int, pins, vdc: dict) -> str:
         "Silo direct-connection engine (the shunpike module behind a C API, built with "
         f"{vdc['toolchain']['go'].split()[2]}). It is a dynamic framework that an app loads on "
         "demand and never links; `LucidEngine` is unchanged by it.",
-        "- Assets: the 23 xcframework zips, `SHA256SUMS` (each zip's SHA-256, which is also its "
+        f"- Assets: the {len(expected_names()) + 1} xcframework zips, `SHA256SUMS` (each zip's SHA-256, which is also its "
         "SwiftPM checksum), each slice's provenance report and the Silo direct engine's.",
     ]) + "\n"
 
@@ -1038,7 +993,7 @@ def check_manifest(package: Path, release: str, sums: dict[str, str],
     products = {p["name"]: p for p in manifest["products"]}
     if sorted(products) != ["LucidEngine", "SiloDirect"]:
         raise Failure(f"Package.swift products {sorted(products)}")
-    # LucidEngine is what it was before VDC: its wrapper and the 22 binaries.
+    # LucidEngine is what it was before VDC: its wrapper and its binaries.
     # VDC reaches an app only through SiloDirect, a dynamic library product
     # of the shim alone, and nothing of LucidEngine depends on it.
     if sorted(products["LucidEngine"]["targets"]) != sorted(["LucidEngine"] + expected_names()) \

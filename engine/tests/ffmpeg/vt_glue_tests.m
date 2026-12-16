@@ -52,7 +52,11 @@
  * them: an RPU from libdovi's MIT test assets as the last NAL unit and, for
  * profile 7, a type 63 NAL unit before it. The configuration record goes in
  * the codec context's coded side data, as avcodec_parameters_to_context()
- * puts it there from a container.
+ * puts it there from a container. The HDR10+ scenarios also put a prefix SEI
+ * message with an HDR10+ ITU-T T.35 payload of its own first in each access
+ * unit, a different one per access unit: pristine FFmpeg passes SEI NAL
+ * units to VideoToolbox through decode_params, and VideoToolbox reads HDR10+
+ * from them (patch spec 5.14), so every patch must keep them in the sample.
  *
  * Every scenario runs at thread_count 1 and 4 with frame threading, as mpv
  * decodes with hwdec-threads 4. Checks are counted; the run fails on any
@@ -91,6 +95,7 @@
 #include "libavcodec/avcodec.h"
 #include "libavformat/avformat.h"
 #include "libavutil/dovi_meta.h"
+#include "libavutil/hdr_dynamic_metadata.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/hwcontext_videotoolbox.h"
 #include "libavutil/log.h"
@@ -664,6 +669,88 @@ static Nal libdovi_convert(const Nal *in)
     return nal;
 }
 
+/* HDR10+ (patch spec 5.14). The T.35 message for access unit au: header bytes,
+ * then av_dynamic_hdr_plus_to_t35()'s payload for metadata that differs
+ * from one access unit to the next, so a sample carrying another access
+ * unit's metadata fails. */
+static Nal hdr10plus_t35(int au)
+{
+    static const uint8_t header[6] = { 0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04 };
+    AVDynamicHDRPlus *m = av_dynamic_hdr_plus_alloc(NULL);
+    AVHDRPlusColorTransformParams *w;
+    uint8_t *payload = NULL;
+    size_t size = 0;
+    Nal nal;
+
+    if (!m)
+        abort();
+    m->itu_t_t35_country_code = 0xb5;
+    m->application_version = 1;
+    m->num_windows = 1;
+    m->targeted_system_display_maximum_luminance = (AVRational){ 400 + 100 * au, 1 };
+    w = &m->params[0];
+    for (int c = 0; c < 3; c++)
+        w->maxscl[c] = (AVRational){ 10000 + 1000 * au + c, 100000 };
+    w->average_maxrgb = (AVRational){ 2000 + 100 * au, 100000 };
+    w->num_distribution_maxrgb_percentiles = 3;
+    for (int i = 0; i < 3; i++) {
+        w->distribution_maxrgb[i].percentage = (uint8_t)(1 + 49 * i);
+        w->distribution_maxrgb[i].percentile = (AVRational){ 1000 * (i + 1) + au, 100000 };
+    }
+    w->fraction_bright_pixels = (AVRational){ 1, 1000 };
+    if (av_dynamic_hdr_plus_to_t35(m, &payload, &size) < 0)
+        abort();
+    nal.size = sizeof(header) + size;
+    nal.data = malloc(nal.size);
+    if (!nal.data)
+        abort();
+    memcpy(nal.data, header, sizeof(header));
+    memcpy(nal.data + sizeof(header), payload, size);
+    av_free(payload);
+    av_free(m);
+    return nal;
+}
+
+/* A prefix SEI NAL unit (type 39) carrying the T.35 message as a
+ * user_data_registered_itu_t_t35 payload, with emulation prevention. */
+static Nal hdr10plus_sei(const Nal *t35)
+{
+    uint8_t *rbsp = malloc(t35->size + 8), *out;
+    size_t n = 0, o = 2, zeros = 0;
+    Nal nal;
+
+    if (!rbsp)
+        abort();
+    rbsp[n++] = 4;                                  /* payload type */
+    for (size_t left = t35->size; ; left -= 255) {  /* payload size */
+        if (left < 255) {
+            rbsp[n++] = (uint8_t)left;
+            break;
+        }
+        rbsp[n++] = 0xff;
+    }
+    memcpy(rbsp + n, t35->data, t35->size);
+    n += t35->size;
+    rbsp[n++] = 0x80;                               /* rbsp trailing bits */
+    out = malloc(2 + n * 3 / 2 + 1);
+    if (!out)
+        abort();
+    out[0] = 39 << 1;
+    out[1] = 0x01;
+    for (size_t i = 0; i < n; i++) {
+        if (zeros >= 2 && rbsp[i] <= 3) {
+            out[o++] = 3;
+            zeros = 0;
+        }
+        out[o++] = rbsp[i];
+        zeros = rbsp[i] ? 0 : zeros + 1;
+    }
+    free(rbsp);
+    nal.data = out;
+    nal.size = o;
+    return nal;
+}
+
 /* The access units of the stream, read with libavformat's raw HEVC demuxer. */
 #define MAX_AUS 16
 static AVPacket *aus[MAX_AUS];
@@ -700,6 +787,7 @@ typedef struct Scenario {
     const char *second_rpu;             /* also in access unit 2, after the first */
     int guard_at;                       /* access unit whose RPU is guard_rpu */
     int el_nal;                         /* add a type 63 NAL unit */
+    int hdr10plus;                      /* an HDR10+ SEI message first in every access unit */
     OSStatus create_script[2];
     int nb_create_script;
     OSStatus prop_status;
@@ -721,6 +809,8 @@ typedef struct Scenario {
 
 static Nal expected_rpu[MAX_AUS][2];
 static int expected_rpus[MAX_AUS];
+static Nal hdr10plus_message[MAX_AUS];   /* each access unit's T.35 message */
+static Nal hdr10plus_nal[MAX_AUS];       /* and the SEI NAL unit carrying it */
 
 static AVPacket *inject(const Scenario *sc, int au, const Nal *first, const Nal *second)
 {
@@ -730,6 +820,9 @@ static AVPacket *inject(const Scenario *sc, int au, const Nal *first, const Nal 
     Nal nals[3];
     int n = 0;
     uint8_t *p;
+
+    if (sc->hdr10plus)
+        size += sizeof(start) + hdr10plus_nal[au].size;
 
     if (sc->el_nal)
         nals[n++] = (Nal){ (uint8_t *)el_nal, sizeof(el_nal) };
@@ -746,6 +839,11 @@ static AVPacket *inject(const Scenario *sc, int au, const Nal *first, const Nal 
     if (av_new_packet(pkt, (int)size) < 0)
         abort();
     p = pkt->data;
+    if (sc->hdr10plus) {
+        memcpy(p, start, sizeof(start));
+        memcpy(p + sizeof(start), hdr10plus_nal[au].data, hdr10plus_nal[au].size);
+        p += sizeof(start) + hdr10plus_nal[au].size;
+    }
     memcpy(p, src->data, src->size);
     p += src->size;
     for (int i = 0; i < n; i++) {
@@ -913,10 +1011,11 @@ static uint32_t be32(const uint8_t *p)
 /* One sample: 4-byte length prefixes that end exactly at the block's end,
  * parameter sets and slices first, then exactly the expected RPUs, never a
  * type 63 NAL unit, and one sample size equal to the block length. */
-static void check_sample(const FakeSample *s, int au, int with_rpus)
+static void check_sample(const FakeSample *s, int au, int with_rpus, const Nal *sei_nal)
 {
     size_t pos = 0;
-    int nals = 0, vcl = 0, rpus = 0, el = 0, rpu_before_vcl = 0, last_vcl = -1;
+    int nals = 0, vcl = 0, rpus = 0, el = 0, sei = 0, sei_after_vcl = 0, sei_match = 0;
+    int rpu_before_vcl = 0, last_vcl = -1;
     const uint8_t *rpu_data[4];
     size_t rpu_size[4];
 
@@ -944,6 +1043,15 @@ static void check_sample(const FakeSample *s, int au, int with_rpus)
             rpus++;
         } else if (type == 63) {
             el++;
+        } else if (type == 39 || type == 40) {
+            /* The raw NAL unit keeps the trailing zero byte of a 4-byte
+             * start code that follows it (trailing_zero_8bits). */
+            uint32_t trimmed = size;
+            while (trimmed > 2 && !nal[trimmed - 1])
+                trimmed--;
+            sei++;
+            sei_after_vcl |= vcl > 0;
+            sei_match += sei_nal && trimmed == sei_nal->size && !memcmp(nal, sei_nal->data, trimmed);
         }
         nals++;
         pos += 4 + size;
@@ -951,6 +1059,19 @@ static void check_sample(const FakeSample *s, int au, int with_rpus)
     CHECK(pos == s->len, "AU %d: length prefixes end at the block length (%zu of %zu)", au, pos, s->len);
     CHECK(vcl >= 1, "AU %d: the sample holds its slice", au);
     CHECK(el == 0, "AU %d: no type 63 NAL unit (%d)", au, el);
+    /* The first access unit's NAL units before its first slice come before
+     * the hardware accelerator opens, so pristine FFmpeg passes none of them;
+     * a later FFmpeg that does is accepted. */
+    if (sei_nal && au > 0)
+        CHECK(sei == 1 && sei_match == 1 && !sei_after_vcl,
+              "AU %d: its HDR10+ SEI NAL unit, unchanged, before the slices (%d SEI, %d matching)",
+              au, sei, sei_match);
+    else if (sei_nal)
+        CHECK(sei == sei_match && sei <= 1 && !sei_after_vcl,
+              "AU %d: at most its own HDR10+ SEI NAL unit, before the slices (%d SEI, %d matching)",
+              au, sei, sei_match);
+    else
+        CHECK(sei == 0, "AU %d: no SEI NAL unit (%d)", au, sei);
     CHECK(!rpu_before_vcl && (rpus == 0 || last_vcl < nals - rpus),
           "AU %d: RPUs only after the slices", au);
     if (!with_rpus) {
@@ -1095,7 +1216,7 @@ static void check_outcome(const Scenario *sc, int frames, int hw_frames, int err
             char got[5];
             fourcc(s->codec, got);
             CHECK(s->codec == (sc->final_dvh1 ? CODEC_DVH1 : CODEC_HVC1), "sample %d described as %s", i, got);
-            check_sample(s, i, sc->final_dvh1);
+            check_sample(s, i, sc->final_dvh1, sc->hdr10plus ? &hdr10plus_nal[i] : NULL);
         }
         CHECK(hw_frames == frames && frames == nb_aus - (sc->null_image_at >= 0),
               "%d VideoToolbox frames out of %d", hw_frames, frames);
@@ -1239,7 +1360,7 @@ static void check_record_failure(const Scenario *sc, int threads, int frames, in
         for (int i = 0; i < vt.nb_samples && i < nb_aus; i++) {
             const FakeSample *s = &vt.samples[i];
             CHECK(s->codec == CODEC_DVH1 && s->session == 1, "sample %d on the first 'dvh1' session", i);
-            check_sample(s, i, 1);
+            check_sample(s, i, 1, NULL);
         }
         CHECK(hw_frames == frames && frames == sc->null_image_at,
               "%d VideoToolbox frames before the image-less one (%d of %d)", sc->null_image_at,
@@ -1339,6 +1460,15 @@ static void run(const Scenario *sc, int threads, const char *assets)
             expected_rpu[au][expected_rpus[au]++] = converted ? converted_second : second;
     }
 
+    for (int au = 0; au < nb_aus; au++) {
+        hdr10plus_message[au] = (Nal){ 0 };
+        hdr10plus_nal[au] = (Nal){ 0 };
+        if (sc->hdr10plus) {
+            hdr10plus_message[au] = hdr10plus_t35(au);
+            hdr10plus_nal[au] = hdr10plus_sei(&hdr10plus_message[au]);
+        }
+    }
+
     avctx = avcodec_alloc_context3(avcodec_find_decoder(AV_CODEC_ID_HEVC));
     if (sc->record) {
         AVPacketSideData *sd = av_packet_side_data_new(&avctx->coded_side_data,
@@ -1415,6 +1545,10 @@ static void run(const Scenario *sc, int threads, const char *assets)
     free(second.data);
     free(converted_first.data);
     free(converted_second.data);
+    for (int au = 0; au < nb_aus; au++) {
+        free(hdr10plus_message[au].data);
+        free(hdr10plus_nal[au].data);
+    }
     fake_reset();
 }
 
@@ -1444,6 +1578,24 @@ int main(int argc, char **argv)
               .atom = "dvvC", .colour = 1 },
             { .name = "plain HEVC with RPUs but no record", .rpu = "profile8.bin", .guard_at = -1,
               .null_image_at = -1 },
+            /* HDR10+ SEI messages reach VideoToolbox in every kind of session
+             * (patch spec 5.14). */
+            { .name = "plain HEVC with HDR10+", .hdr10plus = 1, .guard_at = -1, .null_image_at = -1 },
+            { .name = "plain HEVC with HDR10+, restart after an image-less callback", .hdr10plus = 1,
+              .guard_at = -1, .null_image_at = 2, .restarts = 1 },
+            { .name = "profile 8.1 with HDR10+", .record = 1, .profile = 8, .level = 6, .compat = 1,
+              .rpu = "profile8.bin", .hdr10plus = 1, .guard_at = -1, .null_image_at = -1,
+              .dv = 1, .final_dvh1 = 1, .record_bytes = { 1, 0, 0x10, 0x35, 0x10 }, .atom = "dvvC",
+              .colour = 1 },
+            { .name = "profile 7 FEL with HDR10+", .record = 1, .profile = 7, .level = 6, .compat = 6,
+              .el_flag = 1, .rpu = "fel_orig.bin", .el_nal = 1, .hdr10plus = 1, .guard_at = -1,
+              .null_image_at = -1, .dv = 1, .final_dvh1 = 1,
+              .record_bytes = { 1, 0, 0x10, 0x35, 0x10 }, .atom = "dvvC", .colour = 1 },
+            { .name = "profile 8.1 with HDR10+ refused, plain HEVC retry", .record = 1, .profile = 8,
+              .level = 6, .compat = 1, .rpu = "profile8.bin", .hdr10plus = 1, .guard_at = -1,
+              .null_image_at = -1, .create_script = { STATUS_UNSUPPORTED_FORMAT }, .nb_create_script = 1,
+              .dv = 1, .retried = 1, .record_bytes = { 1, 0, 0x10, 0x35, 0x10 }, .atom = "dvvC",
+              .colour = 1 },
             { .name = "profile 8.1 refused, plain HEVC retry", .record = 1, .profile = 8, .level = 6,
               .compat = 1, .rpu = "profile8.bin", .guard_at = -1, .null_image_at = -1,
               .create_script = { STATUS_UNSUPPORTED_FORMAT }, .nb_create_script = 1,

@@ -2,8 +2,8 @@
 """Lucid Engine build tool.
 
 Builds every library of Vivid's media engine (libdovi, FreeType, FriBidi,
-HarfBuzz, libunibreak, Little CMS, shaderc, MoltenVK, libplacebo, uavs3d,
-libbluray, uchardet, dav1d, libass, FFmpeg and libmpv) from pinned upstream
+HarfBuzz, libunibreak, libplacebo, uavs3d, uchardet, dav1d, libass, FFmpeg
+and libmpv) from pinned upstream
 sources plus Vivid's patch series, packages them as static xcframeworks and
 writes a provenance report. It also builds the Silo direct-connection engine
 (engine/silodirect, Go) as the dynamic VDC.xcframework, which the Swift
@@ -81,16 +81,12 @@ FETCH_ALLOWED = (
     "https://github.com/fribidi/",
     "https://github.com/harfbuzz/",
     "https://github.com/adah1972/",  # libunibreak
-    "https://github.com/mm2/",  # Little CMS
     "https://github.com/haasn/",  # libplacebo (official mirror)
     "https://github.com/fastfloat/",  # libplacebo's 3rdparty/fast_float
     "https://github.com/Dav1dde/",  # libplacebo's 3rdparty/glad
     "https://github.com/pallets/",  # libplacebo's 3rdparty/jinja and markupsafe
-    "https://github.com/KhronosGroup/",  # MoltenVK, Vulkan-Headers, SPIRV-*, glslang
-    "https://github.com/USCiLab/",  # cereal, for MoltenVK
-    "https://github.com/google/shaderc/",
+    "https://github.com/KhronosGroup/Vulkan-Headers/",  # libplacebo's 3rdparty/Vulkan-Headers
     "https://github.com/uavs3/",
-    "https://download.videolan.org/pub/videolan/libbluray/",  # release tarball
     "https://www.freedesktop.org/software/uchardet/releases/",  # release tarball
     "https://static.rust-lang.org/dist/",  # Rust toolchain components
     "https://static.crates.io/crates/",  # crates in libdovi's Cargo.lock
@@ -144,37 +140,32 @@ MODULE_EXCLUDES = {
 # what today's interim build ships, recorded in engine/config/expected-libs/.
 @dataclass(frozen=True)
 class Dep:
-    framework: str       # framework (or, for MoltenVK, static library) name
+    framework: str       # framework name
     library: str         # the installed static library the framework wraps
     pkgconfig: tuple     # pkg-config files consumers use
     needs: tuple = ()    # libraries whose pkg-config files and headers it uses
-    kind: str = "framework"
 
 
-# In build order: the quick ones first, then the three that take longest.
+# In build order. Little CMS, shaderc, MoltenVK and libbluray are no longer
+# built: the engine's only video output is mpv's avfoundation VO, which needs
+# no Vulkan, and Vivid plays no Blu-ray discs (docs/cores/lucid-engine-build.md).
 DEPS = {
     "freetype": Dep("Libfreetype", "libfreetype.a", ("freetype2",)),
     "fribidi": Dep("Libfribidi", "libfribidi.a", ("fribidi",)),
     "harfbuzz": Dep("Libharfbuzz", "libharfbuzz.a", ("harfbuzz",)),
     "unibreak": Dep("Libunibreak", "libunibreak.a", ("libunibreak",)),
-    "lcms2": Dep("lcms2", "liblcms2.a", ("lcms2",)),
     "uavs3d": Dep("Libuavs3d", "libuavs3d.a", ("uavs3d",)),
-    "libbluray": Dep("Libbluray", "libbluray.a", ("libbluray",), ("freetype",)),
     "uchardet": Dep("Libuchardet", "libuchardet.a", ("uchardet",)),
-    "shaderc": Dep("Libshaderc_combined", "libshaderc_combined.a", ("shaderc",)),
-    "moltenvk": Dep("MoltenVK", "libMoltenVK.a", ("vulkan",), kind="library"),
-    "libplacebo": Dep("Libplacebo", "libplacebo.a", ("libplacebo",),
-                      ("libdovi", "lcms2", "shaderc", "moltenvk")),
+    "libplacebo": Dep("Libplacebo", "libplacebo.a", ("libplacebo",), ("libdovi",)),
 }
 def dep_of(framework: str) -> str | None:
-    """The dependency library a framework (or library) name belongs to."""
+    """The dependency library a framework name belongs to."""
     return next((lib for lib, d in DEPS.items() if d.framework == framework), None)
 
 
 BUILD_ORDER = ("libdovi",) + tuple(DEPS) + ("dav1d", "libass", "ffmpeg", "mpv")
 BUILT_FRAMEWORKS = ({"Libdovi", "Libdav1d", "Libass", "Libmpv"} | {f"Lib{ff}" for ff in FFMPEG_LIBS}
-                    | {d.framework for d in DEPS.values() if d.kind == "framework"})
-BUILT_LIBRARIES = {d.framework for d in DEPS.values() if d.kind == "library"}
+                    | {d.framework for d in DEPS.values()})
 EXPECTED_LIBS = CONFIG / "expected-libs"
 CMAKE_COMMON = ("-DBUILD_SHARED_LIBS=0", "-DCMAKE_BUILD_TYPE=Release",
                 f"-DCMAKE_INSTALL_PREFIX={PREFIX}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
@@ -306,23 +297,21 @@ class Slice:
     # and arm64-tvos-darwin (facts 1.4), which libunibreak's config.sub of
     # 2018 does not recognise. It is the same host.
     autotools_host: str
-    mvk_platform: str    # MoltenVK: xcodebuild generic/platform= and make target
-    mvk_make: str
 
 
 SLICES = {s.name: s for s in (
     Slice("ios-arm64", "iphoneos", "arm64-apple-ios{v}", "-mios-version-min={v}",
           "ios", "iPhoneOS", 2, False, False, "aarch64-apple-ios", "LC_VERSION_MIN_IPHONEOS",
-          "iOS", "aarch64-ios-darwin", "iOS", "ios"),
+          "iOS", "aarch64-ios-darwin"),
     Slice("ios-arm64-simulator", "iphonesimulator", "arm64-apple-ios{v}-simulator",
           "-mios-simulator-version-min={v}", "ios-simulator", "iPhoneSimulator", 7, False, True,
-          "aarch64-apple-ios-sim", "", "iOS", "aarch64-ios-darwin", "iOS Simulator", "iossim"),
+          "aarch64-apple-ios-sim", "", "iOS", "aarch64-ios-darwin"),
     Slice("tvos-arm64", "appletvos", "arm64-apple-tvos{v}", "-mtvos-version-min={v}",
           "tvos", "AppleTVOS", 3, True, False, "aarch64-apple-tvos", "LC_VERSION_MIN_TVOS",
-          "tvOS", "aarch64-tvos-darwin", "tvOS", "tvos"),
+          "tvOS", "aarch64-tvos-darwin"),
     Slice("tvos-arm64-simulator", "appletvsimulator", "arm64-apple-tvos{v}-simulator",
           "-mtvos-simulator-version-min={v}", "tvos-simulator", "AppleTVSimulator", 8, True, True,
-          "aarch64-apple-tvos-sim", "", "tvOS", "aarch64-tvos-darwin", "tvOS Simulator", "tvossim"),
+          "aarch64-apple-tvos-sim", "", "tvOS", "aarch64-tvos-darwin"),
 )}
 
 
@@ -977,7 +966,7 @@ def stage_dep(ctx: Ctx, lib: str) -> list[str]:
 
 
 def write_system_pc(sdk: Path, pc_dir: Path) -> None:
-    """pkg-config files for the SDK's zlib and libxml2 (FFmpeg, FreeType, libbluray)."""
+    """pkg-config files for the SDK's zlib and libxml2 (FFmpeg, FreeType)."""
     zlib = c_string(define(sdk / "usr/include/zlib.h", "ZLIB_VERSION"))
     xml = c_string(define(sdk / "usr/include/libxml2/libxml/xmlversion.h", "LIBXML_DOTTED_VERSION"))
     if not zlib or not xml:
@@ -1280,17 +1269,6 @@ def build_unibreak(ctx: Ctx) -> dict:
     return {"configure": args, "make_variables": made}
 
 
-def build_shaderc(ctx: Ctx) -> dict:
-    """shaderc with glslang, SPIRV-Tools and SPIRV-Headers in third_party/,
-    as its DEPS file places them. Consumers resolve `shaderc` to the combined
-    library, so shaderc.pc becomes upstream's shaderc_combined.pc (facts 3.8)."""
-    lib = "shaderc"
-    record = build_cmake(ctx, lib, ctx.src(lib), read_list(CONFIG / "shaderc-cmake.txt"))
-    pc = ctx.dep_staged(lib) / "lib" / "pkgconfig"
-    shutil.copy2(pc / "shaderc_combined.pc", pc / "shaderc.pc")
-    return record
-
-
 def build_uavs3d(ctx: Ctx) -> dict:
     """uavs3d writes version.h and uavs3d.pc into its source folder while
     configuring, so it is built from a copy. Only the library target is
@@ -1311,124 +1289,14 @@ def build_uchardet(ctx: Ctx) -> dict:
     return build_cmake(ctx, "uchardet", ctx.src("uchardet"), read_list(CONFIG / "uchardet-cmake.txt"))
 
 
-def moltenvk_env(ctx: Ctx) -> dict:
-    """xcodebuild and MoltenVK's scripts get a plain environment: the Xcode
-    project's own settings decide every compiler flag (facts 3.7)."""
-    env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "TMPDIR", "DEVELOPER_DIR")
-           if k in os.environ}
-    env.update({"PATH": os.pathsep.join(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
-                "LC_ALL": "C", "ZERO_AR_DATE": "1",
-                "SOURCE_DATE_EPOCH": ctx.env["SOURCE_DATE_EPOCH"],
-                "GIT_CEILING_DIRECTORIES": ctx.env["GIT_CEILING_DIRECTORIES"]})
-    return env
-
-
-def vulkan_header_version(include: Path) -> str:
-    """The Vulkan API version of MoltenVK's headers: 1.4.<VK_HEADER_VERSION>."""
-    core = include / "vulkan" / "vulkan_core.h"
-    complete = define(core, "VK_HEADER_VERSION_COMPLETE") or ""
-    m = re.fullmatch(r"VK_MAKE_API_VERSION\(0, (\d+), (\d+), VK_HEADER_VERSION\)", complete)
-    if not m:
-        raise Failure(f"no VK_HEADER_VERSION_COMPLETE in {core}")
-    return f"{m.group(1)}.{m.group(2)}.{define(core, 'VK_HEADER_VERSION')}"
-
-
-def write_vulkan_pc(ctx: Ctx, prefix: Path) -> None:
-    """vulkan.pc for MoltenVK, which upstream does not produce (facts 3.7):
-    the Khronos loader's name and today's fields, at the version of the
-    Vulkan headers MoltenVK ships (1.4.334)."""
-    frameworks = ["CoreFoundation", "CoreGraphics", "Foundation", "IOSurface", "Metal",
-                  "QuartzCore", "UIKit"] + ([] if ctx.sl.tvos else ["IOKit"])
-    pc_dir = prefix / "lib" / "pkgconfig"
-    pc_dir.mkdir(parents=True, exist_ok=True)
-    (pc_dir / "vulkan.pc").write_text(
-        f"prefix={PREFIX}\nincludedir=${{prefix}}/include\nlibdir=${{prefix}}/lib\n\n"
-        "Name: Vulkan-Loader\nDescription: Vulkan Loader\n"
-        f"Version: {vulkan_header_version(prefix / 'include')}\n"
-        "Libs: -L${libdir} -lMoltenVK " + " ".join(f"-framework {f}" for f in frameworks) + "\n"
-        "Cflags: -I${includedir}\n")
-
-
-def build_moltenvk(ctx: Ctx) -> dict:
-    """MoltenVK by upstream's documented procedure for one platform (facts
-    3.7). The source tree already holds the externals at the revisions in
-    ExternalRevisions/, where fetchDependencies would put them, so of that
-    script only its remaining steps run here, exactly as it runs them:
-    unpacking SPIRV-Tools' pre-generated headers, building the external
-    libraries for the platform and packaging them. Then upstream's Makefile
-    target builds MoltenVK, with the command-line variables of
-    engine/config/moltenvk-make.txt."""
-    lib = "moltenvk"
-    tree = ctx.build(lib) / "MoltenVK"
-    shutil.copytree(ctx.src(lib), tree, symlinks=True)
-    env = moltenvk_env(ctx)
-    logfile = ctx.logfile(lib)
-    revisions = {name: (tree / "ExternalRevisions" / f"{name}_repo_revision").read_text().strip()
-                 for name in ("SPIRV-Cross", "SPIRV-Headers", "SPIRV-Tools", "Vulkan-Headers",
-                              "cereal")}
-    parts = {rel: ctx.pins[f"part:{name}"]["commit"] for name, rel in source_parts(ctx.pins, lib)}
-    placed = {"SPIRV-Cross": "External/SPIRV-Cross", "Vulkan-Headers": "External/Vulkan-Headers",
-              "SPIRV-Tools": "External/SPIRV-Tools", "cereal": "External/cereal",
-              "SPIRV-Headers": "External/SPIRV-Tools/external/spirv-headers"}
-    for name, rel in placed.items():
-        if parts.get(rel) != revisions[name]:
-            raise Failure(f"MoltenVK: {rel} is pinned at {parts.get(rel)}, "
-                          f"ExternalRevisions/ says {revisions[name]}")
-    run(["unzip", "-o", "-q", "-d", "External/SPIRV-Tools", "Templates/spirv-tools/build.zip"],
-        cwd=tree, env=env, logfile=logfile)
-    shutil.rmtree(tree / "External" / "SPIRV-Tools" / "__MACOSX", ignore_errors=True)
-    platform = ctx.sl.mvk_platform
-    # fetchDependencies exports KEEP_CACHE="" and SKIP_PACKAGING=Y around
-    # this build, so the scheme's own packaging phases do nothing; it
-    # packages afterwards, below.
-    run(["xcodebuild", "-project", "ExternalDependencies.xcodeproj",
-         "-scheme", f"ExternalDependencies-{ctx.sl.cmake_system}",
-         "-destination", f"generic/platform={platform}", "-configuration", "Release",
-         "-enableAddressSanitizer", "NO", "-enableThreadSanitizer", "NO",
-         "-enableUndefinedBehaviorSanitizer", "NO",
-         "-derivedDataPath", f"External/build/Intermediates/{platform}", "-quiet", "build"],
-        cwd=tree, env={**env, "KEEP_CACHE": "", "SKIP_PACKAGING": "Y"}, logfile=logfile)
-    run(["bash", "-c", ". ./Scripts/create_ext_lib_xcframeworks.sh && "
-                       ". ./Scripts/package_ext_libs_finish.sh"],
-        cwd=tree, env={**env, "PROJECT_DIR": ".", "CONFIGURATION": "Release", "SKIP_PACKAGING": "",
-                       "KEEP_CACHE": ""}, logfile=logfile)
-    variables = read_list(CONFIG / "moltenvk-make.txt")
-    run(["make", ctx.sl.mvk_make] + variables, cwd=tree, env=env, logfile=logfile)
-    package = tree / "Package" / "Release" / "MoltenVK"
-    xcf = package / "static" / "MoltenVK.xcframework"
-    info = plistlib.loads((xcf / "Info.plist").read_bytes())
-    platform_id = "tvos" if ctx.sl.tvos else "ios"
-    variant = "simulator" if ctx.sl.simulator else None
-    found = [l for l in info["AvailableLibraries"] if l["SupportedPlatform"] == platform_id
-             and l.get("SupportedPlatformVariant") == variant]
-    if len(found) != 1:
-        raise Failure(f"MoltenVK: no single {platform_id} {variant or 'device'} library in {xcf}")
-    built = xcf / found[0]["LibraryIdentifier"] / found[0]["LibraryPath"]
-    prefix = ctx.dep_staged(lib)
-    (prefix / "lib").mkdir(parents=True)
-    target = prefix / "lib" / DEPS[lib].library
-    if "Non-fat" in run(["lipo", "-info", built], capture=True):
-        shutil.copy2(built, target)
-    else:
-        run(["lipo", built, "-thin", "arm64", "-output", target], logfile=logfile)
-    shutil.copytree(package / "include", prefix / "include", symlinks=False)
-    write_vulkan_pc(ctx, prefix)
-    return {"make": [ctx.sl.mvk_make] + variables, "external_revisions": revisions,
-            "xcframework_library": found[0], "archs": found[0].get("SupportedArchitectures")}
-
-
 DEP_BUILDERS = {
     "freetype": lambda ctx: build_meson_dep(ctx, "freetype"),
     "fribidi": lambda ctx: build_meson_dep(ctx, "fribidi"),
     "harfbuzz": lambda ctx: build_meson_dep(ctx, "harfbuzz"),
     "unibreak": build_unibreak,
-    "lcms2": lambda ctx: build_meson_dep(ctx, "lcms2"),
-    "shaderc": build_shaderc,
-    "moltenvk": build_moltenvk,
-    "libplacebo": lambda ctx: build_meson_dep(ctx, "libplacebo"),
     "uavs3d": build_uavs3d,
-    "libbluray": lambda ctx: build_meson_dep(ctx, "libbluray"),
     "uchardet": build_uchardet,
+    "libplacebo": lambda ctx: build_meson_dep(ctx, "libplacebo"),
 }
 # The functions whose code decides each library's build, for its cache key.
 COMMON_BUILD_FUNCTIONS = ("compile_flags", "build_env", "dep_flags_env", "dep_minimum_os",
@@ -1437,8 +1305,7 @@ COMMON_BUILD_FUNCTIONS = ("compile_flags", "build_env", "dep_flags_env", "dep_mi
                           "assemble_source", "prepare_source", "apply_series", "extract_tar",
                           "write_system_pc", "prune_dep")
 DEP_FUNCTIONS = {
-    "unibreak": ("build_unibreak",), "shaderc": ("build_shaderc",),
-    "moltenvk": ("build_moltenvk", "moltenvk_env", "write_vulkan_pc", "vulkan_header_version"),
+    "unibreak": ("build_unibreak",),
     "uavs3d": ("build_uavs3d", "macro"), "uchardet": ("build_uchardet",),
     "libdovi": ("build_libdovi", "cargo_cinstall", "cargo_env", "vendor_crates",
                 "strip_embedded_bitcode", "install_rust", "install_cargo_c"),
@@ -1592,11 +1459,8 @@ def dep_headers(lib: str, inc: Path) -> list[tuple[Path, str]]:
         "fribidi": lambda: folders("fribidi"),
         "harfbuzz": lambda: folders("harfbuzz"),
         "unibreak": lambda: contents(inc),
-        "lcms2": lambda: contents(inc),
-        "shaderc": lambda: folders("glslang", "shaderc", "spirv-tools"),
         "libplacebo": lambda: contents(inc / "libplacebo"),
         "uavs3d": lambda: contents(inc),
-        "libbluray": lambda: contents(inc / "libbluray"),
         "uchardet": lambda: folders("uchardet"),
     }[lib]()
 
@@ -1605,16 +1469,8 @@ def package_deps(ctx: Ctx) -> list[dict]:
     made = []
     for lib, dep in DEPS.items():
         prefix = ctx.dep_prefix(lib)
-        library = prefix / "lib" / dep.library
-        if dep.kind == "library":
-            dest = ctx.out / "libraries" / dep.framework / dep.library
-            dest.parent.mkdir(parents=True)
-            shutil.copy2(library, dest)
-            made.append({"name": dep.framework, "library": dep.library,
-                         "binary_sha256": sha256_file(dest), "headers": 0})
-        else:
-            made.append(make_framework(ctx, dep.framework, library,
-                                       dep_headers(lib, prefix / "include")))
+        made.append(make_framework(ctx, dep.framework, prefix / "lib" / dep.library,
+                                   dep_headers(lib, prefix / "include")))
     return made
 
 
@@ -1839,18 +1695,6 @@ def version_tuple(v: str) -> tuple[int, ...]:
 
 
 def check_binary_form(c: Checks, sl: Slice, fw: Path, name: str, minimum_os: str) -> None:
-    if name in BUILT_LIBRARIES:
-        binary = fw / DEPS[dep_of(name)].library
-        c.equal(f"{name}: architectures", run(["lipo", "-archs", binary], capture=True).split(),
-                ["arm64"])
-        out = run(["otool", "-l", binary], capture=True)
-        c.equal(f"{name}: LC_BUILD_VERSION platform",
-                set(re.findall(r"^\s*platform (\S+)$", out, re.M)), {str(sl.macho_platform)})
-        c.equal(f"{name}: minimum OS", set(re.findall(r"^\s*minos (\S+)$", out, re.M)),
-                {minimum_os})
-        c.equal(f"{name}: static library only (no headers or module, as today)",
-                sorted(p.name for p in fw.iterdir()), [DEPS[dep_of(name)].library])
-        return
     binary = fw / name
     c.equal(f"{name}: architectures", run(["lipo", "-archs", binary], capture=True).split(), ["arm64"])
     out = run(["otool", "-l", binary], capture=True)
@@ -2017,26 +1861,12 @@ def check_dep_specifics(c: Checks, sl: Slice, lib: str, fw: Path, inc: Path, rec
                 '"8.1.1"')
     elif lib == "unibreak":
         c.equal("libunibreak: version", macro(h / "unibreakbase.h", "UNIBREAK_VERSION"), "0x0601")
-    elif lib == "lcms2":
-        c.equal("Little CMS: version", macro(h / "lcms2.h", "LCMS_VERSION"), "2170")
-    elif lib == "shaderc":
-        info = h / "glslang" / "build_info.h"
-        c.equal("shaderc: glslang version", [define(info, f"GLSLANG_VERSION_{p}")
-                                             for p in ("MAJOR", "MINOR", "PATCH")],
-                ["16", "0", "0"])
-    elif lib == "moltenvk":
-        c.equal("MoltenVK: Vulkan headers version", vulkan_header_version(inc), "1.4.334")
-        api = inc / "MoltenVK" / "mvk_private_api.h"
-        c.equal("MoltenVK: version", [macro(api, f"MVK_VERSION_{p}")
-                                      for p in ("MAJOR", "MINOR", "PATCH")], ["1", "4", "1"])
-        c.equal("MoltenVK: built with MVK_XCODE_16=0 and MVK_XCODE_26=0 (today's SDK gates)",
-                record["configuration"]["make"][1:], ["MVK_XCODE_16=0", "MVK_XCODE_26=0"])
     elif lib == "libplacebo":
         conf = h / "config.h"
         have = {d for d in header_defines(conf) if d.startswith("PL_HAVE_")}
+        # Without Vulkan, Little CMS and shaderc (no longer built).
         c.equal("libplacebo: PL_HAVE_ features", have,
-                {"PL_HAVE_DOVI", "PL_HAVE_GL_PROC_ADDR", "PL_HAVE_LCMS", "PL_HAVE_LIBDOVI",
-                 "PL_HAVE_OPENGL", "PL_HAVE_SHADERC", "PL_HAVE_VK_PROC_ADDR", "PL_HAVE_VULKAN"})
+                {"PL_HAVE_DOVI", "PL_HAVE_GL_PROC_ADDR", "PL_HAVE_LIBDOVI", "PL_HAVE_OPENGL"})
         c.equal("libplacebo: version", [define(conf, "PL_MAJOR_VER"), define(conf, "PL_API_VER")],
                 ["7", "351"])
         versions = {s for s in archive_cstrings(binary) if s.startswith(b"v7.")}
@@ -2053,10 +1883,6 @@ def check_dep_specifics(c: Checks, sl: Slice, lib: str, fw: Path, inc: Path, rec
         c.equal("uavs3d: COMPILE_10BIT", record["configuration"]["cmake"].get("COMPILE_10BIT"), "1")
         asm = [m for m in archive_members(binary) if m.endswith(".S.o")]
         c.equal("uavs3d: arm64 NEON assembly objects", len(asm), 10)
-    elif lib == "libbluray":
-        v = h / "bluray-version.h"
-        c.equal("libbluray: version", [define(v, f"BLURAY_VERSION_{p}")
-                                       for p in ("MAJOR", "MINOR", "MICRO")], ["1", "4", "0"])
     elif lib == "uchardet":
         c.expect("uchardet: header", (h / "uchardet" / "uchardet.h").is_file())
 
@@ -2074,22 +1900,16 @@ def check_deps(c: Checks, sl: Slice, pins, work: Path, out: Path, report: dict) 
         exp = read_sections(EXPECTED_LIBS / f"{lib}.txt")
         record = report["deps"][lib]
         name = dep.framework
-        if dep.kind == "library":
-            fw = out / "libraries" / name
-            binary = fw / dep.library
-        else:
-            fw = out / "frameworks" / f"{name}.framework"
-            binary = fw / name
-        c.equal(f"{name}: {'library' if dep.kind == 'library' else 'framework'} name as today",
-                exp.get("library" if dep.kind == "library" else "framework"), [name])
+        fw = out / "frameworks" / f"{name}.framework"
+        binary = fw / name
+        c.equal(f"{name}: framework name as today", exp.get("framework"), [name])
         minos = exp[f"minos-{sl.name}"]
         c.equal(f"{name}: deployment target as today", len(minos), 1)
         check_binary_form(c, sl, fw, name, minos[0])
-        if dep.kind == "framework":
-            headers = sorted(p.relative_to(fw / "Headers").as_posix()
-                             for p in (fw / "Headers").rglob("*") if p.is_file())
-            c.equal(f"{name}: headers as today", headers,
-                    sorted(set(exp["headers"]) - set(exp.get("headers-not-built", []))))
+        headers = sorted(p.relative_to(fw / "Headers").as_posix()
+                         for p in (fw / "Headers").rglob("*") if p.is_file())
+        c.equal(f"{name}: headers as today", headers,
+                sorted(set(exp["headers"]) - set(exp.get("headers-not-built", []))))
         defined = defined_symbols(binary)
         unparsed = sorted(s for s, k in defined.items() if k == "unparsed")
         c.expect(f"{name}: every defined symbol has a known kind", not unparsed, str(unparsed[:5]))
@@ -2243,12 +2063,6 @@ def with_reexports(links: set[str], reexports: dict[str, set[str]]) -> set[str]:
     return result
 
 
-def built_libraries(out: Path) -> dict[str, Path]:
-    """The static libraries packaged as library xcframeworks (MoltenVK)."""
-    return {name: out / "libraries" / name / DEPS[dep_of(name)].library
-            for name in sorted(BUILT_LIBRARIES)}
-
-
 def app_link_flags(app_link: dict[str, list[str]]) -> tuple[list[str], set[str]]:
     flags = [f for name in app_link["frameworks"] for f in ("-framework", name)]
     flags += [f"-l{name}" for name in app_link["libraries"]]
@@ -2264,12 +2078,9 @@ def check_link(c: Checks, sl: Slice, pins, work: Path, out: Path, sdk: Path) -> 
     target = sl.target.format(v=app_min)
     fws = out / "frameworks"
     built = {p.stem: p / p.stem for p in sorted(fws.glob("*.framework"))}
-    libraries = built_libraries(out)
-    c.expect("every library of the link set is built here",
-             set(built) == BUILT_FRAMEWORKS and all(p.is_file() for p in libraries.values()),
-             f"frameworks {sorted(set(built) ^ BUILT_FRAMEWORKS)}, libraries "
-             f"{[str(p) for p in libraries.values() if not p.is_file()]}")
-    archives = {**built, **libraries}
+    c.expect("every library of the link set is built here", set(built) == BUILT_FRAMEWORKS,
+             f"frameworks {sorted(set(built) ^ BUILT_FRAMEWORKS)}")
+    archives = dict(built)
     runtime = Path(run(["xcrun", "--sdk", sl.sdk, "clang", "-target", target,
                         "-print-libgcc-file-name"], capture=True).strip())
     defined = set().union(*(nm_symbols(p, False) for p in archives.values()))
@@ -2304,7 +2115,6 @@ def check_link(c: Checks, sl: Slice, pins, work: Path, out: Path, sdk: Path) -> 
     cmd = ["xcrun", "--sdk", sl.sdk, "clang", "-target", target, "-isysroot", str(sdk),
            "-F", str(fws), str(test / "main.c"), "-o", str(test / "linktest"), "-Wl,-dead_strip"]
     cmd += [f for name in built for f in ("-framework", name)]
-    cmd += [str(p) for p in libraries.values()]
     cmd += link_flags
     log(f"$ {shlex.join(cmd)}")
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -2547,7 +2357,8 @@ def cmd_check(args) -> None:
     # Framework form (the dependencies' in check_deps below).
     expected_names = set(BUILT_FRAMEWORKS)
     c.sets("framework set", {p.stem for p in fws.glob("*.framework")}, expected_names)
-    c.sets("library set", {p.name for p in (out / "libraries").iterdir()}, BUILT_LIBRARIES)
+    c.expect("no bare static libraries (every library is a framework)",
+             not (out / "libraries").exists())
     for name in sorted(expected_names):
         if not dep_of(name):
             check_binary_form(c, sl, fws / f"{name}.framework", name, minimum_os)
@@ -2674,7 +2485,6 @@ def cmd_check(args) -> None:
 
     # Reproducible archives: no member carries a build timestamp.
     archives = {name: fws / f"{name}.framework" / name for name in sorted(expected_names)}
-    archives.update(built_libraries(out))
     for name, archive in archives.items():
         dated = [l for l in run(["ar", "-tv", archive], capture=True).splitlines()
                  if " 1970 " not in l]
@@ -3140,8 +2950,8 @@ FRAMEWORK_PLIST_KEYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBu
 
 def verify_xcframework(xcf: Path, name: str, kind: str, info: dict) -> None:
     """Each slice has today's form: a framework with its module map and
-    Info.plist keys (Vivid's identifier), or MoltenVK's bare static library.
-    VDC is the one dynamic framework, with its own form."""
+    Info.plist keys (Vivid's identifier). VDC is the one dynamic framework,
+    with its own form."""
     for lib in info["AvailableLibraries"]:
         root = xcf / lib["LibraryIdentifier"]
         if kind == "dynamic":
@@ -3155,13 +2965,6 @@ def verify_xcframework(xcf: Path, name: str, kind: str, info: dict) -> None:
                     or " DYLIB " not in run(["otool", "-hv", fw / name], capture=True):
                 raise Failure(f"{name}: {lib['LibraryIdentifier']} is not the dynamic framework "
                               f"build-silodirect makes")
-            continue
-        if kind == "library":
-            library = DEPS[dep_of(name)].library
-            if (lib["LibraryPath"], lib["BinaryPath"], "HeadersPath" in lib) != (library, library,
-                                                                                  False) \
-                    or sorted(p.name for p in root.iterdir()) != [library]:
-                raise Failure(f"{name}: {lib['LibraryIdentifier']} is not a bare {library}")
             continue
         fw = root / f"{name}.framework"
         if lib["LibraryPath"] != fw.name or lib["BinaryPath"] != f"{fw.name}/{name}":
@@ -3188,9 +2991,6 @@ def package_xcframeworks(inputs: dict[str, Path], names: list[tuple[str, str]],
         for slice_name in sorted(inputs):
             if kind == "dynamic":
                 cmd += ["-framework", silodirect / "frameworks" / slice_name / f"{name}.framework"]
-            elif kind == "library":
-                cmd += ["-library", inputs[slice_name] / "libraries" / name /
-                        DEPS[dep_of(name)].library]
             else:
                 cmd += ["-framework", inputs[slice_name] / "frameworks" / f"{name}.framework"]
         run(cmd + ["-output", xcf])
@@ -3231,11 +3031,10 @@ def cmd_package(args) -> None:
         inputs[report["slice"]] = prov.parent
     if not inputs:
         raise Failure(f"no slice outputs under {args.input}")
-    names = sorted([(n, "framework") for n in BUILT_FRAMEWORKS] +
-                   [(n, "library") for n in BUILT_LIBRARIES])
+    names = sorted((n, "framework") for n in BUILT_FRAMEWORKS)
     for slice_name, path in inputs.items():
         found = sorted([(p.stem, "framework") for p in (path / "frameworks").glob("*.framework")] +
-                       [(p.name, "library") for p in (path / "libraries").iterdir()])
+                       [(p.name, "library") for p in (path / "libraries").glob("*")])
         if found != names:
             raise Failure(f"{slice_name} has {found}, expected {names}")
     silodirect = args.silodirect

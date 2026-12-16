@@ -112,7 +112,11 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
             effect.schedulesApply = true
         case "deinterlace-active":
             guard let deinterlaced = value as? Bool else { break }
-            state.inputs.deinterlaced = deinterlaced
+            // Sticky until the next file starts: a stream whose pictures
+            // switch between interlaced and progressive (film and video
+            // sections, adverts) asks for the field rate once, rather than a
+            // mode change at every switch. An unchanged request writes nothing.
+            state.inputs.deinterlaced = state.inputs.deinterlaced || deinterlaced
             effect.schedulesApply = true
         case "width", "height":
             if let size = value as? Double {
@@ -155,7 +159,10 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
         let acquiredAt = DispatchTime.now().uptimeNanoseconds
         #endif
         inputsLock.lock()
-        if startingFile { state.inputs.measuredFps = 0 }
+        if startingFile {
+            state.inputs.measuredFps = 0
+            state.inputs.deinterlaced = false
+        }
         state.epoch &+= 1
         state.earlySnapshotWanted = startingFile
         state.held = true
@@ -177,6 +184,8 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
         let track = readings.videoTrack
         transitionLock.lock()
         inputsLock.lock()
+        // The deinterlacer stays counted for the rest of the file (`observe`).
+        let deinterlacedThisFile = state.inputs.deinterlaced
         state.inputs = Inputs(
             width: Double(params?["w"] as? Int64 ?? 0),
             height: Double(params?["h"] as? Int64 ?? 0),
@@ -185,7 +194,7 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
             level: track?["dolby-vision-level"] as? Int64 ?? 0,
             containerFps: readings.containerFps ?? 0,
             measuredFps: readings.measuredFps ?? 0,
-            deinterlaced: readings.deinterlaced ?? false,
+            deinterlaced: (readings.deinterlaced ?? false) || deinterlacedThisFile,
             transfer: params?["gamma"] as? String,
             primaries: params?["primaries"] as? String,
             matrix: params?["colormatrix"] as? String)
@@ -202,9 +211,13 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     }
 
     /// At most one early write per file, however often video reconfigures.
-    func finishEarlySnapshot() {
+    /// A deinterlacer the early snapshot saw counts for the rest of the file,
+    /// as an observed one does, even if mpv merged that change away before the
+    /// observer saw it.
+    func finishEarlySnapshot(deinterlaced: Bool = false) {
         inputsLock.lock(); defer { inputsLock.unlock() }
         state.earlySnapshotWanted = false
+        if deinterlaced { state.inputs.deinterlaced = true }
     }
 
     /// Whether the caller should queue a cached apply; false while one is queued.

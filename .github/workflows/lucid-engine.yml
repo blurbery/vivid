@@ -1,8 +1,8 @@
 name: Lucid Engine build
 
 # Builds every Lucid Engine library (libdovi, FreeType, FriBidi, HarfBuzz,
-# libunibreak, Little CMS, shaderc, MoltenVK, libplacebo, uavs3d, libbluray,
-# uchardet, dav1d, libass, FFmpeg and libmpv) from the pinned upstream
+# libunibreak, libplacebo, uavs3d, uchardet, dav1d, libass, FFmpeg and
+# libmpv) from the pinned upstream
 # sources and Vivid's patch series in engine/, checks every slice against the
 # recorded build facts, runs the audio output, video output and decoder
 # tests built on the runner from the patched trees, runs the malformed RPU

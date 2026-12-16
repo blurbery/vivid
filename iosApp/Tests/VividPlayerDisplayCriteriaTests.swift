@@ -408,6 +408,58 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
                                          transfer: "pq", primaries: "bt2020", matrix: "bt2020nc")])
     }
 
+    /// Patch spec 14.1: a stream whose pictures switch between interlaced and
+    /// progressive asks for the field rate once and keeps it for the file,
+    /// through seeks; the next file starts again from what it reports.
+    func testTheDeinterlacerKeepsTheFieldRateForTheRestOfTheFile() {
+        let criteria = Criteria()
+        let params: [String: Any] = ["w": Int64(720), "h": Int64(576)]
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        var written: [Double] = []
+        criteria.runCachedApply { written.append($0.rate) }
+        XCTAssertTrue(criteria.observe(name: "deinterlace-active", value: true).schedulesApply)
+        criteria.runCachedApply { written.append($0.rate) }
+        // Progressive pictures again: the request stays at the field rate.
+        XCTAssertTrue(criteria.observe(name: "deinterlace-active", value: false).schedulesApply)
+        criteria.runCachedApply { written.append($0.rate) }
+        // A seek's restart snapshot taken during a progressive section keeps it too.
+        criteria.holdForSourceTransition(startingFile: false)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        criteria.runCachedApply { written.append($0.rate) }
+        XCTAssertEqual(written, [25, 50, 50, 50])
+
+        // The next file starts from its own report.
+        criteria.holdForSourceTransition(startingFile: false)
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        criteria.runCachedApply { written.append($0.rate) }
+        XCTAssertEqual(written.last, 25)
+    }
+
+    /// The early snapshot's deinterlacer reading is kept for the file, so a
+    /// restart snapshot taken in a progressive section doesn't drop the rate.
+    func testAnEarlyDeinterlacerReadingKeepsTheFieldRate() {
+        let criteria = Criteria()
+        let params: [String: Any] = ["w": Int64(1_920), "h": Int64(1_080)]
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.finishEarlySnapshot(deinterlaced: true)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        var written: [Double] = []
+        criteria.runCachedApply { written.append($0.rate) }
+        // A false early reading changes nothing.
+        criteria.holdForSourceTransition(startingFile: true)
+        criteria.finishEarlySnapshot(deinterlaced: false)
+        criteria.applyRestartSnapshot(.init(measuredFps: 25, containerFps: 25, deinterlaced: false,
+                                            videoParams: params, videoTrack: [:]))
+        criteria.runCachedApply { written.append($0.rate) }
+        XCTAssertEqual(written, [50, 25])
+    }
+
     func testHoldAndEarlySnapshotFlags() {
         let criteria = Criteria()
         XCTAssertNil(criteria.earlySnapshotEpoch(), "held from creation, but no early snapshot wanted")

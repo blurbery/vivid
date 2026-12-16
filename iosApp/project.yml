@@ -171,6 +171,17 @@ targets:
       - path: Tests/VividPlayerEngineTests.swift
       # Volume Boost and Enhanced Dialogue measured through Lucid's own mpv and FFmpeg.
       - path: Tests/LucidAudioEnhancementTests.swift
+      # Deinterlacing measured through Lucid's own mpv and FFmpeg, with its
+      # generated fixtures.
+      - path: Tests/LucidDeinterlaceTests.swift
+      - path: Tests/Fixtures/Deinterlace/deinterlace_mpeg2_tff.ts
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_h264_tff.mkv
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_h264_progressive.mkv
+        buildPhase: resources
+      - path: Tests/Fixtures/Deinterlace/deinterlace_hevc_fields_tff.mkv
+        buildPhase: resources
       # The options behind them and Audio Delay, for engines with and without
       # the limiter and compressor, and the changes made during playback.
       - path: Tests/AudioEngineOptionsTests.swift

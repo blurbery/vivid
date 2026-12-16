@@ -256,7 +256,8 @@ The probe never selects the `avfoundation` outputs, so it never touches the AO's
 Vivid activates the shared session itself (category playback, mode moviePlayback, route-sharing policy longFormVideo on iOS and longFormAudio on tvOS) before creating each player, and deactivates it only after every retired player has finished tearing down.
 
 **Never used.**
-Vivid never sets `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override`, `video-rotate`, `avfoundation-queue-lead-ms`, `avfoundation-osd-max-height`, `avfoundation-osd-video-res`, `audio-buffer`, `audio-device`, `ao-volume`, `ao-mute`, `mute`, `ao-avfoundation-accept-compressed`, `ao-avfoundation-compressed-lead`, `sub-video-rect-aspect`, `deinterlace`, `hwdec-image-format`, `tone-mapping`, any `target-*` option other than `target-colorspace-hint`, `vf`, `lavfi-complex`, `display-fps`, `override-display-fps`, `video-sync` or `force-window`.
+Vivid never sets `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override`, `video-rotate`, `avfoundation-queue-lead-ms`, `avfoundation-osd-max-height`, `avfoundation-osd-video-res`, `audio-buffer`, `audio-device`, `ao-volume`, `ao-mute`, `mute`, `ao-avfoundation-accept-compressed`, `ao-avfoundation-compressed-lead`, `sub-video-rect-aspect`, `hwdec-image-format`, `tone-mapping`, any `target-*` option other than `target-colorspace-hint`, `vf`, `lavfi-complex`, `display-fps`, `override-display-fps`, `video-sync` or `force-window`.
+It has set `deinterlace` since the work for Lucid Engine 0.4.0 (14.1).
 Its app code sends no `cycle`, `add`, `set`, `af`, `vf`, `ao-reload` or `script-message` command (the new bridge's own tests send a `set`), sets no process environment variable on iOS or tvOS, and has no viewer zoom.
 
 ## 2. Frozen interface shared with Vivid
@@ -2062,7 +2063,7 @@ The pipeline checks both (8.5).
 | Dolby Vision in MPEG-TS with compression bits 3 | as its profile | as its profile | as its profile | its profile | Accepted because the bits are written as 0. |
 | Dolby Vision without a container record | plain HEVC | slices only | pristine | absent | Plays as HDR10 or HLG from the VUI; RPUs not sent. |
 | Profile 4, 9 (AVC), 10 (AV1) | pristine | pristine | pristine | its profile | |
-| HDR10 or SDR HEVC without Dolby Vision | plain HEVC | pristine | pristine | absent | |
+| HDR10 or SDR HEVC without Dolby Vision | plain HEVC | pristine | pristine | absent | HDR10+ SEI messages reach VideoToolbox in the sample (5.14). |
 
 The "FFmpeg buffer tags" column is superseded by 5.7 and 12.4: every row gets pristine FFmpeg's attachments from the frame's own colour fields (so the tags follow the VUI, and on Apple TV no frame carries a colour space).
 
@@ -2115,6 +2116,26 @@ The test corpus (9.4) must hold at least one RPU of each:
 
 All six have since been confirmed by running unpatched 3.3.2 (12.5).
 For every class, the tests first show that unpatched 3.3.2 aborts on the corpus entry (in a separate process), so that the corpus really reaches each abort site; if an entry does not abort there, report it to the spec editor (1.4) instead of dropping it. libdovi has other panic sites, such as unchecked unwraps of optional data, and rule 1 covers them all, listed or not.
+
+### 5.14 HDR10+ metadata
+
+No patch is needed for HDR10+ (SMPTE ST 2094-40) metadata carried in HEVC SEI messages, the way HEVC streams carry it.
+Pristine FFmpeg passes every prefix and suffix SEI NAL unit to the hardware accelerator through `decode_params`, as it does the parameter sets, so each one reaches the VideoToolbox sample in packet order (prefix SEI ahead of the slices, where HDR10+ is carried), in `dvh1` and plain HEVC sessions alike.
+VideoToolbox's `kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata` defaults to true, and it then copies the metadata to the decoded buffer as its `HDR10PlusData` attachment.
+The VO keeps the decoder's buffer with its own attachments (4.17), so `AVSampleBufferDisplayLayer` receives it.
+
+- The SEI messages of the first access unit after the decoder opens arrive before the hardware accelerator exists, so that one frame goes to VideoToolbox without them; every later frame, after seeks too, has its own.
+- HDR10+ carried outside the bitstream (Matroska block additions, as VP9 in WebM uses) is not passed to VideoToolbox.
+- AV1 metadata OBUs reach the sample with the rest of the temporal unit (pristine `videotoolbox_av1.c` copies every OBU from the first one), but whether VideoToolbox reads HDR10+ from them was not checked.
+- Nothing here changes a Dolby Vision path: the profile 7 filter of 5.5 drops only types 62 and 63.
+
+Evidence, observed on macOS 27 on Apple silicon with a real VideoToolbox HEVC Main 10 session: a frame encoded with PQ and BT.2020 signalling and decoded with a length-prefixed HDR10+ prefix SEI NAL unit in front of its slices came back with `HDR10PlusData` holding that message (`B5 00 3C 00 01 04` first); the same frame without the SEI came back without it.
+The same held with a trailing zero byte after the SEI NAL unit, as FFmpeg passes it when a 4-byte start code follows.
+A first probe whose stream was tagged BT.709 and whose payload was not a valid ST 2094-40 message got no attachment, so VideoToolbox reads the metadata only from a valid message, and possibly only for an HDR stream.
+It was not observed on iPhone, iPad or Apple TV hardware, and whether a display uses the metadata is device behaviour (14.2).
+An improvement review had concluded that HDR10+ was dropped outside `dvh1` sessions; the review read only the session properties of 5.4, not the SEI path or VideoToolbox's default.
+
+The VideoToolbox glue test (9.4) keeps this from regressing: with an HDR10+ SEI message of its own first in every access unit, it checks that every sample after the first carries exactly that access unit's SEI NAL unit, unchanged and before the slices, in plain HEVC, across a restart, in profile 8.1 and converted profile 7 `dvh1` sessions and after the plain HEVC retry of 5.3.
 
 ## 6. Other kept behaviour
 
@@ -3879,3 +3900,54 @@ Figures are from a Mac (Apple M5 Pro) at 4K unless stated, not from devices.
 | libass: CJK fallback within an event's first render (13.4) | The missing glyphs stay for the event's life | The real glyphs from the event's second frame, with one extra change report per added face | Upstream's behaviour and correct; everything else matches today's |
 | Libraries: toolchain, version strings, HarfBuzz optional headers, assertion paths, MoltenVK and Apple GPU family 9 (13.5) | Xcode 15.4 builds from the previous third-party build of these libraries | Xcode 26.6 builds from upstream source | Exported symbol sets equal today's; the rest is unreached or cosmetic |
 | Framework bundle identifiers (13.5) | The previous package's prefix | `com.blurbery.vivid.lucid.` | blurbery's decision; the identifiers do not reach the app |
+
+## 14. Lucid Engine 0.4.0
+
+Recorded with the work for the release after `0.3.0`: deinterlacing of interlaced sources, a check that HDR10+ metadata already reaches VideoToolbox (5.14), and an engine without the components a player with only the `avfoundation` video output never reaches ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+Where this section differs from an earlier one, this section wins.
+
+### 14.1 Deinterlacing
+
+Vivid's adapter sets mpv's `deinterlace` option to `auto` when it creates the player, and in mpv's `on_preloaded` hook, before any decoder exists, sets it again for each file from the file's `track-list`: `no` when a video track (not cover art) is HEVC, `auto` otherwise, and `auto` when the track list can't be read, so no file inherits the previous file's mode.
+The hook now runs for every file; the audio choice it already made (6.15) still happens only for a core that asks for it.
+
+- With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced, with FFmpeg's `bwdif` in `send_field` mode, so interlaced video plays at its field rate (50 or 59.94 frames a second for 25 or 29.97 frame sources).
+  Progressive pictures never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
+- HEVC keeps `no`: HEVC codes interlaced video as separate field pictures, which FFmpeg outputs one by one, half height, each flagged interlaced (picture timing SEI `pic_struct` 1, 2 or 9 to 12); `bwdif` would treat each field as a woven frame and halve its vertical detail again.
+  Interlaced HEVC therefore plays exactly as before, as separate fields.
+- The flag is the decoder's, not the content's.
+  Progressive pictures carried in interlaced coding are flagged interlaced and are deinterlaced too: 25p and 30p films on 1080i channels (H.264 MBAFF or PAFF without a progressive `pic_struct`), many PAL film DVDs (MPEG-2 `progressive_frame` 0), MPEG-4 Part 2 with the interlaced bit and VC-1 interlaced frames.
+  They play at 50 or 59.94 frames a second, slightly softer in motion than a weave, as with other players' automatic deinterlacing.
+- Software frames (MPEG-2, VC-1 and every other software decode) go straight to the filter, through a conversion to 4:2:0 planar where needed.
+  VideoToolbox frames are copied to system memory first (mpv's own hardware download), converted from NV12 or P010 to 4:2:0 planar (`bwdif` accepts no semi-planar format; NV12 has an unscaled fast path, P010 does not), deinterlaced into two frames (NEON for 8-bit only) and uploaded again by the VO, which accepts 4:2:0 planar 8-bit and 10-bit (4.17).
+  This applies to interlaced sources only; its cost on Apple TV and iPhone has not been measured.
+- The deinterlacer comes and goes with the flag.
+  When pictures turn progressive, mpv removes the filter without draining it, so the frame it holds is lost: one frame at each switch from interlaced to progressive pictures (hybrid NTSC DVDs, MBAFF soft telecine, film sections against interlaced adverts).
+  That is upstream mpv behaviour; draining it needs an mpv patch, which this release does not carry.
+- Match Content follows `deinterlace-active`, but once it has been true in a file it stays true for that file, through seeks, until the next file starts.
+  A stream that switches between interlaced and progressive pictures therefore asks for the field rate once, and identical requests write nothing, so the display mode does not change at every switch.
+  A stream that starts progressive and turns interlaced still changes mode once.
+- No engine change is needed: `bwdif`, `scale` and the hardware download were already in the engine, and mpv's `deinterlace=auto` is upstream behaviour.
+  If mpv cannot build the filter, `deinterlace-active` still reads true and Match Content asks for the doubled rate without doubled frames; the engine's component check keeps `bwdif` and `scale` in every build.
+
+### 14.2 Device checks added to 9.5
+
+70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
+    In a debug session, print the attachments of a decoded buffer where the VO enqueues it: expect `HDR10PlusData` whose first bytes are `B5 00 3C 00 01 04`, changing from scene to scene.
+    On the television, check that it reports HDR10+ (most televisions show it in their picture information).
+    If either fails, HDR10+ needs engine work after all.
+71. **Dolby Vision unchanged**: profile 5, 7 FEL, 7 MEL, 8.1 and 8.4 titles on Apple TV and iPhone.
+    `deinterlace-active` stays false, and playback, Match Content and the decoded buffer attachments match today's build (61).
+72. **1080i broadcast** (14.1): a 1080i50 and a 1080i59.94 H.264 recording or Live TV channel, and an interlaced MPEG-2 recording, on the slowest supported Apple TV and on an iPhone.
+    No combing on motion, `deinterlace-active` true, Match Content asks for 50 or 59.94 Hz, and no dropped frames over five minutes in the playback report.
+    Also an interlaced HEVC recording if one is available: `deinterlace-active` false and playback as today's build.
+73. **DVD** (14.1): an interlaced DVD (MPEG-2 in VOB or ISO), a soft-telecined NTSC film DVD and a hybrid NTSC DVD.
+    The first is deinterlaced; the second plays as before with `deinterlace-active` false; the third changes display mode at most once and shows only single-frame hitches where the pictures switch.
+    A PAL film DVD flagged interlaced is deinterlaced at 50 frames a second (14.1); note whether that looks worse than today's build.
+74. **Progressive content unchanged** (14.1): 23.976, 25 and 59.94 progressive titles, SDR, HDR10 and Dolby Vision: `deinterlace-active` stays false and Match Content asks for the same mode as today's build.
+75. **Audio passthrough unchanged**: AC-3 and E-AC-3 (with Atmos) passthrough over HDMI from Apple TV, after seeks and with Volume Boost and Night Mode off, as with today's build (the S/PDIF muxer is the one muxer the engine keeps).
+
+### 14.3 Earlier sections this supersedes
+
+The slimmed engine builds no Vulkan, shaderc, Little CMS, MoltenVK or libbluray, and FFmpeg no encoders and no muxer but `spdif` ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbluray=enabled` among mpv's options, Vulkan and MoltenVK staying linked, a framework count that includes MoltenVK's library and Libshaderc_combined, lcms2 and Libbluray), they describe releases up to `0.3.0`.
