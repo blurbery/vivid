@@ -344,6 +344,7 @@ A Silo account can hold several viewing profiles, each with its own watchlist, h
 When Add Profile or the first sign-in reaches a Silo account with more than one, Vivid asks “Who’s watching?” and lists that account's profiles with their Silo profile pictures.
 The primary profile comes first and a lock marks profiles with a PIN.
 Long lists use rows of three on iPhone and iPad, and one row on Apple TV.
+The page uses the first-run design on the theme backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
 Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to the list, and Cancel signs out of the new sign-in without saving anything.
 
 - The primary profile, or an account's only profile, uses the original card, exactly as before.
