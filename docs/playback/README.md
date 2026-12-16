@@ -296,7 +296,7 @@ Recovery or an ineligible phase cancels the timer.
 Source, position and selected tracks use the existing session/recovery path; the lower temporary ceiling does not overwrite the saved maximum.
 Original, Auto and older saved presets are not silently enrolled, and failed or rejected changes cannot trigger an unrelated fallback.
 
-On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file, which isn't carried to the next episode and doesn't enrol the item in a buffering fallback; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
+On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file, unless the stream is already on the 1080p or 720p mode; the transcode isn't carried to the next episode and doesn't enrol the item in a buffering fallback; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
 
 The next episode only inherits Original or a capped mode (including a buffering fallback).
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
