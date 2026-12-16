@@ -515,7 +515,7 @@ These are configured budgets and task limits, not measured total memory use:
 | Shared decoded-image cache | While Home warms artwork, a 192 MiB target on devices with at most 3.5 GB physical memory, otherwise 320 MiB, and a 600-image count target. These NSCache targets exclude images retained directly by views. |
 | Shared artwork disk cache | Up to 256 MiB per account/profile artwork scope. |
 | Image decoding | Two decode operations at once. Visible image loads and Spotlight crop/tint preparation also use the pipeline, so prefetch-worker limits are not a global request limit. |
-| tvOS Home refresh while visible | Jellyfin every 10 seconds; Silo every 30 minutes; Emby has no periodic Home timer. Entry and explicit refresh/mutation events can also refresh Home. |
+| tvOS Home refresh while visible | Emby and Jellyfin five minutes after the last successful refresh, Silo thirty minutes, or sooner with backoff after a failure. Entry and explicit refresh/mutation events can also refresh Home. |
 
 The app shell also loads profiles, library names and presentation preferences for the visible navigation and badges.
 It does not use those library summaries to preload Library's lists, library pages or detail pages.

@@ -321,8 +321,8 @@ These are cache budgets, not measured app memory or strict process limits.
 Metadata and disk caching remain separate; layout and drawing still occur.
 The owner reported smoother navigation, but peak memory and a controlled performance comparison have not been measured for the final source.
 
-Home hydrates its snapshot immediately, then follows the provider-specific [Home refresh policy](server-connections.md#home-refresh).
-Jellyfin polls every ten seconds while Home is visible and active; Silo refreshes every thirty minutes for signed artwork renewal; Emby has no periodic Home timer.
+Home hydrates its snapshot immediately, then follows the [Home refresh policy](server-connections.md#home-refresh).
+While Home is visible and active, Emby and Jellyfin refresh five minutes after the last successful refresh and Silo thirty minutes after, which keeps Silo's signed artwork links valid.
 Final playback-progress writes and watched-state changes also request updates.
 Hidden requests wait until return, and stale responses cannot replace newer state.
 Continue Watching advances or disappears once the server response reflects the change.
