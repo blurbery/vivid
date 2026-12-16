@@ -59,6 +59,23 @@ extension PlayerViewModel {
     /// administrator issued also say so on screen.
     @MainActor
     func handleRealtimeCommand(_ command: PlaybackRealtimeCommandEnvelope) async throws {
+        // A command still on its way for a session that ended or was replaced
+        // mustn't act on what plays now. The session playing is the AirPlay
+        // receiver's during a hand-off (the phone's attempt is retired then),
+        // otherwise the player's own. A command that starts or moves playback
+        // has to name it, so the Retry screen never starts playing again. A
+        // pause, stop or terminate for another session is refused only while
+        // a session plays: on the Retry screen, with nothing playing, an
+        // administrator's stop still closes the player. Notices always show.
+        let playingSessionId = airPlayReceiverSessionId ?? activePlaybackSessionId
+        if command.sessionId != playingSessionId {
+            if Self.realtimeCommandsThatDrivePlayback.contains(command.name) {
+                throw PlaybackRealtimeCommandExecutionError.playerNotReady
+            }
+            if Self.realtimeCommandsThatStopPlayback.contains(command.name), playingSessionId != nil {
+                throw PlaybackRealtimeCommandExecutionError.playerNotReady
+            }
+        }
         let byAdmin = isAdminIssued(command)
         switch command.name {
         case .pause:
@@ -139,6 +156,11 @@ extension PlayerViewModel {
             throw PlaybackRealtimeCommandExecutionError.unsupportedCommand
         }
     }
+
+    /// The commands that start, resume or move playback.
+    static let realtimeCommandsThatDrivePlayback: Set<PlaybackRealtimeCommandName> = [.unpause, .playPause, .seek]
+    /// The commands that pause or close playback.
+    static let realtimeCommandsThatStopPlayback: Set<PlaybackRealtimeCommandName> = [.pause, .stop, .terminate]
 
     private func isAdminIssued(_ command: PlaybackRealtimeCommandEnvelope) -> Bool {
         command.issuedBy?.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"

@@ -46,6 +46,7 @@ enum ApplePlaybackV3Capabilities {
         PlaybackProtocolV3.headerAuthenticatedMediaFeature,
         PlaybackProtocolV3.softwareVideoDecodeFeature,
         PlaybackProtocolV3.embeddedSubtitlesFeature,
+        PlaybackProtocolV3.pausedTimeoutFeature,
     ]
 
     /// The start features. `authorized_media_origins_v1` is negotiated per

@@ -106,7 +106,43 @@ enum PlaybackProgressReportResult: Equatable {
     case success
     case deferred
     case missingSession
+    /// Silo ended the session for good (its paused timeout or an
+    /// administrator), so the player leaves rather than starting over.
+    case sessionEnded(SiloPlaybackSessionEnd)
     case transientFailure
+}
+
+/// A Silo session the server ended for good: a `410` carrying
+/// `playback_session_paused_timeout` (the attempt listed
+/// `paused_timeout_v1`) or `playback_session_ended` (an administrator, or the
+/// paused timeout on an attempt that didn't list the feature). Silo's
+/// contract is that the player leaves playback instead of starting a new
+/// session, as it does after an administrator's end.
+struct SiloPlaybackSessionEnd: Equatable {
+    enum Reason: String, Equatable {
+        case pausedTimeout = "playback_session_paused_timeout"
+        case ended = "playback_session_ended"
+    }
+
+    let reason: Reason
+    /// The server's own explanation, which tells an administrator's end
+    /// from a paused timeout when the attempt didn't list the feature.
+    let serverMessage: String?
+
+    /// What the Retry screen says. Vivid's own wording stays English here,
+    /// like every playback failure message, and `PlaybackFailureText`
+    /// translates it where it's shown; the server's text shows as it is.
+    var userMessage: String {
+        switch reason {
+        case .pausedTimeout:
+            Self.pausedTimeoutMessage
+        case .ended:
+            serverMessage ?? Self.endedMessage
+        }
+    }
+
+    static let pausedTimeoutMessage = "Playback stopped because it was paused for too long."
+    static let endedMessage = "The server ended this playback session."
 }
 
 enum PlaybackProgressCommitPolicy {

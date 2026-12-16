@@ -120,6 +120,7 @@ extension PlaybackSessionBridge {
             return result
         } catch {
             logger.warning("Watched completion write failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+            if case .sessionEnded = result { return result }
             return result == .missingSession ? .missingSession : .transientFailure
         }
     }
@@ -150,6 +151,7 @@ extension PlaybackSessionBridge {
             return result
         } catch {
             logger.warning("Watched completion write failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+            if case .sessionEnded = result { return result }
             return result == .missingSession ? .missingSession : .transientFailure
         }
     }
@@ -176,6 +178,11 @@ extension PlaybackSessionBridge {
             emittedOrphanedSessionWarning = true
             logger.error("playback session \(sid, privacy: .public) no longer exists on server; renewal required")
             return .missingSession
+        }
+        if let end = Self.playbackSessionEnd(error) {
+            emittedOrphanedSessionWarning = true
+            logger.error("playback session \(sid, privacy: .public) was ended by the server (\(end.reason.rawValue, privacy: .public)); leaving playback")
+            return .sessionEnded(end)
         }
         let shouldWarn = !emittedOrphanedSessionWarning && consecutiveProgressFailures >= Self.staleSessionFailureCount
         if shouldWarn {

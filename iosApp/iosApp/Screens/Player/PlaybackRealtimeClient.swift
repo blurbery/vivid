@@ -4,8 +4,8 @@ import OSLog
 /// Keeps Silo's playback control websocket open for the bound session:
 /// connects (with a ticket on API v2, a bearer otherwise), says hello,
 /// acknowledges and runs each command once and reports its result, and
-/// passes events on. Reconnects with backoff until the binding changes or
-/// too many attempts in a row fail.
+/// passes events on. Reconnects with backoff until the binding changes, too
+/// many attempts in a row fail, or Silo says it ended the session for good.
 actor PlaybackRealtimeClient {
     typealias CommandHandler = @MainActor (PlaybackRealtimeCommandEnvelope) async throws -> Void
     typealias EventHandler = @MainActor (PlaybackRealtimeEventEnvelope) async -> Void
@@ -93,6 +93,14 @@ actor PlaybackRealtimeClient {
                 consecutiveFailures = 0
                 try await receiveLoop(on: socket, sessionId: sessionId, generation: generation)
             } catch is CancellationError {
+                break
+            } catch let error where PlaybackSessionBridge.playbackSessionEnd(error) != nil {
+                // Silo ended the session for good, so no ticket will come:
+                // stop asking. The player leaves once its progress report
+                // hears the same answer.
+                Self.logger.info(
+                    "Realtime websocket stopped for session \(sessionId, privacy: .public): the server ended the session"
+                )
                 break
             } catch {
                 consecutiveFailures += 1

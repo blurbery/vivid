@@ -1751,6 +1751,66 @@ final class PlaybackProtocolV3Tests: XCTestCase {
         ))
     }
 
+    func testServerEndedSessionDetectionRequiresA410WithAnEndCode() {
+        // v1 error JSON: the paused timeout, for an attempt that listed the feature.
+        XCTAssertEqual(
+            PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+                statusCode: 410,
+                body: #"{"error":"playback_session_paused_timeout","message":"Playback stopped because it was paused for too long."}"#
+            )),
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: "Playback stopped because it was paused for too long.")
+        )
+        // v2 problem JSON: an administrator's end, with its detail.
+        XCTAssertEqual(
+            PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+                statusCode: 410,
+                body: #"{"type":"https://siloserver.org/docs/api/v2/problems/playback_session_ended","title":"Playback session ended","status":410,"detail":"An administrator ended this playback session"}"#
+            )),
+            SiloPlaybackSessionEnd(reason: .ended, serverMessage: "An administrator ended this playback session")
+        )
+        // An end with no usable message falls back to Vivid's own text.
+        let bare = PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+            statusCode: 410,
+            body: #"{"error":"playback_session_ended","message":"  "}"#
+        ))
+        XCTAssertEqual(bare, SiloPlaybackSessionEnd(reason: .ended, serverMessage: nil))
+        XCTAssertEqual(bare?.userMessage, "The server ended this playback session.")
+        XCTAssertEqual(
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: "Server text").userMessage,
+            "Playback stopped because it was paused for too long."
+        )
+
+        // Other 410s, the same code on another status, no body, other errors.
+        XCTAssertNil(PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+            statusCode: 410,
+            body: #"{"type":"https://siloserver.org/docs/api/v2/problems/client_upgrade_required","status":410}"#
+        )))
+        XCTAssertNil(PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+            statusCode: 404,
+            body: #"{"error":"playback_session_ended"}"#
+        )))
+        XCTAssertNil(PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(statusCode: 410, body: nil)))
+        XCTAssertNil(PlaybackSessionBridge.playbackSessionEnd(URLError(.timedOut)))
+        // A session that's only missing is still renewed, not left.
+        XCTAssertNil(PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(
+            statusCode: 404,
+            body: #"{"error":"playback_session_not_found","message":"Playback session not found"}"#
+        )))
+    }
+
+    func testEveryVideoStartAndReplanListsThePausedTimeoutFeature() {
+        // Silo keeps the feature for the whole attempt, so a replan has to
+        // repeat what the start sent. The AirPlay receiver attempt has its own
+        // list without it.
+        XCTAssertTrue(ApplePlaybackV3Capabilities.features.contains(PlaybackProtocolV3.pausedTimeoutFeature))
+        for origins in [false, true] {
+            XCTAssertTrue(
+                ApplePlaybackV3Capabilities.startFeatures(authorizedMediaOrigins: origins)
+                    .contains("paused_timeout_v1")
+            )
+        }
+    }
+
     func testHDRAttestationDoesNotInventHDR10PlusOrMacDolbyVision() {
         let details = ApplePlaybackV3Capabilities.hdrDetails(
             hdr10: true,

@@ -47103,6 +47103,9 @@
         }
       }
     },
+    "Playback stopped because it was paused for too long." : {
+      "extractionState" : "manual"
+    },
     "Playback stopped by admin" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -68368,6 +68371,9 @@
           }
         }
       }
+    },
+    "The server ended this playback session." : {
+      "extractionState" : "manual"
     },
     "The server isn’t responding. If it has moved or shut down, go back and sign in to a different server." : {
       "extractionState" : "manual",

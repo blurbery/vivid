@@ -698,6 +698,160 @@ final class PlaybackEndRecoveryTests: XCTestCase {
         XCTAssertEqual(fixture.recorder.entries, [.sameRouteReopenRequest])
     }
 
+    // MARK: 19. A session Silo ended for good
+
+    func testServerEndedSessionStopsAtRetryWithoutAFailure() throws {
+        let ends: [(SiloPlaybackSessionEnd, String)] = [
+            (SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: "Ignored"),
+             "Playback stopped because it was paused for too long."),
+            (SiloPlaybackSessionEnd(reason: .ended, serverMessage: "An administrator ended this playback session"),
+             "An administrator ended this playback session"),
+            (SiloPlaybackSessionEnd(reason: .ended, serverMessage: nil),
+             "The server ended this playback session."),
+        ]
+        for (end, message) in ends {
+            let label = "\(end.reason.rawValue), \(end.serverMessage ?? "no message")"
+            let fixture = try makeFixture(.silo)
+            let model = fixture.model
+            showPreEndNextUp(model)
+
+            XCTAssertTrue(model.leaveServerEndedSession(end, source: "progress", expectedSessionId: sessionId), label)
+
+            XCTAssertEqual(fixture.recorder.entries, [.serverEndedSession(end.reason.rawValue)], label)
+            XCTAssertEqual(terminalErrors(fixture.recorder.entries), [], label)
+            XCTAssertEqual(model.error, message, label)
+            XCTAssertNil(model.activePlaybackSessionId, label)
+            XCTAssertNil(model.activePreparedProtocolV3, label)
+            XCTAssertNil(model.progressTask, label)
+            XCTAssertFalse(model.isPlaying, label)
+            XCTAssertFalse(model.isLoading, label)
+            assertNextUpHidden(model, label)
+        }
+    }
+
+    func testServerEndedAnswerForAReplacedSessionChangesNothing() throws {
+        for expected in ["replaced-session", nil] as [String?] {
+            let label = expected ?? "no session"
+            let fixture = try makeFixture(.silo)
+            let model = fixture.model
+
+            XCTAssertFalse(model.leaveServerEndedSession(
+                SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+                source: "progress",
+                expectedSessionId: expected
+            ), label)
+
+            XCTAssertEqual(fixture.recorder.entries, [], label)
+            XCTAssertNil(model.error, label)
+            XCTAssertEqual(model.activePlaybackSessionId, sessionId, label)
+            XCTAssertNotNil(model.activePreparedProtocolV3, label)
+            XCTAssertTrue(model.isPlaying, label)
+        }
+    }
+
+    func testServerEndedSessionRetiresAReplanAndRefusesLateCommands() async throws {
+        let fixture = try makeFixture(.silo)
+        let model = fixture.model
+        let inFlight = longRunningTask()
+        model.protocolV3ReplanTask = inFlight
+        let generation = model.streamLoadGeneration
+
+        XCTAssertTrue(model.leaveServerEndedSession(
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+            source: "progress",
+            expectedSessionId: sessionId
+        ))
+
+        // The replan out for the ended session can't land over this end.
+        XCTAssertNil(model.protocolV3ReplanTask)
+        XCTAssertTrue(inFlight.isCancelled)
+        XCTAssertNotEqual(model.streamLoadGeneration, generation)
+
+        // A seek still on its way is refused rather than starting a new load.
+        let message = #"{"type":"command","command_id":"late-seek","session_id":"session-v3","name":"seek","payload":{"position":30}}"#
+        guard case .command(let seek)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
+            return XCTFail("The command should parse")
+        }
+        do {
+            try await model.handleRealtimeCommand(seek)
+            XCTFail("A command after the session ended should be refused")
+        } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+        }
+        XCTAssertEqual(model.error, SiloPlaybackSessionEnd.pausedTimeoutMessage)
+        XCTAssertNil(model.activePlaybackSessionId)
+        XCTAssertFalse(model.isLoading)
+    }
+
+    func testOnlyCommandsForThePlayingSessionDrivePlayback() async throws {
+        let fixture = try makeFixture(.silo)
+        let model = fixture.model
+        func command(_ name: String, session: String) throws -> PlaybackRealtimeCommandEnvelope {
+            let message = #"{"type":"command","command_id":"c-\#(name)-\#(session)","session_id":"\#(session)","name":"\#(name)","payload":{"position":30}}"#
+            guard case .command(let parsed)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
+                throw XCTSkip("The command should parse")
+            }
+            return parsed
+        }
+        // A seek, play or play/pause for a session that's been replaced is refused.
+        for name in ["seek", "unpause", "play_pause"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: "replaced-session"))
+                XCTFail("\(name) for another session should be refused")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
+        // Nor can a pause, stop or terminate for it act on the session playing now.
+        for name in ["pause", "stop", "terminate"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: "replaced-session"))
+                XCTFail("\(name) for another session should be refused while one plays")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
+        // During an AirPlay hand-off the receiver's session drives playback,
+        // and a command for the phone's retired session no longer does.
+        model.airPlayReceiverSessionId = "receiver-session"
+        try await model.handleRealtimeCommand(try command("pause", session: "receiver-session"))
+        try await model.handleRealtimeCommand(try command("unpause", session: "receiver-session"))
+        for name in ["seek", "pause", "stop"] {
+            do {
+                try await model.handleRealtimeCommand(try command(name, session: sessionId))
+                XCTFail("\(name) for the phone's retired session should be refused during a hand-off")
+            } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+            }
+        }
+        // With nothing playing (the Retry screen), a stop still closes the
+        // player, but a seek can't start playback again.
+        model.activePlaybackSessionId = nil
+        model.airPlayReceiverSessionId = nil
+        model.error = "Playback failed."
+        try await model.handleRealtimeCommand(try command("stop", session: sessionId))
+        do {
+            try await model.handleRealtimeCommand(try command("seek", session: sessionId))
+            XCTFail("A seek on the Retry screen should be refused")
+        } catch PlaybackRealtimeCommandExecutionError.playerNotReady {
+        }
+    }
+
+    func testServerEndedSessionAfterTheEndOfTheItemOnlyStopsTheReports() throws {
+        let fixture = try makeFixture(.silo, position: 3_600)
+        let model = fixture.model
+        model.hasReachedEndOfFile = true
+        model.progressTask = longRunningTask()
+
+        XCTAssertTrue(model.leaveServerEndedSession(
+            SiloPlaybackSessionEnd(reason: .pausedTimeout, serverMessage: nil),
+            source: "progress",
+            expectedSessionId: sessionId
+        ))
+
+        XCTAssertEqual(fixture.recorder.entries, [])
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.progressTask)
+        XCTAssertEqual(model.activePlaybackSessionId, sessionId)
+        XCTAssertTrue(model.hasReachedEndOfFile)
+    }
+
     // MARK: - Fixture
 
     private func makeFixture(

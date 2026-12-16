@@ -25,7 +25,9 @@ import OSLog
 ///
 /// A failure nothing can recover ends on the Retry screen through
 /// `finalizeTerminalPlaybackError`; a recovery load that fails shows a notice
-/// instead.
+/// instead. A replan Silo answers with a session it ended for good (its
+/// paused timeout or an administrator) isn't recovered at all: the player
+/// leaves through `leaveServerEndedSession` (in `+SessionEnd`).
 extension PlayerViewModel {
     // MARK: Entry point
 
@@ -740,6 +742,7 @@ extension PlayerViewModel {
         progressTask?.cancel()
         showRecoveryLoading()
         let generation = streamLoadGeneration
+        let replannedSessionId = activePlaybackSessionId
 
         protocolV3ReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
@@ -846,6 +849,12 @@ extension PlayerViewModel {
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 Self.logger.error("Protocol V3 replan failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                if let end = PlaybackSessionBridge.playbackSessionEnd(error) {
+                    // Silo ended the session for good: no fallback route and
+                    // no new session, whatever this replan was for.
+                    self.leaveServerEndedSession(end, source: "replan", expectedSessionId: replannedSessionId)
+                    return
+                }
                 if PlaybackSessionBridge.isPlaybackSessionMissing(error),
                    self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session", observedPosition: position) {
                     return

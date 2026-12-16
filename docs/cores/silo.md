@@ -131,6 +131,20 @@ A server that doesn't offer re-anchoring (`seek_reanchor_v1`) keeps the reopen t
 A plan whose timeline can seek to the position, such as the original file, keeps the same-route reopen, and so do Silo's HLS streams, whose segments the engine can reach one by one.
 This is covered by unit tests; the re-anchor after a real dropped remux hasn't been checked against a live server or on Apple TV hardware.
 
+Silo ends a session that stays paused past the administrator's timeout (15 minutes unless it's changed in Silo's playback settings), and an administrator can end one too.
+From then on the session's progress, replan and control-ticket requests answer `410`, and its media requests are refused.
+Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
+Retry starts a fresh session where playback stopped.
+Diagnostics record that exit as `playback session ended by server`, not as a playback failure.
+A replan still out for the ended session is retired, and a remote seek, play or play/pause that names it is refused, so neither can start playback again.
+The same check covers a session that was replaced: a remote command for any session other than the one playing (the AirPlay receiver's during a hand-off, when the phone's attempt is retired) can't start, move, pause or close playback, while on the Retry screen, with nothing playing, an administrator's stop or terminate still closes the player.
+Vivid lists `paused_timeout_v1` in every start and replan of its own player, so a paused timeout answers `playback_session_paused_timeout` and the Retry screen says the pause ran too long; an administrator's end, or a paused timeout on a server that doesn't know the feature, answers `playback_session_ended` and shows the server's own message.
+The AirPlay receiver's attempt keeps its own short feature list without it, so a paused timeout there shows the server's message.
+A finished item left on its end or Next Up screen only stops reporting progress: it doesn't turn into a Retry screen and records nothing in diagnostics.
+The control socket stops asking for tickets once Silo gives that answer.
+A session that is only missing (`404 playback_session_not_found`, such as after a server restart) is still renewed at the playback position.
+This is covered by unit tests and was read against Silo's server source; it hasn't been checked against a live server or on Apple TV hardware.
+
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
 Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.

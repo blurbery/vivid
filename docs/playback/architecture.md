@@ -586,6 +586,7 @@ Speed settings remain pending while paused and are applied on explicit Play, bec
 
 Playback reports every ten seconds from the first frame and on exit; reports are ordered so an older request cannot overwrite the final position.
 Final playback progress is reported before session stop/cleanup.
+The exception is a Silo session the server has ended for good (its paused timeout or an administrator): Vivid stops reporting into it and, unless the item had already finished, leaves for the Retry screen, as described in [Silo](../cores/silo.md).
 A successful write posts the refresh signal immediately so Home and detail views can request current resume state while teardown finishes.
 Successful watched/unwatched writes from detail pages use the same account/profile-scoped Home refresh signal.
 Home queues refreshes that arrive during an older fetch and rejects stale results on both iOS and tvOS.
