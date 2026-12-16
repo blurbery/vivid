@@ -145,7 +145,6 @@ Items without a server-provided year have no year caption.
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
 `EmbyPlayback` builds the BIF address when it prepares playback, but no BIF request is sent until the load's first frame is up.
-The metadata and PlaybackInfo requests described below run earlier, including during Next Up preparation.
 Then [EmbyScrubPreviews](../../iosApp/iosApp/Screens/Player/EmbyScrubPreviews.swift) reads the file's header and index with one `Range` request for its first 64 KiB (a second only when the index is longer, past about 8,000 stills), and stills are fetched by `Range` as a scrub needs them; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
 Every request carries the account's request headers and never follows a redirect.
 A 404 means the item has no previews and isn't asked again for that load.
