@@ -298,6 +298,8 @@ Silo's Continue Watching and Next Up come from Home.
 A series the profile has watched every available episode of leaves Next Up, so Upcoming also reads the server's watch history (Emby's and Jellyfin's played episodes, newest first, and Silo's `/api/v2/history`) and adds the series watched in the last 60 days, labelled Continue Watching.
 History is read a page at a time until it reaches past 60 days, up to four pages (800 played episodes on Emby and Jellyfin, or four of Silo's pages), so a very busy profile can look back less far.
 One with nothing coming in the next 90 days simply lists nothing, and a Silo server without the v2 history list, or one that refuses it, adds none.
+Silo keeps a play in history after its episode is marked unwatched, so a Silo series whose history card says it isn't finished and has no episode still watched doesn't count as caught up; marking a show unwatched takes it off Upcoming at the next visit unless it's still in Continue Watching, Next Up or the Watchlist.
+A card without episode counts is kept, so a Silo server that doesn't send them keeps the old behaviour.
 Up to 40 Continue Watching series are kept, carried-over and caught-up ones included, with up to 15 of those places kept for caught-up shows so a long Next Up doesn't leave none, and at least 20 of the Calendar's 60 places stay for the Watchlist.
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
@@ -771,7 +773,7 @@ While the device is locked, the cards' titles, details, progress, artwork and pa
 
 Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
-On iPhone and iPad it closes an open item's details first, and while a video is playing it waits until the player closes.
+On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
 
 On iPhone and iPad, Settings > General ends with an iPhone Search section (iPad Search on iPad): the Show Library in iPhone Search switch (Show Library in iPad Search), on by default, and a footer saying it's the device's built-in search on the Home Screen, outside Vivid, how to use it and which profiles it covers.

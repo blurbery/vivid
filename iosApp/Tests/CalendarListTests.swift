@@ -263,6 +263,29 @@ final class CalendarListTests: XCTestCase {
         XCTAssertEqual(watches.map(\.seriesId), ["series:the-bear"])
     }
 
+    func testSiloShowMarkedUnwatchedIsNotCaughtUp() {
+        // Silo keeps a play in history after the episode is marked
+        // unwatched, so the card's own state decides.
+        let json = """
+        {"items": [
+          {"content_id": "series:unwatched", "type": "series", "watch": {"watched_at": "2026-12-11T20:00:00.000Z"},
+           "user_state": {"played": false, "watched_count": 0, "unplayed_count": 8}},
+          {"content_id": "series:partway", "type": "series", "watch": {"watched_at": "2026-12-11T19:00:00.000Z"},
+           "user_state": {"played": false, "watched_count": 3, "unplayed_count": 5}},
+          {"content_id": "series:finished", "type": "series", "watch": {"watched_at": "2026-12-11T18:00:00.000Z"},
+           "user_state": {"played": true}},
+          {"content_id": "series:no-counts", "type": "series", "watch": {"watched_at": "2026-12-11T17:00:00.000Z"},
+           "user_state": {"played": false}}
+        ], "page": {"next_cursor": null}}
+        """
+        let watches = CalendarStore.siloRecentWatches(Data(json.utf8))
+        XCTAssertEqual(watches.map(\.seriesId), ["series:unwatched", "series:partway", "series:finished", "series:no-counts"],
+                       "Every watch is read; the card's state decides what counts")
+        let now = CalendarStore.serverDate("2026-12-12T00:00:00Z")!
+        XCTAssertEqual(CalendarStore.caughtUpSeries(watches, now: now), ["series:partway", "series:finished", "series:no-counts"],
+                       "A show with nothing still watched isn't caught up; one without counts is kept")
+    }
+
     func testCaughtUpShowsKeepTheirShareOfContinueWatching() {
         let watching = (1...60).map { "next-up-\($0)" }
         let shared = CalendarStore.watchingShare(watching: watching, caughtUp: ["next-up-2", "caught-1", "caught-2"])

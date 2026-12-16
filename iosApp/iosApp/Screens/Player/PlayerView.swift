@@ -127,6 +127,11 @@ struct PlayerView: View {
         .onChange(of: player.remoteDismissToken) { _, token in
             if token != nil { closePlayer() }
         }
+        #if os(iOS)
+        .onChange(of: player.pictureInPictureMinimiseToken) { _, token in
+            if token != nil { minimiseForPictureInPicture() }
+        }
+        #endif
         .onAppear(perform: presentationDidAppear)
         .onDisappear(perform: presentationDidDisappear)
         .vividStatusBarHidden()
@@ -270,6 +275,11 @@ struct PlayerView: View {
     /// Vivid chooses the native or software route behind this one surface.
     private func surfaceWithSubtitles() -> some View {
         VividPlayerSurface(engine: player.vividEngine)
+            // Each engine draws into its own host view, which the
+            // representable hands over only when it's made. A cover that
+            // adopts a running session after Picture in Picture starts with
+            // a placeholder model, so a new engine needs a new surface.
+            .id(ObjectIdentifier(player.vividEngine))
             .background(Color.black)
             .overlay {
                 #if os(iOS)

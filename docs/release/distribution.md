@@ -51,9 +51,10 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    The release identifiers, iCloud container and current Production schema are registered with Apple.
    For future schema changes, inspect the Development-to-Production diff and obtain deployment authorisation; deployment does not copy saved records between environments.
    The ignored `Signing/Local.xcconfig` retains development overrides.
-   It also holds Vivid's Trakt registration, `VIVID_TRAKT_CLIENT_ID` and `VIVID_TRAKT_CLIENT_SECRET` (see the [signing sample](../../iosApp/Signing/Local.xcconfig.sample)).
-   Archive with both set for Trakt to appear in Settings → Plugins, and check that `VividTraktClientID` isn't empty in each archived app's Info.plist; with either unset, the build ships with Trakt hidden.
-   Keeping them out of Git doesn't hide them in the build: the archived Info.plist carries both in plain text, as with any app using Trakt's device sign-in, so don't reuse a Trakt app registration for anything else.
+   It also holds Vivid's Trakt registration, `VIVID_TRAKT_CLIENT_ID` and, only for an older Trakt app that has one, `VIVID_TRAKT_CLIENT_SECRET` (see the [signing sample](../../iosApp/Signing/Local.xcconfig.sample)).
+   Archive with the client ID set for Trakt to appear in Settings → Plugins, and check that `VividTraktClientID` isn't empty in each archived app's Info.plist; with it unset, the build ships with Trakt hidden.
+   Use the client ID of the Trakt app's Production version: a Development app lets only its owner and up to 16 added members sign in.
+   Keeping them out of Git doesn't hide them in the build: the archived Info.plist carries them in plain text, so don't reuse a Trakt app registration for anything else.
    Never commit them or pass them through CI.
    Install maintainer device updates in place, preserving accounts, Keychain and app data.
    Do not uninstall, reset, change identifiers or clean retained incremental caches as an update step.

@@ -61,13 +61,23 @@ final class PictureInPictureCoordinator {
         var restoreInterface: ((@escaping (Bool) -> Void) -> Void)?
         /// AVKit reports a start that never happened only to its delegate.
         var startFailure: ((StartFailure) -> Void)?
+        /// A start asked for with the player's own PiP button is under way,
+        /// so the full-screen player should step aside for the rest of the
+        /// app while the window flies into place.
+        var startedFromPlayer: (() -> Void)?
+        /// The window was stopped to rebuild the controller for a new picture
+        /// and AVKit didn't restore the player on the way. The session isn't
+        /// over, so the player has to come back to show it.
+        var stoppedForRebind: (() -> Void)?
 
         /// Each hook from `newer`, or this value's hook where `newer` has none.
         func overlaid(with newer: Callbacks) -> Callbacks {
             Callbacks(
                 engagementEnded: newer.engagementEnded ?? engagementEnded,
                 restoreInterface: newer.restoreInterface ?? restoreInterface,
-                startFailure: newer.startFailure ?? startFailure
+                startFailure: newer.startFailure ?? startFailure,
+                startedFromPlayer: newer.startedFromPlayer ?? startedFromPlayer,
+                stoppedForRebind: newer.stoppedForRebind ?? stoppedForRebind
             )
         }
     }
@@ -118,6 +128,9 @@ final class PictureInPictureCoordinator {
     /// The new picture needs a different controller, so the running window
     /// has to stop first.
     @ObservationIgnored private var stopForRebind = false
+    /// The pending start came from `toggle()`, the player's own button,
+    /// rather than AVKit starting it automatically as the app went away.
+    @ObservationIgnored private var startRequestedFromPlayer = false
 
     private init() {}
 
@@ -131,12 +144,16 @@ final class PictureInPictureCoordinator {
         owner: AnyObject,
         onEngagementEnded: (() -> Void)? = nil,
         onRestoreUserInterface: ((@escaping (Bool) -> Void) -> Void)? = nil,
-        onStartFailure: ((StartFailure) -> Void)? = nil
+        onStartFailure: ((StartFailure) -> Void)? = nil,
+        onStartedFromPlayer: (() -> Void)? = nil,
+        onStoppedForRebind: (() -> Void)? = nil
     ) {
         let incoming = Callbacks(
             engagementEnded: onEngagementEnded,
             restoreInterface: onRestoreUserInterface,
-            startFailure: onStartFailure
+            startFailure: onStartFailure,
+            startedFromPlayer: onStartedFromPlayer,
+            stoppedForRebind: onStoppedForRebind
         )
         let ownerUnchanged = self.owner === owner
 
@@ -216,6 +233,7 @@ final class PictureInPictureCoordinator {
         }
         guard !isSuppressed else { return }
         if pipController.isPictureInPicturePossible {
+            startRequestedFromPlayer = true
             pipController.startPictureInPicture()
         } else {
             Self.log.info("PiP start ignored; not possible yet")
@@ -497,6 +515,7 @@ final class PictureInPictureCoordinator {
         isActive = false
         isTransitioning = false
         restoreConfirmed = false
+        startRequestedFromPlayer = false
     }
 
     /// Lets go of the bound engine and controller.
@@ -577,6 +596,17 @@ final class PictureInPictureCoordinator {
         isTransitioning = true
         restoreConfirmed = false
         applyNativeSubtitleOwnership()
+        // An automatic start leaves the player where it is: the app is on its
+        // way to the background, and coming back restores the window into
+        // that same player. A start from the button means the viewer wants
+        // the rest of the app back. It's handed over here rather than at
+        // did-start, which only arrives once the window has finished flying
+        // into its corner and left the player showing until then.
+        let fromPlayer = startRequestedFromPlayer
+        startRequestedFromPlayer = false
+        if fromPlayer, !stopForRebind {
+            callbacks.startedFromPlayer?()
+        }
     }
 
     fileprivate func pictureDidStart() {
@@ -619,22 +649,31 @@ final class PictureInPictureCoordinator {
     }
 
     fileprivate func pictureDidStop() {
+        startRequestedFromPlayer = false
         boundEngine?.pictureInPictureActive = false
         isTransitioning = false
         isActive = false
         applyNativeSubtitleOwnership()
         // Only a confirmed restore keeps the engagement going. The close
         // button, a failed restore and a stop for a rebind all end it, so the
-        // player's put-off cleanup runs.
+        // player's put-off cleanup runs, unless the player is coming back.
         let restored = restoreConfirmed
         restoreConfirmed = false
-        Self.log.info("PiP stopped restored=\(restored ? 1 : 0, privacy: .public)")
+        let forRebind = stopForRebind
+        Self.log.info("PiP stopped restored=\(restored ? 1 : 0, privacy: .public) rebind=\(forRebind ? 1 : 0, privacy: .public)")
         NotificationCenter.default.post(name: Self.engagementDidChangeNotification, object: self)
         rebindIfDeferred()
+        // A stop Vivid asked for to swap controllers isn't the viewer closing
+        // the window. With the player closed for PiP, it's brought back here,
+        // and its own restore wait holds off the cleanup below.
+        if forRebind, !restored {
+            callbacks.stoppedForRebind?()
+        }
         finishEngagement(runningCleanup: !restored)
     }
 
     fileprivate func pictureFailedToStart(_ error: Error) {
+        startRequestedFromPlayer = false
         boundEngine?.pictureInPictureActive = false
         isTransitioning = false
         isActive = false

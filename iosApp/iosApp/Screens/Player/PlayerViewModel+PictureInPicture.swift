@@ -12,6 +12,11 @@ import OSLog
 extension PlayerViewModel {
     func playerPresentationDidAppear() {
         isPlayerPresentationVisible = true
+        closedForPictureInPictureStart = false
+        pictureInPictureMinimisePending = false
+        // A cover that adopts this session after a restore must not take the
+        // token left from the start that closed the last one as a new request.
+        pictureInPictureMinimiseToken = nil
         // Only reached once SwiftUI has really mounted the cover (for a
         // restore, through `PlayerPresentationRestoration.consumeAdoption`).
         // That's the first moment AVKit's restore can honestly succeed.
@@ -23,6 +28,12 @@ extension PlayerViewModel {
     /// owned by this view model; every ordinary dismissal cleans up now.
     func playerPresentationDidDisappear() {
         isPlayerPresentationVisible = false
+        // A restore in flight is bringing this same session back in a new
+        // cover; the old one finishing its exit must not end it.
+        if pendingRestoreCompletion != nil {
+            Self.logger.info("Deferring player cleanup while a PiP restore is pending")
+            return
+        }
         guard PictureInPictureCoordinator.shared.ownsEngagedSession(self) else {
             cleanup()
             return
@@ -100,11 +111,69 @@ extension PlayerViewModel {
         cleanup()
     }
 
+    /// The viewer tapped PiP and AVKit is starting it. The full-screen
+    /// player is asked to close now, as the window flies out, so the page
+    /// underneath and the rest of the app can be used while the video plays
+    /// on in the window. The session stays open: the cover's disappearance
+    /// defers `cleanup()` to the end of the engagement, and AVKit's restore
+    /// button presents the player again.
+    func pictureInPictureWillStartFromPlayer() {
+        guard !isDisposed, isPlayerPresentationVisible,
+              PictureInPictureCoordinator.shared.ownsEngagedSession(self) else { return }
+        pictureInPictureMinimisePending = true
+        pictureInPictureMinimiseToken = UUID()
+    }
+
+    /// The cover is closing for the PiP start now. Only from here does the
+    /// session count as having no player on screen: a restore tapped while
+    /// the cover goes re-presents it, and a start failure brings it back.
+    func pictureInPictureCoverWillClose() {
+        pictureInPictureMinimisePending = false
+        isPlayerPresentationVisible = false
+        closedForPictureInPictureStart = true
+    }
+
+    /// The coordinator stopped the window to rebuild its controller for a new
+    /// picture, such as the engine moving between its native and software
+    /// routes. That isn't the viewer ending playback: with the player closed
+    /// for PiP, it comes back through the restore path, whose wait also holds
+    /// off the cleanup the ended engagement asks for next.
+    func pictureInPictureStoppedForRebind() {
+        guard !isDisposed, !isPlayerPresentationVisible, pendingRestoreCompletion == nil else { return }
+        Self.logger.info("PiP stopped for a rebind with no player cover; bringing the player back")
+        restorePictureInPictureUserInterface { _ in }
+    }
+
+    /// A server Stop or Terminate normally closes the player through
+    /// `remoteDismissToken`, which only a mounted cover acts on. Once PiP
+    /// has closed the cover, nothing would, leaving a paused window and an
+    /// open server session, so the session ends here as well. `cleanup()`
+    /// also takes the PiP window down. The caller still sets the token, for
+    /// a cover that is still closing for a PiP start. A restore on its way
+    /// is left to the token: the adopting cover checks it as it takes the
+    /// session over.
+    func endRemotelyDismissedSessionWithoutCover() {
+        guard !isPlayerPresentationVisible, pendingRestoreCompletion == nil else { return }
+        Self.logger.info("Remote stop with no player cover; ending the PiP session")
+        cleanup()
+    }
+
     /// AVKit tells only its delegate when Picture in Picture fails to start,
     /// so the button would just look broken. The failure shows as a notice,
     /// like a refused replan.
     func reportPictureInPictureStartFailure(_ failure: PictureInPictureCoordinator.StartFailure) {
         guard !isDisposed else { return }
+        if pictureInPictureMinimisePending {
+            // The failure beat the cover's close, so the player never left
+            // and shows the notice where it is. Its close request is dropped.
+            pictureInPictureMinimisePending = false
+        } else if closedForPictureInPictureStart, !isPlayerPresentationVisible {
+            // The cover already closed for this start. Bring the same session
+            // back through the restore path, which also holds off the
+            // cleanup the failed engagement is about to ask for.
+            closedForPictureInPictureStart = false
+            restorePictureInPictureUserInterface { _ in }
+        }
         switch failure {
         case .notReady:
             showNotice(
