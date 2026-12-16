@@ -179,7 +179,7 @@ Detail pages, version pickers and Continue Watching in the Apple TV Home focus i
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
 Its profile offers only what the receiver plays: MPEG-TS HLS with H.264 video (up to 1080p) and AAC, AC-3 or E-AC-3 audio, or a direct MP4, M4V or MOV file with H.264 or HEVC video and AAC, AC-3, E-AC-3 or ALAC audio, so Emby will often transcode.
 HEVC only reaches the receiver as a direct MP4, M4V or MOV file, so HEVC in another container, Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p.
-Fragmented MP4 HLS isn't used for Emby because it hasn't been verified there.
+The receiver's profile keeps MPEG-TS, because Apple's player on the receiver hasn't been checked with Emby's fragmented MP4 HLS (Lucid Engine's own transcodes use it, as described above).
 Text subtitles are requested as WebVTT renditions in the HLS stream, selected on the receiver, and bitmap subtitles are burned in; sidecar files, OpenSubtitles downloads and Vivid's subtitle styling don't reach the receiver.
 The receiver can't send request headers, so its URL carries the account's access token as `api_key`.
 The receiver, and Emby's access logs, can see that URL; Vivid never logs or stores it.
