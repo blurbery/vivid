@@ -117,7 +117,7 @@ Its device profile comes from the shared [decode capabilities](../../iosApp/iosA
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
 Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
 Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
-AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Jellyfin to transcode instead of being decoded on the CPU, which also means HDR AV1 outside them arrives as SDR H.264; if the account can't transcode, it won't play.
+AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Jellyfin to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.
 The profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
 VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps direct playing as before.
 These limits are covered by request tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Jellyfin server.
