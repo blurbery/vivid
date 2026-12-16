@@ -134,7 +134,7 @@ extension PlayerViewModel {
             position: movieTime,
             uptime: ProcessInfo.processInfo.systemUptime,
             playing: isAdvancing,
-            rate: settings.playbackSpeed
+            rate: prismEffectivePlaybackSpeed
         )
         currentTime = movieTime
         updatePlaybackCompletion(at: movieTime)
