@@ -42,17 +42,45 @@ struct ServerHLSTranscode: Equatable, Sendable {
     /// Which server the profiles are for. The two name fragmented MP4
     /// segments differently: Jellyfin makes broken segments from Emby's name,
     /// and what Emby does with Jellyfin's isn't documented.
+    ///
+    /// Each core confirms the server from the version `/System/Info/Public`
+    /// reports (Emby is 4.x, Jellyfin 10 and later). A server it can't
+    /// confirm, such as a Jellyfin server saved as an Emby account or the
+    /// other way round, or one whose version can't be read, is
+    /// ``unconfirmed`` and keeps the profile Vivid asked for before.
     enum Server: Equatable, Sendable {
         case jellyfin
         /// `fragmentedMP4` for Emby 4.7.0.16 and later, the first version
         /// Emby's own web client sends `m4s` to.
         case emby(fragmentedMP4: Bool)
+        /// Not confirmed as the server the core expects.
+        case unconfirmed
 
-        /// Emby's web client sends `m4s,ts` for HLS from 4.7.0.16.
+        /// For the Emby core: Emby's web client sends `m4s,ts` for HLS from
+        /// 4.7.0.16. A version of 10 or more is Jellyfin's.
         static func emby(version: String) -> Server {
-            .emby(fragmentedMP4: EmbyAdapter.isVersion(version, atLeast: [4, 7, 0, 16]))
+            guard let major = majorVersion(version), major < 10 else { return .unconfirmed }
+            return .emby(fragmentedMP4: EmbyAdapter.isVersion(version, atLeast: [4, 7, 0, 16]))
+        }
+
+        /// For the Jellyfin core: Jellyfin's versions start at 10; a lower
+        /// one is Emby's.
+        static func jellyfin(version: String) -> Server {
+            guard let major = majorVersion(version), major >= 10 else { return .unconfirmed }
+            return .jellyfin
+        }
+
+        private static func majorVersion(_ version: String) -> Int? {
+            version.split(separator: ".").first.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         }
     }
+
+    /// The single profile Vivid sent before: MPEG-TS HLS with H.264 and
+    /// stereo AAC, which both servers serve.
+    static let legacyProfile: [String: Any] = [
+        "Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac",
+        "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": 2, "SegmentLength": 6,
+    ]
 
     /// The audio codecs a transcode may carry. Both servers stream-copy a
     /// source in this list when its channels fit, and encode anything else
@@ -68,6 +96,7 @@ struct ServerHLSTranscode: Equatable, Sendable {
     ///   so the MP4 profile wins every tie in Jellyfin's ranking.
     /// - Emby: one profile, `m4s,ts` as Emby's web client sends it, or `ts`
     ///   on a server older than 4.7.0.16.
+    /// - A server the core can't confirm: ``legacyProfile``.
     func profiles(for server: Server, source: [String: Any]) -> [[String: Any]] {
         let video = videoCodecs(for: server, source: source).joined(separator: ",")
         func profile(container: String, videoCodec: String) -> [String: Any] {
@@ -80,6 +109,8 @@ struct ServerHLSTranscode: Equatable, Sendable {
             return [profile(container: "mp4", videoCodec: video), profile(container: "ts", videoCodec: "h264")]
         case .emby(let fragmentedMP4):
             return [profile(container: fragmentedMP4 ? "m4s,ts" : "ts", videoCodec: video)]
+        case .unconfirmed:
+            return [Self.legacyProfile]
         }
     }
 
@@ -103,13 +134,17 @@ struct ServerHLSTranscode: Equatable, Sendable {
         switch server {
         case .jellyfin: return ["hevc", "h264"]
         case .emby: return ["h264", "hevc"]
+        case .unconfirmed: return ["h264"]
         }
     }
 
-    /// Whether a transcode of `source` may copy HDR video: an HDR source
-    /// with HEVC offered.
+    /// Whether a transcode of `source` may copy HDR video: an HEVC HDR
+    /// source with HEVC offered. Any other HDR source (AV1 or VP9, say) is
+    /// encoded, never copied.
     func mayCopyHDR(to server: Server, source: [String: Any]) -> Bool {
-        Self.isHDR(source) && videoCodecs(for: server, source: source).contains("hevc")
+        let codec = (Self.video(source)["Codec"] as? String ?? "").lowercased()
+        return ["hevc", "h265"].contains(codec) && Self.isHDR(source)
+            && videoCodecs(for: server, source: source).contains("hevc")
     }
 
     /// Whether the transcode URL leaves the video to be copied: no

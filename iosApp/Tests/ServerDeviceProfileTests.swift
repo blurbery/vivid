@@ -84,7 +84,7 @@ final class ServerDeviceProfileTests: XCTestCase {
     /// encodes H.264 and copies HEVC.
     func testEmbyTranscodesToM4SFrom4_7_0_16WithH264First() {
         for (version, container) in [("4.7.0.16", "m4s,ts"), ("4.10.3.0", "m4s,ts"), ("4.8", "m4s,ts"),
-                                     ("4.7.0.15", "ts"), ("4.6.7.0", "ts"), ("", "ts")] {
+                                     ("4.7.0.15", "ts"), ("4.6.7.0", "ts")] {
             let profiles = surround.profiles(for: .emby(version: version), source: fullHDH264)
             XCTAssertEqual(profiles.count, 1, version)
             XCTAssertEqual(profiles.first?["Container"] as? String, container, version)
@@ -151,6 +151,46 @@ final class ServerDeviceProfileTests: XCTestCase {
         }
         XCTAssertFalse(ServerHLSTranscode.isHDR(["MediaStreams": [["Type": "Video", "VideoRange": "SDR"],
                                                                    ["Type": "Audio", "VideoRange": "HDR"]]]))
+    }
+
+    /// Each core confirms the server from its version: Emby is 4.x and
+    /// Jellyfin 10 or later. A Jellyfin server saved as an Emby account, an
+    /// Emby server saved as a Jellyfin one, or a version that can't be read
+    /// keeps the profile Vivid sent before, and never the variant playlist.
+    func testAServerTheCoreCantConfirmKeepsTheEarlierProfile() {
+        XCTAssertEqual(ServerHLSTranscode.Server.emby(version: "4.9.1.90"), .emby(fragmentedMP4: true))
+        XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: "10.8.13"), .jellyfin)
+        XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: "12.4.0"), .jellyfin)
+        for version in ["10.10.3", "10.11.11", "", "unknown"] {
+            XCTAssertEqual(ServerHLSTranscode.Server.emby(version: version), .unconfirmed, version)
+        }
+        for version in ["4.9.1.90", "4.7.0.16", "", "unknown"] {
+            XCTAssertEqual(ServerHLSTranscode.Server.jellyfin(version: version), .unconfirmed, version)
+        }
+        let legacy: [String: Any] = ["Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264",
+                                     "AudioCodec": "aac", "Context": "Streaming", "MaxAudioChannels": "2",
+                                     "MinSegments": 2, "SegmentLength": 6]
+        for source in [uhdHEVC, fullHDH264] {
+            XCTAssertEqual(surround.profiles(for: .unconfirmed, source: source) as NSArray, [legacy] as NSArray)
+            XCTAssertEqual(surround.videoCodecs(for: .unconfirmed, source: source), ["h264"])
+        }
+        XCTAssertFalse(surround.mayCopyHDR(to: .unconfirmed, source: uhdHEVC))
+        for (core, body) in bodies(source: uhdHEVC, quality: nil, device: .declared, transcode: surround,
+                                   embyVersion: "10.10.3", jellyfinVersion: "4.9.1.90") {
+            XCTAssertEqual(transcodes(body) as NSArray, [legacy] as NSArray, core)
+        }
+    }
+
+    /// Only an HEVC source can be copied as HEVC, so an HDR source in any
+    /// other codec is encoded and keeps the master playlist.
+    func testOnlyAnHEVCSourceTakesTheVariantPlaylist() {
+        let hdrAV1: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "av1", "VideoRangeType": "HDR10"]]]
+        let hdrVP9: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "vp9", "VideoRange": "HDR"]]]
+        let h265: [String: Any] = ["MediaStreams": [["Type": "Video", "Codec": "H265", "VideoRange": "HDR"]]]
+        XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: hdrAV1))
+        XCTAssertFalse(surround.mayCopyHDR(to: .jellyfin, source: hdrVP9))
+        XCTAssertTrue(surround.mayCopyHDR(to: .jellyfin, source: h265))
+        XCTAssertTrue(surround.mayCopyHDR(to: .jellyfin, source: uhdHEVC))
     }
 
     /// A copy without its Dolby Vision configuration record decodes a
@@ -300,7 +340,8 @@ final class ServerDeviceProfileTests: XCTestCase {
                             serverVersion: "4.9.1.90")
                         let jellyfin = JellyfinPlayback.playbackInfoBody(
                             userID: "user", sourceID: "source", start: 754.5, audioIndex: 2, subtitleIndex: 3,
-                            bitrateKbps: bitrate, source: source, quality: quality, device: device, transcode: surround)
+                            bitrateKbps: bitrate, source: source, quality: quality, device: device, transcode: surround,
+                            serverVersion: "10.11.11")
                         let label = "\(machine) quality \(quality ?? "nil") bitrate \(bitrate.map(String.init) ?? "nil")"
                         let legacy = Self.legacyBody(
                             name: "Vivid", start: 754.5, audioIndex: 2, subtitleIndex: 3, bitrateKbps: bitrate,
@@ -365,16 +406,18 @@ final class ServerDeviceProfileTests: XCTestCase {
     private let appleTVHDTranscode = ServerHLSTranscode(hevc: false, hdrDisplay: false, audioChannels: 2)
 
     private func bodies(source: [String: Any], quality: String?, device: DeviceProfileVideoLimits,
-                        transcode: ServerHLSTranscode? = nil) -> [(String, [String: Any])] {
+                        transcode: ServerHLSTranscode? = nil, embyVersion: String = "4.9.1.90",
+                        jellyfinVersion: String = "10.11.11") -> [(String, [String: Any])] {
         let transcode = transcode ?? appleTVHDTranscode
         return [
             ("Emby", EmbyPlayback.playbackInfoBody(
                 userID: "user", sourceID: "source", start: 0, audioIndex: nil, subtitleIndex: nil,
                 bitrateKbps: nil, source: source, quality: quality, device: device, transcode: transcode,
-                serverVersion: "4.9.1.90")),
+                serverVersion: embyVersion)),
             ("Jellyfin", JellyfinPlayback.playbackInfoBody(
                 userID: "user", sourceID: "source", start: 0, audioIndex: nil, subtitleIndex: nil,
-                bitrateKbps: nil, source: source, quality: quality, device: device, transcode: transcode)),
+                bitrateKbps: nil, source: source, quality: quality, device: device, transcode: transcode,
+                serverVersion: jellyfinVersion)),
         ]
     }
 

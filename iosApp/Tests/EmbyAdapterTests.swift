@@ -1059,6 +1059,10 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(older, "ts")
         let unknown = try await container(version: nil)
         XCTAssertEqual(unknown, "ts")
+        // A Jellyfin server saved as an Emby account answers with its own
+        // version, and keeps MPEG-TS rather than Emby's `m4s`.
+        let jellyfin = try await container(version: "10.10.3")
+        XCTAssertEqual(jellyfin, "ts")
         // A proxy refusing the lookup doesn't stop playback; that the sign-in
         // survives is checked in `testRefusedVersionLookupKeepsTheSignIn`.
         let refused = try await container(version: nil, refusal: 401)
