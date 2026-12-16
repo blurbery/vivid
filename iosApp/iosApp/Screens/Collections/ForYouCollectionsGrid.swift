@@ -328,7 +328,8 @@ struct ForYouCollectionsGrid: View {
             }
         } catch {
             await personalLoad
-            guard load == latestSiloLoad else { return }
+            // A replaced or cancelled load reports nothing.
+            guard load == latestSiloLoad, !Task.isCancelled else { return }
             if entries.isEmpty && personal.collections.isEmpty {
                 self.error = ErrorState(error)
             } else {
@@ -374,7 +375,7 @@ struct ForYouCollectionsGrid: View {
         }
 
         await personalLoad
-        guard load == latestSiloLoad else { return }
+        guard load == latestSiloLoad, !Task.isCancelled else { return }
         if entries.isEmpty && personal.collections.isEmpty {
             error = firstFailure.map { ErrorState($0) } ?? personal.error
         } else {
