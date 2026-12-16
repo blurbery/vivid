@@ -165,7 +165,11 @@ extension AppleDecodeCapabilities {
     /// model. Keeping this adapter beside the model lets shared capability code
     /// compile in extensions that do not carry the playback protocol.
     static func playbackV3VideoDecodeAttestation() -> [PlaybackV3VideoDecodeCapability] {
-        videoDecodeAttestation().map { capability in
+        playbackV3VideoDecode(videoDecodeAttestation())
+    }
+
+    static func playbackV3VideoDecode(_ entries: [AppleVideoDecodeCapability]) -> [PlaybackV3VideoDecodeCapability] {
+        entries.map { capability in
             PlaybackV3VideoDecodeCapability(
                 codec: capability.codec,
                 decoderName: capability.decoderName,
@@ -185,7 +189,8 @@ extension AppleDecodeCapabilities {
 struct PlaybackV3CodecCapabilities: Codable, Equatable {
     /// How this client knows what it can decode. Online Apple TV 4K playback
     /// uses `declared` for the pinned Vivid/FFmpeg manifest and lets Vivid
-    /// probe the exact stream at load time. Persistent downloads and the
+    /// probe the exact stream at load time; its `videoDecode` names only the
+    /// codecs the device decodes in software alone. Persistent downloads and the
     /// conservative Apple surfaces retain bounded `platform_attested` entries.
     let videoEvidence: String
     let audioEvidence: String

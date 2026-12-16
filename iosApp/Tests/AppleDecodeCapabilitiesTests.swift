@@ -1,3 +1,5 @@
+import CoreMedia
+import VideoToolbox
 import XCTest
 @testable import Vivid
 
@@ -49,7 +51,7 @@ final class AppleDecodeCapabilitiesTests: XCTestCase {
         let entries = softwareEntries()
         let expected: [(String, [String], [Int])] = [
             ("h264", ["high 10"], [10]),
-            ("av1", ["main"], [10]),
+            ("av1", ["main"], [8, 10]),
             ("vp9", ["profile 0"], [8]),
             ("mpeg2video", ["main"], [8]),
             ("vc1", ["advanced"], [8]),
@@ -88,7 +90,7 @@ final class AppleDecodeCapabilitiesTests: XCTestCase {
     }
 
     func testAppleTV4KUsesTheVividBuildDeclaration() throws {
-        let snapshot = ApplePlaybackV3Capabilities.snapshot(videoCapabilityMode: .vividDeclared)
+        let snapshot = ApplePlaybackV3Capabilities.snapshot(videoCapabilityMode: .vividDeclared, declaredSoftwareLimits: [])
         let capabilities = snapshot.capabilities
         XCTAssertEqual(capabilities.videoEvidence, "declared")
         XCTAssertTrue(capabilities.videoDecode.isEmpty)
@@ -126,13 +128,88 @@ final class AppleDecodeCapabilitiesTests: XCTestCase {
     func testVividDeclarationKeepsV3WireShapeWithoutDetailedPredictions() throws {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        let capabilities = ApplePlaybackV3Capabilities.snapshot(videoCapabilityMode: .vividDeclared).capabilities
+        let capabilities = ApplePlaybackV3Capabilities.snapshot(
+            videoCapabilityMode: .vividDeclared, declaredSoftwareLimits: []).capabilities
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(capabilities)) as? [String: Any])
         XCTAssertEqual(object["video_evidence"] as? String, "declared")
         XCTAssertEqual((object["video_decode"] as? [Any])?.count, 0)
         XCTAssertEqual(object["codecs_video"] as? [String], engineVideoCodecs)
         XCTAssertNil(object["videoEvidence"])
         XCTAssertNil(object["videoDecode"])
+    }
+
+    // MARK: - Declared codecs without hardware
+
+    private func limits(hardware: Set<CMVideoCodecType>) -> [AppleVideoDecodeCapability] {
+        Capabilities.declaredSoftwareLimits { hardware.contains($0) }
+    }
+
+    func testHardwareProbeAsksVideoToolboxAboutAV1Only() {
+        var asked: [CMVideoCodecType] = []
+        _ = Capabilities.declaredSoftwareLimits { asked.append($0); return true }
+        XCTAssertEqual(asked, [kCMVideoCodecType_AV1])
+        XCTAssertEqual(Capabilities.hardwareProbedVideoCodecs.map(\.codec), ["av1"])
+    }
+
+    func testDevicesWithAV1HardwareKeepTheUnboundedDeclaration() {
+        XCTAssertEqual(limits(hardware: [kCMVideoCodecType_AV1]), [])
+    }
+
+    func testDevicesWithoutAV1HardwareGetTheDav1dEnvelope() throws {
+        let av1 = try XCTUnwrap(Capabilities.videoDecodeAttestation().first { $0.codec == "av1" && !$0.hardware })
+        XCTAssertEqual(limits(hardware: []), [av1])
+        // Hardware for other codecs, VP9 included, changes nothing.
+        XCTAssertEqual(limits(hardware: [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, kCMVideoCodecType_VP9]), [av1])
+        XCTAssertEqual([av1.maxWidth, av1.maxHeight, Int(av1.maxFrameRate), av1.maxBitrateKbps], [1_920, 1_080, 30, 3_000])
+        XCTAssertEqual(av1.decoderName, "dav1d")
+        XCTAssertEqual(av1.bitDepths, [8, 10])
+        XCTAssertFalse(av1.hardware)
+    }
+
+    func testThisDeviceOnlyEverLimitsAV1() {
+        XCTAssertTrue(Set(Capabilities.deviceDeclaredSoftwareLimits.map(\.codec)).isSubset(of: ["av1"]))
+    }
+
+    /// Without injected limits the declaration carries this device's probe.
+    func testSiloDeclarationDefaultsToThisDevicesProbe() {
+        XCTAssertEqual(ApplePlaybackV3Capabilities.snapshot(videoCapabilityMode: .vividDeclared).capabilities.videoDecode,
+                       Capabilities.playbackV3VideoDecode(Capabilities.deviceDeclaredSoftwareLimits))
+    }
+
+    func testSiloDeclarationNamesAV1WithoutHardware() throws {
+        let snapshot = ApplePlaybackV3Capabilities.snapshot(
+            videoCapabilityMode: .vividDeclared, declaredSoftwareLimits: limits(hardware: []))
+        let capabilities = snapshot.capabilities
+        XCTAssertEqual(capabilities.videoEvidence, "declared")
+        XCTAssertEqual(capabilities.codecsVideo, engineVideoCodecs, "the flat claim stays; the entry narrows it")
+        XCTAssertEqual(capabilities.videoDecode,
+                       Capabilities.playbackV3VideoDecode(limits(hardware: [])))
+        let av1 = try XCTUnwrap(capabilities.videoDecode.first)
+        XCTAssertEqual(capabilities.videoDecode.count, 1)
+        XCTAssertEqual(av1.codec, "av1")
+        XCTAssertEqual(av1.bitDepths, [8, 10])
+        XCTAssertEqual(av1.profiles, ["main"])
+        XCTAssertFalse(av1.hardware)
+        XCTAssertEqual(capabilities.maxResolution, "2160p")
+        let original = try XCTUnwrap(snapshot.context.deliveries[PlaybackProtocolV3.DeliveryClass.originalHTTP])
+        XCTAssertEqual(original.videoCodecs, engineVideoCodecs)
+
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(capabilities)) as? [String: Any])
+        let entry = try XCTUnwrap((object["video_decode"] as? [[String: Any]])?.first)
+        XCTAssertEqual(entry["codec"] as? String, "av1")
+        XCTAssertEqual(entry["max_width"] as? Int, 1_920)
+        XCTAssertEqual(entry["max_height"] as? Int, 1_080)
+        XCTAssertEqual(entry["max_bitrate_kbps"] as? Int, 3_000)
+        XCTAssertEqual(entry["bit_depths"] as? [Int], [8, 10])
+        XCTAssertEqual(entry["hardware"] as? Bool, false)
+    }
+
+    func testConservativeSnapshotIgnoresTheDeclaredLimits() {
+        let snapshot = ApplePlaybackV3Capabilities.snapshot(
+            videoCapabilityMode: .platformAttested, declaredSoftwareLimits: [])
+        XCTAssertEqual(snapshot.capabilities.videoDecode, Capabilities.playbackV3VideoDecodeAttestation())
     }
 
     func testEngineDeclarationCoversPinnedVividFFmpegManifest() {
