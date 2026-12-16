@@ -197,6 +197,7 @@ The whole top bar declares the selected page tab as its default focus destinatio
 Until focus has rested in the bar for about a quarter of a second, the selected tab is also the bar's only focusable item, so a touch surface swipe up lands on it exactly as a click does and cannot angle or carry across to Search or Settings.
 When a root page is scrolled more than about 60 points from its top and the bar has no focus and no tab opening, the notch tucks down to the current tab's symbol.
 It opens again when the bar takes focus (for example on Menu) or the page returns to its top, so tucking needs no focus handling of its own (see [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
+Library's sub-tabs and grid sit past that mark: moving focus from the library row to the sub-tabs scrolls the page about 65 points, so the notch tucks as soon as focus leaves the row, and moving back up to the row returns the page to its top.
 The Left and Right hand-offs between the tabs and the utilities wait for the same quarter second, on purpose: they do nothing until the bar has settled.
 Once settled, movement within the bar remains native.
 Moving across the top menu only changes focus; Down returns to the currently selected page.
