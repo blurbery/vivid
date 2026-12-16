@@ -141,7 +141,7 @@ struct MobilePlaybackSelectors: View {
         } else {
             MobileSelectorTile(icon: kind.icon) {
                 Text(verbatim: value)
-                    .font(.system(size: 12, weight: .semibold))
+                    .vividFont(size: 12, weight: .semibold)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -273,11 +273,11 @@ private struct MobileSelectorTile<Value: View>: View {
         let shape = RoundedRectangle(cornerRadius: 10)
         VStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .bold))
+                .vividFont(size: 15, weight: .bold)
             value()
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(minHeight: 52)
         .background(shape.fill(Color.white.opacity(0.10)))
         .overlay(shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
     }
@@ -294,7 +294,7 @@ struct MobileSelectorSkeleton: View {
                 ForEach(["square.stack", "speaker.wave.2", "captions.bubble"], id: \.self) { icon in
                     MobileSelectorTile(icon: icon) {
                         Text("\u{2014}")
-                            .font(.system(size: 12, weight: .regular))
+                            .vividFont(size: 12, weight: .regular)
                     }
                 }
             }

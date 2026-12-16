@@ -41,11 +41,11 @@ struct EmptyStateView: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Color.vividOnSurface.opacity(0.3))
             title
-                .font(.vividSubheadline)
+                .vividFont(.subheadline)
                 .foregroundStyle(Color.vividOnSurface)
             if let subtitle {
                 subtitle
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, VividTheme.largePadding)

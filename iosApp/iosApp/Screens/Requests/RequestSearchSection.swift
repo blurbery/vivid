@@ -124,13 +124,13 @@ private struct RequestSearchSectionContent: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                 Text("Available to request")
-                    .font(.vividHeadline)
+                    .vividFont(.headline)
             }
             .foregroundStyle(Color.vividOnSurface)
             Text("Not in the library yet · tap to request")
-                .font(.vividSmall)
+                .vividFont(.small)
                 .foregroundStyle(Color.vividSecondaryText)
         }
     }

@@ -215,11 +215,8 @@ struct DownloadActionButton: View {
             .frame(width: metrics.circle, height: metrics.circle)
             if metrics.showsCaption {
                 Text(verbatim: caption)
-                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(captionColour)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .fixedSize(horizontal: sharesActionRow, vertical: false)
+                    .mobileActionCaption(sharesRow: sharesActionRow)
             }
         }
         .frame(width: metrics.slotWidth)
@@ -275,7 +272,7 @@ struct DownloadActionButton: View {
     private var startCaption: some View {
         if let caption {
             Text(verbatim: caption)
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(Color.vividOnSurface)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

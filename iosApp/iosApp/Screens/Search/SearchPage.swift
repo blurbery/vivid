@@ -215,7 +215,7 @@ struct SearchView: View {
     private var resultsGrid: some View {
         VStack(alignment: .leading, spacing: resultsSpacing) {
             Text("\(model.displayedTotal) results")
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(Color.vividSecondaryText)
             #if os(iOS)
             CatalogGrid(
@@ -366,11 +366,11 @@ struct SearchView: View {
     private var duoField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .medium))
+                .vividFont(size: 17, weight: .medium)
                 .foregroundStyle(Color.white.opacity(0.6))
             TextField(String(localized: "Search movies and series..."), text: $model.query)
                 .focused($fieldFocused)
-                .font(.system(size: 17))
+                .vividFont(size: 17)
                 .foregroundStyle(Color.white)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -468,7 +468,7 @@ struct SearchView: View {
                     model.mediaType = type
                 } label: {
                     Text(verbatim: tabTitle(type))
-                        .font(.system(size: 14, weight: .semibold))
+                        .vividFont(size: 14, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(PhoneDuo.isDuo ? 0.85 : 1)
                         .frame(maxWidth: .infinity)
@@ -539,7 +539,7 @@ struct SearchView: View {
                 } icon: {
                     Image(systemName: "clock.arrow.circlepath")
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .vividFont(size: 14, weight: .semibold)
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -576,7 +576,7 @@ struct SearchView: View {
             } icon: {
                 Image(systemName: "tray.full")
             }
-            .font(.system(size: 14, weight: .semibold))
+            .vividFont(size: 14, weight: .semibold)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

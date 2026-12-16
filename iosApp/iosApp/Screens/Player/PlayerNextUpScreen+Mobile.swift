@@ -14,7 +14,7 @@ extension PlayerNextUpScreen {
                 mobileTitleLogo(compact: compact)
                 if let episode = nextEpisode {
                     Text("\(episode.episodeLabel) · \(episode.title)")
-                        .font(.system(size: 16, weight: .semibold))
+                        .vividFont(size: 16, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(2)
                 }
@@ -73,7 +73,7 @@ extension PlayerNextUpScreen {
                 NextUpMobileTitleLogo(logoUrl: logoUrl, name: name, height: compact ? 44 : 64)
             } else {
                 Text(verbatim: name)
-                    .font(.system(size: 22, weight: .bold))
+                    .vividFont(size: 22, weight: .bold)
                     .foregroundStyle(.white)
                     .lineLimit(2)
             }
@@ -90,9 +90,9 @@ extension PlayerNextUpScreen {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 17, weight: .bold))
+                                .vividFont(size: 17, weight: .bold)
                             Text("Play Now")
-                                .font(.system(size: 17, weight: .semibold))
+                                .vividFont(size: 17, weight: .semibold)
                                 .lineLimit(1)
                         }
                         .foregroundStyle(.white)
@@ -133,7 +133,7 @@ private struct NextUpMobileTitleLogo: View {
             if loadedLogoUrl != logoUrl {
                 // Two lines fit the portrait slot; the landscape one takes one.
                 Text(verbatim: name)
-                    .font(.system(size: 22, weight: .bold))
+                    .vividFont(size: 22, weight: .bold)
                     .foregroundStyle(.white)
                     .lineLimit(height >= 60 ? 2 : 1)
             }

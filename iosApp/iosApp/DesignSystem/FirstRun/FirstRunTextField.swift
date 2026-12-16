@@ -120,7 +120,7 @@ struct AuroraTextField<F: Hashable>: View {
                     revealButton
                 }
             }
-            .font(.system(size: 17))
+            .vividFont(size: 17)
             .padding(.horizontal, 16)
             .frame(height: 52)
             .background {

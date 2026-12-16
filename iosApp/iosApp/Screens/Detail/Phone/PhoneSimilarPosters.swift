@@ -166,7 +166,7 @@ struct MobilePosterRail: View {
             poster(item, width: width, height: height)
             if caption.showsTitle {
                 Text(verbatim: item.title)
-                    .font(.vividSubheadline)
+                    .vividFont(.subheadline)
                     .foregroundStyle(Color.vividTextStrong)
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
@@ -174,7 +174,7 @@ struct MobilePosterRail: View {
             }
             if caption.showsMetadata, let year = item.year {
                 Text(verbatim: String(year))
-                    .font(.vividCaption)
+                    .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }

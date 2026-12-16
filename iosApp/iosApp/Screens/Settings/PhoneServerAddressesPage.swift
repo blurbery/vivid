@@ -95,12 +95,12 @@ extension SettingsView {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: address)
-                        .font(.vividSubheadline)
+                        .vividFont(.subheadline)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
                     if isMain {
                         Text("Main address")
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
                     }

@@ -121,7 +121,7 @@ struct PhoneStudioNetworkPage: View {
 
     private func header(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 20, weight: .bold))
+            .vividFont(size: 20, weight: .bold)
             .padding(.horizontal, HomeFeedMetrics.gutter)
             .accessibilityAddTraits(.isHeader)
     }
@@ -131,7 +131,7 @@ struct PhoneStudioNetworkPage: View {
     private func libraryHeader(_ items: [BrowseItem]) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text("All in Your Library")
-                .font(.system(size: 20, weight: .bold))
+                .vividFont(size: 20, weight: .bold)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Menu {
@@ -139,9 +139,9 @@ struct PhoneStudioNetworkPage: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 13, weight: .semibold))
+                        .vividFont(size: 13, weight: .semibold)
                     Text(filter.label)
-                        .font(.vividBody)
+                        .vividFont(.body)
                         .lineLimit(1)
                 }
                 .foregroundColor(.vividOnSurface)

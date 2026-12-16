@@ -149,6 +149,21 @@ Artwork Only hides it, except that Continue Watching stills, and Next Up stills 
 The Downloads page uses glass storage and transfer cards, live byte and speed progress, and locally fetched movie or main-series posters.
 Mobile headings use 30-point rounded bold text and smaller section labels; TV headings stay at 40 points, or 50 in Apple TV Settings.
 
+### Text size
+
+Every point size in this guide is the size with iOS's default text size.
+On iPhone, iPad and the iPhone Duo, Vivid's own text follows the Text Size the user picks in iOS Settings, up to xxxLarge, the largest size before the accessibility sizes (blurbery's decision, 16 December 2026).
+It never draws smaller than its design size, so the default and smaller text sizes look exactly as they did before, and the accessibility sizes look like xxxLarge.
+Views set sizes with `vividFont(size:weight:design:)` or a type-scale token such as `vividFont(.body)` from `VividFonts.swift`, never a fixed `font(.system(size:))`.
+Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
+Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
+The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
+Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
+In the iPad hero, Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" never truncates.
+Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
+Icons inside fixed circles or fixed-width columns, badges on artwork, avatars, logos, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
+Text that uses an iOS text style, such as the Settings forms, keeps the system's full Dynamic Type range.
+
 ### Navigation and saved lists
 
 The tab bar is one continuous glass capsule in the bottom trailing corner on iPhone and iPad, in both iPad orientations: 20 points in from the trailing edge and centred 48 points above the bottom of the screen.

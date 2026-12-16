@@ -77,7 +77,7 @@ struct PINEntryView: View {
                 size: avatarSize
             )
             Text("Enter PIN for \(profile.name)")
-                .font(.vividSubheadline)
+                .vividFont(.subheadline)
                 .foregroundStyle(Color.vividOnSurface)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -125,7 +125,7 @@ struct PINEntryView: View {
             add(digit)
         } label: {
             Text(verbatim: digit)
-                .font(.vividPIN)
+                .vividFont(.pin)
         }
         .buttonStyle(KeyStyle())
         .modifier(KeyFocus(binding: $focusedKey, value: digit))

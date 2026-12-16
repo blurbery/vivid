@@ -92,16 +92,16 @@ struct OfflineSeriesBrowseView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
                         Text(verbatim: eyebrow(group))
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .vividFont(size: 11.5, weight: .semibold)
                             .foregroundStyle(Color.vividSecondaryText)
                         if group.hasMonitoring {
                             Image(systemName: "antenna.radiowaves.left.and.right")
-                                .font(.system(size: 10, weight: .semibold))
+                                .vividFont(size: 10, weight: .semibold)
                                 .foregroundStyle(Color.vividOnSurface)
                         }
                     }
                     Text(verbatim: group.displayTitle)
-                        .font(.system(size: 24, weight: .bold))
+                        .vividFont(size: 24, weight: .bold)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(2)
                 }
@@ -170,7 +170,7 @@ struct OfflineSeriesBrowseView: View {
                         chosenSeason = season.seasonKey
                     } label: {
                         Text(verbatim: DownloadScreens.seasonName(season))
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .vividFont(size: 13.5, weight: .semibold)
                             .foregroundStyle(isCurrent ? Color.vividOnSurface : Color.vividSecondaryText)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -191,11 +191,11 @@ struct OfflineSeriesBrowseView: View {
     private func episodesHeader(_ season: DownloadedSeason) -> some View {
         HStack {
             Text("Episodes")
-                .font(.system(size: 16, weight: .bold))
+                .vividFont(size: 16, weight: .bold)
                 .foregroundStyle(Color.vividOnSurface)
             Spacer()
             Text("\(season.episodeTotal) on this device · \(DownloadScreens.byteText(season.storedBytes))")
-                .font(.system(size: 11.5))
+                .vividFont(size: 11.5)
                 .foregroundStyle(Color.vividOnSurface.opacity(0.38))
         }
         .padding(.horizontal, 20)

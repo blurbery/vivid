@@ -130,11 +130,11 @@ private struct MobileTrailersRail: View {
                 thumbnail(entry)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: kind.uppercased())
-                        .font(.system(size: 10, weight: .bold))
+                        .vividFont(size: 10, weight: .bold)
                         .tracking(1.0)
                         .foregroundStyle(Color.vividSecondaryText)
                     Text(verbatim: entry.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .vividFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color.vividTextStrong)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)

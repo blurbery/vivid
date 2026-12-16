@@ -49,14 +49,14 @@ extension DownloadScreens {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         Text(verbatim: primaryTitle)
-                            .font(.system(size: 16, weight: .semibold))
+                            .vividFont(size: 16, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
                         KindChip(isSeries: isEpisode)
                     }
                     if let secondaryTitle {
                         Text(verbatim: secondaryTitle)
-                            .font(.system(size: 13))
+                            .vividFont(size: 13)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
                     }
@@ -64,7 +64,7 @@ extension DownloadScreens {
                         progressBar(barFraction)
                     }
                     Text(verbatim: statusLine)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .vividFont(size: 11.5, weight: .medium)
                         .foregroundStyle(Color.vividOnSurface.opacity(0.52))
                         .lineLimit(1)
                         .monospacedDigit()
@@ -303,11 +303,11 @@ extension DownloadScreens {
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: record.title ?? record.contentId)
-                        .font(.system(size: 15, weight: .semibold))
+                        .vividFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
                     Text("Download failed")
-                        .font(.system(size: 12.5))
+                        .vividFont(size: 12.5)
                         .foregroundStyle(Color.vividError)
                 }
                 Spacer(minLength: 8)
@@ -346,11 +346,11 @@ extension DownloadScreens {
                     .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: subscription.seriesTitle ?? subscription.seriesId)
-                        .font(.system(size: 15, weight: .semibold))
+                        .vividFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
                     Text(verbatim: subscription.ruleTitle)
-                        .font(.system(size: 12))
+                        .vividFont(size: 12)
                         .foregroundStyle(Color.vividSecondaryText)
                 }
                 Spacer(minLength: 8)
@@ -387,21 +387,21 @@ extension DownloadScreens {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text(verbatim: record.title ?? record.contentId)
-                                .font(.system(size: 15, weight: .semibold))
+                                .vividFont(size: 15, weight: .semibold)
                                 .foregroundStyle(Color.vividOnSurface)
                                 .lineLimit(1)
                             KindChip(isSeries: false)
                         }
                         if !detail.isEmpty {
                             Text(verbatim: detail)
-                                .font(.system(size: 12))
+                                .vividFont(size: 12)
                                 .foregroundStyle(Color.vividSecondaryText)
                                 .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 8)
                     Text(verbatim: DownloadScreens.byteText(record.fileSize))
-                        .font(.system(size: 14, weight: .semibold))
+                        .vividFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                 }
                 .padding(.horizontal, 18)
@@ -472,7 +472,7 @@ extension DownloadScreens {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
                         Text(verbatim: series.displayTitle)
-                            .font(.system(size: 16, weight: .semibold))
+                            .vividFont(size: 16, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
                         if series.hasMonitoring {
@@ -480,13 +480,13 @@ extension DownloadScreens {
                         }
                     }
                     Text(verbatim: subtitleLine)
-                        .font(.system(size: 12.5))
+                        .vividFont(size: 12.5)
                         .foregroundStyle(Color.vividSecondaryText)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 Text(verbatim: DownloadScreens.byteText(series.storedBytes))
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
                 if !isSelecting {
                     Button {
@@ -540,9 +540,9 @@ extension DownloadScreens {
             let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
             return HStack(spacing: 4) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .vividFont(size: 9, weight: .semibold)
                 Text("Monitoring")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .vividFont(size: 9.5, weight: .semibold)
             }
             .foregroundStyle(Color.vividOnSurface)
             .padding(.horizontal, 6)
@@ -554,14 +554,14 @@ extension DownloadScreens {
         private func seasonHeader(_ season: DownloadedSeason) -> some View {
             HStack {
                 Text(verbatim: DownloadScreens.seasonName(season))
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .vividFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
                 Spacer()
                 Text(verbatim: String(
                     localized: "\(season.episodeTotal) eps · \(DownloadScreens.byteText(season.storedBytes))",
                     comment: "Downloaded episode count (abbreviated) and size for a season"
                 ))
-                .font(.system(size: 11.5))
+                .vividFont(size: 11.5)
                 .foregroundStyle(Color.vividSecondaryText)
             }
             .padding(.horizontal, 14)
@@ -613,11 +613,11 @@ extension DownloadScreens {
             let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
             VStack(alignment: .leading, spacing: 13) {
                 headline
-                    .font(.system(size: 14))
+                    .vividFont(size: 14)
                     .foregroundStyle(Color.vividSecondaryText)
                 if activeCount > 0 {
                     inProgressLine
-                        .font(.system(size: 12.5))
+                        .vividFont(size: 12.5)
                         .foregroundStyle(Color.vividSecondaryText)
                 }
                 if split.allBytes > 0 {
@@ -634,7 +634,7 @@ extension DownloadScreens {
 
         private var headline: Text {
             let used = Text(verbatim: DownloadScreens.byteText(usedBytes))
-                .font(.system(size: 26, weight: .bold))
+                .vividFont(size: 26, weight: .bold)
                 .foregroundStyle(Color.vividOnSurface)
             if capacity > 0 {
                 let total = DownloadScreens.byteText(capacity)
@@ -689,10 +689,10 @@ extension DownloadScreens {
                             .fill(Color.vividOnSurface.opacity(segment.opacity))
                             .frame(width: 9, height: 9)
                         Text(verbatim: DownloadScreens.byteText(segment.bytes))
-                            .font(.system(size: 12, weight: .semibold))
+                            .vividFont(size: 12, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                         Text(segment.label)
-                            .font(.system(size: 12))
+                            .vividFont(size: 12)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                 }
@@ -721,15 +721,15 @@ extension DownloadScreens {
                     .frame(width: 34, height: 34)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Free up \(DownloadScreens.byteText(bytes))")
-                            .font(.system(size: 14, weight: .semibold))
+                            .vividFont(size: 14, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                         Text("\(count) items you've finished")
-                            .font(.system(size: 12.5))
+                            .vividFont(size: 12.5)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                     Spacer(minLength: 8)
                     Text("Review")
-                        .font(.system(size: 13, weight: .semibold))
+                        .vividFont(size: 13, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 7)
@@ -763,15 +763,15 @@ extension DownloadScreens {
                 } label: {
                     HStack(spacing: 5) {
                         Text(verbatim: order.title)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .vividFont(size: 13.5, weight: .semibold)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .vividFont(size: 11, weight: .semibold)
                     }
                     .foregroundStyle(Color.vividOnSurface)
                 }
                 Spacer()
                 Text("\(count) items")
-                    .font(.system(size: 12.5))
+                    .vividFont(size: 12.5)
                     .foregroundStyle(Color.vividOnSurface.opacity(0.38))
             }
             .padding(.horizontal, 22)

@@ -10,12 +10,12 @@ struct MobileSectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             title
-                .font(.system(size: 22, weight: .semibold))
+                .vividFont(size: 22, weight: .semibold)
                 .foregroundStyle(Color.vividOnSurface)
             Spacer(minLength: 8)
             if let trailing, !trailing.isEmpty {
                 Text(verbatim: trailing)
-                    .font(.system(size: 13, weight: .medium))
+                    .vividFont(size: 13, weight: .medium)
                     .foregroundStyle(Color.vividSecondaryText)
             }
         }

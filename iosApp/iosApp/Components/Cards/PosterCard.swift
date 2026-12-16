@@ -31,7 +31,7 @@ struct MediaCard: View {
     let yearCaption: String?
     let subtitle: String?
     let userState: MediaItemUserState?
-    let titleFont: Font
+    let titleFont: VividTextStyle
     let usesHomeCaption: Bool
     /// Apple TV only: the card draws the focus ring.
     let showsFocusRing: Bool
@@ -73,7 +73,7 @@ struct MediaCard: View {
         subtitle: String? = nil,
         userState: MediaItemUserState? = nil,
         overlayData: OverlayData? = nil,
-        titleFont: Font = .vividSubheadline,
+        titleFont: VividTextStyle = .subheadline,
         usesHomeCaption: Bool = false,
         showsFocusRing: Bool = false,
         action: @escaping () -> Void,
@@ -253,7 +253,7 @@ struct MediaCard: View {
                 .frame(width: width, alignment: .leading)
         } else {
             Text(verbatim: title)
-                .font(titleFont)
+                .vividFont(titleFont)
                 .foregroundStyle(Color.vividTextStrong)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -269,7 +269,7 @@ struct MediaCard: View {
                 .frame(width: width, alignment: .leading)
         } else {
             Text(verbatim: text)
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(Color.vividSecondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)

@@ -88,7 +88,7 @@ struct DownloadsView: View {
             VStack(spacing: 14) {
                 ProgressView()
                 Text("Checking Downloads")
-                    .font(.vividSubheadline)
+                    .vividFont(.subheadline)
                     .foregroundStyle(Color.vividOnSurface)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,16 +118,16 @@ struct DownloadsView: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Color.vividOnSurface.opacity(0.3))
             Text(title)
-                .font(.vividSubheadline)
+                .vividFont(.subheadline)
                 .foregroundStyle(Color.vividOnSurface)
             Text(message)
-                .font(.vividCaption)
+                .vividFont(.caption)
                 .foregroundStyle(Color.vividSecondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, VividTheme.largePadding)
             Button(action: action) {
                 Text(buttonTitle)
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -258,14 +258,14 @@ struct DownloadsView: View {
     private func inProgressHeader(count: Int) -> some View {
         HStack {
             Text("IN PROGRESS")
-                .font(.system(size: 12.5, weight: .semibold))
+                .vividFont(size: 12.5, weight: .semibold)
                 .tracking(0.3)
                 .foregroundStyle(Color.vividSecondaryText)
             Spacer()
             if count > 1 && !isSelecting {
                 Button("Cancel All") { showsCancelAll = true }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .vividFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
                     .padding(.trailing, 8)
                     .confirmationDialog(
@@ -282,7 +282,7 @@ struct DownloadsView: View {
                     }
             }
             Text("\(count)")
-                .font(.system(size: 12.5))
+                .vividFont(size: 12.5)
                 .foregroundStyle(Color.vividOnSurface.opacity(0.38))
         }
         .padding(.horizontal, 22)
@@ -294,12 +294,12 @@ struct DownloadsView: View {
     private func sectionLabel(_ title: String, count: Int) -> some View {
         HStack {
             Text(verbatim: title.uppercased())
-                .font(.system(size: 12.5, weight: .semibold))
+                .vividFont(size: 12.5, weight: .semibold)
                 .tracking(0.3)
                 .foregroundStyle(Color.vividSecondaryText)
             Spacer()
             Text("\(count)")
-                .font(.system(size: 12.5))
+                .vividFont(size: 12.5)
                 .foregroundStyle(Color.vividOnSurface.opacity(0.38))
         }
         .padding(.horizontal, 22)
@@ -344,7 +344,7 @@ struct DownloadsView: View {
                 Text("Delete \(selection.count) · Free \(DownloadScreens.byteText(bytes))")
                     .bold()
             }
-            .font(.system(size: 15))
+            .vividFont(size: 15)
             .frame(maxWidth: .infinity)
             .frame(height: 50)
             .downloadMenuActionSurface(cornerRadius: 16)

@@ -203,11 +203,8 @@ struct SeriesDownloadMenuButton: View {
 
     private func captionText(_ text: Text, opacity: Double) -> some View {
         text
-            .font(.system(size: 10, weight: .medium))
             .foregroundStyle(Color.vividOnSurface.opacity(opacity))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .fixedSize(horizontal: sharesActionRow, vertical: false)
+            .mobileActionCaption(sharesRow: sharesActionRow)
     }
 
     /// The slot's width, or without one at least the circle's width (wider

@@ -27,10 +27,10 @@ extension DownloadScreens {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: season.downloadDisplayName)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .vividFont(size: 16, weight: .semibold)
                                     .foregroundStyle(Color.vividOnSurface)
                                 Text("\(season.episodeCount) episodes")
-                                    .font(.vividCaption)
+                                    .vividFont(.caption)
                                     .foregroundStyle(Color.vividSecondaryText)
                             }
                             .padding(.vertical, 4)
@@ -111,7 +111,7 @@ extension DownloadScreens {
                 VStack(spacing: 12) {
                     ProgressView()
                     Text("Loading episodes…")
-                        .font(.vividCaption)
+                        .vividFont(.caption)
                         .foregroundStyle(Color.vividSecondaryText)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -214,18 +214,18 @@ extension DownloadScreens {
                         .frame(width: 24, height: 24)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: episode.title ?? String(localized: "Episode \(String(episode.episodeNumber))"))
-                            .font(.system(size: 15, weight: .semibold))
+                            .vividFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
                         Text(verbatim: detail)
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     if let status {
                         Text(verbatim: status)
-                            .font(.system(size: 11, weight: .semibold))
+                            .vividFont(size: 11, weight: .semibold)
                             .foregroundStyle(tint)
                     }
                 }
@@ -249,11 +249,11 @@ extension DownloadScreens {
                     .controlSize(.small)
             } else if let record = manager.record(forContentId: episode.contentId) {
                 Image(systemName: Self.statusSymbol(record.localStatus))
-                    .font(.system(size: 20, weight: .semibold))
+                    .vividFont(size: 20, weight: .semibold)
                     .foregroundStyle(tint)
             } else if manager.isWaiting(contentId: episode.contentId) {
                 Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 20, weight: .semibold))
+                    .vividFont(size: 20, weight: .semibold)
                     .foregroundStyle(tint)
             } else {
                 SelectionCircle(isSelected: isSelected)
@@ -277,7 +277,7 @@ extension DownloadScreens {
                     Text(verbatim: title)
                         .bold()
                 }
-                .font(.system(size: 15))
+                .vividFont(size: 15)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .downloadMenuActionSurface(cornerRadius: 15, isEnabled: !picked.isEmpty)

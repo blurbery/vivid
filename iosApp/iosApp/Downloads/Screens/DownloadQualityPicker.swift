@@ -20,12 +20,12 @@ struct DownloadChoiceRow: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .vividFont(size: 16, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(2)
                     if let detail, !detail.isEmpty {
                         Text(verbatim: detail)
-                            .font(.vividCaption)
+                            .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(2)
                     }
@@ -33,7 +33,7 @@ struct DownloadChoiceRow: View {
                 Spacer(minLength: 8)
                 if isSelected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .bold))
+                        .vividFont(size: 14, weight: .bold)
                         .foregroundStyle(Color.vividOnSurface)
                 }
             }
@@ -133,15 +133,15 @@ extension DownloadScreens {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .vividFont(size: 16, weight: .semibold)
                         .foregroundStyle(Color.vividOnSurface)
                     Text(verbatim: detail)
-                        .font(.vividCaption)
+                        .vividFont(.caption)
                         .foregroundStyle(Color.vividSecondaryText)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
+                    .vividFont(size: 12, weight: .bold)
                     .foregroundStyle(Color.vividSecondaryText)
             }
             .padding(.vertical, 4)

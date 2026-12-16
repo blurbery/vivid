@@ -192,24 +192,24 @@ struct MobileEpisodeCarousel: View {
                         VStack(alignment: .leading, spacing: 4) {
                             if MobileEpisodeText.hasOwnTitle(episode) {
                                 Text("EPISODE \(String(episode.episodeNumber))")
-                                    .font(.system(size: 12, weight: .regular))
+                                    .vividFont(size: 12, weight: .regular)
                                     .foregroundStyle(Color.vividSecondaryText)
                             }
                             Text(verbatim: MobileEpisodeText.title(episode))
-                                .font(.system(size: 14, weight: .semibold))
+                                .vividFont(size: 14, weight: .semibold)
                                 .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
-                                .lineLimit(1)
+                                .vividLineLimit(1, reservesGrownSpace: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if caption.showsMetadata {
                                 Text(verbatim: episode.overview ?? "")
-                                    .font(.system(size: 12, weight: .regular))
+                                    .vividFont(size: 12, weight: .regular)
                                     .foregroundStyle(Color.vividTextBody)
                                     .lineLimit(2, reservesSpace: true)
                                     .lineSpacing(2)
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(verbatim: DetailDateFormatting.abbreviatedDate(episode.airDate) ?? "")
-                                    .font(.system(size: 12, weight: .regular))
+                                    .vividFont(size: 12, weight: .regular)
                                     .foregroundStyle(Color.vividTextTertiary)
                             }
                         }

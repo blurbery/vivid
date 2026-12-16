@@ -55,7 +55,7 @@ struct LibraryCollectionDetailView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: VividTheme.padding) {
                     Text(countLabel)
-                        .font(.vividCaption)
+                        .vividFont(.caption)
                         .foregroundStyle(Color.vividSecondaryText)
                     grid
                 }

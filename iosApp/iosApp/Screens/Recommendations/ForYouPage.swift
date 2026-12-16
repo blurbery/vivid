@@ -203,7 +203,7 @@ struct RecommendationsView: View {
                 chromeScroll.reset()
             } label: {
                 Text(list.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .vividFont(size: 14, weight: .semibold)
                     .lineLimit(1)
                     .frame(maxWidth: fillsShare ? .infinity : nil)
                     // A scrolling segment is as wide as its label, with room
@@ -239,7 +239,7 @@ struct RecommendationsView: View {
                 .overlay(alignment: .topTrailing) {
                     if filter.isActive {
                         Text("\(filter.activeCount)")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .vividFont(size: 11, weight: .bold, design: .monospaced)
                             .foregroundStyle(Color.vividBackground)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
