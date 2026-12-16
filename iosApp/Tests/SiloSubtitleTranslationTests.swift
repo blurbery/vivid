@@ -110,6 +110,13 @@ final class SiloSubtitleTranslationTests: XCTestCase {
         XCTAssertEqual(Translation.StartFailure(HTTPError.http(statusCode: 404, body: nil)), .other,
                        "a 404 here is a playback session Silo no longer has")
         XCTAssertEqual(Translation.StartFailure(URLError(.timedOut)), .other)
+        // The status check: only a server that has no such route, or refuses
+        // this profile, is off. An expired token or a dropped connection may
+        // pass, so it stays unknown and is asked again.
+        XCTAssertEqual(Translation.enabledAfterStatusFailure(HTTPError.http(statusCode: 404, body: nil)), false)
+        XCTAssertEqual(Translation.enabledAfterStatusFailure(HTTPError.http(statusCode: 403, body: nil)), false)
+        XCTAssertNil(Translation.enabledAfterStatusFailure(HTTPError.http(statusCode: 401, body: nil)))
+        XCTAssertNil(Translation.enabledAfterStatusFailure(URLError(.notConnectedToInternet)))
     }
 
     // MARK: - Realtime events
@@ -200,6 +207,15 @@ final class SiloSubtitleTranslationTests: XCTestCase {
         XCTAssertTrue(session.isFinishing)
         XCTAssertEqual(session.storedSubtitleID, 15)
         XCTAssertEqual(session.apply(.failed(jobID: 7, message: "late")), .none, "nothing follows the end")
+
+        // Silo no longer has the job: the row stops counting and nothing
+        // more is applied, but the lines it has stay.
+        var lost = try self.session()
+        _ = lost.apply(.lines(jobID: 7, lines: [.init(start: 1, end: 2, text: "Kept")], done: 1, total: 4))
+        lost.jobLost()
+        XCTAssertTrue(lost.isFinishing)
+        XCTAssertNil(lost.storedSubtitleID)
+        XCTAssertEqual(lost.cues.count, 1)
 
         var failing = try self.session()
         XCTAssertEqual(failing.apply(try job(#"{"id": "7", "status": "failed", "error_message": "Out of credit"}"#)),

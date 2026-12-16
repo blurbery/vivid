@@ -24,10 +24,8 @@ extension PlayerViewModel {
             var enabled: Bool?
             do {
                 enabled = try await VividAPI.shared.siloSubtitleTranslationStatus()?.enabled ?? false
-            } catch HTTPError.http(let statusCode, _) where [401, 403, 404].contains(statusCode) {
-                enabled = false
             } catch {
-                enabled = nil
+                enabled = SiloSubtitleTranslation.enabledAfterStatusFailure(error)
             }
             guard let self, !Task.isCancelled else { return }
             siloTranslationStatusTask = nil
@@ -172,33 +170,41 @@ extension PlayerViewModel {
         }
     }
 
-    /// How often the job is asked for its state, and how many answers in a
-    /// row may fail before the translation is given up.
+    /// How often the job is asked for its state.
     private static let siloTranslationJobInterval: Duration = .seconds(5)
-    private static let siloTranslationJobFailureLimit = 6
     /// How long a finished translation's stored subtitle is waited for
     /// before a live track with no lines is given up.
     private static let siloTranslationResultWait: Duration = .seconds(20)
 
     /// Asks Silo for the job's state until it ends. Events usually say first;
     /// this covers a job another session started, a replacement load and a
-    /// dropped channel.
+    /// dropped channel. A read that fails (offline, a timeout, a busy or
+    /// restarting server) is simply asked again, because the job carries on
+    /// at the server and its lines may still be arriving. Only Silo saying
+    /// it no longer has the job (404) ends it: a live track with lines
+    /// stays, and an empty one fails.
     private func followSiloTranslationJob(generation: UInt64) async {
-        var failures = 0
         while siloTranslationGeneration == generation, let session = siloTranslation, !session.isFinishing,
               let jobID = session.jobID {
             try? await Task.sleep(for: Self.siloTranslationJobInterval)
             guard !Task.isCancelled, siloTranslationGeneration == generation else { return }
-            guard let job = (try? await VividAPI.shared.siloSubtitleTranslationJob(id: jobID))?.job else {
-                failures += 1
-                guard !Task.isCancelled, siloTranslationGeneration == generation else { return }
-                if failures >= Self.siloTranslationJobFailureLimit {
+            let job: SiloSubtitleTranslation.Job
+            do {
+                // Nil: the account is no longer this Silo server's.
+                guard let answer = try await VividAPI.shared.siloSubtitleTranslationJob(id: jobID) else { return }
+                job = answer.job
+            } catch HTTPError.http(let statusCode, _) where statusCode == 404 {
+                guard !Task.isCancelled, siloTranslationGeneration == generation, var current = siloTranslation else { return }
+                if current.cues.isEmpty {
                     failSiloTranslation(message: String(localized: "The server couldn’t finish the translation. Try again."))
-                    return
+                } else {
+                    current.jobLost()
+                    siloTranslation = current
                 }
+                return
+            } catch {
                 continue
             }
-            failures = 0
             guard !Task.isCancelled, siloTranslationGeneration == generation, var current = siloTranslation else { return }
             let change = current.apply(job)
             siloTranslation = current

@@ -140,9 +140,11 @@ enum SiloSubtitleTranslation {
     enum StartFailure: Equatable {
         /// The account's translation limit is used up for now (429).
         case limitReached
-        /// Translation is off or not set up, or the server has no such
-        /// route (503, 404 for the route, or no v2 API).
+        /// Translation is off or not set up (501 or 503), or the server
+        /// has no v2 API.
         case unavailable
+        /// Anything else, including a 404, which here is a playback session
+        /// Silo no longer has.
         case other
 
         init(_ error: Error) {
@@ -156,6 +158,15 @@ enum SiloSubtitleTranslation {
             default: self = .other
             }
         }
+    }
+
+    /// What a failed status check says about translation: off when the
+    /// server has no such route or refuses this profile (403, 404), and
+    /// unknown (nil) for anything that may pass, such as an expired token
+    /// (401) or a dropped connection, so the next load asks again.
+    static func enabledAfterStatusFailure(_ error: Error) -> Bool? {
+        guard case HTTPError.http(let statusCode, _) = error, [403, 404].contains(statusCode) else { return nil }
+        return false
     }
 
     // MARK: - Realtime events
@@ -328,6 +339,12 @@ enum SiloSubtitleTranslation {
             case .failed(_, let message):
                 return .failed(message: message)
             }
+        }
+
+        /// Silo no longer has the job, so nothing more will arrive: the row
+        /// stops saying it's translating and keeps the lines it has.
+        mutating func jobLost() {
+            isFinishing = true
         }
 
         /// Applies the job as Silo reports it when asked: its progress, and
