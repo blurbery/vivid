@@ -476,6 +476,7 @@ Apple TV Top Shelf retains its Silo Home request path, with shared saved-account
 Anything else shows static Vivid artwork.
 When Silo answers 401, the extension asks it for a fresh access token once, shares it with every request in that run and keeps it in memory only, leaving the app’s stored session untouched.
 Top Shelf resolves v2’s root-relative artwork URLs against the server too, because tvOS loads shelf images itself.
+Its carousel reads each Home row item's overview, background and series background, and takes a series' background from the same series lookup as its poster.
 See [server connections](../server-connections.md) for the eight-account limit and native-user isolation.
 
 ## Direct connection engine

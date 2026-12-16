@@ -60,6 +60,8 @@ struct TopShelfNativeClient {
             "EnableUserData": "true",
             "EnableImages": "true",
             "ImageTypeLimit": "1",
+            // The summary isn't sent unless it's asked for.
+            "Fields": "Overview",
         ]
         let query = base.merging(query) { _, new in new }
         var request = URLRequest(url: try url(path, query: query), timeoutInterval: 5)
@@ -86,7 +88,8 @@ struct TopShelfNativeClient {
     }
 
     /// One server item as a shelf entry. An episode uses its series' poster,
-    /// because its own image is a wide still that suits no poster tile.
+    /// because its own image is a wide still that suits no poster tile, and
+    /// its series' background before that still.
     func item(_ raw: [String: Any]) throws -> ShelfEntry {
         guard let id = raw["Id"] as? String, let name = raw["Name"] as? String else { throw Failure.invalidItem }
         _ = try safeID(id)
@@ -100,13 +103,15 @@ struct TopShelfNativeClient {
         let imageTags = raw["ImageTags"] as? [String: String] ?? [:]
         let userData = raw["UserData"] as? [String: Any] ?? [:]
 
-        let poster: URL
+        let poster: ShelfArtwork
         if kind == .episode, let seriesID {
-            poster = try imageURL(seriesID, kind: "Primary", tag: raw["SeriesPrimaryImageTag"] as? String)
+            poster = try artwork(seriesID, kind: "Primary", tag: raw["SeriesPrimaryImageTag"] as? String, widths: Self.posterWidths)
         } else {
-            poster = try imageURL(id, kind: "Primary", tag: imageTags["Primary"])
+            poster = try artwork(id, kind: "Primary", tag: imageTags["Primary"], widths: Self.posterWidths)
         }
 
+        let position = seconds(fromTicks: userData["PlaybackPositionTicks"])
+        let duration = seconds(fromTicks: raw["RunTimeTicks"])
         return ShelfEntry(
             id: id,
             kind: kind,
@@ -115,12 +120,31 @@ struct TopShelfNativeClient {
             seriesTitle: raw["SeriesName"] as? String,
             season: raw["ParentIndexNumber"] as? Int,
             episode: raw["IndexNumber"] as? Int,
-            progress: ShelfEntry.progress(
-                positionSeconds: seconds(fromTicks: userData["PlaybackPositionTicks"]),
-                durationSeconds: seconds(fromTicks: raw["RunTimeTicks"])
-            ),
-            poster: poster
+            progress: ShelfEntry.progress(positionSeconds: position, durationSeconds: duration),
+            remainingSeconds: ShelfEntry.remaining(positionSeconds: position, durationSeconds: duration),
+            durationSeconds: ShelfEntry.duration(seconds: duration),
+            summary: ShelfEntry.summary(raw["Overview"] as? String),
+            poster: poster,
+            backdrop: backdrop(for: raw, id: id, kind: kind, stillTag: imageTags["Primary"])
         )
+    }
+
+    /// The item's own background. An episode without one takes the one the
+    /// server names from its series or season, and then its still, which is
+    /// wide too. A film never takes a parent's: that would be its
+    /// collection's or library folder's. Unlike a poster, a background is
+    /// only used when the server says it has one: without a tag there's no
+    /// telling, and a missing picture would leave the whole screen empty.
+    private func backdrop(for raw: [String: Any], id: String, kind: ShelfEntry.Kind, stillTag: String?) -> ShelfArtwork? {
+        func tagged(_ imageID: String?, _ imageKind: String, _ tag: String?) -> ShelfArtwork? {
+            guard let imageID, let tag, !tag.isEmpty else { return nil }
+            return try? artwork(imageID, kind: imageKind, tag: tag, widths: Self.backdropWidths)
+        }
+        if let own = tagged(id, "Backdrop", (raw["BackdropImageTags"] as? [String])?.first) { return own }
+        guard kind == .episode else { return nil }
+        let parentTag = (raw["ParentBackdropImageTags"] as? [String])?.first
+        if let parent = tagged(raw["ParentBackdropItemId"] as? String, "Backdrop", parentTag) { return parent }
+        return tagged(id, "Primary", stillTag)
     }
 
     /// Server ticks (100 ns) as seconds, never negative.
@@ -129,10 +153,20 @@ struct TopShelfNativeClient {
         return max(0, number.doubleValue / 10_000_000)
     }
 
-    private func imageURL(_ id: String, kind: String, tag: String?) throws -> URL {
-        var query = ["maxWidth": "780", "quality": "90"]
-        if let tag, !tag.isEmpty { query["tag"] = tag }
-        return try url("/Items/\(safeID(id))/Images/\(kind)", query: query)
+    /// tvOS draws a poster tile 404 points wide and a carousel background
+    /// across all 1920, and an Apple TV 4K has two pixels to the point.
+    private static let posterWidths = (standard: 404, large: 808)
+    private static let backdropWidths = (standard: 1920, large: 3840)
+
+    /// One image at both sizes. The server scales it down to `maxWidth` and
+    /// never up, so a small original is sent as it is.
+    private func artwork(_ id: String, kind: String, tag: String?, widths: (standard: Int, large: Int)) throws -> ShelfArtwork {
+        func sized(_ width: Int) throws -> URL {
+            var query = ["maxWidth": String(width), "quality": "90"]
+            if let tag, !tag.isEmpty { query["tag"] = tag }
+            return try url("/Items/\(safeID(id))/Images/\(kind)", query: query)
+        }
+        return try ShelfArtwork(standard: sized(widths.standard), large: sized(widths.large))
     }
 
     /// The ID itself when it's only ASCII letters, digits, `-` and `_`, so it

@@ -45,6 +45,11 @@ struct SiloHomePayload: Decodable {
         let positionSeconds: Double?
         let durationSeconds: Double?
         let posterURL: String?
+        /// A film's background. On an episode it's the episode's still.
+        let backdropURL: String?
+        /// An episode's series background, when the row sends one.
+        let seriesBackdropURL: String?
+        let overview: String?
 
         private enum CodingKeys: String, CodingKey {
             case contentID = "content_id"
@@ -56,6 +61,9 @@ struct SiloHomePayload: Decodable {
             case positionSeconds = "position_seconds"
             case durationSeconds = "duration_seconds"
             case posterURL = "poster_url"
+            case backdropURL = "backdrop_url"
+            case seriesBackdropURL = "series_backdrop_url"
+            case overview
         }
 
         init(from decoder: Decoder) throws {
@@ -71,6 +79,17 @@ struct SiloHomePayload: Decodable {
             positionSeconds = container.optional(Double.self, .positionSeconds)
             durationSeconds = container.optional(Double.self, .durationSeconds)
             posterURL = container.optional(String.self, .posterURL)
+            backdropURL = container.optional(String.self, .backdropURL)
+            seriesBackdropURL = container.optional(String.self, .seriesBackdropURL)
+            overview = container.optional(String.self, .overview)
+        }
+
+        /// The 16:9 picture to start from: an episode's series background
+        /// when the row sends it, and its own still otherwise. The series
+        /// lookup replaces either when it finds one.
+        var wideArtworkURL: String? {
+            let series = type == "episode" ? seriesBackdropURL : nil
+            return series?.isEmpty == false ? series : backdropURL
         }
     }
 
@@ -95,14 +114,38 @@ struct SiloHomePayload: Decodable {
     }
 }
 
-/// One catalogue item, of which only the poster is wanted.
+/// One catalogue item, of which only the artwork is wanted.
 struct SiloItemPayload: Decodable {
     let posterURL: String?
+    let backdropURL: String?
 
-    private enum CodingKeys: String, CodingKey { case posterURL = "poster_url" }
+    private enum CodingKeys: String, CodingKey {
+        case posterURL = "poster_url"
+        case backdropURL = "backdrop_url"
+    }
 
     init(from decoder: Decoder) throws {
-        posterURL = try decoder.container(keyedBy: CodingKeys.self).optional(String.self, .posterURL)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        posterURL = container.optional(String.self, .posterURL)
+        backdropURL = container.optional(String.self, .backdropURL)
+    }
+}
+
+/// A series' own poster and background, from its catalogue item.
+struct SiloSeriesArtwork: Equatable, Sendable {
+    var poster: ShelfArtwork?
+    var backdrop: ShelfArtwork?
+}
+
+extension ShelfEntry {
+    /// An episode shows its series' main poster and background when they're
+    /// known. Films and anything else keep their own.
+    func withSeriesArtwork(from artwork: [String: SiloSeriesArtwork]) -> ShelfEntry {
+        guard kind == .episode, let seriesID, let series = artwork[seriesID] else { return self }
+        var entry = self
+        if let poster = series.poster { entry.poster = poster }
+        if let backdrop = series.backdrop { entry.backdrop = backdrop }
+        return entry
     }
 }
 
