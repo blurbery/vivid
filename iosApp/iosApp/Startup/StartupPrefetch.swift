@@ -127,15 +127,9 @@ enum StartupContentPrefetcher {
         #if os(iOS)
         let session = HomeWidgetPublisher.currentSession()
         #endif
-        var flight: HomeFlight
+        let flight: HomeFlight
         do {
-            flight = try await joinHomeFlight()
-            // The cached Home rows were dropped while this flight was out,
-            // such as by a watchlist change, so its answer may predate that
-            // change: ask once more rather than hand back the older rows.
-            if flight.cacheGeneration != ResponseCache.shared.removalGeneration(of: CacheKey.homeSections) {
-                flight = try await joinHomeFlight()
-            }
+            flight = try await joinCurrentHomeFlight()
         } catch {
             if let requestProfile {
                 if indicatesInvalidProfile(error) {
@@ -163,6 +157,21 @@ enum StartupContentPrefetcher {
         }
         warmHomeArtwork(HomeSectionPreferences.shared.arrangedSections(capped.sections))
         return capped
+    }
+
+    /// A Home answer no removal of the cached Home rows has overtaken. When
+    /// they were dropped while a flight was out, such as by a watchlist
+    /// change, its answer may predate that change, so this asks again, up
+    /// to `attempts` flights in all. If every one is overtaken it throws
+    /// `CancellationError` rather than hand back older rows.
+    private static func joinCurrentHomeFlight(attempts: Int = 3) async throws -> HomeFlight {
+        for _ in 0..<attempts {
+            let flight = try await joinHomeFlight()
+            if flight.cacheGeneration == ResponseCache.shared.removalGeneration(of: CacheKey.homeSections) {
+                return flight
+            }
+        }
+        throw CancellationError()
     }
 
     /// Joins the running Home request, or starts one that notes the Home
