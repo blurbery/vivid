@@ -10,7 +10,7 @@
 
 Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
-The Library tab holds every library with Watchlist, Favourites, Collections, History and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
+The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 
 ## Home and discovery spotlight
 
@@ -360,7 +360,7 @@ A library the server has no image for shows a collage of its own posters instead
 The four are a random pick from the library's 40 most recently added titles, made once per library each time the app starts, from one small catalogue request.
 A request that fails is made again the next time the card appears; one that succeeds is not repeated, even when it found no posters.
 Until the posters arrive, and when none of those 40 titles has one, the card shows the library's symbol on a plain tile.
-Below the row are the Watchlist, Favourites and Collections sub-tabs the For You tab used to hold, followed by History and, on Emby and Jellyfin, Playlists.
+Below the row are the Watchlist, Favourites and Collections sub-tabs the For You tab used to hold, followed on Emby and Jellyfin by Playlists.
 Selecting a library pushes a page with the library's name, the same native Sort, Filter and A–Z menus and the poster grid the Movies and Series pages had, now seven columns across, without the old category dropdowns or mixed Recommended/Browse landing page.
 A mixed library such as Sports is one card, and its page shows movies and series together; it used to appear under both Movies and Series, filtered by type.
 Movie and series libraries still ask the server for their own type; classification depends on the server's metadata.
@@ -394,16 +394,12 @@ Up and Down between this control row and the grid use native focus, so Siri Remo
 A pushed library page has no top menu above it, so it needs no boundary handler, and Menu goes back to Library.
 An earlier version disabled the grid and sub-tabs while the row had focus and moved focus manually on clicks, which left swipes stuck on the row.
 
-Below its library row, Library has Watchlist, Favourites, Collections, History and, on Emby and Jellyfin, Playlists sub-tabs, with no Sort control.
-Each sub-tab except History has an independent native A–Z menu; choosing All restores the unfiltered list.
+Below its library row, Library has Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists sub-tabs, with no Sort control.
+Each sub-tab has an independent native A–Z menu; choosing All restores the unfiltered list.
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
-History is the same seven-across poster grid of what the profile watched, most recent first, loaded 70 at a time like Watchlist and Favourites.
-It has a Filter menu with only Show (All, Movies or Series) and no A–Z menu, because a letter would sort it by title instead of by when it was watched.
-On Silo a watched episode shows as its series; on Emby and Jellyfin History lists the episode, with its series' poster and title and an "S1 E2 · Title" line in the year's place, opening the episode's page, and Show's Series keeps the episodes.
-Empty, it says "Your watch history is empty", or "No titles match these filters" with a filter on.
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
 Selecting one opens the collection page with the playlist's titles in its own order.
 Empty, it says "No playlists yet", or "No playlists match these filters" with a letter chosen.

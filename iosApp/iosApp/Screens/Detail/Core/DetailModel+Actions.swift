@@ -228,7 +228,7 @@ extension ItemDetailViewModel {
                 cache.remove(CacheKey.itemEpisodes(seriesId: series, seasonNumber: season))
             }
         }
-        for key in [CacheKey.homeSections, CacheKey.recommendations, CacheKey.favorites, CacheKey.watchlist, CacheKey.history] {
+        for key in [CacheKey.homeSections, CacheKey.recommendations, CacheKey.favorites, CacheKey.watchlist] {
             cache.remove(key)
         }
         #if os(tvOS)

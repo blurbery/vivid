@@ -125,7 +125,6 @@ enum SiloAPICompatibility {
         switch legacyPath {
         case "/api/v1/favorites": "favorites"
         case "/api/v1/watchlist": "watchlist"
-        case "/api/v1/history": "history"
         default: nil
         }
     }

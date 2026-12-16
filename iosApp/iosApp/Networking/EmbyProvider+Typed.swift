@@ -26,7 +26,7 @@ extension EmbyAdapter: MediaServerClient {
             let input: [String: String]
             switch path {
             case "/api/v1/catalog": input = query
-            case "/api/v1/favorites", "/api/v1/history", "/api/v1/watchlist":
+            case "/api/v1/favorites", "/api/v1/watchlist":
                 input = query.merging(["source": route.parts[2]]) { _, new in new }
             default: return nil
             }

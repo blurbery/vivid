@@ -236,7 +236,6 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             ("/api/v1/catalog", ["collection_id": "c0ffee", "offset": "0"]),
             ("/api/v1/catalog", ["jellyfin_watch_status": "unwatched", "name_prefix": "T"]),
             ("/api/v1/favorites", ["offset": "0", "limit": "20"]),
-            ("/api/v1/history", ["type": "movie"]),
             ("/api/v1/watchlist", [:]),
         ]
         for (path, query) in routes {

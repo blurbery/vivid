@@ -6,17 +6,17 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// Library's History and Playlists: what the Emby and Jellyfin adapters ask
-/// their servers for and how they answer, how an episode reads in a poster
-/// grid, and which sub-tabs each server offers.
-final class WatchHistoryPlaylistsTests: XCTestCase {
+/// Library's Playlists: what the Emby and Jellyfin adapters ask their
+/// servers for and how they answer, how an episode reads in a poster grid,
+/// and which sub-tabs each server offers.
+final class LibraryPlaylistsTests: XCTestCase {
     private var session: URLSession?
     private let jellyfinUser = "11111111111111111111111111111111"
 
     override func tearDown() {
         session?.invalidateAndCancel()
         session = nil
-        HistoryPlaylistsRequestStub.handler = nil
+        PlaylistsRequestStub.handler = nil
         super.tearDown()
     }
 
@@ -104,46 +104,6 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         } catch {}
     }
 
-    // MARK: - Emby history
-
-    func testEmbyHistoryAsksForPlayedTitlesNewestFirst() async throws {
-        let sent = SentRequests()
-        let adapter = embyAdapter { request in
-            sent.record(request)
-            return (200, ["Items": [
-                ["Id": "202", "Name": "Pilot", "Type": "Episode", "SeriesId": "300", "SeriesName": "Northern Line",
-                 "ParentIndexNumber": 1, "IndexNumber": 2, "ImageTags": ["Primary": "still-tag"]],
-            ], "TotalRecordCount": 1])
-        }
-        let cases: [(String?, String)] = [(nil, "Movie,Episode"), ("movie", "Movie"), ("series", "Episode"), ("episode", "Episode")]
-        for (type, expected) in cases {
-            var input = ["source": "history", "offset": "0", "limit": "100"]
-            input["type"] = type
-            // Through Vivid's History route, as the app asks.
-            input.removeValue(forKey: "source")
-            let page = try Self.decode(CatalogResponse.self,
-                                       try await adapter.route(method: "GET", path: VividAPI.nativeHistoryPath, query: input, body: nil))
-            let request = try XCTUnwrap(sent.take().first)
-            XCTAssertEqual(request.path, "/emby/Users/user-1/Items")
-            XCTAssertEqual(request.query["IncludeItemTypes"], expected, "type=\(type ?? "none")")
-            XCTAssertEqual(request.query["Filters"], "IsPlayed")
-            XCTAssertEqual(request.query["SortBy"], "DatePlayed")
-            XCTAssertEqual(request.query["SortOrder"], "Descending")
-            XCTAssertEqual(request.query["Recursive"], "true")
-            XCTAssertEqual(request.query["Limit"], "100")
-            XCTAssertEqual(URLComponents(string: page.items.first?.posterUrl ?? "")?.path, "/emby/Items/300/Images/Primary")
-        }
-
-        // Vivid's own History route keeps each episode's series and numbers.
-        let page = try Self.decode(CatalogResponse.self, try await adapter.route(
-            method: "GET", path: VividAPI.nativeHistoryPath, query: ["offset": "0", "limit": "100", "type": "series"], body: nil))
-        XCTAssertEqual(sent.take().first?.query["IncludeItemTypes"], "Episode")
-        let episode = try XCTUnwrap(page.items.first)
-        XCTAssertEqual(episode.seriesTitle, "Northern Line")
-        XCTAssertEqual(episode.seasonNumber, 1)
-        XCTAssertEqual(episode.episodeNumber, 2)
-    }
-
     // MARK: - Jellyfin playlists
 
     func testJellyfinListsOnlyVideoPlaylistsAsCollectionCards() async throws {
@@ -211,36 +171,21 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         XCTAssertEqual(page.hasMore, false)
     }
 
-    // MARK: - Jellyfin history
+    // MARK: - No history list
 
-    func testJellyfinHistoryAsksForPlayedTitlesNewestFirst() async throws {
-        let sent = SentRequests()
-        let adapter = jellyfinAdapter { request in
-            sent.record(request)
-            return (200, ["Items": [
-                ["Id": "77777777777777777777777777777777", "Name": "Pilot", "Type": "Episode",
-                 "SeriesId": "88888888888888888888888888888888", "SeriesName": "Northern Line",
-                 "ParentIndexNumber": 1, "IndexNumber": 2],
-            ], "TotalRecordCount": 1])
-        }
-        let cases: [(String?, String)] = [(nil, "Movie,Episode"), ("movie", "Movie"), ("series", "Episode"), ("episode", "Episode")]
-        for (type, expected) in cases {
-            var input = ["offset": "0", "limit": "100"]
-            input["type"] = type
-            // Vivid's own History route, which keeps each episode's series and numbers.
-            let page = try Self.decode(CatalogResponse.self, try await adapter.route(
-                method: "GET", path: VividAPI.nativeHistoryPath, query: input, body: nil))
-            XCTAssertEqual(page.items.first?.seriesTitle, "Northern Line")
-            XCTAssertEqual(page.items.first?.seasonNumber, 1)
-            XCTAssertEqual(page.items.first?.episodeNumber, 2)
-            let request = try XCTUnwrap(sent.take().first)
-            XCTAssertEqual(request.path, "/jellyfin/Items")
-            XCTAssertEqual(request.query["IncludeItemTypes"], expected, "type=\(type ?? "none")")
-            XCTAssertEqual(request.query["Filters"], "IsPlayed")
-            XCTAssertEqual(request.query["SortBy"], "DatePlayed")
-            XCTAssertEqual(request.query["SortOrder"], "Descending")
-            XCTAssertEqual(request.query["Recursive"], "true")
-            XCTAssertEqual(request.query["UserId"], jellyfinUser)
+    /// Library's History is gone, and with it the routes that listed it.
+    func testTheAdaptersNoLongerAnswerAHistoryList() async {
+        let emby = embyAdapter { _ in (200, ["Items": [], "TotalRecordCount": 0]) }
+        let jellyfin = jellyfinAdapter { _ in (200, ["Items": [], "TotalRecordCount": 0]) }
+        for path in ["/api/v1/history", "/api/v1/watch-history"] {
+            do {
+                _ = try await emby.route(method: "GET", path: path, query: [:], body: nil)
+                XCTFail("Emby still answers \(path)")
+            } catch {}
+            do {
+                _ = try await jellyfin.route(method: "GET", path: path, query: [:], body: nil)
+                XCTFail("Jellyfin still answers \(path)")
+            } catch {}
         }
     }
 
@@ -303,24 +248,6 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
         XCTAssertTrue(MediaServerProvider.jellyfin.supportsPlaylists)
     }
 
-    func testHistoryOnlyFiltersByShow() {
-        XCTAssertEqual(PersonalListFilter.Choices.history, [.show])
-        var filter = PersonalListFilter()
-        filter.show = .series
-        filter.originalLanguage = "ja"
-        filter.anime = .only
-        filter.source = .mine
-        let limited = filter.limited(to: .history)
-        XCTAssertEqual(limited.show, .series)
-        XCTAssertNil(limited.originalLanguage)
-        XCTAssertEqual(limited.anime, .any)
-        XCTAssertEqual(limited.source, .all)
-
-        var query: [String: String] = [:]
-        limited.apply(to: &query)
-        XCTAssertEqual(query, ["type": "series"], "Show alone leaves History in the order it was watched")
-    }
-
     func testAPlaylistDecodesAsAPlaylistCard() throws {
         let card = try Self.decode(LibraryCollection.self, ["id": "101", "title": "Weekend Films", "kind": "playlist"])
         XCTAssertEqual(card.kind, .playlist)
@@ -328,12 +255,10 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
     }
 
     func testIPhoneAndIPadOfferPlaylistsOnlyOnEmbyAndJellyfin() {
-        XCTAssertEqual(ForYouList.offered(for: .silo), [.watchlist, .favourites, .collections, .history])
-        XCTAssertEqual(ForYouList.offered(for: .emby), [.watchlist, .favourites, .collections, .history, .playlists])
+        XCTAssertEqual(ForYouList.offered(for: .silo), [.watchlist, .favourites, .collections])
+        XCTAssertEqual(ForYouList.offered(for: .emby), [.watchlist, .favourites, .collections, .playlists])
         XCTAssertEqual(ForYouList.offered(for: .jellyfin), ForYouList.offered(for: .emby))
-        XCTAssertFalse(ForYouList.history.offersAlphabet, "History is in watched order, so it has no A–Z")
-        XCTAssertTrue(ForYouList.playlists.offersAlphabet)
-        XCTAssertEqual(ForYouList.history.filterChoices, .history)
+        XCTAssertNil(ForYouList(rawValue: "history"), "Library has no History list")
         XCTAssertEqual(ForYouList.playlists.filterChoices, [])
         XCTAssertEqual(ForYouList.watchlist.filterChoices, .lists)
     }
@@ -341,16 +266,25 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
     #if os(tvOS)
     func testAppleTVOffersPlaylistsOnlyOnEmbyAndJellyfin() {
         typealias Tab = TVMainTabView.ForYouTab
-        XCTAssertEqual(Tab.offered(for: .silo), [.watchlist, .favourites, .collections, .history])
-        XCTAssertEqual(Tab.offered(for: .emby), [.watchlist, .favourites, .collections, .history, .playlists])
+        XCTAssertEqual(Tab.offered(for: .silo), [.watchlist, .favourites, .collections])
+        XCTAssertEqual(Tab.offered(for: .emby), [.watchlist, .favourites, .collections, .playlists])
         XCTAssertEqual(Tab.offered(for: .jellyfin), Tab.offered(for: .emby))
-        XCTAssertFalse(Tab.history.offersAlphabet, "History is in watched order, so it has no A–Z")
-        XCTAssertTrue(Tab.playlists.offersAlphabet)
-        XCTAssertEqual(Tab.history.filterChoices, .history)
         XCTAssertEqual(Tab.playlists.filterChoices, [])
-        XCTAssertEqual(Tab.history.source, "history")
-        XCTAssertTrue(Tab.history.isCatalogueList)
-        XCTAssertFalse(Tab.playlists.isCatalogueList)
+        XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList), [.watchlist, .favourites])
+        XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList).map(\.source), ["watchlist", "favorites"])
+    }
+
+    /// A scroll that would leave the library row's heading partly off the
+    /// top rests at the top; any other scroll ends where it was going.
+    func testAppleTVLibraryPageRestsAtTheTopWhileItsHeadingWouldBeCut() {
+        typealias Rest = TVMainTabView.LibraryHeadingRest
+        XCTAssertEqual(Rest.restingOffset(for: 0, reach: 87), 0)
+        XCTAssertEqual(Rest.restingOffset(for: 40, reach: 87), 0)
+        XCTAssertEqual(Rest.restingOffset(for: 87, reach: 87), 0)
+        XCTAssertEqual(Rest.restingOffset(for: 88, reach: 87), 88, "The sub-tabs and the grid scroll as before")
+        XCTAssertEqual(Rest.restingOffset(for: 900, reach: 87), 900)
+        XCTAssertEqual(Rest.restingOffset(for: -28, reach: 87), -28, "A page already above its top is left alone")
+        XCTAssertEqual(Rest.restingOffset(for: 40, reach: 0), 40, "Without libraries there is no heading to keep")
     }
     #endif
 
@@ -361,9 +295,9 @@ final class WatchHistoryPlaylistsTests: XCTestCase {
     }
 
     private func stubbedSession(_ handler: @escaping (URLRequest) throws -> (Int, Any)) -> URLSession {
-        HistoryPlaylistsRequestStub.handler = handler
+        PlaylistsRequestStub.handler = handler
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [HistoryPlaylistsRequestStub.self]
+        configuration.protocolClasses = [PlaylistsRequestStub.self]
         let session = URLSession(configuration: configuration)
         self.session = session
         return session
@@ -412,7 +346,7 @@ private final class SentRequests: Sendable {
     }
 }
 
-private final class HistoryPlaylistsRequestStub: URLProtocol {
+private final class PlaylistsRequestStub: URLProtocol {
     // Read and written only while `lock` is held. Not a `Mutex`, because the
     // handler is a test's closure returning `Any`, which isn't Sendable.
     private static let lock = NSLock()

@@ -608,32 +608,31 @@ Deleting a saved profile removes its searches, and a profile deleted on another 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
 
-## Watch History and Playlists
+## Playlists
 
-On iPhone, iPad and Apple TV, Library has History and Playlists after Collections, with the same poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
-History lists what the profile watched, most recent first, from its own server.
-On Emby and Jellyfin, Vivid asks for History on its own adapter route, `/api/v1/watch-history`, rather than the catalogue's, and that route and the playlist items route add each episode's series title and season and episode numbers as `episodeContext`, which other catalogue answers don't carry.
+On iPhone, iPad and Apple TV, Library has Playlists after Collections on Emby and Jellyfin, with the Collections cards and poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
 Playlists lists the server's video playlists, and only Emby and Jellyfin have them.
+The playlist items route adds each episode's series title and season and episode numbers as `episodeContext`, which other catalogue answers don't carry.
+Library has no watch history list, and the adapters answer no history route.
 
 <table width="100%">
-  <thead><tr><th align="left">Server</th><th align="left" width="10000">History and Playlists</th></tr></thead>
+  <thead><tr><th align="left">Server</th><th align="left" width="10000">Playlists</th></tr></thead>
   <tbody>
-    <tr><td>Silo</td><td>History is the catalogue's <code>history</code> source (Vivid's <code>/api/v1/history</code>, sent as <code>GET /api/v2/catalog?source=history</code>), ordered by when each title was last watched, newest first. Silo shows a watched episode as its series, so History lists movies and series, and Show's Movies and Series send <code>type=movie</code> and <code>type=series</code>. Silo's only playlists are Audiobookshelf's audiobook ones, so Playlists isn't offered.</td></tr>
-    <tr><td>Emby</td><td>History asks for played movies and episodes sorted by <code>DatePlayed</code>, newest first, because Emby keeps a watched date for each episode; Show's Series sends <code>Episode</code>. Playlists lists the user's playlists whose media type is Video or missing, and a playlist's titles come from <code>/Playlists/{id}/Items</code> in its own order. See <a href="cores/emby.md">Emby</a>.</td></tr>
+    <tr><td>Silo</td><td>Silo's only playlists are Audiobookshelf's audiobook ones, so Playlists isn't offered.</td></tr>
+    <tr><td>Emby</td><td>Playlists lists the user's playlists whose media type is Video or missing, and a playlist's titles come from <code>/Playlists/{id}/Items</code> in its own order. See <a href="cores/emby.md">Emby</a>.</td></tr>
     <tr><td>Jellyfin</td><td>The same as Emby, through Jellyfin's own <code>/Items</code> and <code>/Playlists/{id}/Items</code>. See <a href="cores/jellyfin.md">Jellyfin</a>.</td></tr>
   </tbody>
 </table>
 
-An Emby or Jellyfin episode in History or a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
-History has only the Show filter and no A–Z, because a letter would sort it by title instead of by when it was watched.
+An episode in a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
-Each time History or Playlists opens it shows the last list it loaded, if any, while it loads the list again.
+Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
 Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
 
 The requests are in [VividAPI+Playlists](../iosApp/iosApp/Networking/VividAPI+Playlists.swift), [EmbyProvider+Playlists](../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift) and [JellyfinProvider+Playlists](../iosApp/iosApp/Networking/JellyfinProvider+Playlists.swift), the iPhone and iPad page tabs in [RecommendationsView](../iosApp/iosApp/Screens/Recommendations/ForYouPage.swift), and the Apple TV sub-tabs in [TVLibraryRootPage](../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift).
-`WatchHistoryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
-History and Playlists haven't been checked against live servers or in the app yet.
+`LibraryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
+Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
 
@@ -1017,7 +1016,7 @@ Provider-specific ownership is listed in the [Emby core](cores/emby.md) and [Jel
 Vivid's screens ask for Silo-shaped `/api/v1` routes whatever the server.
 For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the request to that server's adapter after the same identity checks a Silo request gets: the connection must still be the captured sign-in, and an explicit `X-Profile-Id` must be its user.
 A `get` that names the model it decodes can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
-Item detail, catalogue pages (browse, search, favourites, history and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
+Item detail, catalogue pages (browse, search, favourites and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
 An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.

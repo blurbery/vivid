@@ -52,6 +52,9 @@ struct ForYouCollectionsGrid: View {
         var id: String { kind.rawValue }
     }
 
+    /// The libraries the page's row already shows. Silo's Collections reads
+    /// each one's collections.
+    var libraries: [Library] = []
     let filter: PersonalListFilter
     var showsPlaylists = false
     /// Clears the filter from the "No collections match" state.
@@ -311,8 +314,9 @@ struct ForYouCollectionsGrid: View {
 
         let libraries: [Library]
         do {
-            libraries = try await StartupContentPrefetcher.fetchUserLibraries().libraries
-                .filter { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }
+            libraries = try await Self.collectionLibraries(shown: self.libraries) {
+                try await StartupContentPrefetcher.fetchUserLibraries().libraries
+            }
         } catch {
             await personalLoad
             if entries.isEmpty && personal.collections.isEmpty {
@@ -362,6 +366,20 @@ struct ForYouCollectionsGrid: View {
         } else {
             error = nil
         }
+    }
+
+    /// The movie, series and mixed libraries whose collections are read:
+    /// the ones the page already shows. Only a page with none yet asks the
+    /// server for the list. Asking on every visit also handed the answer to
+    /// the library row, and since Silo signs each library's artwork link
+    /// afresh in every answer, the row loaded its artwork again each time
+    /// Collections opened.
+    static func collectionLibraries(
+        shown: [Library],
+        fetch: () async throws -> [Library]
+    ) async throws -> [Library] {
+        let known = shown.isEmpty ? try await fetch() : shown
+        return known.filter { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }
     }
 
     /// Libraries in order, then their sections and collections in order; the

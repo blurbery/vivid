@@ -34,16 +34,12 @@ extension EmbyAdapter {
         if let library = route.capture("library/*/sections") {
             return try await home(library: library)
         }
-        // Library's History, in `EmbyProvider+Playlists.swift`.
-        if method == "GET", path == VividAPI.nativeHistoryPath {
-            return try await history(query)
-        }
         switch path {
         case "/api/v1/user/libraries", "/api/v1/libraries":
             return try await libraries()
         case "/api/v1/catalog":
             return try await catalog(query)
-        case "/api/v1/favorites", "/api/v1/history", "/api/v1/watchlist":
+        case "/api/v1/favorites", "/api/v1/watchlist":
             return try await catalog(query.merging(["source": route.parts[2]]) { _, new in new })
         default:
             break
@@ -345,15 +341,6 @@ extension EmbyAdapter {
         switch input["source"] {
         case "favorites":
             query["Filters"] = "IsFavorite"
-        case "history":
-            query["Filters"] = "IsPlayed"
-            query["SortBy"] = "DatePlayed"
-            query["SortOrder"] = "Descending"
-            query["IncludeItemTypes"] = switch input["type"] {
-            case "movie": "Movie"
-            case "episode": "Episode"
-            default: "Movie,Episode"
-            }
         case "watchlist":
             let ids = watchlistIDs
             guard !ids.isEmpty else { return .emptyWatchlist }

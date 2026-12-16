@@ -32570,7 +32570,7 @@
       }
     },
     "History" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -43304,7 +43304,7 @@
       }
     },
     "No watch history" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -73790,7 +73790,7 @@
       }
     },
     "Titles you watch will appear here" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -82762,7 +82762,7 @@
       }
     },
     "Your watch history is empty" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

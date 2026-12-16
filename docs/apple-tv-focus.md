@@ -100,7 +100,7 @@ Decide which focus model the control should use, then remove the other one.
 ## Current tab and Settings ownership
 
 Home, Library and Calendar are direct root tabs.
-Library has a row of library cards above its Watchlist, Favourites, Collections, History and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
+Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
@@ -303,9 +303,8 @@ Do not restore the removed centred sort/filter panels or their directional inter
 Load filter facets before enabling the menu.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
-Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites, History and Silo Collections.
-Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there.
-History has no A–Z, so its Filter stands alone; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
+Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
+Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.
 Choosing a Collections or Playlists letter only narrows the loaded grid, like its filter.
 The sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass, and their focus is the bar's white outline rather than a white fill.

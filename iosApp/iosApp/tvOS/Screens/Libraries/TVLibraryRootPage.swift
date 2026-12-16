@@ -7,7 +7,6 @@ extension TVMainTabView {
         case watchlist
         case favourites
         case collections
-        case history
         case playlists
 
         var id: Self { self }
@@ -17,7 +16,6 @@ extension TVMainTabView {
             case .watchlist: String(localized: "Watchlist")
             case .favourites: String(localized: "Favourites")
             case .collections: String(localized: "Collections")
-            case .history: String(localized: "History")
             case .playlists: String(localized: "Playlists")
             }
         }
@@ -29,34 +27,24 @@ extension TVMainTabView {
         }
 
         /// The catalogue source a list pages through.
-        var source: String {
-            switch self {
-            case .watchlist: "watchlist"
-            case .history: "history"
-            default: "favorites"
-            }
-        }
+        var source: String { self == .watchlist ? "watchlist" : "favorites" }
 
-        /// Watchlist, Favourites and History page through the catalogue;
-        /// Collections and Playlists are card grids.
-        var isCatalogueList: Bool { self == .watchlist || self == .favourites || self == .history }
-
-        /// History keeps the order titles were watched in, so it has no A–Z.
-        var offersAlphabet: Bool { self != .history }
+        /// Watchlist and Favourites page through the catalogue; Collections
+        /// and Playlists are card grids.
+        var isCatalogueList: Bool { self == .watchlist || self == .favourites }
 
         var filterChoices: PersonalListFilter.Choices {
             switch self {
             case .watchlist, .favourites: .lists
             case .collections: .collections
-            case .history: .history
             case .playlists: []
             }
         }
     }
 
     /// The Library tab: the row of libraries, then Watchlist, Favourites,
-    /// Collections, History and (on Emby and Jellyfin) Playlists, each with
-    /// its own filter and A–Z letter where it has them.
+    /// Collections and (on Emby and Jellyfin) Playlists, each with its own
+    /// A–Z letter and, where it has one, filter.
     struct LibraryRootPage: View {
         @Binding var tab: ForYouTab
         /// The libraries in the server's order. The row shows them in the
@@ -95,7 +83,7 @@ extension TVMainTabView {
             (filters[tab] ?? PersonalListFilter()).limited(to: choices)
         }
 
-        private var letter: String? { tab.offersAlphabet ? letters[tab] : nil }
+        private var letter: String? { letters[tab] }
 
         /// In memory under `personal:`, so a profile change clears it.
         private var pageCacheKey: String {
@@ -107,17 +95,20 @@ extension TVMainTabView {
             VStack(alignment: .leading, spacing: 32) {
                 ScrollView(.vertical) {
                     if !libraries.isEmpty {
-                        LibraryCardRow(
-                            libraries: shownLibraries,
-                            focusedLibraryId: $focusedLibraryId,
-                            defaultLibraryId: entryLibraryId,
-                            isArranging: $isArrangingLibraries,
-                            onOpen: { router.navigate(to: .library(libraryId: $0.id, title: $0.name)) },
-                            onMove: { library, offset in
-                                libraryOrder.move(library, by: offset, in: shownLibraries)
-                            },
-                            onMoveUp: handUpToTopMenu
-                        )
+                        VStack(alignment: .leading, spacing: TVHomeRowGeometry.headingSpacing) {
+                            libraryHeading
+                            LibraryCardRow(
+                                libraries: shownLibraries,
+                                focusedLibraryId: $focusedLibraryId,
+                                defaultLibraryId: entryLibraryId,
+                                isArranging: $isArrangingLibraries,
+                                onOpen: { router.navigate(to: .library(libraryId: $0.id, title: $0.name)) },
+                                onMove: { library, offset in
+                                    libraryOrder.move(library, by: offset, in: shownLibraries)
+                                },
+                                onMoveUp: handUpToTopMenu
+                            )
+                        }
                         .padding(.bottom, 16)
                     }
                     subTabRow
@@ -125,6 +116,7 @@ extension TVMainTabView {
                     content
                 }
                 .contentMargins(.top, 28, for: .scrollContent)
+                .scrollTargetBehavior(LibraryHeadingRest(reach: libraries.isEmpty ? 0 : Self.libraryHeadingReach))
                 .scrollClipDisabled()
                 .scrollIndicators(tab.isCatalogueList ? .automatic : .hidden)
                 .modifier(TVPersonalScrollAppearance())
@@ -135,12 +127,6 @@ extension TVMainTabView {
             // The iCloud vault changed an Emby or Jellyfin watchlist.
             .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
                 guard tab == .watchlist else { return }
-                ResponseCache.shared.remove(pageCacheKey)
-                Task { await reload() }
-            }
-            // Playback saved progress, so History shows what was just watched.
-            .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { _ in
-                guard tab == .history else { return }
                 ResponseCache.shared.remove(pageCacheKey)
                 Task { await reload() }
             }
@@ -159,6 +145,23 @@ extension TVMainTabView {
             }
         }
 
+        // MARK: Library row heading
+
+        /// The library row's title, like a Home row's.
+        private var libraryHeading: some View {
+            Text("Libraries")
+                .font(.system(size: 36, weight: .semibold))
+                .lineLimit(1)
+                .frame(height: TVHomeRowGeometry.headingHeight)
+                .padding(.horizontal, VividTheme.safePadding)
+                .accessibilityAddTraits(.isHeader)
+        }
+
+        /// How far down the page the first library card starts: the heading,
+        /// its gap and the row's own padding.
+        private static let libraryHeadingReach = TVHomeRowGeometry.headingHeight
+            + TVHomeRowGeometry.headingSpacing + TVHomeRowGeometry.cardPadding
+
         // MARK: Sub-tabs
 
         private var subTabRow: some View {
@@ -170,10 +173,8 @@ extension TVMainTabView {
                 if !choices.isEmpty {
                     filterMenu
                 }
-                if tab.offersAlphabet {
-                    TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
-                        .focused($alphabetFocused)
-                }
+                TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
+                    .focused($alphabetFocused)
             }
             .padding(.horizontal, 80)
             .focusSection()
@@ -274,8 +275,6 @@ extension TVMainTabView {
                 )
             } else if tab == .watchlist {
                 EmptyStateView(icon: "bookmark", title: String(localized: "Your watchlist is empty"))
-            } else if tab == .history {
-                EmptyStateView(icon: "clock.arrow.circlepath", title: String(localized: "Your watch history is empty"))
             } else {
                 EmptyStateView(icon: "heart", title: String(localized: "Your favourites are empty"))
             }
@@ -379,9 +378,7 @@ extension TVMainTabView {
                     serverHasMore = false
                     total = nil
                 } else {
-                    let response = requestTab == .history
-                        ? try await VividAPI.shared.historyCatalog(query: query)
-                        : try await VividAPI.shared.catalog(query: query)
+                    let response = try await VividAPI.shared.catalog(query: query)
                     pageItems = response.items
                     serverHasMore = response.hasMore
                     total = response.total
@@ -403,6 +400,23 @@ extension TVMainTabView {
                 guard isCurrent() else { return }
                 self.error = ErrorState(error)
             }
+        }
+    }
+
+    /// Rests the Library page at its top when a scroll would end with the
+    /// library row's heading partly off the top, as one that only brings a
+    /// library card into view does. It only moves where a scroll ends; the
+    /// scroll itself stays the focus engine's.
+    struct LibraryHeadingRest: ScrollTargetBehavior {
+        /// How far down the page the first library card starts.
+        let reach: CGFloat
+
+        func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+            target.rect.origin.y = Self.restingOffset(for: target.rect.minY, reach: reach)
+        }
+
+        static func restingOffset(for offset: CGFloat, reach: CGFloat) -> CGFloat {
+            offset > 0 && offset <= reach ? 0 : offset
         }
     }
 }
