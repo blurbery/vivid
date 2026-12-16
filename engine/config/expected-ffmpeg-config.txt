@@ -1,14 +1,18 @@
 # Expected CONFIG_ and HAVE_ switches in FFmpeg's config.h on every slice
 # (facts 2.2 and 3.2 to 3.3). `lucid.py check` fails on any difference.
+# vulkan, lcms2, libplacebo and libshaderc moved from [on] to [off]: Lucid
+# Engine no longer builds MoltenVK, Little CMS or shaderc, and FFmpeg's
+# libplacebo support needs libplacebo's Vulkan API.
 
 [on]
-avfoundation coreimage metal zlib lcms2 libass libdav1d libfreetype libfribidi
-libharfbuzz libplacebo libshaderc libuavs3d libxml2 audiotoolbox videotoolbox
-vulkan securetransport network
+avfoundation coreimage metal zlib libass libdav1d libfreetype libfribidi
+libharfbuzz libuavs3d libxml2 audiotoolbox videotoolbox securetransport
+network
 
 [off]
 gpl version3 nonfree openssl gnutls libtls mbedtls bzlib iconv lzma sdl2
-opengl opencl libglslang appkit mediafoundation libdrm
+opengl opencl libglslang appkit mediafoundation libdrm vulkan lcms2
+libplacebo libshaderc
 
 # HAVE_SECITEMIMPORT stays 0 on iOS and tvOS, so the Secure Transport patch
 # compiles the client-certificate path (and SecIdentityCreate) out.

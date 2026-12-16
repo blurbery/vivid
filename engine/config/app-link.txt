@@ -7,8 +7,10 @@
 Foundation CoreFoundation CoreMedia CoreVideo VideoToolbox AVFoundation
 AudioToolbox CoreAudio Security Metal QuartzCore CoreText CoreGraphics UIKit
 # Needed by the link set as well (the symbol closure check shows why):
-# OpenGLES for mpv's ios-gl interop (EAGLContext) and IOSurface for MoltenVK.
-OpenGLES IOSurface
+# OpenGLES for mpv's ios-gl interop (EAGLContext). IOSurface was here for
+# MoltenVK, which is no longer built; nothing else calls into it (the
+# IOSurface keys the libraries use come from CoreVideo).
+OpenGLES
 # CoreImage for the video output's Picture in Picture composite (patch spec
 # 4.14.7).
 CoreImage

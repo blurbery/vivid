@@ -1,12 +1,13 @@
 # Expected mpv feature list (FULLCONFIG), identical on every slice. It is
 # today's list (facts 2.1) without gpl (now -Dgpl=false), moltenvk (needs
-# a third-party mpv patch, facts 3.4) and cplugins (now -Dcplugins=disabled).
-# vo-avfoundation now comes from Vivid's own video output patches (0020 to
-# 0025). libdl stays: mpv's meson.build reports it whenever it finds the dl
-# dependency, which is part of Apple's libSystem, and has no option for it.
+# a third-party mpv patch, facts 3.4) and cplugins (now -Dcplugins=disabled),
+# and without lcms2, libbluray, videotoolbox-pl and vulkan, which Lucid
+# Engine no longer builds (now disabled). vo-avfoundation now comes from
+# Vivid's own video output patches (0020 to 0025). libdl stays: mpv's
+# meson.build reports it whenever it finds the dl dependency, which is part
+# of Apple's libSystem, and has no option for it.
 
 audiounit avfoundation bsd-fstatfs build-date darwin ffmpeg gl glob
-glob-posix iconv ios-gl lcms2 libass libavdevice libbluray libdl libplacebo
+glob-posix iconv ios-gl libass libavdevice libdl libplacebo
 mac-thread-name macos-10-15-4-features macos-11-3-features macos-11-features
-macos-12-features posix posix-shm uchardet vector videotoolbox-pl vo-avfoundation
-vulkan zlib
+macos-12-features posix posix-shm uchardet vector vo-avfoundation zlib

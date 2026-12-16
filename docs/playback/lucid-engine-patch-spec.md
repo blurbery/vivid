@@ -2062,7 +2062,7 @@ The pipeline checks both (8.5).
 | Dolby Vision in MPEG-TS with compression bits 3 | as its profile | as its profile | as its profile | its profile | Accepted because the bits are written as 0. |
 | Dolby Vision without a container record | plain HEVC | slices only | pristine | absent | Plays as HDR10 or HLG from the VUI; RPUs not sent. |
 | Profile 4, 9 (AVC), 10 (AV1) | pristine | pristine | pristine | its profile | |
-| HDR10 or SDR HEVC without Dolby Vision | plain HEVC | pristine | pristine | absent | |
+| HDR10 or SDR HEVC without Dolby Vision | plain HEVC | pristine | pristine | absent | HDR10+ SEI messages reach VideoToolbox in the sample (5.14). |
 
 The "FFmpeg buffer tags" column is superseded by 5.7 and 12.4: every row gets pristine FFmpeg's attachments from the frame's own colour fields (so the tags follow the VUI, and on Apple TV no frame carries a colour space).
 
@@ -2115,6 +2115,25 @@ The test corpus (9.4) must hold at least one RPU of each:
 
 All six have since been confirmed by running unpatched 3.3.2 (12.5).
 For every class, the tests first show that unpatched 3.3.2 aborts on the corpus entry (in a separate process), so that the corpus really reaches each abort site; if an entry does not abort there, report it to the spec editor (1.4) instead of dropping it. libdovi has other panic sites, such as unchecked unwraps of optional data, and rule 1 covers them all, listed or not.
+
+### 5.14 HDR10+ metadata
+
+No patch is needed for HDR10+ (SMPTE ST 2094-40) metadata carried in HEVC SEI messages, the way HEVC streams carry it.
+Pristine FFmpeg passes every prefix and suffix SEI NAL unit to the hardware accelerator through `decode_params`, as it does the parameter sets, so each one reaches the VideoToolbox sample ahead of the slices, in `dvh1` and plain HEVC sessions alike.
+VideoToolbox's `kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata` defaults to true, and it then copies the metadata to the decoded buffer as its `HDR10PlusData` attachment.
+The VO keeps the decoder's buffer with its own attachments (4.17), so `AVSampleBufferDisplayLayer` receives it.
+
+- The SEI messages of the first access unit after the decoder opens arrive before the hardware accelerator exists, so that one frame goes to VideoToolbox without them; every later frame, after seeks too, has its own.
+- HDR10+ carried outside the bitstream (Matroska block additions, as VP9 in WebM uses) and AV1 metadata OBUs are not passed to VideoToolbox.
+- Nothing here changes a Dolby Vision path: the profile 7 filter of 5.5 drops only types 62 and 63.
+
+Evidence, observed on macOS 27 on Apple silicon with a real VideoToolbox HEVC Main 10 session: a frame encoded with PQ and BT.2020 signalling and decoded with a length-prefixed HDR10+ prefix SEI NAL unit in front of its slices came back with `HDR10PlusData` holding that message (`B5 00 3C 00 01 04` first); the same frame without the SEI came back without it.
+The same held with a trailing zero byte after the SEI NAL unit, as FFmpeg passes it when a 4-byte start code follows.
+A first probe whose stream was tagged BT.709 and whose payload was not a valid ST 2094-40 message got no attachment, so VideoToolbox reads the metadata only from a valid message, and possibly only for an HDR stream.
+It was not observed on iPhone, iPad or Apple TV hardware, and whether a display uses the metadata is device behaviour (14.2).
+An improvement review had concluded that HDR10+ was dropped outside `dvh1` sessions; the review read only the session properties of 5.4, not the SEI path or VideoToolbox's default.
+
+The VideoToolbox glue test (9.4) keeps this from regressing: with an HDR10+ SEI message of its own first in every access unit, it checks that every sample after the first carries exactly that access unit's SEI NAL unit, unchanged and before the slices, in plain HEVC, across a restart, in profile 8.1 and converted profile 7 `dvh1` sessions and after the plain HEVC retry of 5.3.
 
 ## 6. Other kept behaviour
 
@@ -3879,3 +3898,36 @@ Figures are from a Mac (Apple M5 Pro) at 4K unless stated, not from devices.
 | libass: CJK fallback within an event's first render (13.4) | The missing glyphs stay for the event's life | The real glyphs from the event's second frame, with one extra change report per added face | Upstream's behaviour and correct; everything else matches today's |
 | Libraries: toolchain, version strings, HarfBuzz optional headers, assertion paths, MoltenVK and Apple GPU family 9 (13.5) | Xcode 15.4 builds from the previous third-party build of these libraries | Xcode 26.6 builds from upstream source | Exported symbol sets equal today's; the rest is unreached or cosmetic |
 | Framework bundle identifiers (13.5) | The previous package's prefix | `com.blurbery.vivid.lucid.` | blurbery's decision; the identifiers do not reach the app |
+
+## 14. Lucid Engine 0.4.0
+
+Recorded with the work for the release after `0.3.0`: deinterlacing of interlaced sources, a check that HDR10+ metadata already reaches VideoToolbox (5.14), and an engine without the components a player with only the `avfoundation` video output never reaches ([build guide](../cores/lucid-engine-build.md#configuration)).
+Where this section differs from an earlier one, this section wins.
+
+### 14.1 Deinterlacing
+
+Vivid's adapter sets mpv's `deinterlace` option to `auto` when it creates the player.
+mpv then deinterlaces only frames that the decoder flags as interlaced, with FFmpeg's `bwdif` in `send_field` mode, so interlaced video plays at its field rate (50 or 59.94 frames a second for 25 or 29.97 frame sources).
+Progressive frames never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
+
+- Software frames (MPEG-2, VC-1 and every other software decode) go straight to `bwdif`.
+- VideoToolbox frames are copied to system memory first (mpv's own hardware download, part of its automatic conversion) and the deinterlaced frames reach the VO as software frames, which it already accepts (NV12, 4:2:0 planar and P010, 4.17).
+  This costs one copy and a format conversion per decoded frame, for interlaced sources only.
+- The deinterlacer comes and goes with the interlaced flag: a broadcast that switches between interlaced and progressive pictures switches the filter with it, and Match Content follows `deinterlace-active` as it already did.
+- No engine change is needed: `bwdif`, `scale` and the hardware download were already in the engine, and mpv's `deinterlace=auto` is upstream behaviour.
+
+### 14.2 Device checks added to 9.5
+
+65. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
+    In a debug session, print the attachments of a decoded buffer where the VO enqueues it: expect `HDR10PlusData` whose first bytes are `B5 00 3C 00 01 04`, changing from scene to scene.
+    On the television, check that it reports HDR10+ (most televisions show it in their picture information).
+    If either fails, HDR10+ needs engine work after all.
+66. **Dolby Vision unchanged**: profile 5, 7 FEL, 7 MEL, 8.1 and 8.4 titles on Apple TV and iPhone.
+    Playback, Match Content and the decoded buffer attachments match today's build (61).
+67. **1080i broadcast** (14.1): a 1080i50 and a 1080i59.94 H.264 recording or Live TV channel, and an interlaced MPEG-2 recording.
+    No combing on motion, `deinterlace-active` true, Match Content asks for 50 or 59.94 Hz, and no dropped frames over five minutes in the playback report.
+68. **DVD** (14.1): an interlaced DVD (MPEG-2 in VOB or ISO) and a progressive or soft-telecined film DVD.
+    The first is deinterlaced; the second plays as before with `deinterlace-active` false.
+69. **Progressive content unchanged** (14.1): 23.976, 25 and 59.94 progressive titles, SDR, HDR10 and Dolby Vision: `deinterlace-active` stays false and Match Content asks for the same mode as today's build.
+70. **Audio passthrough unchanged**: AC-3 and E-AC-3 (with Atmos) passthrough over HDMI from Apple TV, after seeks and with Volume Boost and Night Mode off, as with today's build (the S/PDIF muxer is the one muxer the engine keeps).
+
