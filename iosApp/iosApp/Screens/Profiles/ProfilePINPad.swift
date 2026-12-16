@@ -125,7 +125,7 @@ struct PINEntryView: View {
             add(digit)
         } label: {
             Text(verbatim: digit)
-                .vividFont(.pin)
+                .font(.vividPIN)
         }
         .buttonStyle(KeyStyle())
         .modifier(KeyFocus(binding: $focusedKey, value: digit))

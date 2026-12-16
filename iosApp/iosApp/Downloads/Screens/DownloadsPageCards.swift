@@ -601,6 +601,7 @@ extension DownloadScreens {
 
         /// Read once, when the header is first made.
         @State private var capacity = DeviceStorage.read().total
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         private struct Segment: Identifiable {
             let id: Int
@@ -633,8 +634,9 @@ extension DownloadScreens {
         }
 
         private var headline: Text {
+            // Interpolated into the summary below, so it has to stay a Text.
             let used = Text(verbatim: DownloadScreens.byteText(usedBytes))
-                .vividFont(size: 26, weight: .bold)
+                .vividFont(VividTextStyle(size: 26, weight: .bold), at: dynamicTypeSize)
                 .foregroundStyle(Color.vividOnSurface)
             if capacity > 0 {
                 let total = DownloadScreens.byteText(capacity)

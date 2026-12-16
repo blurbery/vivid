@@ -133,6 +133,20 @@ extension View {
     }
 }
 
+extension Text {
+    /// `vividFont(_:)` for a `Text` that has to stay a `Text`, such as one
+    /// interpolated into another `Text`. A `Text` can't read the
+    /// environment, so pass the view's `dynamicTypeSize`. On Apple TV it's
+    /// the fixed font.
+    func vividFont(_ style: VividTextStyle, at dynamicTypeSize: DynamicTypeSize) -> Text {
+        #if os(tvOS)
+        font(style.fixedFont)
+        #else
+        font(style.font(pointSize: style.scaledSize(for: dynamicTypeSize)))
+        #endif
+    }
+}
+
 #if !os(tvOS)
 /// Draws a type-scale size at the environment's Dynamic Type size, held to
 /// `VividTextStyle.growthRange`.

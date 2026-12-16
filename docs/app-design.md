@@ -113,6 +113,7 @@ This works on iPhone, iPad, the Duo and Apple TV.
 On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles, 14 points apart and centred, over a hairline.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 A long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
+That applies at the default text size; once the text has grown, the row wraps instead (see [Text size](#text-size)).
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
 Media cards use native `.card` styling; playback readouts retain their existing equal-width icon layout.
@@ -154,14 +155,14 @@ Mobile headings use 30-point rounded bold text and smaller section labels; TV he
 Every point size in this guide is the size with iOS's default text size.
 On iPhone, iPad and the iPhone Duo, Vivid's own text follows the Text Size the user picks in iOS Settings, up to xxxLarge, the largest size before the accessibility sizes (blurbery's decision, 16 December 2026).
 It never draws smaller than its design size, so the default and smaller text sizes look exactly as they did before, and the accessibility sizes look like xxxLarge.
-Views set sizes with `vividFont(size:weight:design:)` or a type-scale token such as `vividFont(.body)` from `VividFonts.swift`, never a fixed `font(.system(size:))`.
+Text sets its size with `vividFont(size:weight:design:)` or a type-scale token such as `vividFont(.body)` from `VividFonts.swift`; only the exceptions listed below keep a fixed `font(.system(size:))`.
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
 The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
 In the iPad hero, Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" never truncates.
 Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
-Icons inside fixed circles or fixed-width columns, badges on artwork, avatars, logos, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
+Icons inside fixed circles or fixed-width columns, badges on artwork, avatars, logos, PIN keys, calendar day numbers, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
 Text that uses an iOS text style, such as the Settings forms, keeps the system's full Dynamic Type range.
 
 ### Navigation and saved lists
@@ -671,6 +672,7 @@ Audio retains kbps for sub-Mbps values.
 
 Movie and series detail logos on iPhone and iPad align to the bottom of their artwork area, directly above the metadata, matching Home across different logo proportions.
 The year, runtime or season count and genres are separate slim pills on one line that never wraps; the last genre is dropped when it does not fit.
+Once the text has grown past the default size, every pill shows and they wrap onto more lines instead (see [Text size](#text-size)).
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
 The Play button is a 12-point rounded rectangle.
