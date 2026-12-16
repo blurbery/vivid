@@ -369,7 +369,7 @@ extension PhoneSavedProfilesScreen {
         private func biometricPINSheet(_ account: TVSavedAccount) -> some View {
             PINEntryView(account: account, onCancel: { confirmsBiometricPIN = false }) { pin in
                 guard store.enableBiometricUnlock(account.id, pin: pin) else {
-                    let reason = store.error ?? String(localized: "Couldn’t turn this on. Try again.")
+                    let reason = store.error ?? String(localized: "Couldn’t save the PIN.")
                     store.error = nil
                     return .rejected(reason)
                 }
