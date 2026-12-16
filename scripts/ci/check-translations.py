@@ -4,8 +4,9 @@
 Vivid falls back to English for anything a String Catalog hasn't translated,
 so a missed string ships as English in the middle of a French or Japanese
 screen and nothing else notices. This reads every String Catalog under
-iosApp/ (`*.xcstrings`) and, for each language the app offers, checks each
-string the app still uses:
+iosApp/ (`*.xcstrings`), apart from any in a build, DerivedData,
+SourcePackages or hidden folder a local build leaves there, and, for each
+language the app offers, checks each string the app still uses:
 
 - it has a translation in that language, with every part of it (each plural
   form too) marked translated and not empty, and every plural has an `other`
