@@ -27,8 +27,8 @@ enum PlaybackStartPreparation {
         /// The address the server is reached at, which moves when the device
         /// changes network (a local name only answers at home).
         var serverAddress: String?
-        /// `ConnectionMonitor.pathGeneration`: steps on every move between
-        /// networks, and on going offline and coming back.
+        /// `ConnectionMonitor.pathGeneration`: steps on a move between kinds
+        /// of network, and on going offline and coming back.
         var networkGeneration: Int
     }
 
