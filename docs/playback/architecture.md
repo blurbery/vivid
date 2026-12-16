@@ -112,9 +112,11 @@ An Emby, Jellyfin or other URL stream is then opened again with the same URL, he
 A direct-play file resumes with a ranged request, and a server transcode's HLS playlist is reached segment by segment, as a seek does; the server is asked for nothing.
 While the device has no network path at all, the reopen waits up to 30 seconds for one, so a brief Wi-Fi drop or a hand-over to cellular can resume instead of failing; that wait comes after Lucid has played what it had cached and its own reconnects have given up.
 If the server is now reached at another address, as when a server with a home and a remote address is left behind on Wi-Fi, the kept stream would name the old one, so a new session is started at the playback position instead.
+The address is checked again when a reopen fails, because the route check can still be running when the device comes back online.
 The reopen is a single attempt: a server that is still refusing connections, or a path that drops packets silently until the reader's timeout, ends at Retry.
 One reopen runs at a time, and another needs 30 seconds of steady playback since the last, so a long film recovers each separate drop while a stream that fails again straight away ends at Retry rather than looping.
-A reopen that doesn't play within 12 seconds of opening ends at Retry with the original failure, unless it learned that the server session has gone, which renews the session as any such failure does.
+A reopen that doesn't play within 12 seconds of opening ends at Retry with the original failure.
+A failure typed as the session's source being gone would renew the session instead, but Lucid reports a source that won't open without its HTTP status, so today that ends at Retry too.
 A typed connection error, which no source reports today, takes the same reopen with its own allowance (`transientRecoveryBudget`), which also comes back after 30 seconds of steady playback rather than once per load.
 
 A Silo plan that ends early reopens its route as before (a progressive remux is re-anchored instead, and the direct path replans), and server HLS now reopens too.

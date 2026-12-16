@@ -146,6 +146,14 @@ extension PlayerViewModel {
                 Self.logger.error(
                     "Stream recovery route=direct outcome=failed kind=\(failure.kind.rawValue, privacy: .public) code=\(failure.underlyingCode ?? 0, privacy: .public)"
                 )
+                // The route check can still be running when the device comes
+                // back online, so the address is compared again: a server
+                // that moved while the old address was failing gets a new
+                // session there.
+                if self.directStreamServerAddressMoved(from: source) {
+                    renewsSession = true
+                    Self.logger.warning("Stream recovery route=direct outcome=session_renewal reason=server_address_changed")
+                }
                 // The original failure is what the viewer sees, as the reopen
                 // was only an attempt to get past it, unless the reopen
                 // learned that the server session has gone, which
@@ -168,8 +176,7 @@ extension PlayerViewModel {
         // addresses to another one (`ServerRouteCoordinator`). The kept
         // stream still names the old one, so a new session is started there
         // instead.
-        if let routed = directStreamServerAddress(),
-           ServerRegistry.comparisonKey(for: routed) != ServerRegistry.comparisonKey(for: source.streamRequest.serverUrl) {
+        if directStreamServerAddressMoved(from: source) {
             throw DirectStreamReopenError.serverAddressChanged
         }
         // A local seek can finish during the wait, so the position is read
@@ -198,6 +205,13 @@ extension PlayerViewModel {
         try requireCurrentStreamLoad(generation)
         applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
         try await waitForRecoveredPlayback(generation: generation, afterConnectionDrop: true)
+    }
+
+    /// Whether the active server is now reached at another address than the
+    /// one the kept stream names.
+    private func directStreamServerAddressMoved(from source: DirectStreamReopenSource) -> Bool {
+        guard let routed = directStreamServerAddress() else { return false }
+        return ServerRegistry.comparisonKey(for: routed) != ServerRegistry.comparisonKey(for: source.streamRequest.serverUrl)
     }
 
     /// Waits, up to `directStreamReopenNetworkWaitSeconds`, while the device

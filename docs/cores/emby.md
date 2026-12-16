@@ -142,7 +142,7 @@ Items without a server-provided year have no year caption.
 ## Playback and settings
 
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
-A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point with the same session, without asking Emby for anything; see [Dropped connections](../playback/architecture.md#dropped-connections).
+A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
 Emby keeps a video's stills in one BIF file per width and serves it to a signed-in user from `GET /Videos/{id}/index.bif?Width=`; Vivid asks for width 320, Emby's default.
 `EmbyPlayback` only builds the address when it prepares playback, and nothing is asked of the server until the load's first frame is up.

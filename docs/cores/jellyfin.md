@@ -113,7 +113,7 @@ This has not been verified against a live Jellyfin server.
 
 Jellyfin maps source IDs, media streams, chapters and tick-based progress into Vivid's models.
 PlaybackInfo supplies direct-play or transcoded sources.
-A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point with the same session, without asking Jellyfin for anything; see [Dropped connections](../playback/architecture.md#dropped-connections).
+A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Jellyfin for anything; a server now reached at another address gets a new session instead; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift), built separately from Emby's request and named `Vivid`.
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
 On Apple TV HD and the simulators the request has an overall 1920×1080 ceiling and only offers the codecs VideoToolbox decodes in hardware (H.264 on Apple TV HD's A8, which has no hardware HEVC decoder) plus three software decoders, each kept within the limits Vivid's test files cover: AV1 (Main profile, up to 10-bit) and VP9 (Profile 0, 8-bit) up to 1080p at 30 fps and 3 Mbps, and MPEG-2 (Main profile, 8-bit) up to 720×480 at 31 fps and 7 Mbps.
