@@ -354,19 +354,51 @@ struct JellyfinConnection: Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await (sessionOverride ?? Self.session).data(for: request)
-        } catch {
-            // The address in use may have stopped answering while another
-            // of the server's addresses still does.
-            if identity != nil { ServerRouteCoordinator.nativeRequestFailed(error, serverURL: serverURL) }
-            throw error
-        }
+        let (data, response) = try await roundTrip(request)
         try await validate()
         guard let response = response as? HTTPURLResponse else { throw JellyfinError.invalidResponse }
         return (data, response)
+    }
+
+    /// One round trip for the signed-in connection, with its outcome
+    /// reported for the connection monitor: any HTTP reply shows the server
+    /// is up, and a failure without one counts against it. A GET that fails
+    /// for a reason that passes goes out once more first (see
+    /// `TransientRequestRetry`), though not after a timeout, which has
+    /// already waited 30 seconds here. A connection with no sign-in (a
+    /// sign-in page checking an address) reports nothing and isn't retried.
+    private func roundTrip(_ request: URLRequest, retries: Bool = true, isSecondAttempt: Bool = false) async throws -> (Data, URLResponse) {
+        do {
+            let reply = try await (sessionOverride ?? Self.session).data(for: request)
+            if identity != nil, reply.1 is HTTPURLResponse {
+                await ServerRouteCoordinator.nativeRequestAnswered(serverURL: serverURL)
+            }
+            return reply
+        } catch {
+            guard identity != nil else { throw error }
+            if retries, !isSecondAttempt,
+               await TransientRequestRetry.shouldRetry(method: request.httpMethod, error: error, retriesTimeout: false) {
+                try await Task.sleep(for: TransientRequestRetry.backoff())
+                try await validate()
+                return try await roundTrip(request, isSecondAttempt: true)
+            }
+            // The address in use may have stopped answering while another
+            // of the server's addresses still does.
+            ServerRouteCoordinator.nativeRequestFailed(error, serverURL: serverURL, askedTwice: isSecondAttempt)
+            throw error
+        }
+    }
+
+    /// Whether the server answers at all, for the connection monitor's
+    /// probe: the public system info route, which needs no sign-in, given
+    /// 15 seconds as Silo's health check is. Any HTTP reply counts, and
+    /// none of them can end the session.
+    func answersProbe() async -> Bool {
+        guard let url = try? Self.url(serverURL: serverURL, path: "/System/Info/Public") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return (try? await roundTrip(request, retries: false).1) is HTTPURLResponse
     }
 
     /// A 401 retires this sign-in's token (posting the session expiry once)

@@ -298,6 +298,27 @@ When two devices' lists differ, the one changed most recently wins.
 Signing in again, setting a server up again or receiving a copy without a list keeps the list a device already has.
 An older Vivid build that syncs a profile on that server sends it without the list, which removes it from iCloud; the next device on a newer build that still has the list puts it back when it syncs, without changing the rest of that profile's iCloud copy.
 
+### Connection state and retries
+
+Vivid tracks whether the device has a network and whether the server in use answers, for Silo, Emby and Jellyfin alike.
+Any HTTP reply, an error status included, shows the server is up.
+A request that gets no reply counts against it, and the second in a row marks the server unreachable.
+The first one asks the server once more straight away (Silo's `/api/v1/health`, or `/System/Info/Public` for Emby and Jellyfin, each given 15 seconds), so a single dropped request doesn't change the state, while a server that is really down fails that check and is marked at once.
+A GET that was sent again and failed both times has already asked twice, so it marks the server unreachable without a further check.
+While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, Play on iPhone and iPad plays a downloaded copy directly or asks before streaming, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+Only requests from the signed-in account to the address in use count; a sign-in page checking an address, or a request to another saved server, never changes the state.
+
+A GET that gets no reply because the connection dropped or the server's name didn't resolve is sent once more after 200 to 500 milliseconds, before any error shows.
+This covers the first request after Vivid returns from the background, when the system may have closed the connection it was using.
+A Silo request that timed out is sent again too, unless it is one of the long-wait requests (90 seconds); Emby and Jellyfin requests wait 30 seconds, so a timeout there isn't repeated.
+A Silo server that drops every packet is therefore reported after two 15 second waits rather than one, and a page that tries again by itself, as Home does when it has nothing cached, shows its error later by the same amount.
+Writes (POST, PUT, PATCH and DELETE) are never sent twice, and nothing is sent again while the device is offline or the server is already failing, when it would only delay the error.
+Requests made before sign-in or to another saved server, token refresh, artwork, file transfers and playback streams keep their own rules.
+
+A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
+Emby and Jellyfin failures show the same messages as Silo's.
+A 403 shows "No access" with the usual Try Again and Go Back buttons; "Session expired" and Sign In Again are kept for a 401.
+
 ### Silo direct connections
 
 A Silo server that offers [direct connections](cores/silo.md#direct-connections) is played over them, and the address in use decides whether Vivid may ask.

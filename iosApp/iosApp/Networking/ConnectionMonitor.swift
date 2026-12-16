@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import OSLog
 
 /// The app's connection state: whether the device has a network path, and
@@ -11,8 +12,13 @@ import OSLog
 /// Server status is optimistic: `.unknown` counts as reachable, so nothing is
 /// blocked before a failure has been seen. Any HTTP response, a 4xx or 5xx
 /// included, proves the server is up; only transport failures (refused,
-/// timed out, DNS) mark it unreachable. While it's unreachable a loop probes
-/// `GET /api/v1/health` every 15 seconds, so the state recovers by itself.
+/// timed out, DNS) mark it unreachable, and only the second in a row. The
+/// first asks the server once more straight away, so one dropped request
+/// (a socket that went stale while the app was suspended) doesn't flip the
+/// state. While it's unreachable a loop probes the server after 3 seconds
+/// and then every 15, so the state recovers by itself. The probe is `GET /api/v1/health` for
+/// Silo and the public system info route for Emby and Jellyfin, whose
+/// requests report their outcomes here through `ServerRouteCoordinator`.
 @MainActor
 @Observable
 final class ConnectionMonitor {
@@ -40,17 +46,42 @@ final class ConnectionMonitor {
     /// device itself is offline.
     var isOffline: Bool { !isDeviceOnline || serverStatus == .unreachable }
 
+    /// Transport failures in a row that mark the server unreachable.
+    static let failuresBeforeUnreachable = 2
+    /// Transport failures since the server last answered.
+    private(set) var consecutiveFailures = 0
+
+    /// Whether a GET that got no reply is worth one quiet second attempt:
+    /// not while the device is offline, the server is marked unreachable or
+    /// a first failure is being checked, when it would only double the wait.
+    var allowsTransientRetry: Bool {
+        isDeviceOnline && serverStatus != .unreachable && consecutiveFailures == 0
+    }
+
+    /// `isDeviceOnline` for code that isn't on the main actor, such as the
+    /// text of an error.
+    nonisolated static var isDeviceOnlineSnapshot: Bool { deviceOnlineSnapshot.withLock { $0 } }
+    private nonisolated static let deviceOnlineSnapshot = OSAllocatedUnfairLock(initialState: true)
+
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app",
         category: "ConnectionMonitor"
     )
     private static let probeSpacing: Duration = .seconds(15)
+    /// The wait before the loop's first probe, so a server that was only
+    /// away for a moment isn't shown as unreachable for a full 15 seconds.
+    private static let firstProbeDelay: Duration = .seconds(3)
 
     private let pathMonitor = NWPathMonitor()
     /// The first network path has arrived, so the path state is real rather
     /// than the optimistic default.
     private(set) var hasInitialPath = false
     private var probeLoop: Task<Void, Never>?
+    /// The check that follows a first failure, so only one runs at a time.
+    private var failureCheck: Task<Void, Never>?
+    /// Stands in for the probe in tests, so one can't reach a real server
+    /// and change the state behind the test.
+    var probeOverride: (@MainActor () async -> Bool)?
 
     /// The kinds of interface the current path can use, so a move between
     /// networks (Wi-Fi to cellular, joining a wired network) can be told
@@ -81,6 +112,7 @@ final class ConnectionMonitor {
     /// settings, whose reply lands back here: reporting every time caused a
     /// settings request every few seconds.
     func noteServerResponded() {
+        consecutiveFailures = 0
         if serverStatus != .reachable {
             Self.logger.info("Server marked reachable")
             trace("server reachable", outcome: "reachable")
@@ -91,9 +123,18 @@ final class ConnectionMonitor {
     }
 
     /// A request failed with no HTTP response. Callers don't report
-    /// cancellations here. Traced once per outage, not once per failure.
-    func noteServerUnreachable() {
+    /// cancellations here. The first failure since the server last answered
+    /// only asks it again; the second in a row, which that check's own
+    /// failure can be, marks it unreachable. `askedTwice` is for a GET whose
+    /// second attempt failed too: the server has already been asked again,
+    /// so it counts as both. Traced once per outage, not once per failure.
+    func noteServerUnreachable(askedTwice: Bool = false) {
         guard serverStatus != .unreachable else { return }
+        consecutiveFailures += askedTwice ? Self.failuresBeforeUnreachable : 1
+        guard consecutiveFailures >= Self.failuresBeforeUnreachable else {
+            checkAfterFirstFailure()
+            return
+        }
         Self.logger.info("Server marked unreachable")
         trace("server unreachable", level: .warning, outcome: "unreachable")
         serverStatus = .unreachable
@@ -103,17 +144,42 @@ final class ConnectionMonitor {
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
     }
 
+    /// Asks the server again straight after a first failure. The answer, or
+    /// the lack of one, reaches `noteServerResponded` or
+    /// `noteServerUnreachable` through the request path like any other.
+    private func checkAfterFirstFailure() {
+        // A server with other addresses may still answer at one of them.
+        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        guard failureCheck == nil, isDeviceOnline else { return }
+        trace("first failure, asking again", outcome: "unconfirmed")
+        failureCheck = Task { [weak self] in
+            await self?.probeServer()
+            self?.failureCheck = nil
+        }
+    }
+
     // MARK: - Probing
 
-    /// One health check. It goes through `HTTPClient`, whose outcome reporting
-    /// updates `serverStatus`.
+    /// One health check of the server in use. It goes through `HTTPClient`
+    /// for Silo and the account's own connection for Emby and Jellyfin, whose
+    /// outcome reporting updates `serverStatus`.
     @discardableResult
     func probeServer() async -> Bool {
-        do {
-            let _: HealthStatus = try await HTTPClient.shared.get("/api/v1/health")
-            return true
-        } catch {
-            return false
+        if let probeOverride { return await probeOverride() }
+        switch MediaServerProvider.active {
+        case .silo:
+            do {
+                let _: HealthStatus = try await HTTPClient.shared.get("/api/v1/health")
+                return true
+            } catch {
+                return false
+            }
+        case .emby:
+            guard let connection = try? await EmbyConnection.current() else { return false }
+            return await connection.answersProbe()
+        case .jellyfin:
+            guard let connection = try? await JellyfinConnection.current() else { return false }
+            return await connection.answersProbe()
         }
     }
 
@@ -137,6 +203,7 @@ final class ConnectionMonitor {
         hasInitialPath = true
         guard online != isDeviceOnline else { return }
         isDeviceOnline = online
+        Self.deviceOnlineSnapshot.withLock { $0 = online }
         AppHealthMonitor.deviceOnlineChanged(online)
         let state = online ? "online" : "offline"
         Self.logger.info("Device network path: \(state, privacy: .public)")
@@ -146,6 +213,9 @@ final class ConnectionMonitor {
             stopProbing()
             return
         }
+        // A failure counted on the network the device has just left says
+        // nothing about this one.
+        if serverStatus != .unreachable { consecutiveFailures = 0 }
         // Probing pauses while offline, so pick it up again and check now
         // rather than waiting for the next request.
         if serverStatus == .unreachable {
@@ -163,14 +233,16 @@ final class ConnectionMonitor {
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
     }
 
-    /// Arming is traced once; ticks aren't. A failed probe is already traced
-    /// by HTTPClient and the recovery by `noteServerResponded`.
+    /// Arming is traced once; ticks aren't. A failed Silo probe is already
+    /// traced by HTTPClient and the recovery by `noteServerResponded`.
     private func startProbing() {
         guard probeLoop == nil, isDeviceOnline else { return }
         trace("reprobe loop armed", outcome: "unreachable")
         probeLoop = Task { [weak self] in
+            var delay = Self.firstProbeDelay
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.probeSpacing)
+                try? await Task.sleep(for: delay)
+                delay = Self.probeSpacing
                 guard !Task.isCancelled,
                       let self,
                       self.serverStatus == .unreachable,

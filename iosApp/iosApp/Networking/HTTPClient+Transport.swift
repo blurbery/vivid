@@ -26,11 +26,23 @@ extension HTTPClient {
             return try await transport(request)
         }
         let usesV2: Bool
+        var discoveryAskedTwice = false
         do {
-            usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
+            do {
+                usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
+            } catch let error as URLError {
+                // After a long time away the discovery request is the first
+                // one out, so it meets the stale socket. It is a GET whatever
+                // the request it's for, and gets the same second attempt.
+                guard reportReachability, isDispatchOpen(at: dispatchRevision),
+                      await TransientRequestRetry.shouldRetry(method: "GET", error: error) else { throw error }
+                try await Task.sleep(for: TransientRequestRetry.backoff())
+                discoveryAskedTwice = true
+                usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
+            }
         } catch let error as URLError {
             try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
-            if reportReachability { await Self.noteServerUnreachable(for: error) }
+            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwice: discoveryAskedTwice) }
             throw HTTPError.network(underlying: error)
         }
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
@@ -45,12 +57,19 @@ extension HTTPClient {
     /// refused if the gate has closed since it was captured (a cancellation
     /// pass snapshots each session in turn, so one sent in between could
     /// escape it), and a response is dropped if it closed while it was out.
+    /// A GET that fails in a way `TransientRequestRetry` allows makes one
+    /// more round trip, with its own line. Only the second failure is
+    /// reported to the connection monitor, as a server asked twice. A
+    /// request that reports no reachability (one sent before sign-in, or to
+    /// another saved server) isn't sent again: its caller has its own rules,
+    /// and the monitor's state says nothing about that server.
     private func performTransport(
         request: URLRequest,
         timeout: HTTPTimeout = .standard,
         dispatchRevision: UInt64,
         reportReachability: Bool = true,
-        keepsFinishedReply: Bool = false
+        keepsFinishedReply: Bool = false,
+        canRetryTransient: Bool = true
     ) async throws -> (Data, HTTPURLResponse) {
         #if os(iOS) || os(tvOS)
         // The URL holds the host and query, so only its template is kept
@@ -81,9 +100,28 @@ extension HTTPClient {
                 #endif
                 throw HTTPError.requestIdentityChanged
             }
+            // A GET that got no reply for a reason that passes (a stale
+            // socket after resuming, a network still coming back) goes out
+            // once more before anyone hears about it.
+            if canRetryTransient, reportReachability,
+               await TransientRequestRetry.shouldRetry(method: request.httpMethod, error: error, retriesTimeout: timeout == .standard) {
+                #if os(iOS) || os(tvOS)
+                trace.transportFailureBeforeRetry(error)
+                #endif
+                do {
+                    try await Task.sleep(for: TransientRequestRetry.backoff())
+                } catch {
+                    throw HTTPError.network(underlying: URLError(.cancelled))
+                }
+                return try await performTransport(
+                    request: request, timeout: timeout, dispatchRevision: dispatchRevision,
+                    reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply, canRetryTransient: false
+                )
+            }
             // Every transport failure, apart from a cancellation, tells the
-            // connection monitor the server may be down.
-            if reportReachability { await Self.noteServerUnreachable(for: error) }
+            // connection monitor the server may be down. A second attempt
+            // that failed too has already asked it twice.
+            if reportReachability { await Self.noteServerUnreachable(for: error, askedTwice: !canRetryTransient) }
             #if os(iOS) || os(tvOS)
             trace.transportFailure(error)
             #endif
@@ -120,9 +158,9 @@ extension HTTPClient {
 
     /// The only signal that a server is unreachable is having no HTTP
     /// response, and a cancellation says nothing either way.
-    static func noteServerUnreachable(for error: Error) async {
+    static func noteServerUnreachable(for error: Error, askedTwice: Bool = false) async {
         guard let urlError = error as? URLError, urlError.code != .cancelled else { return }
-        await MainActor.run { ConnectionMonitor.shared.noteServerUnreachable() }
+        await MainActor.run { ConnectionMonitor.shared.noteServerUnreachable(askedTwice: askedTwice) }
     }
 
     /// Throws `HTTPError.http` with the body for a non-2xx. A status in
