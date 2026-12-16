@@ -60,9 +60,6 @@ final class TVSavedAccountStore {
     private var unlockedID: String?
     private let defaults = SharedDefaults.shared
     private let keychain = SharedKeychain(audience: .currentUser)
-    #if os(iOS)
-    private let biometricUnlock = ProfileBiometricUnlock(vault: KeychainProfileBiometricVault())
-    #endif
     private let listKey = SharedStorage.savedAccountsKey
     private let activeKey = SharedStorage.activeSavedAccountKey
     private let modificationDatesKey = "vivid.accountModificationDates.v1"
@@ -273,6 +270,8 @@ final class TVSavedAccountStore {
 
     #if os(iOS)
     // MARK: Face ID and Touch ID
+
+    @ObservationIgnored private let biometricUnlock = ProfileBiometricUnlock(vault: KeychainProfileBiometricVault())
 
     /// The check that opens this profile on this device in place of typing
     /// its Vivid PIN, or nil when that is off or the profile has no PIN.

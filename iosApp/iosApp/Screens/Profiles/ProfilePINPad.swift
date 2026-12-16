@@ -18,7 +18,8 @@ struct PINEntryView: View {
         }
     }
 
-    private let subject: Subject
+    /// Named for the header, which reads its name.
+    private let profile: Subject
     private let biometric: PINEntryBiometric?
     private let onCancel: () -> Void
     private let onSubmit: (String) async -> PINEntryOutcome
@@ -34,7 +35,7 @@ struct PINEntryView: View {
 
     /// Asks for a Silo viewing profile's PIN, which the server checks.
     init(profile: UserProfile, onCancel: @escaping () -> Void, onSubmit: @escaping (String) async -> PINEntryOutcome) {
-        subject = .profile(profile)
+        self.profile = .profile(profile)
         biometric = nil
         self.onCancel = onCancel
         self.onSubmit = onSubmit
@@ -44,7 +45,7 @@ struct PINEntryView: View {
     /// Touch ID key that the pad also tries once when it opens.
     init(account: TVSavedAccount, biometric: PINEntryBiometric? = nil, onCancel: @escaping () -> Void,
          onSubmit: @escaping (String) async -> PINEntryOutcome) {
-        subject = .account(account)
+        profile = .account(account)
         self.biometric = biometric
         self.onCancel = onCancel
         self.onSubmit = onSubmit
@@ -60,6 +61,7 @@ struct PINEntryView: View {
                 entryStatus(dots(size: 24, spacing: 24))
                 numberPad
                 cancelButton
+                    .disabled(model.isChecking)
             }
             .padding(.horizontal, 56)
             .padding(.vertical, 44)
@@ -96,6 +98,7 @@ struct PINEntryView: View {
                 numberPad
                     .padding(.horizontal, 24)
                 cancelButton
+                    .disabled(model.isChecking)
                     .padding(.bottom, 24)
             }
         }
@@ -109,22 +112,22 @@ struct PINEntryView: View {
 
     private func header(avatarSize: CGFloat) -> some View {
         VStack(spacing: 10) {
-            switch subject {
-            case .profile(let profile):
-                ProfileAvatarView(
-                    avatar: profile.avatarEmoji,
-                    imageUrl: profile.avatarImageUrl,
-                    name: profile.name,
-                    size: avatarSize
-                )
-            case .account(let account):
-                SavedAccountAvatar(account: account, size: avatarSize)
-            }
-            Text("Enter PIN for \(subject.name)")
+            avatar(size: avatarSize)
+            Text("Enter PIN for \(profile.name)")
                 .font(.vividSubheadline)
                 .foregroundStyle(Color.vividOnSurface)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
+        }
+    }
+
+    @ViewBuilder
+    private func avatar(size: CGFloat) -> some View {
+        switch profile {
+        case .profile(let profile):
+            ProfileAvatarView(avatar: profile.avatarEmoji, imageUrl: profile.avatarImageUrl, name: profile.name, size: size)
+        case .account(let account):
+            SavedAccountAvatar(account: account, size: size)
         }
     }
 
@@ -209,6 +212,22 @@ struct PINEntryView: View {
         .modifier(KeyFocus(binding: $focusedKey, value: digit))
     }
 
+    private var cancelButton: some View {
+        Button("Cancel") {
+            onCancel()
+        }
+        .vividTextButton()
+    }
+
+    private func add(_ digit: String) {
+        guard let complete = model.add(digit) else { return }
+        Task { model.finish(await onSubmit(complete)) }
+    }
+
+    private func deleteDigit() {
+        model.delete()
+    }
+
     /// The Face ID or Touch ID key, in the corner the pad otherwise leaves
     /// empty.
     @ViewBuilder
@@ -226,24 +245,6 @@ struct PINEntryView: View {
             Color.clear
                 .frame(height: KeyStyle.size)
         }
-    }
-
-    private var cancelButton: some View {
-        Button("Cancel") {
-            onCancel()
-        }
-        .vividTextButton()
-        // A PIN being checked can't be cancelled partway.
-        .disabled(model.isChecking)
-    }
-
-    private func add(_ digit: String) {
-        guard let complete = model.add(digit) else { return }
-        Task { model.finish(await onSubmit(complete)) }
-    }
-
-    private func deleteDigit() {
-        model.delete()
     }
 
     /// Moves the dots from side to side three times for each refused PIN.

@@ -102,6 +102,52 @@ struct PhoneSavedProfilesScreen: View {
     }
 }
 
+/// Unused since `SavedAccountPINEntry` took over. Kept for now, to be removed.
+struct PhoneSavedAccountPINSheet: View {
+    let account: TVSavedAccount
+    let onClose: () -> Void
+
+    @State private var store = TVSavedAccountStore.shared
+    @State private var pin = ""
+    @State private var pinError: String?
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("PIN", text: $pin)
+                    .keyboardType(.numberPad)
+                if let pinError {
+                    Text(pinError).foregroundStyle(.red)
+                }
+                Button("Unlock") { unlock() }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
+            .navigationTitle(account.displayName)
+            .toolbar {
+                VividSheetCloseItem {
+                    pin = ""
+                    onClose()
+                }
+            }
+        }
+        .vividGlassSheet()
+    }
+
+    private func unlock() {
+        let router = router
+        if store.unlock(account.id, pin: pin) {
+            pin = ""
+            onClose()
+            Task { await store.select(account, router: router) }
+        } else {
+            pinError = store.error ?? String(localized: "Incorrect PIN")
+            pin = ""
+        }
+    }
+}
+
 extension PhoneSavedProfilesScreen {
     /// The account editor to push: an existing account, or a new one.
     struct EditorTarget: Hashable {

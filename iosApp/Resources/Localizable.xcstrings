@@ -30584,7 +30584,7 @@
       }
     },
     "Four-digit PIN" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -33304,7 +33304,7 @@
       }
     },
     "Incorrect PIN" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -75708,7 +75708,7 @@
       }
     },
     "Unlock" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
