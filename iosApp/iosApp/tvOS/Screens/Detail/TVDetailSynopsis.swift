@@ -4,6 +4,14 @@ import SwiftUI
 /// Keeps the text where it is and shows focus with a ring only: no fill,
 /// lift or shadow.
 struct TVSynopsisButtonStyle: ButtonStyle {
+    /// How far the ring stands outside the text. The text's line box
+    /// already leaves room above the capitals and below the baseline, so
+    /// the sides get more, and the ring sits evenly around the text. The
+    /// ring overhangs the layout without moving it, so a container that
+    /// clips must leave this much room around the text.
+    nonisolated static let ringHorizontalOutset: CGFloat = 14
+    nonisolated static let ringVerticalOutset: CGFloat = 8
+
     init() {}
 
     func makeBody(configuration: Configuration) -> some View {
@@ -21,6 +29,8 @@ private struct TVSynopsisButtonBody: View {
             .overlay {
                 RoundedRectangle(cornerRadius: VividTheme.smallCornerRadius, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
+                    .padding(.horizontal, -TVSynopsisButtonStyle.ringHorizontalOutset)
+                    .padding(.vertical, -TVSynopsisButtonStyle.ringVerticalOutset)
                     .opacity(isFocused ? 1 : 0)
             }
             .focusEffectDisabled()
