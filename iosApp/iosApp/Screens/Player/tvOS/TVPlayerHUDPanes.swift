@@ -415,6 +415,7 @@ extension TVPlayerInfoHUD {
     /// flip in place. Movement between rows and across the columns is native.
     struct AudioPane: View {
         let viewModel: PlayerViewModel
+        var onDismiss: () -> Void = {}
 
         @State private var picker = HUDPickerState<Field>()
         @FocusState private var focusedField: Field?
@@ -442,7 +443,7 @@ extension TVPlayerInfoHUD {
                                         viewModel.selectAudio(track)
                                     }
                                 }
-                                SeriesTrackActions(viewModel: viewModel, audio: true)
+                                SeriesTrackActions(viewModel: viewModel, audio: true, dismiss: onDismiss)
                             }
                         }
                     }

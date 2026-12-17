@@ -1211,6 +1211,7 @@ final class TVSavedAccountStore {
             biometricUnlock.disable(for: account.id)
             #endif
             modificationDates.removeValue(forKey: account.id)
+            SeriesTrackPreferences.shared.clear(profile: account.id)
             if account.id == previousActiveID { result.activeAccountDeleted = true }
             result.orphanedServerIDs.insert(account.serverID)
         }

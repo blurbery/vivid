@@ -78,6 +78,7 @@ If any season fails to load, Shuffle doesn't start, rather than quietly leaving 
 It always streams from the server: a download plays on in season order through Offline Next Up, not in the shuffled order.
 The player follows the order through the usual Next Up prompt and countdown, so audio, subtitles and quality carry on as they do between episodes: the audio language picked in this viewing, then Settings > Audio Language, then English; and quality as autoplay handles it, where Original or a lower fallback quality carries over and otherwise each episode uses Settings' quality.
 When subtitles are on (picked in the player, or Settings set to Always) and an episode lacks their language, Shuffle falls back to Settings > Subtitles' languages and then English rather than turning them off.
+A subtitle choice saved for the series isn't widened this way: an episode without a match starts with subtitles off, as it does outside Shuffle.
 Auto is left as it is, so it never adds English subtitles over English audio.
 Subtitles that were off stay off.
 If the server can't be reached, answers with an error, or there's nothing to play, an alert says so; leaving the page while the order is gathered cancels it.
@@ -398,8 +399,10 @@ During an episode on iPhone, iPad or Apple TV, choose a track, then use Remember
 The Audio menu saves the current language when known.
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
+When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
+A remembered full-dialogue subtitle never falls back to a forced (signs-only) track unless Show Forced Subtitles is on.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
-Deleting the profile removes its choices.
+Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.
 Its Auto row reads "Use your Playback audio preference" on iPhone, iPad and Apple TV.

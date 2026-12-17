@@ -749,6 +749,8 @@ class PlayerViewModel {
     /// embedded tracks and cleared when the next load starts.
     var prefsForCurrentItem: PrefsSnapshot?
     var seriesProfileID: String?
+    /// The saved series subtitle choice read when the current item started.
+    var seriesSubtitlePrefsForCurrentItem: PrefsSnapshot?
     struct PrefsSnapshot: Codable {
         let preferredLanguage: String?
         let additionalPreferredLanguages: [String]

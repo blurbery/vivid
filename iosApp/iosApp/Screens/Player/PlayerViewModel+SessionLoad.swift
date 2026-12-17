@@ -444,8 +444,9 @@ extension PlayerViewModel {
         // Auto's inputs (Settings > Subtitles, the device's caption settings or
         // this viewing's pick), read once the engine lists its tracks. A pick
         // passed in with the request always wins, so none is taken then.
+        seriesSubtitlePrefsForCurrentItem = savedTracks(for: prepared.watchDetail)?.subtitles
         if !hasExplicitSubtitleChoice {
-            prefsForCurrentItem = automaticSubtitlePrefsSnapshot(prepared.watchDetail)
+            prefsForCurrentItem = automaticSubtitlePrefsSnapshot()
         }
 
         title = prepared.displayTitle

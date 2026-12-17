@@ -143,9 +143,14 @@ extension PlayerViewModel {
     /// What drives the automatic pick for the item being loaded: this
     /// viewing's choice, then the series preference, then Settings or the
     /// device's caption settings when Vivid follows them.
-    func automaticSubtitlePrefsSnapshot(_ watchDetail: WatchDetail? = nil) -> PrefsSnapshot {
+    ///
+    /// The series choice is the one read when the item started, so Remember
+    /// and Reset only change future starts. It keeps its own no-match rule,
+    /// including during Shuffle.
+    func automaticSubtitlePrefsSnapshot() -> PrefsSnapshot {
         let settingsPrefs = Self.settingsSubtitlePrefs(settings)
-        let prefs = viewingSubtitlePrefs ?? savedTracks(for: watchDetail ?? currentWatchDetail)?.subtitles ?? settingsPrefs
+        if viewingSubtitlePrefs == nil, let series = seriesSubtitlePrefsForCurrentItem { return series }
+        let prefs = viewingSubtitlePrefs ?? settingsPrefs
         return shuffleQueue == nil ? prefs : Self.shuffleSubtitlePrefs(prefs, settings: settingsPrefs)
     }
 

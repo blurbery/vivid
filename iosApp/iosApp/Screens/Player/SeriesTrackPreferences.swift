@@ -63,6 +63,8 @@ extension PlayerViewModel {
 struct SeriesTrackActions: View {
     let viewModel: PlayerViewModel
     let audio: Bool
+    /// Plain menu buttons, for Apple TV's Subtitles menu.
+    var menuButtons = false
     var dismiss: () -> Void = {}
 
     var body: some View {
@@ -91,9 +93,14 @@ struct SeriesTrackActions: View {
         }
     }
 
+    @ViewBuilder
     private func row(_ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         #if os(tvOS)
-        TVPlayerInfoHUD.HUDTrackRow(name: name, attributes: nil, isSelected: false, isDisabled: !enabled, action: action)
+        if menuButtons {
+            Button(name, action: action).disabled(!enabled)
+        } else {
+            TVPlayerInfoHUD.HUDTrackRow(name: name, attributes: nil, isSelected: false, isDisabled: !enabled, action: action)
+        }
         #else
         TrackSelectionRow(name: name, attributes: nil, isSelected: false, isDisabled: !enabled, action: action)
         #endif

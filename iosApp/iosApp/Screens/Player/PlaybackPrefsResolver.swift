@@ -98,13 +98,15 @@ struct SubtitleAutoResolver {
             return resolveForcedOnly(inputs, preferredLanguages: preferredLanguages)
         }
 
-        if let signature = inputs.trackSignature, let match = bestSignatureMatch(signature, in: tracks) {
-            return .select(match)
-        }
-
         // With Show Forced Subtitles off, a forced (signs-only) track is never
         // chosen automatically, not even as the only track in the language.
         let readable = inputs.showForced ? tracks : tracks.filter { !isForced($0) }
+
+        // A remembered full-dialogue track doesn't turn into a signs-only one.
+        if let signature = inputs.trackSignature,
+           let match = bestSignatureMatch(signature, in: signature.forced ? tracks : readable) {
+            return .select(match)
+        }
 
         guard let rawLanguage = inputs.preferredLanguage else {
             if inputs.disableWhenNoLanguageMatch { return .disable }
