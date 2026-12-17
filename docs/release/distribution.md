@@ -57,6 +57,7 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    Keeping them out of Git doesn't hide them in the build: the archived Info.plist carries them in plain text, so don't reuse a Trakt app registration for anything else.
    Never commit them or pass them through CI.
    Trakt's Production access depends on its attribution notice, "Vivid uses Trakt but is not endorsed or certified by Trakt", staying visible at [`docs/plugins.md#trakt`](../plugins.md#trakt), the link given in the Production request, so keep that sentence and the section heading when editing the guide.
+   The guide's notice only supports the request: Trakt's API Use Policy also needs the notice in the app and the App Store description (see Content rights under [App Store submission](#app-store-submission)).
    Install maintainer device updates in place, preserving accounts, Keychain and app data.
    Do not uninstall, reset, change identifiers or clean retained incremental caches as an update step.
    A clean install removes local preferences, metadata caches and download storage.
