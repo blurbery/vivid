@@ -393,12 +393,19 @@ An explicit manual choice wins.
 If no compatible same-language alternative exists, the original choice remains available to the decoder fallback.
 This is a selection policy, not a guarantee that every codec/profile will play.
 
-Settings > Playback > Audio Language is where that automatic choice starts, on Silo, Emby and Jellyfin alike; only a pick made earlier in the same viewing comes before it, as described below.
+On Silo, Emby and Jellyfin, a manual choice takes priority, followed by the language chosen earlier in this viewing, the series preference and Settings > Playback > Audio Language.
+During an episode on iPhone, iPad or Apple TV, choose a track, then use Remember for this series in the player's Audio or Subtitles menu.
+The Audio menu saves the current language when known.
+The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
+Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
+These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
+Deleting the profile removes its choices.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.
 Its Auto row reads "Use your Playback audio preference" on iPhone, iPad and Apple TV.
 Apple TV's playback readout still describes the file's default track, as described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages).
-Choosing an audio track, on the detail page before playing or in the player, applies to that viewing: next episodes that play on start in the same language when they have it, and follow Settings when they don't, while a title started afresh follows Settings again.
+A manual audio choice carries through autoplay when the language is available and falls back to Settings when it is missing.
+Starting a series afresh uses its saved audio language when available, otherwise Settings.
 On iPhone and iPad the detail page's pick clears when the player closes, as its subtitle pick does; Apple TV keeps both while the page is cached.
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
@@ -529,7 +536,8 @@ Switching audio runs Auto again, so English audio keeps the forced track and Jap
 With Use Device Settings on, the device's caption display mode, languages and style take over, and Vivid reads them again each time it comes back to the foreground and when playback starts.
 As in Apple's own players, Automatic shows subtitles in the device's language when the audio is in another language (and only that language's forced track when it isn't), Forced Only shows the forced track in the audio's language (or by the caption languages when the audio's language can't be told), and Always On uses the caption languages.
 Always with Language set to None still shows subtitles: in the device's language when the file has them, otherwise the file's default track, otherwise its best full track, and a signs-only forced track only when the file has nothing else.
-These subtitle settings are the only input on Silo, Emby and Jellyfin alike: no server's own remembered subtitle mode or track is used, so a title behaves the same on every server.
+A saved series subtitle choice takes priority over these settings unless you choose a track or Off for this viewing.
+Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Behaviour is Off.

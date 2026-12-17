@@ -90,6 +90,7 @@ extension TVPlayerInfoHUD {
                         }
                     }
 
+                    SeriesTrackActions(viewModel: viewModel, audio: false)
                     if viewModel.supportsSecondarySubtitles,
                        // Not beside a replay's track, which goes again when
                        // it ends.

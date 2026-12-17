@@ -36,12 +36,14 @@ struct TrackSelectionSheet: View {
                     case .audio:
                         if !viewModel.audioTracks.isEmpty {
                             audioRows
+                            SeriesTrackActions(viewModel: viewModel, audio: true, dismiss: onDismiss)
                             Divider()
                                 .padding(.vertical, 8)
                         }
                         PlayerAudioOptions(viewModel: viewModel)
                     case .subtitles:
                         subtitleList
+                        SeriesTrackActions(viewModel: viewModel, audio: false, dismiss: onDismiss)
                     }
                 }
                 .padding(.horizontal)

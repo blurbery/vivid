@@ -6,6 +6,17 @@ import Foundation
 /// reads the same on Silo, Emby and Jellyfin, and never uses a server's
 /// remembered subtitle choice.
 extension DetailPlaybackFormatting {
+    @MainActor static func audioPreference(for version: FileVersion?, seriesID: String?, settings: PlayerSettings = .shared) -> String {
+        VividInitialAudioPreference.preferredLanguage(
+            viewing: SeriesTrackPreferences.shared.activeChoice(series: seriesID)?.audio,
+            settings: settings.audioLanguage, tracks: version?.audioTracks ?? []
+        )
+    }
+
+    @MainActor private static func subtitlePreference(for seriesID: String?, settings: PlayerSettings) -> PlayerViewModel.PrefsSnapshot {
+        SeriesTrackPreferences.shared.activeChoice(series: seriesID)?.subtitles ?? PlayerViewModel.settingsSubtitlePrefs(settings)
+    }
+
     /// The preferences the automatic pick runs with.
     struct SubtitleAutoContext {
         var preferredLanguage: String?
@@ -23,21 +34,21 @@ extension DetailPlaybackFormatting {
 
     /// "Auto: …" when the subtitle mode is Auto, otherwise the outcome
     /// alone.
-    @MainActor static func automaticSubtitleLabel(version: FileVersion?, selectedAudioTrackIndex: Int?, settings: PlayerSettings = .shared) -> String {
+    @MainActor static func automaticSubtitleLabel(version: FileVersion?, selectedAudioTrackIndex: Int?, seriesID: String? = nil, settings: PlayerSettings = .shared) -> String {
         guard version != nil else { return String(localized: "Auto") }
-        let outcome = automaticSubtitleOutcome(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, settings: settings)
-        if PlayerViewModel.settingsSubtitlePrefs(settings).mode == .auto {
+        let outcome = automaticSubtitleOutcome(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, seriesID: seriesID, settings: settings)
+        if subtitlePreference(for: seriesID, settings: settings).mode == .auto {
             return String(localized: "Auto: \(outcome)")
         }
         return outcome
     }
 
     /// The short label of the subtitle playback would pick, or Off.
-    @MainActor static func automaticSubtitleOutcome(version: FileVersion?, selectedAudioTrackIndex: Int?, settings: PlayerSettings = .shared) -> String {
+    @MainActor static func automaticSubtitleOutcome(version: FileVersion?, selectedAudioTrackIndex: Int?, seriesID: String? = nil, settings: PlayerSettings = .shared) -> String {
         guard let version else { return String(localized: "Off") }
         let context = SubtitleAutoContext(
-            prefs: PlayerViewModel.settingsSubtitlePrefs(settings),
-            audioLanguage: startingAudioLanguage(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, settings: settings))
+            prefs: subtitlePreference(for: seriesID, settings: settings),
+            audioLanguage: startingAudioLanguage(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, seriesID: seriesID, settings: settings))
         let stored = SiloStoredSubtitles.shared.subtitles(fileID: version.fileId)
         guard let pick = automaticSubtitle(version: version, context: context, stored: stored) else {
             return String(localized: "Off")
@@ -87,9 +98,9 @@ extension DetailPlaybackFormatting {
 
     /// The language the player's subtitle policy sees at the start: the
     /// language of the audio track playback will choose.
-    @MainActor static func startingAudioLanguage(version: FileVersion?, selectedAudioTrackIndex: Int?, settings: PlayerSettings) -> String? {
+    @MainActor static func startingAudioLanguage(version: FileVersion?, selectedAudioTrackIndex: Int?, seriesID: String? = nil, settings: PlayerSettings) -> String? {
         let ordinal = resolvedAudioOrdinal(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex,
-                                           preferredLanguage: settings.audioLanguage)
+                                           preferredLanguage: audioPreference(for: version, seriesID: seriesID, settings: settings))
         return SubtitleAutoResolver.policyAudioLanguage(live: nil, catalog: version?.audioTracks ?? [], ordinal: ordinal)
     }
 

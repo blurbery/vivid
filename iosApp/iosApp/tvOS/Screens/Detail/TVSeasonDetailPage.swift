@@ -131,6 +131,7 @@ struct TVSeasonDetailPage: View {
             TVDetailActionRow(
                 play: playAction,
                 selectors: TVDetailSelectorInputs(
+                    seriesID: detail.seriesId,
                     version: currentVersion,
                     subtitleContext: TVDetailPlaybackRules.subtitleContext(for: nextUp.detail),
                     audioPick: picks.audio,

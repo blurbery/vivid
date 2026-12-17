@@ -154,6 +154,8 @@ targets:
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
       - path: Tests/EpisodeShuffleTests.swift
+      # Per-series audio and subtitle choices are shared with iPhone and iPad.
+      - path: Tests/SeriesTrackPreferencesTests.swift
       # Preparing the next episode's start during Next Up, and what playback
       # does about a hot device, are shared with iPhone and iPad.
       - path: Tests/PlaybackStartPreparationTests.swift

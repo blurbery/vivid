@@ -442,6 +442,7 @@ extension TVPlayerInfoHUD {
                                         viewModel.selectAudio(track)
                                     }
                                 }
+                                SeriesTrackActions(viewModel: viewModel, audio: true)
                             }
                         }
                     }

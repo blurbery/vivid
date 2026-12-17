@@ -327,7 +327,9 @@ A primary pick of an embedded track or server subtitle file, or Off, made in the
 A forced pick carries as forced only, so an episode without a forced track in that language plays without subtitles rather than the full track.
 So does such a choice made on the detail page before playing, since playback applies it the same way.
 Neither changes the Subtitles settings.
-A title started afresh without a detail-page choice, or another title from the player's On Deck row, follows those settings again.
+For a fresh start without a manual choice, Vivid checks the saved profile and series for a remembered audio language and primary subtitle preference before using Settings.
+The player resolves them against each episode's tracks, including offline playback.
+The device stores each choice separately in standard defaults and removes both when the saved profile is deleted.
 OpenSubtitles picks stay with their own title, as described above.
 Preferences remain device/profile-local.
 

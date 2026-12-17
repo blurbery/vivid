@@ -1029,7 +1029,10 @@ final class TVSavedAccountStore {
         #if os(iOS)
         for account in selected { EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "") }
         #endif
-        for account in selected { RecentSearches.shared.clear(for: account.id) }
+        for account in selected {
+            RecentSearches.shared.clear(for: account.id)
+            SeriesTrackPreferences.shared.clear(profile: account.id)
+        }
         do {
             for account in selected { try await TVHomeMetadataCache.shared.deleteAccountCache(account) }
             for account in selected { await TVPosterWallStore.delete(for: account) }

@@ -167,6 +167,7 @@ struct TVSeriesDetailPage: View {
             TVDetailActionRow(
                 play: playAction(playback),
                 selectors: TVDetailSelectorInputs(
+                    seriesID: detail.contentId,
                     version: playback.current,
                     subtitleContext: TVDetailPlaybackRules.subtitleContext(for: playback.matching),
                     audioPick: picks.audio,

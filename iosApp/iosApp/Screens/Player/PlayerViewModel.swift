@@ -748,7 +748,8 @@ class PlayerViewModel {
     /// Auto's inputs for the current item, applied once the engine lists its
     /// embedded tracks and cleared when the next load starts.
     var prefsForCurrentItem: PrefsSnapshot?
-    struct PrefsSnapshot {
+    var seriesProfileID: String?
+    struct PrefsSnapshot: Codable {
         let preferredLanguage: String?
         let additionalPreferredLanguages: [String]
         let mode: SubtitleMode?

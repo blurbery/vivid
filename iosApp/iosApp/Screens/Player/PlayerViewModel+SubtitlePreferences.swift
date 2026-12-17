@@ -4,8 +4,8 @@ import OSLog
 /// The automatic subtitle pick.
 ///
 /// Its preferences come from, in order: a pick or Off made in the player
-/// during this viewing, then Settings > Subtitles, or the device's caption
-/// settings when Use Device Settings is on. No server-side subtitle setting
+/// during this viewing, then the saved series choice, then Settings or device
+/// caption settings when Use Device Settings is on. No server-side subtitle setting
 /// takes part, on Silo, Emby or Jellyfin. The player resolves the
 /// preferences against the tracks it plays and the detail pages against the
 /// catalogue's, so both show the same choice.
@@ -141,11 +141,11 @@ extension PlayerViewModel {
     // MARK: - Preference snapshots
 
     /// What drives the automatic pick for the item being loaded: this
-    /// viewing's player choice first, then Settings > Subtitles, or the
+    /// viewing's choice, then the series preference, then Settings or the
     /// device's caption settings when Vivid follows them.
     func automaticSubtitlePrefsSnapshot(_ watchDetail: WatchDetail? = nil) -> PrefsSnapshot {
         let settingsPrefs = Self.settingsSubtitlePrefs(settings)
-        let prefs = viewingSubtitlePrefs ?? settingsPrefs
+        let prefs = viewingSubtitlePrefs ?? savedTracks(for: watchDetail ?? currentWatchDetail)?.subtitles ?? settingsPrefs
         return shuffleQueue == nil ? prefs : Self.shuffleSubtitlePrefs(prefs, settings: settingsPrefs)
     }
 
