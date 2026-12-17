@@ -516,6 +516,7 @@ Send to Vivid sends them to the diagnostics relay, with a QR code as the fallbac
 About follows it as a main Settings category; it contains app version/build, the source commit, privacy, licences, Acknowledgements and Contact.
 TMDb attribution is in Acknowledgements, without a duplicate About-page block.
 Below its introduction, Acknowledgements also says that Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin; the line isn't focusable and sits above the cards, so it shows without scrolling.
+In builds with Vivid's Trakt registration, the last card is Trakt's, with Trakt's notice.
 The Contact page shows an email QR code.
 Playback uses the same Intro & Credit Skipper toggle as mobile; Settings > Subtitles owns local subtitle language, behaviour and appearance.
 The Episodes group also offers Hide Episode Spoilers, which covers episodes after the viewer’s position on the series and season pages as described in [Playback](playback/README.md).
