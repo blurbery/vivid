@@ -920,7 +920,7 @@ Vivid sends `client_secret` only for an older Trakt app that has one, and never 
 Vivid's Trakt registration isn't committed.
 The `VIVID_TRAKT_CLIENT_ID` and optional `VIVID_TRAKT_CLIENT_SECRET` build settings, empty in `iosApp/Signing/Vivid.xcconfig` and `iosApp/Signing/VividTV.xcconfig` and set in the ignored `iosApp/Signing/Local.xcconfig`, reach the app as the `VividTraktClientID` and `VividTraktClientSecret` Info.plist keys.
 Refresh also sends `redirect_uri` `urn:ietf:wg:oauth:2.0:oob`, so the Trakt app must list that redirect URI.
-While the client ID is empty, `TraktApp.isAvailable` is false: the plugin is hidden and sign-in and sync do nothing, so CI and contributor builds need no setting.
+While the client ID is empty, `TraktApp.isAvailable` is false: the plugin and Trakt's card and notice in Settings > About > Acknowledgements are hidden, and sign-in and sync do nothing, so CI and contributor builds need no setting and don't claim to use Trakt.
 Removing a saved account still runs `TraktSyncStore.forget`, which deletes any Trakt token, sync checkpoint and cached watchlist kept for it; without a client ID the revoke request is refused before it reaches Trakt.
 The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
 The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
