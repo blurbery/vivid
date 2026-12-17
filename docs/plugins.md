@@ -322,6 +322,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 Trakt keeps track of the movies and shows you watch, and keeps a watchlist.
 Vivid sends your finished movies and episodes to Trakt and keeps Trakt's watchlist in step with your Vivid watchlist.
 
+Vivid uses Trakt but is not endorsed or certified by Trakt.
+
 > [!NOTE]
 > Trakt appears in **Settings > Plugins** only in Vivid builds that include Vivid's Trakt app registration.
 > Builds without it, such as one you build yourself without your own registration, don't show Trakt at all.
