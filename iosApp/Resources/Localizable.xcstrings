@@ -72334,6 +72334,41 @@
         }
       }
     },
+    "Thank you for syncing watch history and watchlists." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danke für die Synchronisierung von Verlauf und Watchlists."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gracias por sincronizar el historial de reproducción y Mi lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merci pour la synchronisation de l’historique et des listes de suivi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴履歴とウォッチリストの同期に感謝します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "感谢同步观看历史和待播清单。"
+          }
+        }
+      }
+    },
     "Thank you for the episode air times in the Calendar, used under CC BY-SA 4.0." : {
       "extractionState" : "manual",
       "localizations" : {

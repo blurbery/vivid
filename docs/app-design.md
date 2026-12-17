@@ -567,6 +567,7 @@ Open Source Licences is a list: "Source for this build" with that commit's sourc
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.
 TMDb attribution appears in Acknowledgements and on the TMDb plugin page, without a duplicate About-page block.
 Below its introduction, Acknowledgements also says in English that Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin, whose names and logos belong to their owners.
+In builds with Vivid's Trakt registration, Acknowledgements ends with a Trakt card: its thanks line is translated, and Trakt's notice, "Vivid uses Trakt but is not endorsed or certified by Trakt", stays in English, as Trakt's [API Use Policy](https://developer.trakt.tv/docs/api-use-policy) requires it in the app.
 Mobile Contact prepares a message for Mail; Apple TV offers an email QR code.
 No logs or account data are attached automatically.
 The footer is “© 2026 Vivid™”.

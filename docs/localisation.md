@@ -142,7 +142,7 @@ The check can't see a string written in Swift that was never synced into a catal
 - **Playback failure messages** stay English where they're made, because their wording drives route fallback, diagnostics and reports to the server.
   `PlaybackFailureText` translates them where they're shown, and shows Vivid's technical failures (engine, protocol and route details) as plain messages that say what to do next.
   The original message stays in logs and diagnostics.
-- **Not translated:** logs, diagnostics reports sent to Vivid, identifiers, product names, and legal text (the copyright line, the TMDB attribution, the line in Acknowledgements saying Vivid isn't made, endorsed or supported by Silo, Emby or Jellyfin, licences and the privacy policy).
+- **Not translated:** logs, diagnostics reports sent to Vivid, identifiers, product names, and legal text (the copyright line, the TMDB attribution, Trakt's notice, the line in Acknowledgements saying Vivid isn't made, endorsed or supported by Silo, Emby or Jellyfin, licences and the privacy policy).
 
 ## Adding a language
 

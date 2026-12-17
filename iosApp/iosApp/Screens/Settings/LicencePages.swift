@@ -347,7 +347,7 @@ struct ServiceAcknowledgementsView: View {
     private static let independenceNotice = "Vivid is an independent app and isn't made, endorsed or supported by Silo Media L.L.C., Emby or the Jellyfin project. The Silo, Emby and Jellyfin names and logos belong to their owners."
 
     private var credits: [Credit] {
-        [
+        var credits = [
             Credit(id: "TheIntroDB", image: "AcknowledgementTheIntroDB", isSymbol: false,
                    thanks: String(localized: "Thank you for community intro, recap and credits timestamps."),
                    website: "theintrodb.org"),
@@ -366,6 +366,16 @@ struct ServiceAcknowledgementsView: View {
                    thanks: String(localized: "Thank you for Silo’s preset profile pictures. Fun Emoji is a remix of Davis Uche’s Fun Emoji Set, used under CC BY 4.0."),
                    website: "dicebear.com"),
         ]
+        // Trakt's API Use Policy requires this notice in the app's About or
+        // Settings page; like TMDB's it stays in English. Only builds with
+        // Vivid's Trakt registration use Trakt, so only they show it.
+        if TraktApp.isAvailable {
+            credits.append(Credit(id: "Trakt", image: "checkmark.circle", isSymbol: true,
+                                  thanks: String(localized: "Thank you for syncing watch history and watchlists.")
+                                      + " Vivid uses Trakt but is not endorsed or certified by Trakt.",
+                                  website: "trakt.tv"))
+        }
+        return credits
     }
 
     var body: some View {
