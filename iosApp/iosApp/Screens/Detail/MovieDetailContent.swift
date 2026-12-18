@@ -160,17 +160,24 @@ struct MobileMoviePage: View {
         return String(localized: "Play")
     }
 
+    private var primaryPlayButton: PhonePrimaryPillButton {
+        let startOver: (() -> Void)? = resumePosition == nil ? nil : { play(fromBeginning: true) }
+        let makeEntry: (() -> PlaybackQueueEntry)? = canQueue ? { queueEntry() } : nil
+        return PhonePrimaryPillButton(
+            icon: "play.fill",
+            title: playTitle,
+            action: playTapped,
+            fullWidth: true,
+            resumeProgress: ResumePresentation(position: resumePosition, duration: detail.userData?.durationSeconds),
+            startOver: startOver,
+            queueEntry: makeEntry
+        )
+    }
+
     private var actions: some View {
         VStack(spacing: 14) {
             PhoneDetailPrimaryActions {
-                PhonePrimaryPillButton(
-                    icon: "play.fill",
-                    title: playTitle,
-                    action: playTapped,
-                    fullWidth: true,
-                    resumeProgress: ResumePresentation(position: resumePosition, duration: detail.userData?.durationSeconds),
-                    startOver: resumePosition == nil ? nil : { play(fromBeginning: true) }
-                )
+                primaryPlayButton
             } selectors: {
                 if effectiveVersion != nil {
                     MobileSelectorsPlacement {
@@ -224,8 +231,17 @@ struct MobileMoviePage: View {
             }
             .mobileMovesToMore()
         }
+        if canQueue {
+            MobileNamedMenu(caption: "More") {
+                MobileQueueActions(makeEntry: queueEntry)
+            }
+            .mobileMovesToMore()
+        }
         downloadButton
         MobileMoreMenu {
+            if canQueue {
+                MobileQueueActions(makeEntry: queueEntry)
+            }
             if resumePosition != nil {
                 Button {
                     play(fromBeginning: true)
@@ -290,6 +306,22 @@ struct MobileMoviePage: View {
         } else {
             Button("Mark Series as Watched") { Task { await model.toggleSeriesWatched() } }
         }
+    }
+
+    private var canQueue: Bool { detail.type == "movie" || isEpisode }
+
+    private func queueEntry() -> PlaybackQueueEntry {
+        let version = effectiveVersion
+        let choice = LucidSubtitleInventory.shared.queueChoice(contentID: contentId, fileID: version?.fileId)
+        let pinFile = session.movieAudioIndex != nil || choice != nil
+        let fileId = session.movieVersionId ?? (pinFile ? version?.fileId : nil)
+        return PlaybackQueueEntry(
+            contentId: contentId, title: detail.title, seriesId: detail.seriesId,
+            seriesTitle: detail.seriesTitle, seasonNumber: detail.seasonNumber,
+            episodeNumber: detail.episodeNumber, preferredFileId: fileId,
+            audioTrackIndex: fileId == nil ? nil : session.movieAudioIndex,
+            subtitleChoice: choice, editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+        )
     }
 
     private func playTapped() {

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreGraphics
 import Foundation
 import OSLog
@@ -319,6 +320,16 @@ class PlayerViewModel {
     /// isn't ready.
     var isNextUpTransitioning = false
     var nextUpEpisode: PlayerNextUpEpisode?
+    @ObservationIgnored var playbackQueue = PlaybackQueue.shared
+    @ObservationIgnored var playbackQueueChanges: AnyCancellable?
+    @ObservationIgnored var observingQueueAvailability = false
+    var playbackQueueScope: UUID?
+    var queuedNextUpEntry: PlaybackQueueEntry?
+    /// Keep a queued start's selection independent of later detail picks,
+    /// including recovery and quality reloads after its reservation is gone.
+    @ObservationIgnored var startedFromQueue = false
+    var pendingQueueEntry: PlaybackQueueEntry?
+    @ObservationIgnored var failedQueueEntry: PlaybackQueueEntry?
     /// The shuffle order this viewing plays through, when it started from
     /// Shuffle. Next Up follows it instead of the series order, and every
     /// episode in it starts from the beginning.
@@ -1086,6 +1097,7 @@ class PlayerViewModel {
     /// stops no server session.
     func cleanup() {
         guard !isDisposed else { return }
+        detachPlaybackQueue()
         shuffleQueue = nil
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = nil
@@ -1301,6 +1313,7 @@ class PlayerViewModel {
         MainActor.assumeIsolated {
             Self.logger.info("PlayerViewModel.deinit")
             isDisposed = true
+            detachPlaybackQueue()
             // A player that missed cleanup() mustn't keep the direct
             // connection's engine alive; closing twice is harmless.
             SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))

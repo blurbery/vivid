@@ -147,6 +147,7 @@ extension PlayerViewModel {
         // The first frame can land while the load is still finishing, before
         // previews were readied, and that milestone only fires once.
         if startedVividLoadEpoch == loadEpoch {
+            if prepared.protocolV3 == nil { finishQueuedStart(started: true) }
             scrubPreviewProvider.playbackStarted()
         }
     }
@@ -322,10 +323,27 @@ extension PlayerViewModel {
         )
     }
 
+    /// A detail pick belongs to one file. A fallback edition can have
+    /// entirely different streams at the same indexes.
+    func queuedSubtitleChoice(contentID: String, fileID: Int) -> LucidSubtitleInventory.Choice? {
+        guard startedFromQueue, !isPlayingCinemaIntro, playbackQueueScope == playbackQueue.scopeID,
+              let entry = pendingQueueEntry ?? failedQueueEntry,
+              entry.contentId == contentID, entry.preferredFileId == fileID else { return nil }
+        return entry.subtitleChoice
+    }
+
     /// Applies, in order: an OpenSubtitles file downloaded on the detail page,
     /// a remembered OpenSubtitles file, the selected OpenSubtitles file, and a
     /// subtitle choice made on the detail page.
     private func restoreSubtitleChoicesAfterLoad(prepared: PreparedPlayback) {
+        if let choice = queuedSubtitleChoice(contentID: prepared.watchDetail.contentId,
+                                             fileID: prepared.selectedVersion.fileId) {
+            // A repeated edition may still have a sidecar from its last
+            // viewing. The queued selection, including Off, owns this start.
+            localExternalSubtitlePick = nil
+            applyDetailSubtitleChoice(choice, prepared: prepared)
+            return
+        }
         if let context = openSubtitleContext,
            let pending = OpenSubtitlesStore.shared.takeStaged(contentID: context.contentID, fileID: currentSelectedVersion?.fileId) {
             do {
@@ -343,10 +361,16 @@ extension PlayerViewModel {
         if let id = openSubtitleFiles.selectedID, let track = subtitleTracks.first(where: { $0.trackId == id }) {
             selectSubtitle(track)
         }
-        guard let context = openSubtitleContext,
+        // A later menu pick is for ordinary Play. A queued Auto start or
+        // subsequent quality reload must not steal it.
+        guard !startedFromQueue, let context = openSubtitleContext,
               let choice = LucidSubtitleInventory.shared.takeChoice(
                   contentID: context.contentID, fileID: currentSelectedVersion?.fileId
               ) else { return }
+        applyDetailSubtitleChoice(choice, prepared: prepared)
+    }
+
+    private func applyDetailSubtitleChoice(_ choice: LucidSubtitleInventory.Choice, prepared: PreparedPlayback) {
         if let storedID = choice.storedSubtitleID {
             // A subtitle Silo stores is found by its row, not its position.
             if let id = ServerSubtitleSidecars.sidecarTrackID(storedSubtitleID: storedID, in: lazySubtitleSidecars),

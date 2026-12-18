@@ -385,7 +385,7 @@ struct TVPlayerControls: View {
             if viewModel.sleepTimer.isActive {
                 // End of Episode has no clock to show.
                 let remaining = viewModel.sleepTimer.stopsAtEndOfItem
-                    ? SleepTimerText.label(.endOfEpisode)
+                    ? viewModel.sleepTimerLabel(.endOfEpisode)
                     : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds)
                 Label(remaining, systemImage: "moon.zzz.fill")
                     .font(.vividSmall.weight(.medium))

@@ -160,6 +160,9 @@ struct TVSeasonDetailPage: View {
         if let episode = nextUpEpisode, episode.userData?.isInProgress == true {
             TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, picks.fileId, true) }
         }
+        if let nextUpEpisode {
+            TVQueueMenuRows(episode: nextUpEpisode)
+        }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if let episode = nextUpEpisode {
             let played = episode.userData?.played ?? false

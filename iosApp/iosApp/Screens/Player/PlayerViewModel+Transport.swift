@@ -10,21 +10,33 @@ extension PlayerViewModel {
     /// also copes with a server session that has been cleaned up meanwhile.
     func retry() {
         guard let last = lastLoadRequest else { return }
+        let retryingQueueStart = failedQueueEntry?.contentId == last.contentId
+        if retryingQueueStart, let entry = failedQueueEntry {
+            playbackQueue.sessionChanged()
+            guard playbackQueueScope == playbackQueue.scopeID, playbackQueue.canPresent else { return }
+            if playbackQueue.entries.contains(where: { $0.id == entry.id }) {
+                guard playbackQueue.reserve(entry.id) else { return }
+                pendingQueueEntry = entry
+                failedQueueEntry = nil
+            }
+        }
         Self.logger.info("Retrying playback for contentId=\(last.contentId, privacy: .public)")
         // A load that never opened is repeated as it was. Once the item has
         // played, it resumes where it stopped (a Play from Beginning would
         // ignore `currentTime`) with the audio that was playing, which may be
         // a track switched to since.
         var request = last
-        if hasStartedPlayback {
+        if hasStartedPlayback && !retryingQueueStart {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
         }
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            resumePositionOverride: currentTime,
-            allowNearEndResume: true
+            // A failed queue lookup can leave the outgoing item's clock
+            // on screen. The queued item has its own resume position.
+            resumePositionOverride: retryingQueueStart ? nil : currentTime,
+            allowNearEndResume: !retryingQueueStart
         )
     }
 

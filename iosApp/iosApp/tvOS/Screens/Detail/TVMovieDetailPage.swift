@@ -110,6 +110,9 @@ struct TVMovieDetailPage: View {
         if resumePosition != nil {
             TVDetailMoreMenuRows.startOver { play(true) }
         }
+        if detail.type == "movie" || detail.type == "episode" {
+            TVQueueMenuRows(episode: nil)
+        }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if detail.type == "episode" {
             TVDetailMoreMenuRows.episodeWatched(isWatched: viewModel.isWatched, action: actions.toggleWatched)

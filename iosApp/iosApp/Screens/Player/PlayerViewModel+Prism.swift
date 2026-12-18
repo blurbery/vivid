@@ -120,6 +120,11 @@ extension PlayerViewModel: PrismPlaybackTarget {
     /// or another version of it. `position` nil resumes as Play would.
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {
         guard !isDisposed else { return }
+        // The group owns this start even if it chose the same title as
+        // a local queue entry that has yet to reach its first picture.
+        finishQueuedStart(started: false)
+        failedQueueEntry = nil
+        startedFromQueue = false
         let sameItem = lastLoadRequest?.contentId == contentId
         var request = LoadRequest(
             contentId: contentId,

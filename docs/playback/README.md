@@ -70,6 +70,33 @@ While a video plays, Apple TV publishes it to Now Playing, so it shows on a conn
 When the video ends, the player withdraws it from Now Playing instead of leaving a paused, finished item, because tvOS 27.2 has been seen showing a Now Playing badge in the top-right corner when playback stops.
 It comes back as soon as playback starts again: the next episode, or Keep Watching.
 
+## Playback queue
+
+Open More on a movie or episode, or press and hold an episode card.
+On a series or season page, the queue actions in More apply to the episode shown on Play.
+On iPhone and iPad you can also press and hold Play.
+Play Next puts the title first and Add to Queue puts it last.
+You can mix movies and episodes and add the same title more than once.
+The queue numbers repeats and shows the selected edition when available.
+Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off.
+The player carries your quality setting across queued titles.
+
+Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
+On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
+On Apple TV, select a title and choose Move Up, Move Down or Remove.
+Play Now starts that selection and leaves the others in order.
+Starting a title with ordinary Play leaves the queue intact.
+
+Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
+When the queue is empty, the normal Next Up rules apply to the current title.
+A failed or cancelled start leaves the title in place.
+Retry it or remove it from the queue.
+Downloads, Shuffle and SharePlay keep their own playback order.
+
+The queue lives in memory on this device for the active server and profile.
+Returning to the profile picker, changing accounts or servers, signing out or quitting the app clears it.
+It works with Silo, Emby and Jellyfin and leaves saved playlists unchanged.
+
 ## Shuffle
 
 Shuffle, on a series page's Play long-press menu and in its More menu (a button before Download on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
@@ -222,9 +249,10 @@ A timed choice pauses playback when it runs out, stops a Next Up countdown that 
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
-While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
-End of Episode isn't offered for a movie, which stops at its end anyway.
+When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
+Without another queued title, a movie stops on its own.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
 ## Prism

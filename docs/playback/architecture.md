@@ -53,6 +53,19 @@ The iOS bridge retains its media-time presentation path; the tvOS host-clock pre
 
 Credential changes use Vivid’s reload boundary on both platforms.
 
+## Playback queue
+
+Each selection has its own ID, even if the same title and edition appear twice.
+The detail sheet hands a reservation to the matching player presentation.
+During playback, Play Now and the Next Up countdown share the same reservation check and fresh load path.
+The player removes the selection only after playback starts and any pending Silo transition commits.
+A failure releases the reservation so Retry can use the same selection.
+An account, server or profile change invalidates pending selections before the next viewer can use them.
+The queue uses the server user and viewing profile, so saving the same account locally after sign-in leaves its queue intact.
+Search checks the root router’s sign-in state and presents the player through its own router.
+A SharePlay load releases any pending local selection, even when the group starts the same title.
+A failed Silo route replacement releases the reservation on terminal failure, and Retry uses the queued title’s own resume point.
+
 ## Loads and lifecycle
 
 Final playback teardown releases shared audio only when that controller actually started an engine load.

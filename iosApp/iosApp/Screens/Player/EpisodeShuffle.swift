@@ -37,6 +37,13 @@ struct EpisodeShuffleQueue {
         )
     }
 
+    /// A viewer can queue an episode even when a provider omits both
+    /// metadata fields. Explicitly missing files and future dates still rule it out.
+    static func canQueue(_ episode: EpisodeListItem, now: Date = Date()) -> Bool {
+        if episode.files == nil, (episode.airDate ?? "").isEmpty { return true }
+        return isPlayable(episode, now: now)
+    }
+
     /// An episode that hasn't aired yet never plays, even with a file.
     /// Otherwise one with a file plays, and one whose list gives no file
     /// information plays once it has aired. Emby and Jellyfin list missing

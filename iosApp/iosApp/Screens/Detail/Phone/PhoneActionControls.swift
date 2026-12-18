@@ -44,10 +44,10 @@ struct PhonePrimaryPillButton: View {
     let action: () -> Void
     var fullWidth: Bool = false
     var resumeProgress: ResumePresentation? = nil
-    /// Long-press menu items: Start Over when there's something to resume,
-    /// Shuffle on a series. No menu when both are nil.
+    /// Play shortcuts for the current detail page.
     var startOver: (() -> Void)? = nil
     var shuffle: (() -> Void)? = nil
+    var queueEntry: (() -> PlaybackQueueEntry)?
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
 
@@ -58,7 +58,8 @@ struct PhonePrimaryPillButton: View {
         fullWidth: Bool = false,
         resumeProgress: ResumePresentation? = nil,
         startOver: (() -> Void)? = nil,
-        shuffle: (() -> Void)? = nil
+        shuffle: (() -> Void)? = nil,
+        queueEntry: (() -> PlaybackQueueEntry)? = nil
     ) {
         self.icon = icon
         self.title = title
@@ -67,6 +68,7 @@ struct PhonePrimaryPillButton: View {
         self.resumeProgress = resumeProgress
         self.startOver = startOver
         self.shuffle = shuffle
+        self.queueEntry = queueEntry
     }
 
     /// The menu is always attached, so the button keeps its identity when
@@ -80,6 +82,9 @@ struct PhonePrimaryPillButton: View {
             }
             if let shuffle {
                 MobileShuffleMenuButton(action: shuffle)
+            }
+            if let queueEntry {
+                MobileQueueActions(makeEntry: queueEntry)
             }
         }
     }
