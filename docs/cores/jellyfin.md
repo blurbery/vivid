@@ -116,6 +116,11 @@ This has not been verified against a live Jellyfin server.
 
 ## Playback and limits
 
+For [availability alerts](../server-connections.md#availability-alerts) on iPhone and iPad, the Jellyfin adapter passes playback restrictions and item availability from the signed-in user’s watch details to the alert check.
+Vivid requires a matching file and skips offline, missing, virtual and placeholder items or an explicit playback denial.
+The simulator tests cover these rules with sample data.
+Live Jellyfin delivery and playback from an alert remain unverified.
+
 Jellyfin maps source IDs, media streams, chapters and tick-based progress into Vivid's models.
 PlaybackInfo supplies direct-play or transcoded sources.
 A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Jellyfin for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).

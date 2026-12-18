@@ -159,6 +159,11 @@ Items without a server-provided year have no year caption.
 
 ## Playback and settings
 
+For [availability alerts](../server-connections.md#availability-alerts) on iPhone and iPad, the Emby adapter passes playback restrictions and item availability from the signed-in user’s watch details to the alert check.
+Vivid requires a matching file and skips offline, missing, virtual and placeholder items or an explicit playback denial.
+The simulator tests cover these rules with sample data.
+Live Emby delivery and playback from an alert remain unverified.
+
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
 A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Scrub previews on iPhone, iPad and Apple TV come from Emby's own seek preview thumbnails where the server has made them for the video.
