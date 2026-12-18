@@ -469,7 +469,7 @@ The wobble honours Reduce Motion.
 Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.
 More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then Watch with Prism and Stats; a row opens its choices in the same popover with a back button, and the choices are ticked rows like Quality's.
 Watch with Prism uses the `shareplay` symbol and reads Leave Prism during a session.
-A Version row appears above it when the current title has multiple versions.
+During an active Prism session, a Version row appears above it when the current title has multiple switchable versions.
 Prism hides this row for a time-limited movie or episode from Choose for me to keep the selected file.
 The "Prism · N watching" chip uses the sleep timer chip's style and sits beside it in the time row.
 On Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.

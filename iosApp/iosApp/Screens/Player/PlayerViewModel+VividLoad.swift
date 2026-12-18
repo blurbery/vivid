@@ -133,11 +133,21 @@ extension PlayerViewModel {
         mountSessionSubtitleFiles(prepared: prepared, streamRequest: streamRequest)
         #endif
         adoptVividInventory()
-        #if os(iOS) || os(tvOS)
-        restoreSubtitleChoicesAfterLoad(prepared: prepared)
-        #endif
-        restoreLocalExternalSubtitlePick(prepared: prepared)
-        restoreSiloTranslationAfterLoad(prepared: prepared)
+        if incomingHandoff == nil {
+            #if os(iOS) || os(tvOS)
+            restoreSubtitleChoicesAfterLoad(prepared: prepared)
+            #endif
+            restoreLocalExternalSubtitlePick(prepared: prepared)
+            restoreSiloTranslationAfterLoad(prepared: prepared)
+        } else {
+            // Only the transferred track belongs to this start. Do not
+            // consume staged choices or change the receiver’s saved picks.
+            localExternalSubtitlePick = nil
+            endSiloTranslation(updatingTracks: false)
+            if prepared.protocolV3 != nil, lazySubtitleSidecarRequest != nil {
+                refreshSiloTranslationAvailability()
+            }
+        }
         reapplyVividGain()
         // A new engine starts with Settings' style and the plain subtitle
         // delay. Re-apply the current ones, including an OpenSubtitles file's

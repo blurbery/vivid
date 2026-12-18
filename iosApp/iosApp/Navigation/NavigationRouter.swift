@@ -59,6 +59,7 @@ final class AppRouter {
         let prefersLastUsedVersion: Bool
         var movieLimit: MoviePlaybackLimit? = nil
         let returnToContentId: String?
+        var handoffID: UUID? = nil
         var offlineDownloadId: String? = nil
         /// The detail sheet that opened the player; nil for the root.
         var detailPresentationID: UUID? = nil
@@ -88,7 +89,22 @@ final class AppRouter {
     var presentedPlayer: PlayerPresentation?
     var requestedTab: AppTab?
 
+    /// Only the mounted, foreground Home can claim an offer. A disappearing
+    /// tab must never clear a replacement Home’s registration.
+    var handoffHomeID: UUID?
+    @MainActor var canReceiveHandoff: Bool {
+        guard handoffHomeID != nil, authState == .authenticated, path.isEmpty,
+              requestedTab == nil, requestedSearch == nil, presentedPlayer == nil else { return false }
+        #if os(iOS)
+        return !handoffOverlayPresented && !isItemDetailPresentationActive
+            && !PictureInPictureCoordinator.shared.isEngaged
+        #else
+        return true
+        #endif
+    }
+
     #if os(iOS)
+    var handoffOverlayPresented = false
     var presentedItemDetail: ItemDetailPresentation? {
         didSet { if presentedItemDetail != nil { isItemDetailPresentationActive = true } }
     }
@@ -399,6 +415,7 @@ final class AppRouter {
         subtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
+        handoffID: UUID? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         returnToContentId: String? = nil,
@@ -420,6 +437,7 @@ final class AppRouter {
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,
+            handoffID: handoffID,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,
             backdropURL: backdropURL

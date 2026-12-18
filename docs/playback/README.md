@@ -219,6 +219,23 @@ Tapping the preview returns to the episode full screen, replaying the last ten s
 Preview sizing reserves room for the actions.
 On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it grows with the screen; [Playback architecture](architecture.md#mobile-presentation) has the sizes.
 
+## Continue on another device
+
+While a movie or episode is playing, choose **Continue on another device** in More on iPhone or iPad, or Info on Apple TV.
+Keep Vivid open and go to Home on the other device within 60 seconds.
+Unlock the same profile on the same server and iCloud account, check the title and choose **Continue on this device**.
+The first device to accept claims the offer.
+You can withdraw the offer with **Cancel handoff** in the original player until Vivid starts confirming the switch in iCloud.
+Once confirmation starts, the cancel option disappears.
+
+Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
+The original player waits for playback to advance on the other device before closing.
+If either player closes during acceptance, its final progress report waits for confirmation of which device owns playback.
+If a request expires or the edition is unavailable, keep watching on the original device.
+The devices need a connection to iCloud and the server, which must allow both streams during the switch.
+Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
+After a successful transfer, Next Up uses the receiving device’s own queue.
+
 ## Cinema intros
 
 Cinema Intros plays an Emby or Jellyfin server's trailers and pre-rolls before a movie, as those servers' own apps do.

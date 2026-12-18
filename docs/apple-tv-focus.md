@@ -88,6 +88,15 @@ A cascading selector is the main example.
   Do not use `onKeyPress` for the Siri Remote; Apple documents it as hardware-keyboard input only.
 - Add useful accessibility labels and button/selected traits to the composite or its rendered labels so VoiceOver still describes the action.
 
+### Player Info
+
+When a title can transfer, Down from the Info tab focuses **Continue on another device** first.
+Down again enters the overview, and Up at the top returns to the button before the tab bar.
+The same button offers **Cancel handoff** until final confirmation starts.
+If the action disappears while focused, focus returns to the tabs.
+Brief buffering keeps the action mounted.
+With no handoff action, Down enters the overview directly and Up at the top goes straight to the tabs.
+
 ## Do Not Mix Models
 
 The broken pattern is a hybrid control:
@@ -357,7 +366,8 @@ Remote Play/Pause remains available without a separate on-screen transport clust
 Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
-My Requests' Cancel Request? confirmation uses `tvSystemAlert` on Apple TV for the same reason.
+My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
+In the player’s Info pane, the handoff action uses a black label on its white focus background.
 Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been checked for this yet.
 
 A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.

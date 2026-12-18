@@ -25,6 +25,23 @@ extension PlayerViewModel {
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
     ) {
+        if let transfer = incomingHandoff?.snapshot {
+            guard transfer.contentId == contentId, offlineDownloadId == nil else {
+                abandonHandoff()
+                return
+            }
+            seriesProfileID = TVSavedAccountStore.shared.activeID
+            viewingAudioSeedOrdinal = transfer.audioTrackIndex
+            let request = LoadRequest(
+                contentId: contentId, preferredFileId: transfer.fileId,
+                preferredAudioTrackIndex: transfer.audioTrackIndex,
+                preferredSubtitleTrackIndex: transfer.subtitleTrackIndex ?? -1,
+                preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+            )
+            beginFreshLoad(request: request, progressPosition: nil,
+                           resumePositionOverride: transfer.position, allowNearEndResume: true)
+            return
+        }
         var request = LoadRequest(
             contentId: contentId,
             preferredFileId: preferredFileId,
@@ -82,7 +99,26 @@ extension PlayerViewModel {
         allowNearEndResume: Bool = false,
         origin: LoadOrigin = .userInitiated
     ) {
-        guard !isDisposed else { return }
+        guard !isDisposed, !handoffRetired else { return }
+        // Keep the outgoing epoch and session intact until CloudKit decides.
+        if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
+            let generation = freshLoadGeneration
+            Task { @MainActor [weak self] in
+                _ = await publication.result
+                guard let self, !self.isDisposed, self.freshLoadGeneration == generation else { return }
+                self.beginFreshLoad(request: request, progressPosition: progressPosition,
+                                    finalizeCurrentSession: finalizeCurrentSession,
+                                    resumePositionOverride: resumePositionOverride,
+                                    allowNearEndResume: allowNearEndResume, origin: origin)
+            }
+            return
+        }
+        if incomingHandoff != nil, lastLoadRequest != nil {
+            abandonHandoff()
+            return
+        }
+        if lastLoadRequest != nil { DeviceHandoff.shared.cancelSender(self) }
+        if lastLoadRequest?.contentId != request.contentId, incomingHandoff == nil { handoffSpeed = nil }
         #if os(tvOS)
         PlaybackTrialTrace.requestPlay()
         #endif
@@ -137,7 +173,8 @@ extension PlayerViewModel {
         if request.cinemaIntro == nil { cinemaIntroQueue = nil }
         let outgoingIsCinemaIntro = isPlayingCinemaIntro
         let priorProgressEligible = progressIsEligible
-        let priorCompletedContentId = completedPlaybackContentId
+        let skipPriorProgress = suppressHandoffProgress
+        let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         if isNewItem {
@@ -249,9 +286,10 @@ extension PlayerViewModel {
                 if stopsCurrentSession {
                     await self.sessionBridge.stopSession(
                         position: progressPosition, isPaused: true,
-                        eligible: priorProgressEligible, completedContentId: priorCompletedContentId
+                        eligible: priorProgressEligible, completedContentId: priorCompletedContentId,
+                        finalProgressAlreadyReported: skipPriorProgress
                     )
-                } else {
+                } else if !skipPriorProgress {
                     await self.sessionBridge.reportProgress(
                         position: progressPosition, isPaused: true,
                         eligible: priorProgressEligible, completedContentId: priorCompletedContentId
@@ -286,6 +324,15 @@ extension PlayerViewModel {
                 if prepared.protocolV3 != nil {
                     uncommittedPrepared = prepared
                 }
+                let sourceID = await self.sessionBridge.handoffSourceID(for: prepared.session.sessionId)
+                try requireCurrentLoad()
+                if let transfer = self.incomingHandoff?.snapshot {
+                    guard prepared.watchDetail.contentId == transfer.contentId,
+                          prepared.selectedVersion.fileId == transfer.fileId,
+                          prepared.session.mediaFileId == transfer.fileId,
+                          sourceID == transfer.sourceID else { throw APIError.httpError(statusCode: 404) }
+                }
+                self.handoffSourceID = sourceID
                 if let offlineContext = preparation.offlineContext {
                     self.offlinePlaybackContext = offlineContext
                 }
@@ -378,7 +425,9 @@ extension PlayerViewModel {
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 await self.sessionBridge.stopSession(
                     position: self.currentTime, isPaused: true,
-                    eligible: self.progressIsEligible, completedContentId: self.completedPlaybackContentId
+                    eligible: self.progressIsEligible,
+                    completedContentId: self.suppressHandoffProgress ? nil : self.completedPlaybackContentId,
+                    finalProgressAlreadyReported: self.suppressHandoffProgress
                 )
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
@@ -574,7 +623,8 @@ extension PlayerViewModel {
             preferredQualityOverride: request.preferredQualityOverride,
             carriedBandwidthCap: request.carriedBandwidthCap,
             // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
-            serverBurnInSubtitleIndex: serverBurnInCandidate(for: request)
+            serverBurnInSubtitleIndex: serverBurnInCandidate(for: request),
+            handoff: incomingHandoff?.snapshot
         )
     }
 

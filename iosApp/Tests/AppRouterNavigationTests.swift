@@ -4,6 +4,24 @@ import XCTest
 /// The iPhone and iPad detail sheet, its own stack and the players it opens.
 @MainActor
 final class AppRouterNavigationTests: XCTestCase {
+    func testHandoffRequiresAnUncoveredHome() {
+        let router = AppRouter()
+        router.authState = .authenticated
+        XCTAssertFalse(router.canReceiveHandoff)
+        router.handoffHomeID = UUID()
+        XCTAssertTrue(router.canReceiveHandoff)
+        router.handoffOverlayPresented = true
+        XCTAssertFalse(router.canReceiveHandoff)
+        router.handoffOverlayPresented = false
+        router.presentItemDetail(contentId: "movie")
+        router.dismissItemDetail()
+        XCTAssertFalse(router.canReceiveHandoff)
+        router.itemDetailPresentationDidDismiss()
+        XCTAssertTrue(router.canReceiveHandoff)
+        router.presentPlayer(contentId: "movie")
+        XCTAssertFalse(router.canReceiveHandoff)
+    }
+
     func testSignInChangesCloseTheDetail() {
         for state in [AppRouter.AuthState.needsLogin, .needsServerSetup, .needsProfile] {
             let router = AppRouter()

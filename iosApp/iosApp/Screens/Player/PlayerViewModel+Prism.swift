@@ -186,12 +186,12 @@ extension PlayerViewModel: PrismPlaybackTarget {
         guard prismGroupRate != nil else { return }
         prismGroupRate = nil
         guard !isDisposed, !isHoldFastForwarding else { return }
-        vividPlaybackController.setSpeed(settings.playbackSpeed)
+        vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
     }
 
     /// The speed playback runs at: the group's during a session, otherwise
     /// the viewer's saved speed.
     var prismEffectivePlaybackSpeed: Double {
-        prismGroupRate ?? settings.playbackSpeed
+        prismGroupRate ?? handoffSpeed ?? settings.playbackSpeed
     }
 }

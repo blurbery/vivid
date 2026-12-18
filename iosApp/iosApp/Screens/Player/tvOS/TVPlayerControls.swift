@@ -563,7 +563,7 @@ struct TVPlayerControls: View {
 
     /// When the title will end at the current speed, counting from `now`.
     private func finishDate(from now: Date) -> Date {
-        let playbackRate = max(viewModel.settings.playbackSpeed, 0.1)
+        let playbackRate = max(viewModel.prismEffectivePlaybackSpeed, 0.1)
         return now.addingTimeInterval(timeLeft / playbackRate)
     }
 

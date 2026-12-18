@@ -4,6 +4,10 @@ import OSLog
 extension PlaybackSessionBridge {
     // MARK: - Progress
 
+    func drainHandoffProgress() async {
+        _ = await progressWriteTail?.value
+    }
+
     /// Proves the Silo session still accepts this sign-in by reporting
     /// progress. Throws `CancellationError` when the session changed (or for
     /// Emby, Jellyfin or an unusable position) and a URL error when the

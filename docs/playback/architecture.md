@@ -154,6 +154,34 @@ A reopen that fails still takes the replan, up to 12 seconds later than before, 
 Automated tests cover these decisions with a stand-in for the engine (`DirectStreamReopenTests`, `StreamRecoveryOptionsTests` and the playback-end tests), and `LucidReconnectTests` plays a file through Lucid from a loopback server that drops the connection three times, which Lucid resumes each time.
 The reconnect for server HLS, the 30-second timeout for stored files, a real Wi-Fi drop, a cellular hand-over and a server restart haven't been checked on a device or against a live Emby or Jellyfin server.
 
+### Playback handoff
+
+Both platforms use the same foreground exchange.
+Home checks for offers every eight seconds while visible.
+A receiver claims the offer with a private CloudKit change tag and a random identifier.
+The sender checks the load epoch and refreshes the source position before authorising a start.
+The receiver requests fresh playback metadata with its own credentials and requires a unique file match, including the original Emby or Jellyfin source identifier.
+Prism title matching and ordinary version fallback are unsuitable for an exact edition.
+
+The receiver waits for advancing source time near the requested position on the established load, including Silo first-frame commit.
+It holds progress reports until it accepts the transfer, including Silo credential renewals that call the progress endpoint.
+Before publishing the commit, the sender blocks new progress reports and waits for both completion tasks and pending server writes.
+A lost response triggers a read of the same request and receiver IDs.
+While the result is unknown, the original load can keep playing but cannot report progress.
+Vivid retries the read with increasing delays of up to ten seconds while that load remains open.
+Only a confirmed cancellation permits the original load to resume reporting.
+The sender proposes the transfer after the receiver reports advancing playback.
+Only the receiver can accept that proposal by clearing its snapshot with the matching change tag.
+The sender waits for that acceptance before retiring without a final position.
+If acceptance never arrives, the sender tries to cancel the proposal after the ten-second collection window.
+A cancellation and an acceptance cannot both win the same change tag.
+If the record still shows the pending acknowledgement, the sender tries to cancel it with the same change tag.
+A new offer carries up to 32 previous outcomes with random request and receiver IDs so a delayed reply can still be resolved.
+The receiving device can offer playback back immediately.
+An Emby session that already started sends a stop with the failed flag and no position, and releases its encoder if it was transcoding.
+A failed receiver releases its own session without writing a competing position.
+CloudKit and the media server do not share a transaction, so connectivity loss during final confirmation needs live testing.
+
 ## Apple TV presentation
 
 The tvOS Next Up preview is 960 × 540 points, keeping its 16:9 ratio and the existing metadata and action positions.

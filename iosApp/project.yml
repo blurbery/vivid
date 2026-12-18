@@ -160,6 +160,9 @@ targets:
       - path: Tests/MovieChoiceRankingTests.swift
       # Per-series audio and subtitle choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
+      - path: Tests/DeviceHandoffTests.swift
+      - path: Tests/DeviceHandoffStoreTests.swift
+      - path: Tests/DeviceHandoffPlayerTests.swift
       # Preparing the next episode's start during Next Up, and what playback
       # does about a hot device, are shared with iPhone and iPad.
       - path: Tests/PlaybackStartPreparationTests.swift

@@ -160,7 +160,7 @@ extension PlayerViewModel {
         }
         let openedHeaders = opened.options.httpHeaders
         do {
-            let position = progressIsEligible && currentTime.isFinite ? max(0, currentTime) : 0
+            guard let position = recoveryReportPosition(currentTime) else { return nil }
             try await sessionBridge.refreshPlaybackAuthentication(
                 sessionId: sessionId,
                 position: position,
@@ -438,13 +438,25 @@ extension PlayerViewModel {
         Self.logger.info("Stream recovery outcome=session_reconstruction")
     }
 
+    /// Silo refreshes credentials through the progress endpoint. Even a
+    /// zero-position request must wait until this player owns reporting.
+    func recoveryReportPosition(_ position: Double) -> Double? {
+        guard !suppressHandoffProgress else { return nil }
+        return progressIsEligible && position.isFinite ? max(0, position) : 0
+    }
+
     /// The body of a same-route reload, run inside its task. Throws
     /// `CancellationError` once a newer load or the session's replacement
     /// has made it pointless.
     private func reopenCommittedPlan(_ attempt: SameRouteReload, generation: UInt64) async throws -> SameRouteReloadResult {
         let controller: VividPlaybackController = vividPlaybackController
-        let reportedPosition = progressIsEligible ? attempt.startPosition : 0
-        if attempt.prematureEnd {
+        // A transient reopen needs no progress write. A credential refresh
+        // must never publish a position while the other device may own it.
+        let reportedPosition = recoveryReportPosition(attempt.startPosition)
+        if attempt.renewsCredential && reportedPosition == nil && !attempt.prematureEnd {
+            throw URLError(.userAuthenticationRequired)
+        }
+        if attempt.prematureEnd, let reportedPosition {
             // Renew an expired bearer first. If that fails, reopen with
             // whatever credential is current anyway.
             try? await sessionBridge.refreshPlaybackAuthentication(
@@ -452,7 +464,7 @@ extension PlayerViewModel {
                 position: reportedPosition,
                 isPaused: !controller.shouldPlayWhenReady
             )
-        } else if attempt.renewsCredential {
+        } else if attempt.renewsCredential, let reportedPosition {
             // This goes through the normal API transport, which refreshes
             // TokenStore on a 401 and tries again. Its own answer doesn't
             // matter much: comparing the headers below decides.

@@ -33,6 +33,11 @@ extension PlayerView {
         #if os(iOS)
         attachMobilePresentation(to: model)
         #endif
+        if let handoffID, !DeviceHandoff.shared.attach(model, id: handoffID) {
+            DeviceHandoff.shared.cancel(id: handoffID)
+            closePlayer()
+            return
+        }
         model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
         model.loadAndPlay(
             contentId: contentId,

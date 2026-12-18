@@ -35,6 +35,7 @@ extension PlayerViewModel {
             prismGroupRate = speed
             prismNote(.rate(speed))
         } else {
+            handoffSpeed = nil
             settings.setPlaybackSpeed(rate)
         }
         vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)

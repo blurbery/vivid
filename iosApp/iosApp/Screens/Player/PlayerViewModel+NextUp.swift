@@ -307,6 +307,7 @@ extension PlayerViewModel {
     /// on entering the prompt window, and drives the countdown while it
     /// shows.
     func updateNextUpPresentation(for movieTime: Double) {
+        guard !suppressHandoffProgress else { return }
         // A kept native host must not reopen the outgoing episode's postroll
         // before the next episode has shown its own first frame.
         guard !hasReachedEndOfFile, error == nil, !isLoading, !isBuffering,

@@ -12,6 +12,10 @@ extension PlayerViewModel {
     }
 
     func updatePlaybackCompletion(at position: Double, endedNaturally: Bool = false) {
+        guard !suppressHandoffProgress else {
+            if endedNaturally, handoffDraining { handoffDrain?.naturalEndPosition = position }
+            return
+        }
         let newlyCompleted = latchPlaybackCompletionIfReached(at: position, endedNaturally: endedNaturally)
         // An item marked watched earlier still needs its final end position.
         guard newlyCompleted || endedNaturally, position.isFinite, position >= 0 else { return }
