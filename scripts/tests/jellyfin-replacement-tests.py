@@ -9,7 +9,7 @@ player = root / 'iosApp/iosApp/Screens/Player'
 source = ''.join((player / f'PlaybackSessionBridge{part}.swift').read_text()
                  for part in ['', '+Start', '+PreparedStart', '+Progress', '+Stop'])
 
-def method(marker):
+def method(marker, source=source):
     start = source.index(marker)
     brace = source.index('{', start)
     end, depth = brace + 1, 1
@@ -31,7 +31,8 @@ methods = '\n'.join(method(marker) for marker in [
 start_types = source[source.index('    struct StartRequest:'):source.index('    struct StartPreparationTask {')]
 policy = (player / 'PlaybackStartPreparation.swift').read_text()
 
-swift = r'''
+movie_choice = (player.parent / 'Recommendations/MovieChoice.swift').read_text()
+swift = method('struct MoviePlaybackLimit:', movie_choice) + r'''
 import Foundation
 actor Gate {
     var entered = false
@@ -53,6 +54,7 @@ enum MediaServerProvider { case jellyfin, emby, silo; static var active: Self { 
 struct AudioTrack { var language: String? = nil }
 struct FileVersion {
     let fileId = 1
+    let duration: Double? = nil
     let audioTracks: [AudioTrack]? = nil
     let resolution: String? = nil
     let codecVideo: String? = nil
@@ -198,7 +200,7 @@ actor Bridge {
     static func initialProtocolV3SubtitleIntent(version: FileVersion, explicitFFmpegIndex: Int?, explicitCombinedIndex: Int?, preferredLanguage: String?, additionalPreferredLanguages: [String], mode: SubtitleMode?, showForced: Bool, forcedOnly: Bool, preferAccessibilityTracks: Bool, disableWhenNoLanguageMatch: Bool, trackSignature: SubtitleTrackSignature?, currentAudioLanguage: String?) -> SubtitleIntent { SubtitleIntent() }
     func resolvedStartPosition(startFromBeginning: Bool, explicitResumePosition: Double?, storedResumePosition: Double?, watchDetail: WatchDetail, selectedVersion: FileVersion, allowNearEndResume: Bool) -> Double? { explicitResumePosition }
     func requestedQualityPreference(preferredQuality: String?, selectedVersion: FileVersion, hasManualSelection: Bool) -> String? { preferredQuality }
-    func startProtocolV3(watchDetail: WatchDetail, selectedVersion: FileVersion, profileId: String, qualityPreference: String?, bandwidthCapKbps: Int?, startPosition: Double?, audioTrackIndex: Int?, subtitleTrackIndex: Int?, subtitleCombinedIndex: Int?) async throws -> PreparedPlayback { throw Failure.expected }
+    func startProtocolV3(watchDetail: WatchDetail, selectedVersion: FileVersion, profileId: String, qualityPreference: String?, bandwidthCapKbps: Int?, startPosition: Double?, audioTrackIndex: Int?, subtitleTrackIndex: Int?, subtitleCombinedIndex: Int?, movieLimit: MoviePlaybackLimit?) async throws -> PreparedPlayback { throw Failure.expected }
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
