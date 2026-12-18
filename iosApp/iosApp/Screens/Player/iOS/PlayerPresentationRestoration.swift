@@ -121,6 +121,7 @@ enum PlayerPresentationRestoration {
         guard let adoption = staged else { return nil }
         guard adoption.router?.presentedPlayer?.id == adoption.presentationID else {
             staged = nil
+            adoption.viewModel.cleanup()
             return nil
         }
         guard presentationID == adoption.presentationID else { return nil }

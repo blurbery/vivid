@@ -23,9 +23,7 @@ enum MovieChoiceEpisode {
                 seriesId: series.contentId, seasonNumber: number, expectedAuth: auth
             )
             guard let row = candidate(in: page.episodes, season: number) else {
-                guard !page.episodes.isEmpty, page.episodes.allSatisfy({
-                    $0.seasonNumber == number && $0.userData?.played == true
-                }) else { return nil }
+                guard isComplete(page.episodes, season: number) else { return nil }
                 continue
             }
             if number > 1, row.episodeNumber == 1, row.userData?.isInProgress != true,
@@ -46,9 +44,18 @@ enum MovieChoiceEpisode {
         return nil
     }
 
+    private static func regularRows(_ episodes: [EpisodeListItem], season: Int) -> [EpisodeListItem] {
+        episodes.filter { season > 0 && $0.seasonNumber == season && $0.episodeNumber > 0 }
+    }
+
+    static func isComplete(_ episodes: [EpisodeListItem], season: Int) -> Bool {
+        let rows = regularRows(episodes, season: season)
+        return !rows.isEmpty && rows.allSatisfy { $0.userData?.played == true }
+    }
+
     static func candidate(in episodes: [EpisodeListItem], season: Int) -> EpisodeListItem? {
-        guard season > 0 else { return nil }
-        let ordered = episodes.filter { $0.seasonNumber == season && $0.episodeNumber > 0 }
+        let regular = regularRows(episodes, season: season)
+        let ordered = regular.filter { $0.userData?.played != true }
             .sorted { $0.episodeNumber < $1.episodeNumber }
         #if os(tvOS)
         let next = TVDetailPlaybackRules.nextUpEpisode(in: ordered)
@@ -59,7 +66,7 @@ enum MovieChoiceEpisode {
         // must not restart it or skip a missing episode to offer a later one.
         guard let next, !next.contentId.isEmpty, next.userData?.played != true else { return nil }
         if next.userData?.isInProgress != true, next.episodeNumber > 1 {
-            guard ordered.contains(where: {
+            guard regular.contains(where: {
                 $0.episodeNumber == next.episodeNumber - 1 && $0.userData?.played == true
             }) else { return nil }
         }

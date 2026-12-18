@@ -236,6 +236,8 @@ Play opens that episode, and the time limit applies to its selected file.
 Studio and Network use the same supported brands and aliases as Studios & Networks.
 The picker remembers recent choices in memory across openings for the same signed-in profile.
 Not interested sits beside Save for Later and hides the movie or series on this device for this profile.
+Under Play, the action icons sit in equal columns with stacked captions for Save for Later and Not interested.
+The icons stay in place when Save for Later changes to Saved.
 Reset hidden titles in Filter clears those choices.
 Each suggestion uses the usual detail artwork, genre, runtime and Play button.
 Another keeps the filters and skips titles already tried in this search.

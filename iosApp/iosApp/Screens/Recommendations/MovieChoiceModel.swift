@@ -37,7 +37,7 @@ final class MovieChoiceModel {
     }
     var source = MovieChoiceSource.library
     private var loadedFacets = false
-    private weak var loadingFacets: MovieChoiceCatalogue?
+    @ObservationIgnored private var facetTask: Task<Void, Never>?
     private(set) var genres: [String] = []
     private(set) var detail: ItemDetail?
     private(set) var runtimeMinutes: Int?
@@ -122,6 +122,7 @@ final class MovieChoiceModel {
             currentItem = nil
             interests = nil
             choice = MovieChoice()
+            cancelFacets()
             catalogue = nil
             genres = []
             brands = .init()
@@ -150,7 +151,7 @@ final class MovieChoiceModel {
     func start() async {
         guard await validateViewer(), !Task.isCancelled else { return }
         if sameFilters, detail != nil || failed || exhausted || hasMore {
-            if let catalogue { await loadFacets(for: catalogue) }
+            if let catalogue { loadFacets(for: catalogue) }
             return
         }
         await restart()
@@ -170,6 +171,7 @@ final class MovieChoiceModel {
         pending = nil
         detail = nil
         batch = []
+        cancelFacets()
         catalogue = nil
         lastSource = source
         episode = nil
@@ -239,14 +241,26 @@ final class MovieChoiceModel {
         await search(turn: turn, pages: pages, auth: current)
     }
 
-    // A failed filter request must not discard a playable suggestion. Retry
-    // on return, Another or Try Again, but cache a successful empty response.
-    private func loadFacets(for pages: MovieChoiceCatalogue) async {
-        guard !loadedFacets, loadingFacets !== pages, catalogue === pages, !Task.isCancelled else { return }
-        loadingFacets = pages
-        defer { if loadingFacets === pages { loadingFacets = nil } }
-        guard let values = try? await pages.facets(), !Task.isCancelled, catalogue === pages,
-              await validateViewer(), catalogue === pages, !Task.isCancelled else { return }
+    func cancelFacets() {
+        facetTask?.cancel()
+        facetTask = nil
+    }
+
+    // Filter options are optional. A slow retry must not keep the page's
+    // Play, Another or Save actions locked after a suggestion is ready.
+    private func loadFacets(for pages: MovieChoiceCatalogue) {
+        guard !loadedFacets, facetTask == nil, catalogue === pages, !Task.isCancelled else { return }
+        facetTask = Task { [weak self] in
+            let values = try? await pages.facets()
+            guard !Task.isCancelled, let self, self.catalogue === pages else { return }
+            self.facetTask = nil
+            guard let values, await self.validateViewer(), !Task.isCancelled,
+                  self.catalogue === pages else { return }
+            self.applyFacets(values)
+        }
+    }
+
+    private func applyFacets(_ values: CatalogFilters) {
         loadedFacets = true
         if !MediaServerProvider.active.usesNativeUser {
             brands.include(studios: values.studios, networks: values.networks)
@@ -263,15 +277,10 @@ final class MovieChoiceModel {
         await search(turn: generation, pages: catalogue, auth: auth)
     }
 
-    private func search(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
-        async let facets: Void = loadFacets(for: pages)
-        await findMatch(turn: turn, pages: pages, auth: auth)
-        await facets
-    }
-
     // Limit work per tap even when a time limit rules out a large library.
     // Keep the cursor and untried candidates for the next tap.
-    private func findMatch(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
+    private func search(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
+        loadFacets(for: pages)
         isLoading = true
         failed = false
         hasMore = false

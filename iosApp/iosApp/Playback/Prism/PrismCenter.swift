@@ -749,7 +749,8 @@ final class PrismCenter {
         // Only for the title the player shows: while another loads, the
         // versions listed would belong to a different item.
         guard isActive, let resolution, resolution.versions.count > 1,
-              let playing = player?.currentWatchDetail?.contentId, playing == resolution.item.itemID
+              let player, player.canSwitchPrismVersion(for: resolution.item.itemID),
+              player.currentWatchDetail?.contentId == resolution.item.itemID
         else { return [] }
         return resolution.versions
     }
@@ -758,6 +759,7 @@ final class PrismCenter {
     @discardableResult
     func switchVersion(to version: PrismVersion) -> Bool {
         guard let player, var resolution, let fileId = Int(version.id),
+              player.canSwitchPrismVersion(for: resolution.item.itemID),
               resolution.versions.contains(version),
               player.currentWatchDetail?.contentId == resolution.item.itemID else { return false }
         let contentId = resolution.item.itemID

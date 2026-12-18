@@ -61,6 +61,7 @@ struct MovieChoicePage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.validateViewer() } }
         }
+        .onDisappear { model.cancelFacets() }
         .task(id: criteria) {
             action = nil
             started = true
@@ -320,6 +321,7 @@ struct MovieChoicePage: View {
                                         icon: model.isSaved ? "checkmark" : "plus",
                                         isActive: model.isSaved,
                                         caption: model.isSaved ? "Saved" : "Save for Later",
+                                        stackedCaption: model.isSaved ? nil : stackedCaption(String(localized: "Save for Later")),
                                         announcesState: false,
                                         action: save
                                     )
@@ -330,6 +332,7 @@ struct MovieChoicePage: View {
                                     }
                                     if model.canHide {
                                         MobileNamedAction(icon: "hand.thumbsdown", caption: "Not interested",
+                                                          stackedCaption: stackedCaption(String(localized: "Not interested")),
                                                           announcesState: false, action: hide)
                                             .disabled(model.isSaving)
                                     }
@@ -353,24 +356,32 @@ struct MovieChoicePage: View {
         }
     }
 
+    private func stackedCaption(_ label: String) -> String {
+        guard let space = label.firstIndex(of: " ") else { return label }
+        return label.replacingCharacters(in: space...space, with: "\n")
+    }
+
     // Equal columns keep the buttons still as Save for Later becomes Saved.
-    // Preserve the normal wide and accessibility layouts, including wrapping.
+    // Larger captions wrap inside their column without moving the icons.
     private struct ChoiceActionRow<Content: View>: View {
         @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
         @Environment(\.phoneDetailActionsShareRow) private var sharesRow
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @ViewBuilder let content: () -> Content
 
         var body: some View {
-            if usesTVStyle || sharesRow || VividTextStyle.textIsGrown(dynamicTypeSize) {
+            if usesTVStyle || sharesRow {
                 PhoneLabeledActionRow { content() }
             } else {
                 VStack(spacing: 14) {
-                    HStack(alignment: .top, spacing: 4) {
-                        ForEach(subviews: content()) { button in
-                            button.frame(minWidth: 0, maxWidth: .infinity)
+                    Group(subviews: content()) { buttons in
+                        let column = GridItem(.flexible(minimum: 0), spacing: 4, alignment: .top)
+                        LazyVGrid(columns: Array(repeating: column, count: buttons.count)) {
+                            ForEach(buttons) { button in
+                                button.fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
+                    .frame(maxWidth: 308)
                     MobileActionRule()
                 }
             }

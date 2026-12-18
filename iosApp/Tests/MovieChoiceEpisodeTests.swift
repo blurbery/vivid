@@ -16,6 +16,17 @@ final class MovieChoiceEpisodeTests: XCTestCase {
     }
 
     @MainActor
+    func testSpecialsAndStaleResumePositionsDoNotBlockProgress() throws {
+        let special = try row(0)
+        let finished = try row(1, played: true, started: true)
+        XCTAssertFalse(MovieChoiceEpisode.isComplete([special], season: 1))
+        XCTAssertTrue(MovieChoiceEpisode.isComplete([special, finished], season: 1))
+        let rows = [special, finished, try row(2)]
+        XCTAssertFalse(MovieChoiceEpisode.isComplete(rows, season: 1))
+        XCTAssertEqual(MovieChoiceEpisode.candidate(in: rows, season: 1)?.episodeNumber, 2)
+    }
+
+    @MainActor
     func testResumeThenFirstUnplayedInSeasonOrder() throws {
         let episodes = try [row(3, started: true), row(1), row(2)]
         XCTAssertEqual(MovieChoiceEpisode.candidate(in: episodes, season: 1)?.episodeNumber, 3)

@@ -401,6 +401,7 @@ struct MobileNamedAction: View {
     var isActive = false
     let caption: LocalizedStringKey
     var spokenLabel: LocalizedStringKey? = nil
+    var stackedCaption: String? = nil
     var announcesState = true
     let action: () -> Void
 
@@ -434,9 +435,18 @@ struct MobileNamedAction: View {
                         .frame(width: metrics.circle, height: metrics.circle)
                         .background(Circle().fill(Color.white.opacity(isActive ? 0.18 : 0.10)))
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
-                    Text(caption)
-                        .foregroundStyle(isActive ? Color.vividTextStrong : Color.vividSecondaryText)
-                        .mobileActionCaption(sharesRow: sharesRow)
+                    if let stackedCaption, !sharesRow {
+                        Text(verbatim: stackedCaption)
+                            .foregroundStyle(Color.vividSecondaryText)
+                            .vividFont(size: 10, weight: .medium)
+                            .multilineTextAlignment(.center)
+                            .vividLineLimit(2)
+                            .minimumScaleFactor(0.75)
+                    } else {
+                        Text(caption)
+                            .foregroundStyle(isActive ? Color.vividTextStrong : Color.vividSecondaryText)
+                            .mobileActionCaption(sharesRow: sharesRow)
+                    }
                 }
                 .mobileActionSlot(metrics)
             }

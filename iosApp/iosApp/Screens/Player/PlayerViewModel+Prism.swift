@@ -116,6 +116,12 @@ extension PlayerViewModel: PrismPlaybackTarget {
         PrismCenter.shared.localIntent(intent, from: self)
     }
 
+    /// The picker pins a specific cut. Decline a version change before
+    /// Prism publishes the choice or tears down the current stream.
+    func canSwitchPrismVersion(for id: String) -> Bool {
+        !isDisposed && lastLoadRequest?.movieLimit?.contentId != id
+    }
+
     /// Loads an item for the group: the group's title found on this server,
     /// or another version of it. `position` nil resumes as Play would.
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {

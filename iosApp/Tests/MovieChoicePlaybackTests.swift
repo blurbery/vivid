@@ -11,13 +11,16 @@ final class MovieChoicePlaybackTests: XCTestCase {
         let player = try PlayerPolishFixture.make(in: self).model
         let id = PlayerPolishFixture.contentId
         let limit = MoviePlaybackLimit(contentId: id, fileId: 42, minutes: 90)
+        XCTAssertTrue(player.canSwitchPrismVersion(for: id))
         player.lastLoadRequest?.movieLimit = limit
+        XCTAssertFalse(player.canSwitchPrismVersion(for: id))
         player.prismLoad(contentId: id, fileId: 43, position: 30)
         XCTAssertEqual(player.lastLoadRequest?.movieLimit, limit)
         XCTAssertEqual(player.lastLoadRequest?.preferredFileId, 43)
         player.prismLoad(contentId: PlayerPolishFixture.nextContentId, fileId: nil, position: nil)
         XCTAssertEqual(player.lastLoadRequest?.contentId, PlayerPolishFixture.nextContentId)
         XCTAssertNil(player.lastLoadRequest?.movieLimit)
+        XCTAssertTrue(player.canSwitchPrismVersion(for: PlayerPolishFixture.nextContentId))
     }
 
     #if os(iOS)
@@ -42,14 +45,17 @@ final class MovieChoicePlaybackTests: XCTestCase {
         XCTAssertNil(PlayerPresentationRestoration.consumeAdoption(presentationID: replacement.id))
         XCTAssertNil(PlayerPresentationRestoration.consumeAdoption(presentationID: staged.id))
 
+        XCTAssertTrue(player.isDisposed)
+        let active = try PlayerPolishFixture.make(in: self).model
+        defer { PlayerPresentationRestoration.discardAdoption(for: active) }
         PlayerPresentationRestoration.recordPresentation(replacement, from: router)
         router.dismissPlayerPresentation(id: replacement.id)
-        XCTAssertTrue(PlayerPresentationRestoration.reopen(player))
+        XCTAssertTrue(PlayerPresentationRestoration.reopen(active))
         let restored = try XCTUnwrap(router.presentedPlayer)
         XCTAssertEqual(restored.movieLimit, limit)
         XCTAssertEqual(restored.fileId, 42)
         XCTAssertNil(PlayerPresentationRestoration.consumeAdoption(presentationID: replacement.id))
-        XCTAssertTrue(PlayerPresentationRestoration.consumeAdoption(presentationID: restored.id) === player)
+        XCTAssertTrue(PlayerPresentationRestoration.consumeAdoption(presentationID: restored.id) === active)
     }
     #endif
 }

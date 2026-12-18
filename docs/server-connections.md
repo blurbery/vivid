@@ -806,6 +806,8 @@ The picker checks that the movie has a selectable file before offering it.
 For movies a time limit requires known catalogue minutes and a matching file duration in seconds.
 For a series the picker checks the next regular episode and uses its selected file for the time limit and audio language.
 It reads the seasons, up to two episode pages and the selected episode detail, skipping completed episodes, specials and gaps.
+A resume position on a completed episode does not make it eligible again.
+Only regular episodes count towards season completion, and a page of specials alone cannot establish completion.
 Save for Later and Not interested act on the series.
 Studio and Network use Vivid’s supported names, aliases and prefixes.
 The picker reads Silo’s filter values and the tags on catalogue pages, including network names in Emby and Jellyfin studio tags.
@@ -814,6 +816,7 @@ Only titles returned by the active profile’s catalogue can become suggestions.
 With a cold cache the menus can grow as further pages supply matching tags.
 Try Again keeps the current page and previously tried titles after a network error.
 If filter options fail to load, returning to the picker, Another or Try Again retries that request independently.
+The suggestion stays usable while those options load.
 A change of profile or PIN proof closes the picker.
 Save for Later uses the same Watchlist write and configured sync as other Library actions.
 The picker makes no requests on Home and uses no external recommendation service.
