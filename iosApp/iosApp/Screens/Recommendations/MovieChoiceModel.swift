@@ -168,6 +168,7 @@ final class MovieChoiceModel {
         shown = false
         reachedEnd = false
         seeded = false
+        interests = nil
         pending = nil
         detail = nil
         batch = []
@@ -292,7 +293,7 @@ final class MovieChoiceModel {
                 // an empty search. The first catalogue page is already cached.
                 let needsVariety = !batch.isEmpty && batch.count < 160 && !choice.hasVariety(in: batch)
                 if pending == nil, !reachedEnd, reads < (needsVariety ? 5 : 4),
-                   batch.count < 40 || needsVariety {
+                   batch.count < 40 || needsVariety || choice.needsOtherType(in: batch) {
                     let next = try await pages.nextPage()
                     guard generation == turn else { return }
                     guard let next else {
@@ -368,6 +369,13 @@ final class MovieChoiceModel {
                 // A prefetched row can outlive a list edit on another device.
                 if source != .watchlist, source != .favourites, let userState = item.userState {
                     state = userState
+                } else if source == .watchlist {
+                    let saved = try await VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
+                    state = MediaItemUserState(isFavorite: item.userState?.isFavorite ?? false, inWatchlist: saved)
+                } else if source == .favourites {
+                    let liked = try await VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)
+                    let saved = try? await VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
+                    state = MediaItemUserState(isFavorite: liked, inWatchlist: saved ?? item.userState?.inWatchlist ?? false)
                 } else {
                     async let saved = VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
                     async let liked = VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)

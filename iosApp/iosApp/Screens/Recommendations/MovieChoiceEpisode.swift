@@ -74,9 +74,8 @@ enum MovieChoiceEpisode {
         // must not restart it or skip a missing episode to offer a later one.
         guard let next, !next.contentId.isEmpty, next.userData?.played != true else { return nil }
         if next.userData?.isInProgress != true, next.episodeNumber > 1 {
-            guard regular.contains(where: {
-                $0.episodeNumber == next.episodeNumber - 1 && $0.userData?.played == true
-            }) else { return nil }
+            let earlier = regular.filter { $0.episodeNumber < next.episodeNumber && $0.userData?.played == true }
+            guard Set(earlier.map(\.episodeNumber)).count == next.episodeNumber - 1 else { return nil }
         }
         return next
     }

@@ -238,6 +238,7 @@ If only one type fits, the picker keeps suggesting that type.
 When a title fails the playback checks, another eligible title of the outstanding type gets priority before personal ranking.
 A series suggestion shows the season and episode number.
 Play opens that episode, and the time limit applies to its selected file.
+When Both still needs a movie or series to complete a pair, Vivid looks beyond the current batch within the search limit before offering the other type.
 Studio and Network use the same supported brands and aliases as Studios & Networks.
 Vivid checks these filters locally so a spelling it has already seen does not exclude other aliases.
 The picker remembers recent choices in memory across openings for the same signed-in profile.

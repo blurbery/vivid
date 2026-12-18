@@ -295,6 +295,11 @@ struct MovieChoice {
 
     // Look beyond a page dominated by one series while there is still
     // room in the bounded pool. Stop as soon as two fresh groups exist.
+    func needsOtherType(in items: [BrowseItem]) -> Bool {
+        guard mediaType == .mixed, let wanted = history.nextMixedType else { return false }
+        return !items.contains { eligible($0) && ($0.type == "movie") == (wanted == .movie) }
+    }
+
     func hasVariety(in items: [BrowseItem]) -> Bool {
         var first: String?
         for item in items where feedback?.isRelated(item) != true {
