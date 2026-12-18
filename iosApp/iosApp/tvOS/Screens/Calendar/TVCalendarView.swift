@@ -30,10 +30,15 @@ struct TVCalendarView: View {
     @State private var trendingDay: Date?
     @State private var trendingFilter: TrendingFilter = .all
     /// A Trending title with no page to open, shown in its sheet.
-    @State private var selectedTitle: TrendingTitle?
+    private struct Fallback: Identifiable {
+        let title: TrendingTitle
+        let context: String
+        var id: String { title.id }
+    }
+    @State private var selectedTitle: Fallback?
+    @State private var readyRequest: Fallback?
     /// The library lookup for the Trending title that was last chosen.
     @State private var openingTitle: Task<Void, Never>?
-    @State private var isOpeningTitle = false
     /// The Trending titles the profile's library has, by title ID, with
     /// each one's content ID there.
     @State private var libraryTitles: [String: String] = [:]
@@ -62,11 +67,10 @@ struct TVCalendarView: View {
     private func open(_ title: TrendingTitle) {
         // A second press while the first is still opening its page is
         // dropped, so the page isn't pushed twice.
-        guard !isOpeningTitle else { return }
-        isOpeningTitle = true
-        openingTitle?.cancel()
+        guard page == .trending, openingTitle == nil else { return }
+        let context = tmdb.contextKey
         openingTitle = Task {
-            defer { isOpeningTitle = false }
+            defer { if !Task.isCancelled { openingTitle = nil } }
             let actions = TrendingTitleActionModel(title: title)
             await actions.load()
             // A Silo account whose request check is still running may turn
@@ -77,16 +81,35 @@ struct TVCalendarView: View {
                 try? await Task.sleep(for: .milliseconds(200))
                 waits += 1
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, page == .trending, context == tmdb.contextKey else { return }
             switch actions.action {
             case .openInLibrary(let contentId):
                 router.navigate(to: .itemDetail(contentId: contentId))
             case .request(let mediaType, let tmdbId):
                 router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
             case nil:
-                selectedTitle = title
+                selectedTitle = Fallback(title: title, context: context)
             }
         }
+    }
+
+    private func cancelLookup() {
+        openingTitle?.cancel()
+        openingTitle = nil
+    }
+
+    private func cancelOpening() {
+        cancelLookup()
+        readyRequest = nil
+        selectedTitle = nil
+    }
+
+    private func openReadyRequest() {
+        defer { readyRequest = nil }
+        guard let readyRequest, page == .trending, readyRequest.context == tmdb.contextKey,
+              MediaRequestsSource.isAvailable else { return }
+        let title = readyRequest.title
+        router.navigate(to: .requestDetail(mediaType: title.kind == .movie ? .movie : .series, tmdbId: title.tmdbId))
     }
 
     /// Looks every Trending title up in the saved library index, so the
@@ -152,11 +175,9 @@ struct TVCalendarView: View {
         .onAppear {
             if focusRequest > 0, !isTopMenuFocused { focusedTab = page }
         }
-        // A lookup still running when Calendar goes opens nothing later.
-        .onDisappear {
-            openingTitle?.cancel()
-            isOpeningTitle = false
-        }
+        .onChange(of: page) { _, _ in cancelOpening() }
+        .onChange(of: tmdb.contextKey) { _, _ in cancelOpening() }
+        .onDisappear(perform: cancelLookup)
         // Again when the lists change, when the profile does, and when the
         // saved library index has been read or rebuilt.
         .task(id: LibraryMarksKey(
@@ -166,8 +187,16 @@ struct TVCalendarView: View {
         )) {
             await markLibraryTitles()
         }
-        .sheet(item: $selectedTitle) { title in
-            TVTrendingTitleSheet(title: title)
+        .sheet(item: $selectedTitle, onDismiss: openReadyRequest) { fallback in
+            TVTrendingTitleSheet(title: fallback.title)
+                // A late status response or retry can complete the original
+                // selection. Menu dismissal leaves no pending navigation.
+                .onChange(of: MediaRequestsSource.isAvailable, initial: true) { _, available in
+                    guard available, fallback.title.tmdbId > 0, selectedTitle?.id == fallback.id,
+                          page == .trending, tmdb.contextKey == fallback.context else { return }
+                    readyRequest = fallback
+                    selectedTitle = nil
+                }
         }
     }
 
