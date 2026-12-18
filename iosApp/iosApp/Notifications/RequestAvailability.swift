@@ -126,6 +126,7 @@ enum RequestAlertScanner {
                 case .observed(var hit):
                     state.progress[key] = nil
                     hit?.requestedTMDbID = row.request.tmdbId
+                    hit?.requestKey = key
                     if state.observe(key, playable: hit != nil), let hit, !hits.contains(hit) {
                         hits.append(hit)
                     }
@@ -198,11 +199,16 @@ enum RequestAlertScanner {
     static func resolve(
         _ request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library
     ) async throws -> Resolution {
+        func playableMatch(_ id: String) async throws -> Bool {
+            guard try await library.matches(id, request) else { return false }
+            guard request.mediaType == .movie else { return true }
+            return try await library.check(AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil))
+        }
         var matched: String?
         let preferred = progress.series ?? request.libraryContentId
         if let id = preferred, safeID(id) {
             do {
-                if try await library.matches(id, request) { matched = id }
+                if try await playableMatch(id) { matched = id }
             } catch HTTPError.http(404, _) {
                 // Silo's account-wide request may point outside this profile's library.
             }
@@ -213,7 +219,7 @@ enum RequestAlertScanner {
             for id in page.ids where safeID(id) && id != preferred {
                 try Task.checkCancellation()
                 do {
-                    if try await library.matches(id, request) {
+                    if try await playableMatch(id) {
                         matched = id
                         break
                     }
@@ -229,7 +235,7 @@ enum RequestAlertScanner {
         guard let id = matched else { return .observed(nil) }
         if request.mediaType == .movie {
             let hit = AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil)
-            return .observed(try await library.check(hit) ? hit : nil)
+            return .observed(hit)
         }
         if progress.series != id { progress = .init(series: id) }
         let selected = Set(request.seasons ?? [])

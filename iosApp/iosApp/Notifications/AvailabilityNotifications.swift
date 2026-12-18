@@ -26,6 +26,10 @@ struct AvailabilityHit: Codable, Hashable, Sendable {
     let season: Int?
     let episode: Int?
     var requestedTMDbID: Int?
+    var requestKey: String?
+
+    // Routing identifies a screen. Deduplication identifies a delivery.
+    var deliveryKey: String { requestKey.map { "request:" + $0 } ?? destination }
 
     var destination: String { requestedTMDbID == nil ? contentID : (seriesID ?? contentID) }
 
@@ -97,6 +101,7 @@ final class AvailabilityNotifications {
         let hit: AvailabilityHit
         let created: Date
         let items: Set<String>
+        var requestKeys: Set<String>?
     }
 
     struct State: Codable {
@@ -167,7 +172,11 @@ final class AvailabilityNotifications {
                     for (token, route) in saved.routes where route.created.timeIntervalSinceNow > -30 * 86400 {
                         keep.insert(Self.prefix + token)
                         if !requests || !env.pending() {
-                            announced.insert(route.hit.destination)
+                            if requests {
+                                announced.formUnion(route.requestKeys ?? [route.hit.deliveryKey])
+                            } else {
+                                announced.formUnion(route.items)
+                            }
                         }
                     }
                 }
@@ -193,7 +202,7 @@ final class AvailabilityNotifications {
                 retry = retry || needsRetry
                 record.routes = record.routes.filter { $0.value.created.timeIntervalSinceNow > -30 * 86400 }
                 var complete = true
-                for group in AvailabilityHit.groups(hits.filter { !announced.contains($0.destination) }) {
+                for group in AvailabilityHit.groups(hits.filter { !announced.contains($0.deliveryKey) }) {
                     guard let hit = group.first else { continue }
                     let token = UUID().uuidString
                     let content = UNMutableNotificationContent()
@@ -220,9 +229,11 @@ final class AvailabilityNotifications {
                     }
                     // Commit only accepted deliveries, individually so a later
                     // cancellation cannot cause earlier groups to be repeated.
-                    record.routes[token] = Route(hit: hit, created: Date(), items: Set(group.map(\.contentID)))
+                    let keys = Set(group.map(\.deliveryKey))
+                    record.routes[token] = Route(hit: hit, created: Date(), items: Set(group.map(\.contentID)),
+                                                 requestKeys: requests ? keys : nil)
                     defaults.set(try? JSONEncoder().encode(record), forKey: key)
-                    announced.insert(hit.destination)
+                    announced.formUnion(keys)
                 }
                 if complete { record.previous = next } else { retry = true }
                 defaults.set(try? JSONEncoder().encode(record), forKey: key)
@@ -268,7 +279,7 @@ final class AvailabilityNotifications {
                   await matchesRequest(route.hit, auth: auth),
                   await env.playable(route.hit, auth),
                   await valid(scope, requests: requests, id: id, auth: auth),
-                  state(key, owner: id).routes[url.lastPathComponent] != nil else { continue }
+                  state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { continue }
             return route.hit.destination
         }
         return nil

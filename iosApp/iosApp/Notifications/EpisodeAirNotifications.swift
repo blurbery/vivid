@@ -184,8 +184,8 @@ final class EpisodeAirNotifications {
     /// series again.
     nonisolated static let refreshInterval: TimeInterval = 30 * 60
 
-    // Keep the saved choices independent of system permission. A temporary
-    // denial hides both choices without deleting their observation history.
+    // Keep the saved choices independent of system permission. A viewer can
+    // disable saved alerts even while system delivery is blocked.
     private(set) var isEnabled = false
     private var availableEnabled = false
     private var savedRequests = false
@@ -194,11 +194,10 @@ final class EpisodeAirNotifications {
     @ObservationIgnored private var requestChanges = 0
 
     var mode: EpisodeAlertMode {
-        guard !notificationsDenied else { return .off }
         return pendingMode ?? EpisodeAlertMode(air: isEnabled, available: availableEnabled)
     }
 
-    var requestsEnabled: Bool { !notificationsDenied && (requestingAlerts || savedRequests) }
+    var requestsEnabled: Bool { requestingAlerts || savedRequests }
 
     func setRequests(_ enabled: Bool) async {
         guard let scope else { return }

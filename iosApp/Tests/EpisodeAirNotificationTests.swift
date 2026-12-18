@@ -347,7 +347,7 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: scope.requestsKey))
     }
 
-    func testRevocationHidesBothChoicesAndRestoringPermissionKeepsHistory() async {
+    func testRevocationShowsBothChoicesAndRestoringPermissionKeepsHistory() async {
         let center = FakeEpisodeAirCenter(foreign: ["download-completed-1"])
         let session = Session()
         session.scope = scope
@@ -362,16 +362,16 @@ final class EpisodeAirNotificationTests: XCTestCase {
 
         await center.setStatus(.denied)
         await alerts.appBecameActive()
-        XCTAssertEqual(alerts.mode, .off)
-        XCTAssertFalse(alerts.requestsEnabled)
+        XCTAssertEqual(alerts.mode, .both)
+        XCTAssertTrue(alerts.requestsEnabled)
         let scheduled = await center.ourTitles()
         XCTAssertTrue(scheduled.isEmpty)
         let foreign = await center.foreignIdentifiers()
         XCTAssertEqual(foreign, ["download-completed-1"])
         await alerts.setMode(.available)
         await alerts.setRequests(true)
-        XCTAssertEqual(alerts.mode, .off)
-        XCTAssertFalse(alerts.requestsEnabled)
+        XCTAssertEqual(alerts.mode, .both)
+        XCTAssertTrue(alerts.requestsEnabled)
         XCTAssertEqual(defaults.data(forKey: scope.episodeStateKey), Data([1]))
         XCTAssertEqual(defaults.data(forKey: scope.requestStateKey), Data([2]))
 
@@ -381,6 +381,12 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertTrue(alerts.requestsEnabled)
         let restored = await center.ourTitles()
         XCTAssertEqual(restored, ["mine"])
+        await center.setStatus(.denied)
+        await alerts.appBecameActive()
+        await alerts.setMode(.off)
+        await alerts.setRequests(false)
+        XCTAssertEqual(alerts.mode, .off)
+        XCTAssertFalse(alerts.requestsEnabled)
     }
 
     func testPermissionAnswerCannotEnableAlertsOnAnotherProfile() async {

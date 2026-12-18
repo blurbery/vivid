@@ -331,6 +331,8 @@ There is no push service or background availability check, so an alert can arriv
 Vivid silently records what is already playable on the first successful check.
 Vivid tracks numbered episodes in Upcoming for the 14 days before and after their scheduled date.
 Each refresh checks up to eight seasons.
+Settings keeps showing saved alert choices when iOS blocks delivery, so you can turn them off.
+A grouped alert covers every episode in the group, while separate requests for the same series can each trigger an alert.
 Episodes arriving together for one series share an alert that opens the first matching episode.
 [Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
 Availability alerts never show titles, even without a PIN.

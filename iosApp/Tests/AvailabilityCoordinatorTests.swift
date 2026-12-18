@@ -23,6 +23,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         var duringPost: ((URL) -> Void)?
         var duringScan: (() -> Void)?
         var requestTarget: Int?
+        var batch: [AvailabilityHit]?
         var hit = AvailabilityHit(contentID: "private-episode", seriesID: "series", season: 2, episode: 1)
         var delivered = ["download-completed-1", "vivid.episodeAir.other"]
         var links: [URL] = []
@@ -49,6 +50,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             env.scan = { [unowned self] requests, previous, _ in
                 self.scans += 1
                 self.duringScan?()
+                if let batch = self.batch { return (Data([1]), batch, false) }
                 var target = self.hit
                 if requests, let tmdb = self.requestTarget { target.requestedTMDbID = tmdb }
                 return (Data([1]), previous == nil ? [target] : [], self.retry)
@@ -287,6 +289,27 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         w.defaults.set(true, forKey: w.scope.availableKey)
         await w.run(force: false)
         XCTAssertEqual(w.links.count, 2)
+    }
+
+    func testGroupedRetryAndSeparateRequestsForOneSeries() async {
+        let calendar = World()
+        let requests = World(requests: true)
+        defer { calendar.clean(); requests.clean() }
+        let next = AvailabilityHit(contentID: "next", seriesID: "series", season: 2, episode: 2)
+        calendar.batch = [calendar.hit, next]
+        await calendar.run()
+        await calendar.run()
+        XCTAssertEqual(calendar.links.count, 1)
+        var first = calendar.hit
+        first.requestedTMDbID = 42
+        first.requestKey = "first"
+        requests.batch = [first]
+        await requests.run()
+        first.requestKey = "second"
+        requests.batch = [first]
+        await requests.run()
+        await requests.run()
+        XCTAssertEqual(requests.links.count, 2)
     }
 
     func testNewestTapWins() async throws {
