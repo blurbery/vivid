@@ -40,7 +40,9 @@ Picture readiness comes from the active sample-buffer display layer.
 When an episode with another one after it has a credits marker that runs to the end of the file (ending within 10 seconds of it, and starting in the second half), Next Up opens as the credits begin instead of a Skip Credits prompt, whatever the Show Next Up setting says: the credits play on in the preview, a short countdown starts the next episode when Auto-play is on, and Play Now is the skip.
 Returning to the episode from the preview during the credits keeps Next Up away until the episode ends or the viewer seeks back before the credits; Menu on the Apple TV remote brings it back (and closes the player from there), and on iPhone and iPad the Skip Credits button does.
 Automatic credit skipping doesn't act on these credits.
-Everything else is unchanged: credits that stop earlier, and the credits of movies and last episodes, keep Skip Credits and automatic skipping, and an episode with no marker has no Skip Credits and shows Next Up before the end as the Show Next Up setting says.
+A movie or last episode with a queued successor also opens Next Up when these credits begin.
+Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
+An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -48,7 +50,8 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
-While Next Up shows a streamed next episode, Vivid works out that episode's start ahead of time, so Play Now and the end of the countdown don't wait for it.
+Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
+Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
 A change of episode or sign-in, a change between network kinds, or going offline and back drops what was prepared, and a change of version, audio, subtitle or quality negotiates the stream again; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
 
@@ -69,6 +72,37 @@ Loading and next-episode transitions use four staggered white bouncing dots at s
 While a video plays, Apple TV publishes it to Now Playing, so it shows on a connected iPhone and in Control Centre.
 When the video ends, the player withdraws it from Now Playing instead of leaving a paused, finished item, because tvOS 27.2 has been seen showing a Now Playing badge in the top-right corner when playback stops.
 It comes back as soon as playback starts again: the next episode, or Keep Watching.
+
+## Playback queue
+
+Open More on a movie or episode, or press and hold an episode card.
+On a series or season page, the queue actions in More apply to the episode shown on Play.
+On iPhone and iPad you can also press and hold Play.
+Play Next puts the title first and Add to Queue puts it last.
+You can mix movies and episodes and add the same title more than once.
+The queue numbers repeats and shows the selected edition when available.
+Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
+Changing the OpenSubtitles key or profile invalidates queued downloads.
+If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
+If an edition disappears during playback preparation, its track indexes no longer apply to the replacement file.
+The player carries your quality setting across queued titles.
+
+Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
+On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
+On Apple TV, select a title and choose Move Up, Move Down or Remove.
+Play Now starts that selection and leaves the others in order.
+Starting a title with ordinary Play leaves the queue intact.
+
+Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
+When the queue is empty, the normal Next Up rules apply to the current title.
+If SharePlay starts joining before the player opens, the queued title stays in the queue without starting locally.
+A failed or cancelled start leaves the title in place.
+Retry it or remove it from the queue.
+Downloads, Shuffle and SharePlay keep their own playback order.
+
+The queue lives in memory on this device for the active server and profile.
+Returning to the profile picker, changing accounts or servers, signing out or quitting the app clears it.
+It works with Silo, Emby and Jellyfin and leaves saved playlists unchanged.
 
 ## Shuffle
 
@@ -222,9 +256,10 @@ A timed choice pauses playback when it runs out, stops a Next Up countdown that 
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
-While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
-End of Episode isn't offered for a movie, which stops at its end anyway.
+When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
+Without another queued title, a movie stops on its own.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
 ## Prism

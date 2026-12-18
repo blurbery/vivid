@@ -167,6 +167,9 @@ extension PlaybackSessionBridge {
 
         // The viewer's pick, else the language chosen earlier in this
         // viewing, else Settings > Playback > Audio Language.
+        // Manual stream indexes belong to the requested file. A fallback
+        // edition can use the same indexes for different tracks.
+        let matchesFile = preferredFileId == nil || preferredFileId == version.fileId
         let audioTracks = version.audioTracks ?? []
         let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
             viewing: request.viewingAudioLanguage ?? detail.seriesId.flatMap { request.seriesAudio[$0] },
@@ -174,7 +177,7 @@ extension PlaybackSessionBridge {
             tracks: audioTracks
         )
         let audioOrdinal = VividInitialAudioPreference.selectedOrdinal(
-            manual: preferredAudioTrackIndex,
+            manual: matchesFile ? preferredAudioTrackIndex : nil,
             tracks: audioTracks,
             preferredLanguage: audioLanguagePreference
         )
@@ -235,7 +238,7 @@ extension PlaybackSessionBridge {
         }
         // Emby and Jellyfin only: the server draws a chosen bitmap subtitle
         // into a transcode. Silo's plan and subtitle intent don't use it.
-        let burnIn = ServerSubtitleBurnIn.bitmapStreamIndex(request.serverBurnInSubtitleIndex, in: version)
+        let burnIn = matchesFile ? ServerSubtitleBurnIn.bitmapStreamIndex(request.serverBurnInSubtitleIndex, in: version) : nil
 
         let decision = PlaybackStartPreparation.DecisionKey(
             fileId: version.fileId, startPosition: startAt ?? 0, audioOrdinal: audioOrdinal,

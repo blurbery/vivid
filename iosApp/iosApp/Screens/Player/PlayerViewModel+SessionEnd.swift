@@ -35,6 +35,7 @@ extension PlayerViewModel {
         #if DEBUG
         testRecorder?.record(.serverEndedSession(end.reason.rawValue))
         #endif
+        finishQueuedStart(started: false)
         suppressNextUpForPlaybackFailure()
         #if os(iOS) || os(tvOS)
         // The server's own end, not a playback failure: no failure report.

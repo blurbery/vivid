@@ -837,6 +837,11 @@ extension PlayerViewModel {
                 }
                 if generation == self.streamLoadGeneration {
                     undo.apply(to: self)
+                    // An initial route handed off to recovery has no
+                    // working source to resume if its replacement is lost.
+                    if self.pendingQueueEntry != nil, !self.isDisposed {
+                        self.finalizeTerminalPlaybackError(message)
+                    }
                 }
             } catch let refusal as PlaybackSessionBridge.RefusedPickerChange {
                 guard !Task.isCancelled, !self.isDisposed, self.streamLoadGeneration == generation else { return }

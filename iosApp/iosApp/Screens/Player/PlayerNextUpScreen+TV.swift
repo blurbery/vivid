@@ -25,14 +25,14 @@ extension PlayerNextUpScreen {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 22) {
                         // A movie shows its logo and nothing else.
-                        if !isMovie {
+                        if !isMovie || hasNextEpisode {
                             Text(eyebrowText)
                                 .font(.system(size: 18, weight: .semibold))
                                 .textCase(.uppercase)
                                 .foregroundStyle(.white.opacity(0.52))
                         }
                         tvTitleLogo
-                        if let episode = nextEpisode {
+                        if let episode = nextEpisode, !isMovie {
                             episodeDetails(episode)
                         } else if !isFindingEpisode, !isMovie {
                             Text("End of playback")

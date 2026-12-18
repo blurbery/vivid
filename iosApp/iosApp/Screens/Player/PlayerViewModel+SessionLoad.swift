@@ -13,6 +13,9 @@ extension PlayerViewModel {
     /// pick in the player does.
     func loadAndPlay(
         contentId: String,
+        presentationID: UUID? = nil,
+        queueEntryID: UUID? = nil,
+        onQueueStartRejected: (() -> Void)? = nil,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
         preferredSubtitleTrackIndex: Int? = nil,
@@ -33,6 +36,14 @@ extension PlayerViewModel {
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
+        attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
+        // The presentation retains its origin even after a profile change
+        // or a SharePlay join invalidates the reservation.
+        if let queueEntryID, pendingQueueEntry?.id != queueEntryID {
+            detachPlaybackQueue()
+            onQueueStartRejected?()
+            return
+        }
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
@@ -75,6 +86,17 @@ extension PlayerViewModel {
         #if os(tvOS)
         PlaybackTrialTrace.requestPlay()
         #endif
+        if let entry = pendingQueueEntry, request.cinemaIntro == nil, entry.contentId != request.contentId {
+            finishQueuedStart(started: false)
+        }
+        if request.cinemaIntro == nil {
+            if pendingQueueEntry != nil {
+                startedFromQueue = true
+            } else if lastLoadRequest?.contentId != request.contentId {
+                startedFromQueue = false
+                failedQueueEntry = nil
+            }
+        }
         // Playback is the clearest intent to play there is. This only starts
         // the engine in the background for a later title: this start goes out
         // now, with whatever is ready. A download plays from the device and
@@ -117,6 +139,7 @@ extension PlayerViewModel {
         let priorProgressEligible = progressIsEligible
         let priorCompletedContentId = completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
+            || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil
@@ -306,8 +329,9 @@ extension PlayerViewModel {
                     guard await self.sessionBridge.commitPendingProtocolV3Transition(prepared) else {
                         throw CancellationError()
                     }
-                    self.markProtocolV3VividLoadCommitted()
                     uncommittedPrepared = nil
+                    try requireCurrentLoad()
+                    self.markProtocolV3VividLoadCommitted()
                     // Realtime is keyed by the committed session. Binding
                     // before the engine accepts the candidate could leave
                     // commands attached to a session that's rolled back.
@@ -321,6 +345,7 @@ extension PlayerViewModel {
                 // spends minutes in 404 backoff. A newer load that already
                 // took the controller has replaced this source itself.
                 if freshGeneration == self.freshLoadGeneration, streamGeneration == self.streamLoadGeneration {
+                    self.finishQueuedStart(started: false)
                     _ = self.disposeVividPlayback()
                 }
                 if let uncommittedPrepared {
@@ -355,10 +380,8 @@ extension PlayerViewModel {
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible, completedContentId: self.completedPlaybackContentId
                 )
-                // An intro skipped while its failed load was being stopped
-                // has already been left: its failure mustn't skip what
-                // replaced it, or be shown over the movie.
-                if request.cinemaIntro != nil, freshGeneration != self.freshLoadGeneration { return }
+                // A replacement made while stopping owns its own failure and reservation.
+                guard isCurrentLoad() else { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {
@@ -446,6 +469,7 @@ extension PlayerViewModel {
         // Auto's inputs (Settings > Subtitles, the device's caption settings or
         // this viewing's pick), read once the engine lists its tracks. A pick
         // passed in with the request always wins, so none is taken then.
+        validateQueuedEdition(fileID: prepared.selectedVersion.fileId)
         seriesSubtitlePrefsForCurrentItem = savedTracks(for: prepared.watchDetail)?.subtitles
         if !hasExplicitSubtitleChoice {
             prefsForCurrentItem = automaticSubtitlePrefsSnapshot()
@@ -570,6 +594,12 @@ extension PlayerViewModel {
             return String(describing: error)
         }()
         if skipFailedCinemaIntro(message) { return }
+        // A queue entry stays in place until playback starts. Retry the
+        // same edition and picks rather than falling through to the series.
+        if pendingQueueEntry != nil {
+            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
+            return
+        }
 
         switch origin {
         case .userInitiated:
@@ -627,6 +657,7 @@ extension PlayerViewModel {
     /// recorded in place of one guessed from the message.
     func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
         if skipFailedCinemaIntro(message) { return }
+        finishQueuedStart(started: false)
         #if DEBUG
         testRecorder?.record(.terminalError(message))
         #endif
@@ -807,6 +838,7 @@ extension PlayerViewModel {
         #endif
         showNextUpScreen = isNextUpTransitioning
         if !isNextUpTransitioning {
+            queuedNextUpEntry = nil
             nextUpEpisode = nil
             nextUpOnDeckItems = []
         }

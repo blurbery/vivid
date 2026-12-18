@@ -193,6 +193,9 @@ struct TVSeriesDetailPage: View {
             let file = fileId(for: target.contentId, playback: playback)
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, file, true) }
         }
+        if let playTarget {
+            TVQueueMenuRows(episode: playTarget)
+        }
         TVDetailMoreMenuRows.shuffle(action: shuffle)
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if let target = playTarget {

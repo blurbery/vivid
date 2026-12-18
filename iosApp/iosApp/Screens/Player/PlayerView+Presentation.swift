@@ -36,6 +36,9 @@ extension PlayerView {
         model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
         model.loadAndPlay(
             contentId: contentId,
+            presentationID: presentationID,
+            queueEntryID: queueEntryID,
+            onQueueStartRejected: { closePlayer() },
             preferredFileId: preferredFileId,
             preferredAudioTrackIndex: preferredAudioTrackIndex,
             preferredSubtitleTrackIndex: preferredSubtitleTrackIndex,

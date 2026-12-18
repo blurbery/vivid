@@ -49,6 +49,7 @@ final class AppRouter {
 
     struct PlayerPresentation: Identifiable, Equatable {
         let id = UUID()
+        var queueEntryID: UUID? = nil
         let contentId: String
         let fileId: Int?
         let audioTrackIndex: Int?
@@ -392,6 +393,7 @@ final class AppRouter {
     @MainActor
     func presentPlayer(
         contentId: String,
+        queueEntryID: UUID? = nil,
         fileId: Int? = nil,
         audioTrackIndex: Int? = nil,
         subtitleTrackIndex: Int? = nil,
@@ -408,6 +410,7 @@ final class AppRouter {
             attrs: ["target": .string("player"), "action": .string("present")]
         )
         presentedPlayer = PlayerPresentation(
+            queueEntryID: queueEntryID,
             contentId: contentId,
             fileId: fileId,
             audioTrackIndex: audioTrackIndex,

@@ -50,6 +50,10 @@ Arrows and Menu continue through the native responder chain.
 The player panel's Song tab keeps one button in the same place through every state (Identify song, Stop, then Save to Shazam or Try again), changing only its label and action, so focus stays put when a result arrives.
 When the item can't be identified the buttons go, and focus moves to the Song tab pill so Menu still has a handler to reach.
 
+The playback queue uses native menus in More and on episode cards.
+In the queue sheet and the player’s Info panel, each title owns one menu with Play Now, Move Up, Move Down and Remove where available.
+The remote moves focus between titles, and selecting a command changes the order.
+
 Next Up has four focus targets: Play Now, the round X, the auto-play toggle and the mini player.
 The mini player sits above and to the right of the actions, outside the focus engine's straight-line search, so the action row sends Up to it and it sends Down or Left back to the row.
 With a next episode, the row also sends Down to the auto-play toggle and the toggle sends Up back to the row.

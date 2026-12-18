@@ -285,6 +285,57 @@ final class MobileDetailSession {
         return !Task.isCancelled && generation == nextUpGeneration
     }
 
+    /// The More and Play menus queue exactly the episode named by Play.
+    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail) -> (() -> PlaybackQueueEntry)? {
+        guard let episode, EpisodeShuffleQueue.canQueue(episode) else { return nil }
+        return { self.queueEntry(for: episode, in: detail) }
+    }
+
+    /// A card inherits selectors only if they belong to this exact episode.
+    func queueEntry(for episode: EpisodeListItem, in detail: ItemDetail) -> PlaybackQueueEntry {
+        let isSeries = detail.type == "series"
+        var fileId: Int?
+        var audio: Int?
+        var version: FileVersion?
+        if detail.type == "episode", episode.contentId == detail.contentId {
+            version = effectiveMovieVersion(detail)
+            let pick = QueueEditionSelection(selected: movieVersionId, displayed: version?.fileId,
+                                             audio: movieAudioIndex)
+            fileId = pick.fileID
+            audio = pick.audio
+        } else if (isSeries || detail.type == "season"),
+                  episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
+                  nextUpDetail?.contentId == episode.contentId {
+            version = effectiveNextUpVersion
+            if let chosen = nextUpVersionId,
+               version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
+                fileId = chosen
+                audio = nextUpAudioIndex
+            } else {
+                let pick = QueueEditionSelection(selected: nextUpVersionId, displayed: version?.fileId,
+                                                 audio: nextUpAudioIndex)
+                fileId = pick.fileID
+                audio = pick.audio
+            }
+        }
+        let choice = LucidSubtitleInventory.shared.queueChoice(
+            contentID: episode.contentId, fileID: fileId ?? version?.fileId
+        )
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: episode.contentId, fileID: fileId ?? version?.fileId
+        ) : nil
+        if choice != nil || download != nil, fileId == nil { fileId = version?.fileId }
+        return PlaybackQueueEntry(
+            contentId: episode.contentId, title: MobileEpisodeText.title(episode),
+            seriesId: isSeries ? detail.contentId : detail.seriesId,
+            seriesTitle: isSeries ? detail.title : detail.seriesTitle,
+            seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
+            preferredFileId: fileId, audioTrackIndex: fileId == nil ? nil : audio,
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+        )
+    }
+
     // MARK: Playing
 
     func playMovie(contentId: String, detail: ItemDetail, fromBeginning: Bool, router: AppRouter) {

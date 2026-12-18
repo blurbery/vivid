@@ -12,7 +12,7 @@ extension PlayerNextUpScreen {
             // the space kept for the rotation buttons, so there's no eyebrow.
             VStack(alignment: .leading, spacing: 8) {
                 mobileTitleLogo(compact: compact)
-                if let episode = nextEpisode {
+                if let episode = nextEpisode, !isMovie {
                     Text("\(episode.episodeLabel) · \(episode.title)")
                         .vividFont(size: 16, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.75))

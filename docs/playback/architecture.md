@@ -53,6 +53,19 @@ The iOS bridge retains its media-time presentation path; the tvOS host-clock pre
 
 Credential changes use Vivid’s reload boundary on both platforms.
 
+## Playback queue
+
+Each selection has its own ID, even if the same title and edition appear twice.
+The detail sheet hands a reservation to the matching player presentation.
+During playback, Play Now and the Next Up countdown share the same reservation check and fresh load path.
+The player removes the selection only after playback starts and any pending Silo transition commits.
+A failure releases the reservation so Retry can use the same selection.
+An account, server or profile change invalidates pending selections before the next viewer can use them.
+The queue uses the server user and viewing profile, so saving the same account locally after sign-in leaves its queue intact.
+Search checks the root router’s sign-in state and presents the player through its own router.
+A SharePlay load releases any pending local selection, even when the group starts the same title.
+A failed Silo route replacement releases the reservation on terminal failure, and Retry uses the queued title’s own resume point.
+
 ## Loads and lifecycle
 
 A time-limited movie or episode from Choose for me carries its content ID, file ID and maximum duration to playback.
@@ -665,7 +678,8 @@ The order, gaps, specials and edge cases are described in [Playback](README.md).
 
 ### Preparing the next episode
 
-While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+For a streamed episode in series order or Shuffle, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+Queued selections skip preparation so Play Now and autoplay use the edition and tracks saved on each entry.
 [PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
 Only work that starts nothing on the server is prepared.
 For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, builds the stream or transcode address from the answer without opening it, and reports no play session until the episode starts.

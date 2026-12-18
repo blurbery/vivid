@@ -771,8 +771,7 @@ private struct TVSeriesShelfCard: View {
             .accessibilityLabel(Text(verbatim: accessibilityLabel))
             .modifier(TVEpisodeCardMenu(
                 isEnabled: true,
-                seasonNumber: episode.seasonNumber,
-                episodeNumber: episode.episodeNumber,
+                episode: episode,
                 isWatched: isWatched,
                 isFavorite: isFavoriteShown,
                 onPlay: onPlay,

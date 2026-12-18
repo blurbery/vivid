@@ -328,12 +328,12 @@ extension TVPlayerInfoHUD {
         /// transport counts down, and a ticking value here would redraw the
         /// pane every second.
         private var sleepTimerRow: some View {
-            HUDSettingRow(label: "Sleep timer", value: SleepTimerText.label(viewModel.sleepTimer.choice)) {
+            HUDSettingRow(label: "Sleep timer", value: viewModel.sleepTimerLabel(viewModel.sleepTimer.choice)) {
                 picker.present(
                     HUDPickerPresentation(
                         title: "Sleep Timer",
                         options: viewModel.sleepTimerChoices.map {
-                            .init(id: SleepTimerText.id($0), label: SleepTimerText.label($0))
+                            .init(id: SleepTimerText.id($0), label: viewModel.sleepTimerLabel($0))
                         },
                         selection: SleepTimerText.id(viewModel.sleepTimer.choice),
                         onSelect: { value in

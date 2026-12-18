@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The Apple TV player HUD: a floating panel at the top of the picture with
-/// a row of pill tabs (Info, Stats, Video, then Audio, Song and Chapters when
+/// a row of pill tabs (Info, Stats, Video, then Audio, Song, Chapters and Queue when
 /// the stream has them) above the selected pane. There's no dimming, so playback
 /// stays visible. The Subtitles shortcut opens a subtitle-only menu instead.
 ///
@@ -28,7 +28,7 @@ struct TVPlayerInfoHUD: View {
     let onDismiss: () -> Void
 
     enum Tab: Hashable, CaseIterable {
-        case info, stats, video, audio, song, subtitles, chapters
+        case info, stats, video, audio, song, subtitles, chapters, queue
 
         var title: String {
             switch self {
@@ -38,6 +38,7 @@ struct TVPlayerInfoHUD: View {
             case .audio:     return String(localized: "Audio", comment: "Player HUD tab")
             case .song:      return String(localized: "Song", comment: "Player HUD tab: identifies the song playing")
             case .subtitles: return String(localized: "Subtitles", comment: "Player HUD tab")
+            case .queue:     return String(localized: "Queue", comment: "Player HUD tab")
             case .chapters:  return String(localized: "Chapters", comment: "Player HUD tab")
             }
         }
@@ -58,6 +59,9 @@ struct TVPlayerInfoHUD: View {
             if !viewModel.isAudioOnlyVividLoad { tabs.append(.song) }
         }
         if !viewModel.chapters.isEmpty { tabs.append(.chapters) }
+        if viewModel.canPlayQueuedItem && !PlaybackQueue.shared.entries.isEmpty {
+            tabs.append(.queue)
+        }
         return tabs
     }
 
@@ -133,6 +137,12 @@ struct TVPlayerInfoHUD: View {
     private func panel(height: CGFloat) -> some View {
         Group {
             switch activeTab {
+            case .queue:
+                TVPlaybackQueueList(inPlayer: true) { entry in
+                    guard viewModel.canPlayQueuedItem else { return }
+                    onDismiss()
+                    viewModel.playQueuedItem(entry)
+                }
             case .info:
                 InfoPane(
                     viewModel: viewModel,

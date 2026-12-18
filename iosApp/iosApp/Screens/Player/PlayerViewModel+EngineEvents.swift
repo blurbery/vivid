@@ -333,6 +333,7 @@ extension PlayerViewModel {
         // connection or the main thread with startup.
         scrubPreviewProvider.playbackStarted()
         handleFileLoaded()
+        if activePreparedProtocolV3 == nil, isVividLoadEstablished { finishQueuedStart(started: true) }
         if isNextUpTransitioning {
             isNextUpTransitioning = false
             showNextUpScreen = false
@@ -399,6 +400,7 @@ extension PlayerViewModel {
               let planId = activePreparedProtocolV3?.plan.planId,
               let sessionId = activePlaybackSessionId else { return }
         pendingProtocolV3FirstFrameEpoch = nil
+        finishQueuedStart(started: true)
         startProgressReporting()
         #if os(iOS)
         // Opened, or moved to the next episode, while already on AirPlay.

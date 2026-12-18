@@ -712,6 +712,12 @@ Deleting a saved profile removes its searches, and a profile deleted on another 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
 
+## Temporary playback queue
+
+Silo, Emby and Jellyfin use the same [local playback queue](playback/README.md#playback-queue).
+It holds selections in memory for the current viewer and sends each start through the provider’s existing playback path.
+Adding or rearranging titles makes no changes to server playlists.
+
 ## Playlists
 
 On iPhone, iPad and Apple TV, Library has Playlists after Collections on Emby and Jellyfin, with the Collections cards and poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
