@@ -805,6 +805,64 @@ extension HomeFeedBehaviourTests {
     }
 
     @MainActor
+    func testReturningServerRowDoesNotDisplaceSavedRowAfterRelaunch() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        let limit = HomeSectionPreferences.maximumVisibleRows
+        let full = try (0..<limit).map { try oneItemRow("server-\($0)") }
+        store.enforceVisibleRowLimit(in: full)
+        store.enforceVisibleRowLimit(in: Array(full.dropFirst()))
+        let row = SmartHomeRow(id: "smart:saved", name: "Films", libraryId: 7,
+                               libraryName: "Films", filters: .none, mediaType: .movie)
+        XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+        let reopened = makeLayoutStore(key: key)
+        reopened.enforceVisibleRowLimit(in: full)
+        XCTAssertEqual(reopened.visibleRowCount, limit)
+        XCTAssertFalse(reopened.isVisible(full[0].id))
+        XCTAssertTrue(reopened.isVisible(row.id))
+    }
+
+    @MainActor
+    func testThreeDeviceAdditionsConvergeAndRespectExplicitOrder() throws {
+        let keys = [layoutKey(), layoutKey(), layoutKey(), layoutKey()]
+        let defaults = SharedDefaults.shared
+        defer { for key in keys { defaults.removeObject(forKey: key) } }
+        func snapshot(_ index: Int, rowID: String) throws -> VividCloudPreference {
+            let key = keys[index]
+            let store = makeLayoutStore(key: key)
+            store.enforceVisibleRowLimit(in: [])
+            let row = SmartHomeRow(id: rowID, name: rowID, libraryId: 7,
+                                   libraryName: "Films", filters: .none, mediaType: .movie)
+            XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+            // Give each fixture its own device's creation counter.
+            let bytes = try XCTUnwrap(defaults.data(forKey: key))
+            let json = String(decoding: bytes, as: UTF8.self)
+                .replacingOccurrences(of: VividCloudPreferences.shared.writer, with: key)
+            let value = try PropertyListSerialization.data(
+                fromPropertyList: ["value": Data(json.utf8)], format: .binary, options: 0)
+            return VividCloudPreference(value: value, modifiedAt: Date(timeIntervalSince1970: Double(3 - index)), writer: key)
+        }
+        let a = try snapshot(0, rowID: "smart:a")
+        let b = try snapshot(1, rowID: "smart:b")
+        let c = try snapshot(2, rowID: "smart:c")
+        let abc = HomeLayoutSync.merge(HomeLayoutSync.merge(a, b), c)
+        XCTAssertEqual(abc, HomeLayoutSync.merge(HomeLayoutSync.merge(a, c), b))
+        XCTAssertEqual(abc, HomeLayoutSync.merge(a, HomeLayoutSync.merge(b, c)))
+        let data = try XCTUnwrap(abc.value)
+        let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+        let key = keys[3]
+        defaults.set(try XCTUnwrap((plist as? [String: Data])?["value"]), forKey: key)
+        let combined = makeLayoutStore(key: key)
+        XCTAssertEqual(combined.orderedSectionIds, ["smart:a", "smart:b", "smart:c"])
+        combined.setOrder(["smart:c", "smart:b", "smart:a"])
+        let ordered = try PropertyListSerialization.data(
+            fromPropertyList: ["value": try XCTUnwrap(defaults.data(forKey: key))], format: .binary, options: 0)
+        let explicit = VividCloudPreference(value: ordered, modifiedAt: Date(), writer: key)
+        XCTAssertEqual(HomeLayoutSync.merge(explicit, abc), explicit)
+    }
+
+    @MainActor
     func testImportedAndHiddenRowsRespectCapacityBeforeServerReload() throws {
         let key = layoutKey()
         defer { SharedDefaults.shared.removeObject(forKey: key) }

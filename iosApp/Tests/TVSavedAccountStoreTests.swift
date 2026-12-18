@@ -847,6 +847,22 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertTrue(makeStore(rig).accounts.isEmpty)
     }
 
+    func testProfileDeletionCompletesWhenUnusedServerCleanupFails() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let profile = account("only", serverID: server)
+        try seed([profile], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        var services = rig.fakes.collaborators
+        services.removeServer = { _ in false }
+        let store = TVSavedAccountStore(defaults: rig.defaults, keychain: rig.keychain, collaborators: services)
+        let result = await store.finishDeletion([profile], removedServerID: nil,
+                                                recordProfile: { _ in }, recordServer: { _ in XCTFail() })
+        XCTAssertTrue(result)
+        XCTAssertTrue(makeStore(rig).accounts.isEmpty)
+        XCTAssertNotNil(rig.fakes.servers[server])
+    }
+
     func testServerRemovalFailureCanRetryAfterLastCardIsGone() async throws {
         let rig = try makeRig()
         let server = Self.siloServerID()

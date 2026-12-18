@@ -1080,6 +1080,9 @@ final class TVSavedAccountStore {
         for serverID in serverIDs where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts)
             && collaborators.serverEntry(serverID) != nil {
             guard await collaborators.removeServer(serverID) else {
+                // Delete Profile has already committed. The remaining server
+                // entry is independently removable through Manage Servers.
+                if removedServerID == nil { continue }
                 error = String(localized: "Couldn’t remove the saved server. Try again.")
                 return false
             }

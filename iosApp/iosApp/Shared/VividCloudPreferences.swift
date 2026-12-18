@@ -684,15 +684,25 @@ final class VividCloudPreferences {
     }
 
     func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
-                   deletedLayouts: [String: VividCloudPreference] = [:]) throws -> [String: VividCloudPreference] {
+                   deletedLayouts: [String: VividCloudPreference] = [:],
+                   localSignIns: [String: Date] = [:]) throws -> [String: VividCloudPreference] {
         try load()
         let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
         let local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
             entries, keys: keys, writer: writer, deletedLayouts: deletedLayouts, read: encodedDefault
         )
-        let candidates = local.filter { key, value in
+        var candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||
                 (HomeLayoutSync.matches(key) && remote[key]?.value != nil && value.value != nil)
+        }
+        for scope in accounts.compactMap(VividHomeScope.init) {
+            guard let signIn = localSignIns[scope.identity] else { continue }
+            for name in scope.names {
+                guard let previous = local[name], let reset = remote[name],
+                      let fresh = HomeLayoutSync.afterSignIn(previous, reset: reset, signIn: signIn, writer: writer)
+                else { continue }
+                candidates[name] = fresh
+            }
         }
         var merged = VividCloudPreferencePolicy.merge(candidates, remote)
         // Cleanup may leave a signed-out card for retry. It must not restore

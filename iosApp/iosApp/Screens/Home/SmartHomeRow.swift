@@ -67,6 +67,7 @@ struct SmartHomeEditor: View {
     #endif
     @State private var facets: CatalogFacets?
     @State private var failed = false
+    @State private var checkingSort = false
     @State private var attempt = 0
     @State private var confirmingRemoval = false
     @State private var error: String?
@@ -81,9 +82,27 @@ struct SmartHomeEditor: View {
 
     var body: some View {
         content
+            .disabled(checkingSort)
             .onChange(of: row.filters) { old, new in
                 guard !draft.editing, row.name == SmartHomeDraft.suggestion(row.libraryName, old) else { return }
                 row.name = SmartHomeDraft.suggestion(row.libraryName, new)
+            }
+            .task(id: checkingSort) {
+                guard checkingSort else { return }
+                defer { checkingSort = false }
+                do {
+                    let connection = try await EmbyConnection.current()
+                    let version = try await EmbyAdapter(connection: connection).serverVersion()
+                    try await connection.validate()
+                    guard !Task.isCancelled else { return }
+                    guard EmbyAdapter.sortsByLastEpisodeAired(version: version) else {
+                        error = String(localized: "This server can’t use these filters or sort order.")
+                        return
+                    }
+                    save()
+                } catch {
+                    if !Task.isCancelled { self.error = String(localized: "Couldn't save. Try again") }
+                }
             }
             .task(id: attempt) {
                 guard draft.key == HomeSectionPreferences.shared.smartLayoutKey else { return }
@@ -197,12 +216,20 @@ struct SmartHomeEditor: View {
     private var saveButton: some View {
         Button("Save") {
             row.name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            error = HomeSectionPreferences.shared.saveSmartRow(
-                row, expectedKey: draft.key, original: draft.editing ? draft.row : nil, revision: draft.revision
-            )
-            if error == nil { dismiss() }
+            if MediaServerProvider.active == .emby, row.filters.sort == .lastEpisodeReleased {
+                checkingSort = true
+            } else {
+                save()
+            }
         }
-        .disabled(row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(checkingSort || row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private func save() {
+        error = HomeSectionPreferences.shared.saveSmartRow(
+            row, expectedKey: draft.key, original: draft.editing ? draft.row : nil, revision: draft.revision
+        )
+        if error == nil { dismiss() }
     }
 
     @ViewBuilder private var removal: some View {

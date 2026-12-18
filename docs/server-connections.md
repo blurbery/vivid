@@ -546,7 +546,11 @@ If credential cleanup or saving the preference deletion fails, Vivid keeps the s
 If you delete a profile during an iCloud sync, Vivid checks the deletion again before restoring saved sessions so an older copy cannot bring the profile back.
 When removing a server, Vivid removes each profile card as its deletion is saved.
 If a later profile fails, the server stays in Settings so you can retry the remaining profiles.
+If Delete Profile succeeds but Vivid cannot remove the unused server, you can remove that entry separately in Manage Servers.
 Deleting a profile starts a new Home layout lifetime, identified by the deletion time.
+The encrypted preference record links the layout to its server and profile so Vivid can reset both layout versions even after an older device removes the account.
+If household profiles were unavailable during server removal, the next sync checks their layouts against the server deletion time.
+When a deletion arrives after a new sign-in, Vivid keeps rows created locally since that sign-in and drops edits to the old layout.
 When you sign in again, older devices cannot merge rows or creation counters from before that deletion into the new layout.
 Vivid merges saved rows by ID so that a layout change on one device preserves rows added or edited on another.
 If two devices edit the same row before syncing, the revision with more edits wins, with a random revision ID breaking ties.

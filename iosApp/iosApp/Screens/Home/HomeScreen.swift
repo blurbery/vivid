@@ -97,7 +97,7 @@ struct HomeView: View {
         } else if model.isLoading {
             VividLoadingDots()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !model.regularSections.isEmpty {
+        } else if !model.regularSections.isEmpty || layout.editorSections([]).contains(where: { !$0.items.isEmpty }) {
             hiddenSectionsState
         } else {
             EmptyStateView(
@@ -117,7 +117,7 @@ struct HomeView: View {
             subtitle: "Choose which rows appear in Settings \u{2192} General \u{2192} Home Sections."
         )
         #if os(iOS)
-        let sections = model.regularSections
+        let sections = layout.editorSections(model.regularSections)
         guard !layout.hiddenRowsToShow(in: sections).isEmpty else { return empty }
         return empty.action("Show Home Sections", systemImage: "eye") {
             layout.showHiddenRows(in: sections)

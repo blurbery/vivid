@@ -188,7 +188,6 @@ final class HomeViewModel {
     }
 
     func refreshPlaybackSections(refreshImmediately: Bool = true) async {
-        HomeSectionPreferences.shared.cancelSmartRefresh()
         fetchGeneration &+= 1
         refreshPending = true
         if refreshImmediately {
@@ -216,9 +215,20 @@ final class HomeViewModel {
             isRefreshing = false
         }
         error = nil
+        let layoutKey = HomeSectionPreferences.shared.smartLayoutKey
+        let generation = fetchGeneration
+        var applied = false
+        defer {
+            // A catalogue can still answer when the server's Home endpoint fails.
+            if !applied, !Task.isCancelled, generation == fetchGeneration,
+               layoutKey == HomeSectionPreferences.shared.smartLayoutKey {
+                HomeSectionPreferences.shared.refreshSmartRows()
+            }
+        }
 
         do {
             try await fetchAndApply()
+            applied = true
         } catch {
             // A fetch cut off by an invalidation isn't the server failing.
             if !(error is CancellationError) {
@@ -239,6 +249,7 @@ final class HomeViewModel {
             guard !Task.isCancelled else { return }
             do {
                 try await fetchAndApply()
+                applied = true
             } catch {
                 self.error = ErrorState(error)
             }

@@ -20,6 +20,59 @@ struct VividCloudAccountTombstone: Codable {
     var deletedAt: Date
 }
 
+/// The older vault codec retains preference entries even when it removes
+/// the account envelope. Keep the scope beside the layout in that record.
+/// This is never a defaults key or a credential.
+struct VividHomeScope: Codable, Hashable {
+    let identity: String
+    let server: String
+    let profile: String
+
+    init?(_ account: TVSavedAccount) {
+        guard let id = account.profile?.id ?? account.siloProfileID, !id.isEmpty else { return nil }
+        identity = VividCloudAccountIdentity.key(for: account)
+        server = account.serverID
+        profile = id
+    }
+
+    var names: [String] {
+        ["v1", "v2"].map { "defaults|tvos.homeSections.\($0).\(server).\(profile)" }
+    }
+
+    var key: String { "homeScope|" + identity }
+
+    /// Resolve the reset before a later sign-in retires the account tombstone.
+    /// Server deletions still apply when the household vault was unavailable.
+    static func applyingResets(
+        to remote: [String: VividCloudPreference], local: [String: VividCloudPreference],
+        accounts: [TVSavedAccount], profiles: [String: VividCloudAccountTombstone],
+        servers: [String: VividCloudAccountTombstone], writer: String
+    ) throws -> [String: VividCloudPreference] {
+        var result = remote
+        var scopes = Set(accounts.compactMap(Self.init))
+        for ledger in [remote, local] {
+            for (name, entry) in ledger where name.hasPrefix("homeScope|") {
+                if let data = entry.value, let scope = try? JSONDecoder().decode(Self.self, from: data),
+                   name == scope.key { scopes.insert(scope) }
+            }
+        }
+        for scope in scopes {
+            if result[scope.key] == nil,
+               scope.names.contains(where: { remote[$0] != nil || local[$0] != nil }) {
+                result[scope.key] = VividCloudPreference(
+                    value: try JSONEncoder().encode(scope), modifiedAt: Date(), writer: writer)
+            }
+            guard let date = [profiles[scope.identity]?.deletedAt, servers[scope.server]?.deletedAt]
+                .compactMap({ $0 }).max() else { continue }
+            let reset = VividCloudPreference.homeDeletion(at: date, writer: writer)
+            for name in scope.names where (result[name]?.homeLifetime ?? 0) < reset.homeLifetime {
+                result[name] = reset
+            }
+        }
+        return result
+    }
+}
+
 /// The decoded payload of an iCloud account record.
 struct VividCloudAccountVault: Codable {
     var schemaVersion = 1

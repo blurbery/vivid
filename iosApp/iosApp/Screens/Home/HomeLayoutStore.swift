@@ -143,8 +143,6 @@ final class HomeSectionPreferences {
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
-    func cancelSmartRefresh() { smartFetch?.cancel() }
-
     /// One library list and one serial batch per Home refresh. Publish once
     /// so the focus graph doesn't change after every catalogue response.
     func refreshSmartRows() {
@@ -247,17 +245,15 @@ final class HomeSectionPreferences {
 
         let arranged = editorSections(sections)
         var hidden = hiddenSectionIds
-        let seenVisible = arranged.filter { seenSectionIds.contains($0.id) && !hidden.contains($0.id) }.count
-        var room = max(0, Self.maximumVisibleRows - seenVisible)
-        var hidRows = false
-        for section in arranged where !seenSectionIds.contains(section.id) && !hidden.contains(section.id) {
-            if room > 0 {
-                room -= 1
-            } else {
-                hidden.insert(section.id)
-                hidRows = true
-            }
+        // Keep existing rows ahead of new or returning ones. A synced layout
+        // can already be over capacity, even before any new rows arrive.
+        let visible = arranged.filter { !hidden.contains($0.id) }
+        let existing = visible.filter { seenSectionIds.contains($0.id) }
+        let incoming = visible.filter { !seenSectionIds.contains($0.id) }
+        for section in (existing + incoming).dropFirst(Self.maximumVisibleRows) {
+            hidden.insert(section.id)
         }
+        let hidRows = hidden != hiddenSectionIds
 
         var order = orderedSectionIds
         var orderGrew = false
@@ -314,8 +310,7 @@ final class HomeSectionPreferences {
     /// shown are also counted from the server's whole list, empty rows
     /// included, the same count the limit and the Home Sections editor use.
     /// Until that list is known again, such as after a reload from iCloud,
-    /// every row ever seen and not hidden counts, so the count can only be
-    /// too high, never too low.
+    /// count the enabled rows retained from the last known layout.
     func hiddenRowsToShow(in sections: [ResolvedSection]) -> [String] {
         let arranged = arrangedSections(sections, includingHidden: true)
         let known = visibleRowCount
@@ -346,6 +341,7 @@ final class HomeSectionPreferences {
         let order = leading + orderedSectionIds.filter { !listed.contains($0) }
         guard order != orderedSectionIds else { return }
         orderedSectionIds = order
+        sync.mergedAdditions = nil
         layoutRevision &+= 1
         save(layoutEdited: true)
     }
@@ -526,6 +522,11 @@ final class HomeSectionPreferences {
     private func save(layoutEdited: Bool = false) {
         guard let key = storageKey(), key == loadedKey else { return }
         loadedKey = key
+        // If a missing server row's place was filled, it must compete for
+        // capacity when it returns, even after a relaunch. Keep its order.
+        if hasServerList, visibleRowCount >= Self.maximumVisibleRows {
+            seenSectionIds.formIntersection(editorSections(rememberedRows).map(\.id))
+        }
         if layoutEdited { sync.layout = HomeLayoutSync.Edit(after: sync.layout) }
         let layout = SavedLayout(
             sync: sync == HomeLayoutSync() ? nil : sync,
@@ -592,6 +593,7 @@ struct HomeLayoutSync: Codable, Equatable {
     struct Creation: Codable, Equatable {
         let writer: String
         let sequence: UInt64
+        var createdAt: Date? = nil
     }
 
     struct Edit: Codable, Equatable, Comparable {
@@ -612,6 +614,9 @@ struct HomeLayoutSync: Codable, Equatable {
     }
 
     var layout: Edit?
+    // Until a person reorders, additions learned from other devices
+    // form one sorted suffix, regardless of the order the devices sync.
+    var mergedAdditions: [String]?
     var edits: [String: Edit] = [:]
     // Pre-counter definitions from earlier test builds still need their IDs.
     var removed: Set<String> = []
@@ -620,17 +625,21 @@ struct HomeLayoutSync: Codable, Equatable {
     mutating func recordEdit(_ id: String, creating: Bool, writer: String) {
         var creation: Creation?
         if creating {
+            // A local Save to Home intentionally appends after the current rows.
+            mergedAdditions = nil
             let current = observed?[writer] ?? 0
             let sequence = current == .max ? 1 : current + 1
             let origin = current == .max ? UUID().uuidString : writer
             if observed == nil { observed = [:] }
             observed?[origin] = sequence
-            creation = Creation(writer: origin, sequence: sequence)
+            creation = Creation(writer: origin, sequence: sequence, createdAt: Date())
         }
         edits[id] = Edit(after: edits[id], creation: creation)
     }
 
     mutating func recordRemoval(_ id: String) {
+        mergedAdditions?.removeAll { $0 == id }
+        if mergedAdditions?.isEmpty == true { mergedAdditions = nil }
         if edits.removeValue(forKey: id)?.creation == nil { removed.insert(id) }
     }
 
@@ -691,16 +700,19 @@ struct HomeLayoutSync: Codable, Equatable {
         }
         let original = (base.smartRows ?? []).map(\.id)
         let added = Set(rows.keys).subtracting(original)
-        let definitions = (original + added.sorted()).compactMap { rows[$0] }
+        let suffix = Set(state.mergedAdditions ?? []).intersection(rows.keys).union(added)
+        let sortedSuffix = suffix.sorted()
+        state.mergedAdditions = sortedSuffix.isEmpty ? nil : sortedSuffix
+        let definitions = (original.filter { !suffix.contains($0) } + sortedSuffix).compactMap { rows[$0] }
         if !useOther, state == left, definitions == (a.smartRows ?? []) { return latest }
 
         // Let Home apply its normal capacity check to newly received rows.
         // A hidden row stays hidden even if the other device never saw it.
         let hidden = Set(base.hiddenSectionIds ?? []).union(added.intersection(secondary.hiddenSectionIds ?? []))
-        let order = (base.orderedSectionIds ?? []).filter { !deleted.contains($0) }
+        let order = (base.orderedSectionIds ?? []).filter { !deleted.contains($0) && !suffix.contains($0) }
         let merged = SavedLayout(
             sync: state, smartRows: definitions.isEmpty ? nil : definitions,
-            orderedSectionIds: order + added.subtracting(order).sorted(),
+            orderedSectionIds: order + sortedSuffix,
             hiddenSectionIds: hidden.subtracting(deleted).sorted(),
             combineEmbyNextUp: base.combineEmbyNextUp ?? false,
             combineJellyfinNextUp: base.combineJellyfinNextUp ?? false,
@@ -727,4 +739,33 @@ extension ResolvedSection {
             && items.contains { $0.type.lowercased() == "episode" }
     }
     #endif
+}
+
+extension HomeLayoutSync {
+    /// A local sign-in can precede the first sync that sees a remote deletion.
+    /// Keep only this installation's creations since sign-in. An edited old
+    /// row or an offline change on another device is not a new creation.
+    static func afterSignIn(_ previous: VividCloudPreference, reset: VividCloudPreference,
+                            signIn: Date, writer: String) -> VividCloudPreference? {
+        guard reset.homeLifetime > previous.homeLifetime,
+              VividCloudPreference.homeDeletion(at: signIn, writer: writer).homeLifetime > reset.homeLifetime,
+              let layout = read(previous), let state = layout.sync else { return nil }
+        let rows = (layout.smartRows ?? []).filter { row in
+            guard let creation = state.edits[row.id]?.creation, creation.writer == writer,
+                  let date = creation.createdAt else { return false }
+            return date >= signIn
+        }
+        guard !rows.isEmpty else { return nil }
+        let ids = Set(rows.map(\.id))
+        var sync = HomeLayoutSync()
+        for row in rows { sync.recordEdit(row.id, creating: true, writer: writer) }
+        let fresh = SavedLayout(
+            sync: sync, smartRows: rows, orderedSectionIds: (layout.orderedSectionIds ?? []).filter(ids.contains),
+            hiddenSectionIds: (layout.hiddenSectionIds ?? []).filter(ids.contains),
+            combineEmbyNextUp: false, combineJellyfinNextUp: false, seenSectionIds: []
+        )
+        guard let data = try? JSONEncoder().encode(fresh),
+              let value = try? PropertyListEncoder().encode(Envelope(value: data)) else { return nil }
+        return reset.replacingHomeValue(value, writer: writer)
+    }
 }

@@ -124,7 +124,7 @@ This is covered by request tests only and hasn't been checked against a live Emb
 </table>
 
 [Saved library rows](../server-connections.md#saved-library-rows) use the catalogue fields and the selected library’s ParentId.
-For Date Last Episode Released, a saved row reports an unsupported sort on Emby versions before 4.9.0.17.
+On Emby versions before 4.9.0.17, Vivid rejects Date Last Episode Released before saving a Home row and reports the unsupported sort on existing rows.
 Ordinary browsing keeps its fallback to the most recently added episode.
 
 Library browsing and search request card metadata without cast, chapters, taglines, media sources or streams; Home rows add media sources, which carry their own streams, for format badges; detail and playback requests retain the full fields.
