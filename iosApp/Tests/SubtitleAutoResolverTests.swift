@@ -56,6 +56,32 @@ final class SubtitleAutoResolverTests: XCTestCase {
         )
     }
 
+    private func signatureInputs(_ signature: SubtitleTrackSignature, tracks: [PlayerTrack]) -> SubtitleAutoResolver.Inputs {
+        SubtitleAutoResolver.Inputs(
+            preferredLanguage: signature.language, additionalPreferredLanguages: [], mode: .always,
+            showForced: false, disableWhenNoLanguageMatch: true, trackSignature: signature,
+            availableSubtitles: tracks, currentAudioLanguage: "ja"
+        )
+    }
+
+    /// A remembered full-dialogue track doesn't become a signs-only one.
+    func testSignatureSkipsForcedTrackWhenShowForcedIsOff() {
+        let signature = SubtitleTrackSignature(language: "en", label: "English")
+        let selection = SubtitleAutoResolver.resolve(signatureInputs(signature, tracks: [
+            track(id: 1, lang: "eng", forced: true, title: "English")
+        ]))
+        XCTAssertEqual(selection, .disable)
+    }
+
+    /// A title match doesn't override a known language mismatch.
+    func testSignatureTitleDoesNotMatchAnotherKnownLanguage() {
+        let signature = SubtitleTrackSignature(language: "fr", label: "SDH", hearingImpaired: true)
+        let selection = SubtitleAutoResolver.resolve(signatureInputs(signature, tracks: [
+            track(id: 1, lang: "eng", hearingImpaired: true, title: "SDH")
+        ]))
+        XCTAssertEqual(selection, .disable)
+    }
+
     /// The living-room regression: foreign-language audio, English sub
     /// preference, "show forced" ON. The forced (signs-only) track must
     /// not win over the full dialogue track — signs tracks go silent for

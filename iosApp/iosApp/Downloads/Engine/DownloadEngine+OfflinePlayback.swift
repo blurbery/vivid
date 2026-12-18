@@ -32,7 +32,7 @@ enum OfflinePlaybackBuilder {
     /// path activates the scope first.
     @MainActor
     static func loadPreparedPlayback(downloadId: String, startFromBeginning: Bool, resumePositionOverride: Double?,
-                                     preferredAudioTrackIndex: Int? = nil, viewingAudioLanguage: String? = nil,
+                                     preferredAudioTrackIndex: Int? = nil, viewingAudioLanguage: String? = nil, seriesProfileID: String? = nil,
                                      audioLanguage: String? = nil) async throws -> OfflinePreparedPlayback {
         let manager = DownloadManager.shared
         guard let record = manager.record(withId: downloadId), record.isPlayableOffline else { throw LoadError.recordMissing }
@@ -59,7 +59,10 @@ enum OfflinePlaybackBuilder {
         }
         let prepared = preparedPlayback(
             manifest: manifest, leafId: leafId, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: resume,
-            preferredAudioTrackIndex: preferredAudioTrackIndex, viewingAudioLanguage: viewingAudioLanguage,
+            preferredAudioTrackIndex: preferredAudioTrackIndex,
+            viewingAudioLanguage: viewingAudioLanguage ?? manifest.seriesId.flatMap {
+                SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio
+            },
             audioLanguage: audioLanguage
         )
         return OfflinePreparedPlayback(

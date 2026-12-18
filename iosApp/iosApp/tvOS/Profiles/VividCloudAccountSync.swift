@@ -42,11 +42,11 @@ final class VividCloudAccountSync {
 
     // MARK: Local deletion and sign-in records
 
-    func noteDeletion(of account: TVSavedAccount) {
-        try? preferences.removeAccountPreferences(account)
+    func noteDeletion(of account: TVSavedAccount) throws {
+        let deletedAt = try preferences.removeAccountPreferences(account)
         let identity = VividCloudAccountIdentity.key(for: account)
         var tombstones = loadTombstones()
-        tombstones[identity] = VividCloudAccountTombstone(deletedAt: Date())
+        tombstones[identity] = VividCloudAccountTombstone(deletedAt: deletedAt)
         save(tombstones, key: Self.tombstoneDefaultsKey)
 
         var resurrections = loadResurrections()
@@ -67,6 +67,14 @@ final class VividCloudAccountSync {
         guard let deletedAt = vault.tombstones[identity]?.deletedAt,
               let signedInAt = loadResurrections()[identity] else { return false }
         return !VividCloudDeletionPolicy.tombstoneWins(deletedAt: deletedAt, explicitAuthenticationAt: signedInAt)
+    }
+
+    func pendingProfileDeletions() -> [String: VividCloudAccountTombstone] {
+        let signIns = loadResurrections()
+        return loadTombstones().filter { identity, deletion in
+            VividCloudDeletionPolicy.tombstoneWins(
+                deletedAt: deletion.deletedAt, explicitAuthenticationAt: signIns[identity])
+        }
     }
 
     /// Sign-ins still to upload after a sync: anything recorded or updated
@@ -179,15 +187,26 @@ final class VividCloudAccountSync {
                     main: try decodeVault(existingPayload),
                     profiles: profileState?.vault ?? VividCloudAccountVault()
                 )
-                _ = try preferences.capture(accounts: store.accounts)
+                let captured = try preferences.capture(accounts: store.accounts)
+                let profileResets = vault.tombstones.merging(loadTombstones()) {
+                    $0.deletedAt > $1.deletedAt ? $0 : $1
+                }
+                let scopes = store.accounts + vault.accounts.values.map(\.account)
                 let resurrections = vault.accounts.compactMapValues(\.authenticatedAt)
                     .merging(loadResurrections(), uniquingKeysWith: max)
                 mergeDeletions(into: &vault, resurrections: resurrections)
+                vault.preferences = try VividHomeScope.applyingResets(
+                    to: vault.preferences ?? [:], local: captured, accounts: scopes,
+                    profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
+                )
+                var homeDeletions = vault.removeDeletedAccounts(writer: preferences.writer)
                 for account in store.accounts
                 where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
                     && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
                     try preferences.removeAccountPreferences(
                         account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
+                    let identity = VividCloudAccountIdentity.key(for: account)
+                    homeDeletions[identity, default: [:]].merge(preferences.homeDeletions(for: account)) { _, local in local }
                 }
 
                 guard store.pendingProfileChoice == nil else { return }
@@ -196,7 +215,15 @@ final class VividCloudAccountSync {
                 activeSessionWasInvalidated = activeSessionWasInvalidated || applyResult.activeSessionInvalidated
 
                 mergeLocalProfiles(into: &vault, resurrections: resurrections)
-                vault.preferences = try preferences.reconcile(vault.preferences ?? [:], accounts: store.accounts)
+                var deletedLayouts: [String: VividCloudPreference] = [:]
+                for (identity, layouts) in homeDeletions where !signedInAfterDeletion(identity, in: vault) {
+                    deletedLayouts.merge(layouts) { current, _ in current }
+                }
+                let previous = vault.preferences ?? [:]
+                let reconciled = try preferences.reconcile(
+                    previous, accounts: store.accounts, deletedLayouts: deletedLayouts, localSignIns: loadResurrections()
+                )
+                vault.preferences = try VividCloudPreferencePolicy.homeUpload(reconciled, previous: previous)
                 applyOrder(from: vault.preferences)
                 if try await upload(vault, record: record, existingPayload: existingPayload, profileState: profileState) {
                     savedSuccessfully = true
@@ -219,8 +246,7 @@ final class VividCloudAccountSync {
     }
 
     /// Adds this device's server deletions and profile deletions to the
-    /// vault, retires deletions that a later sign-in beat, and drops deleted
-    /// profiles from it.
+    /// vault and retires deletions that a later sign-in beat.
     private func mergeDeletions(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
         for (serverID, deletion) in loadServerTombstones() {
             if vault.serverTombstones?[serverID].map({ $0.deletedAt >= deletion.deletedAt }) == true { continue }
@@ -240,9 +266,6 @@ final class VividCloudAccountSync {
                                                         explicitAuthenticationAt: resurrections[identity]) else { continue }
             if let existing = vault.tombstones[identity], existing.deletedAt >= tombstone.deletedAt { continue }
             vault.tombstones[identity] = tombstone
-        }
-        for identity in vault.tombstones.keys {
-            vault.accounts.removeValue(forKey: identity)
         }
     }
 

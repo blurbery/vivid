@@ -9,6 +9,7 @@ extension TVPlayerInfoHUD {
 
     struct SubtitlesPane: View {
         let viewModel: PlayerViewModel
+        var onDismiss: () -> Void = {}
         @State private var showAppearanceDialog = false
         @State private var picker = HUDPickerState<Option>()
         @FocusState private var focusedOption: Option?
@@ -90,6 +91,7 @@ extension TVPlayerInfoHUD {
                         }
                     }
 
+                    SeriesTrackActions(viewModel: viewModel, audio: false, dismiss: onDismiss)
                     if viewModel.supportsSecondarySubtitles,
                        // Not beside a replay's track, which goes again when
                        // it ends.
@@ -583,6 +585,7 @@ extension TVPlayerInfoHUD {
                         if !viewModel.siloTranslationSources.isEmpty {
                             SiloTranslateSubtitlesMenu(viewModel: viewModel, onStart: onDismiss)
                         }
+                        SeriesTrackActions(viewModel: viewModel, audio: false, menuButtons: true, dismiss: onDismiss)
                     }
                     .buttonStyle(SubtitleMenuButtonStyle())
                     .frame(maxWidth: .infinity)

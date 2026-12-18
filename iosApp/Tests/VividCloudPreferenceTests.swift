@@ -2,6 +2,36 @@ import XCTest
 @testable import Vivid
 
 final class VividCloudPreferenceTests: XCTestCase {
+    @MainActor
+    func testFailedDeletionDoesNotAdvanceTheLayoutLifetimeDuringRecapture() throws {
+        let key = "tvos.homeSections.v2.server.profile"
+        let name = "defaults|" + key
+        let initial = VividCloudPreference(value: Data([1]), modifiedAt: Date(), writer: "phone")
+        let proposed = [name: VividCloudPreference.homeDeletion(at: Date(), writer: "phone")]
+        var live = [name: initial]
+        for failCredential in [true, false] {
+            var attemptedWrite = false
+            do {
+                live = try VividCloudPreferences.commitDeletion(proposed, credentials: ["credential"],
+                    delete: { _ in !failCredential }, persist: { _ in
+                        attemptedWrite = true
+                        throw ServerRegistryError.persistenceFailed
+                    })
+                XCTFail("Expected deletion to fail")
+            } catch {
+                XCTAssertEqual(attemptedWrite, !failCredential)
+            }
+            XCTAssertEqual(live[name], initial)
+            let captured = VividCloudPreferencePolicy.refreshingHomeLayouts(
+                live, keys: [key], writer: "phone"
+            ) { _ in Data([2]) }
+            XCTAssertEqual(captured[name]?.homeLifetime, initial.homeLifetime)
+        }
+        live = try VividCloudPreferences.commitDeletion(proposed, credentials: ["credential"],
+            delete: { _ in true }, persist: { XCTAssertEqual($0, proposed) })
+        XCTAssertEqual(live, proposed)
+    }
+
     /// TMDb keys are retired: the vault deletes them and never restores one.
     /// No other plugin's key may be caught by that.
     @MainActor
@@ -153,5 +183,63 @@ final class VividCloudPreferenceTests: XCTestCase {
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: UserDefaults.standard))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: SharedStorage.suite))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: nil))
+    }
+}
+
+extension VividCloudPreferenceTests {
+    func testHomeResetSurvivesMissingAccountAndDelayedHouseholdRecord() throws {
+        let account = TVSavedAccount(id: "id", serverID: "server", userID: "user", username: "viewer",
+                                     profile: nil, requiresLogin: false, siloProfileID: "profile")
+        let scope = try XCTUnwrap(VividHomeScope(account))
+        let key = "defaults|tvos.homeSections.v2.server.profile"
+        let original = VividCloudPreference(value: Data([1]), modifiedAt: .distantFuture, writer: "tv")
+        let uploaded = try VividHomeScope.applyingResets(
+            to: [key: original], local: [:], accounts: [account], profiles: [:], servers: [:], writer: "tv")
+        let deletion = VividCloudAccountTombstone(deletedAt: Date())
+        let missing = try VividHomeScope.applyingResets(
+            to: uploaded, local: [:], accounts: [], profiles: [scope.identity: deletion], servers: [:], writer: "phone")
+        let delayed = try VividHomeScope.applyingResets(
+            to: [key: original], local: [:], accounts: [account], profiles: [:],
+            servers: [account.serverID: deletion], writer: "phone")
+        for snapshot in [missing, delayed] {
+            let reset = try XCTUnwrap(snapshot[key])
+            XCTAssertNil(reset.value)
+            XCTAssertGreaterThan(reset.homeLifetime, original.homeLifetime)
+            let newLayout = reset.replacingHomeValue(Data([2]), writer: "phone")
+            let repeatSync = try VividHomeScope.applyingResets(
+                to: [key: newLayout], local: [:], accounts: [account], profiles: [:],
+                servers: [account.serverID: deletion], writer: "phone")
+            XCTAssertEqual(repeatSync[key], newLayout)
+        }
+    }
+
+    func testOnlyNewLocalRowsSurviveSignInBeforeResetArrives() throws {
+        let signIn = Date().addingTimeInterval(-10)
+        let reset = VividCloudPreference.homeDeletion(at: signIn.addingTimeInterval(-1), writer: "tv")
+        let rows = ["old", "new", "foreign"].map {
+            SmartHomeRow(id: $0, name: $0, libraryId: 1, libraryName: "Films", filters: .none, mediaType: .movie)
+        }
+        var sync = HomeLayoutSync()
+        sync.edits["old"] = .init(after: nil, creation: .init(writer: "phone", sequence: 1,
+                                                               createdAt: signIn.addingTimeInterval(-20)))
+        sync.recordEdit("new", creating: true, writer: "phone")
+        sync.recordEdit("foreign", creating: true, writer: "other")
+        struct Layout: Codable {
+            var sync: HomeLayoutSync
+            var smartRows: [SmartHomeRow]
+            var orderedSectionIds: [String]
+            var hiddenSectionIds: [String]
+        }
+        let data = try JSONEncoder().encode(Layout(sync: sync, smartRows: rows,
+                                                   orderedSectionIds: rows.map(\.id), hiddenSectionIds: []))
+        let value = try PropertyListEncoder().encode(["value": data])
+        let previous = VividCloudPreference(value: value, modifiedAt: Date(), writer: "phone")
+        let fresh = try XCTUnwrap(HomeLayoutSync.afterSignIn(previous, reset: reset, signIn: signIn, writer: "phone"))
+        XCTAssertEqual(fresh.homeLifetime, reset.homeLifetime)
+        let decoded = try PropertyListDecoder().decode([String: Data].self, from: XCTUnwrap(fresh.value))
+        let layout = try JSONDecoder().decode(Layout.self, from: XCTUnwrap(decoded["value"]))
+        XCTAssertEqual(layout.smartRows.map(\.id), ["new"])
+        XCTAssertEqual(layout.orderedSectionIds, ["new"])
+        XCTAssertNil(HomeLayoutSync.afterSignIn(previous, reset: reset, signIn: .distantPast, writer: "phone"))
     }
 }

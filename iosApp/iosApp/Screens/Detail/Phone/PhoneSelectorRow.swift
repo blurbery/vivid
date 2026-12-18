@@ -4,6 +4,7 @@ import SwiftUI
 /// Edition, Version, Audio and Subtitles for the file that will play: tiles
 /// under the overview, or circles beside Play in the iPad hero.
 struct MobilePlaybackSelectors: View {
+    var seriesID: String? = nil
     let versions: [FileVersion]
     let currentVersion: FileVersion?
     let chosenVersionId: Int?
@@ -51,7 +52,7 @@ struct MobilePlaybackSelectors: View {
                         serverSubtitles: currentVersion.subtitleTracks,
                         automaticSubtitle: DetailPlaybackFormatting.automaticSubtitleOutcome(
                             version: currentVersion,
-                            selectedAudioTrackIndex: chosenAudioIndex
+                            selectedAudioTrackIndex: chosenAudioIndex, seriesID: seriesID
                         ),
                         isPresented: $showsSubtitles
                     )
@@ -159,7 +160,8 @@ struct MobilePlaybackSelectors: View {
         case .audio:
             return DetailPlaybackFormatting.audioTechnicalSummary(
                 version: version,
-                selectedAudioTrackIndex: chosenAudioIndex
+                selectedAudioTrackIndex: chosenAudioIndex,
+                preferredLanguage: DetailPlaybackFormatting.audioPreference(for: version, seriesID: seriesID)
             ) ?? String(localized: "Auto")
         case .subtitles:
             var context = subtitleContext
@@ -168,7 +170,7 @@ struct MobilePlaybackSelectors: View {
                 context: context,
                 fallback: DetailPlaybackFormatting.automaticSubtitleLabel(
                     version: version,
-                    selectedAudioTrackIndex: chosenAudioIndex
+                    selectedAudioTrackIndex: chosenAudioIndex, seriesID: seriesID
                 )
             )
         }
@@ -220,7 +222,7 @@ struct MobilePlaybackSelectors: View {
             ) {
                 onChooseAudio(nil)
             }
-            let options = DetailPlaybackFormatting.audioOptions(version: version, selectedAudioTrackIndex: chosenAudioIndex)
+            let options = DetailPlaybackFormatting.audioOptions(version: version, selectedAudioTrackIndex: chosenAudioIndex, preferredLanguage: DetailPlaybackFormatting.audioPreference(for: version, seriesID: seriesID))
             if options.isEmpty {
                 MobileSelectorMenuEntry(
                     title: String(localized: "Unknown"),

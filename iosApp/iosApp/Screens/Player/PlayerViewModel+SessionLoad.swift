@@ -8,7 +8,7 @@ extension PlayerViewModel {
     // MARK: Starting an item
 
     /// Plays an item picked from outside the player. A new viewing, so
-    /// Settings > Subtitles and Audio Language apply again; an audio track
+    /// saved series preferences or Settings apply again. An audio track
     /// picked on the detail page carries its language to next episodes, as a
     /// pick in the player does.
     func loadAndPlay(
@@ -34,6 +34,7 @@ extension PlayerViewModel {
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
+        seriesProfileID = TVSavedAccountStore.shared.activeID
         viewingSubtitlePrefs = nil
         viewingAudioLanguage = nil
         viewingAudioSeedOrdinal = preferredAudioTrackIndex
@@ -410,6 +411,7 @@ extension PlayerViewModel {
             resumePositionOverride: resumePositionOverride,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
+            seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
         return FreshPreparation(
@@ -442,8 +444,9 @@ extension PlayerViewModel {
         // Auto's inputs (Settings > Subtitles, the device's caption settings or
         // this viewing's pick), read once the engine lists its tracks. A pick
         // passed in with the request always wins, so none is taken then.
+        seriesSubtitlePrefsForCurrentItem = savedTracks(for: prepared.watchDetail)?.subtitles
         if !hasExplicitSubtitleChoice {
-            prefsForCurrentItem = automaticSubtitlePrefsSnapshot(prepared.watchDetail)
+            prefsForCurrentItem = automaticSubtitlePrefsSnapshot()
         }
 
         title = prepared.displayTitle
@@ -531,6 +534,7 @@ extension PlayerViewModel {
             preferredFileId: request.preferredFileId,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
+            seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.
             preferredSubtitleTrackIndex: -1,

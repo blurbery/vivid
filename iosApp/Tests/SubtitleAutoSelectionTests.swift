@@ -191,7 +191,8 @@ final class SubtitleAutoSelectionTests: XCTestCase {
     private func playNextEpisode(_ model: PlayerViewModel, withForcedTrack: Bool = true) throws {
         model.hasExplicitSubtitleChoice = false
         model.prefsResolvedForCurrentItem = false
-        model.prefsForCurrentItem = model.automaticSubtitlePrefsSnapshot(try watchDetail())
+        model.seriesSubtitlePrefsForCurrentItem = model.savedTracks(for: try watchDetail())?.subtitles
+        model.prefsForCurrentItem = model.automaticSubtitlePrefsSnapshot()
         model.subtitleTracks = [subtitle(fullID, forced: false)]
             + (withForcedTrack ? [subtitle(forcedID, forced: true)] : [])
         model.audioTracks = [audio(englishAudioID, lang: "eng", ordinal: 0, selected: true)]

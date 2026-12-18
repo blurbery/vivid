@@ -163,7 +163,7 @@ extension PlaybackSessionBridge {
         // viewing, else Settings > Playback > Audio Language.
         let audioTracks = version.audioTracks ?? []
         let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
-            viewing: request.viewingAudioLanguage,
+            viewing: request.viewingAudioLanguage ?? detail.seriesId.flatMap { request.seriesAudio[$0] },
             settings: settings.audioLanguage,
             tracks: audioTracks
         )

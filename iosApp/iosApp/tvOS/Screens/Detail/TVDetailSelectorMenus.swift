@@ -3,6 +3,7 @@ import SwiftUI
 
 /// What the audio and subtitle circles in the action row are built from.
 struct TVDetailSelectorInputs {
+    var seriesID: String? = nil
     /// The version playback will start with, if any.
     var version: FileVersion?
     /// The page's subtitle context, before the file is set.
@@ -27,7 +28,7 @@ struct TVDetailSelectorInputs {
         case .some(-1):
             return String(localized: "Off")
         case nil:
-            return DetailPlaybackFormatting.automaticSubtitleLabel(version: version, selectedAudioTrackIndex: audioPick)
+            return DetailPlaybackFormatting.automaticSubtitleLabel(version: version, selectedAudioTrackIndex: audioPick, seriesID: seriesID)
         default:
             return String(localized: "On")
         }
@@ -84,12 +85,14 @@ private struct TVDetailAudioMenu: View {
     var body: some View {
         let options: [DetailPlaybackFormatting.AudioOption] = DetailPlaybackFormatting.audioOptions(
             version: inputs.version,
-            selectedAudioTrackIndex: inputs.audioPick
+            selectedAudioTrackIndex: inputs.audioPick,
+            preferredLanguage: DetailPlaybackFormatting.audioPreference(for: inputs.version, seriesID: inputs.seriesID)
         )
         let value = DetailPlaybackFormatting.audioValueLabel(
             version: inputs.version,
             selectedAudioTrackIndex: inputs.audioPick,
-            annotateAuto: inputs.audioPick == nil
+            annotateAuto: inputs.audioPick == nil,
+            preferredLanguage: DetailPlaybackFormatting.audioPreference(for: inputs.version, seriesID: inputs.seriesID)
         )
         TVDetailCircleButton(
             title: "Audio Tracks",
@@ -243,7 +246,7 @@ private struct TVDetailSubtitleMenu: View {
                     String(localized: "Auto"),
                     detail: DetailPlaybackFormatting.automaticSubtitleOutcome(
                         version: inputs.version,
-                        selectedAudioTrackIndex: inputs.audioPick
+                        selectedAudioTrackIndex: inputs.audioPick, seriesID: inputs.seriesID
                     )
                 ),
                 isSelected: choice == nil && staged == nil

@@ -146,13 +146,13 @@ struct TVPlayerInfoHUD: View {
                     onMoveToTabs: focusActiveTab
                 )
             case .video:     VideoPane(viewModel: viewModel)
-            case .audio:     AudioPane(viewModel: viewModel)
+            case .audio:     AudioPane(viewModel: viewModel, onDismiss: onDismiss)
             case .song:
                 SongPane(
                     model: viewModel.songIdentification,
                     onMoveToTabs: focusActiveTab
                 )
-            case .subtitles: SubtitlesPane(viewModel: viewModel)
+            case .subtitles: SubtitlesPane(viewModel: viewModel, onDismiss: onDismiss)
             case .chapters:  ChaptersPane(viewModel: viewModel, onSelect: onDismiss)
             }
         }

@@ -140,7 +140,7 @@ The Library tab holds every library with Watchlist, Favourites, Collections and,
   With the spotlight turned off, Up from the row returns to the top menu.
   Returning from a brand page puts focus back on the tile that opened it.
   An earlier manual Down handler raced native focus on Siri Remote swipes and pulled focus to the remembered Continue Watching card, so the row no longer claims focus for vertical moves.
-  It is not a Home section: it is excluded from the six-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
+  It is not a Home section: it is excluded from the 12-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
 - The catalogue covers Netflix, HBO, Apple TV, Disney+, Prime Video, Hulu, Peacock, Paramount+, Stan, BritBox, AMC, FX, Crunchyroll, Hallmark, Pixar, Marvel Studios, A24, Lucasfilm, DreamWorks, Studio Ghibli, Sony Pictures, Warner Bros., Universal, Walt Disney Pictures, DC and 20th Century Studios.
   TMDb supplies each logo, shown as a white silhouette; the lettering of Marvel's block and the Warner Bros. and DC shields is knocked out, the near-square shields and the 20th Century Studios logo may use a little more of the tile's height so they don't look smaller than the wide wordmarks, and Apple TV uses a wordmark in the system typeface because its TMDb logo carries the Apple mark.
   The wordmark is drawn once and scaled like the logos, so its letter spacing is the same on every tile size.
@@ -233,14 +233,14 @@ The Library tab holds every library with Watchlist, Favourites, Collections and,
   Titles brand matching can't key, with neither a TMDb ID nor a year or whose keys another title already holds (such as a second copy of a film), are kept in it for Search.
   See [Search matching](server-connections.md#library-index).
 
-Home applies the shared six-section limit to Jellyfin as well as the other providers.
+Home applies the shared 12-section limit to Jellyfin as well as the other providers.
 Emby and Jellyfin each offer their own Combine Continue Watching and Next Up option.
 When enabled, Spotlight’s Continue Watching choice includes both sources, interleaved within the ten-item limit; the Home row retains resume ordering and removes duplicate Next Up items.
 
 ## Collections row
 
 - Home pins a Collections row below the last server row.
-  Whenever it shows, it is the bottom row, and it sits outside the six-row limit.
+  Whenever it shows, it is the bottom row, and it sits outside the 12-row limit.
   It holds up to 20 collections as posters at Home's Large size with the Home caption setting (the second line is the collection's title count), and selecting one opens the collection's page.
   Down from the last server row and Up back are native, and returning from a collection's page puts focus back on the card that opened it.
   The row reserves the same height as a poster row and uses the same nearby-row artwork window.
@@ -305,11 +305,12 @@ Signed URL queries remain part of the key.
 A cancelled consumer does not cancel consumers still using the transfer; cancelling the last consumer or explicitly clearing its account cancels the transfer.
 Completed bytes use the existing HTTP cache, and retry budgets, download limits and file-URL handling are unchanged.
 
-Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails backed by CollectionHStack, with the full metadata cache, expanded artwork cache and nearby-row warming.
+Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails with the full metadata cache, expanded artwork cache and nearby-row warming.
+Feeds with six or fewer media rows use CollectionHStack, and longer feeds use native horizontal collections.
 Row dimensions follow Home Sections visibility and the caption setting; Home posters are always Large.
 A Home poster is 220 by 330 points, and a landscape card (Continue Watching, Next Up, episode rows and library cards) is 400 by 222 points.
 The episode rail on season pages and the older movie layout uses 400 by 225 point stills, the size of the series page's episode shelf.
-The six-enabled-rail limit excludes Spotlight; empty enabled rows reserve a slot.
+The 12-row limit excludes Spotlight; empty enabled rows reserve a slot.
 Row focus updates are isolated from the feed.
 The owner accepted the cleanup and native card effects on Apple TV.
 
@@ -390,7 +391,8 @@ Coming back from a title or returning to Vivid with a grid on screen doesn't ref
 
 Sort, Filter and A–Z use native tvOS menus.
 A–Z is available whatever the sort; choosing a letter switches that library to Title A to Z, as on iPhone and iPad.
-Filters become available after their facets load, avoiding a partial menu that changes while open.
+On a library page, **Save to Home** stays available while filter options load.
+The Filter menu shows the options when ready or **Retry filters** if loading fails.
 The menu owns focus while presented and restores it to its trigger on dismissal.
 Up and Down between this control row and the grid use native focus, so Siri Remote swipes and clicks behave the same: Down from the row lands on the poster below, and entering the row returns to the last control used.
 A pushed library page has no top menu above it, so it needs no boundary handler, and Menu goes back to Library.
@@ -422,11 +424,16 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
-When the profile's saved library index already has the title, that sheet has an Open in Library button, which closes the sheet and opens the title's page; otherwise, when the account has a request source (Silo's own requests or Seerr), it has a Request Movie or Request Series button, which closes the sheet and opens the title's request page.
-The button is then the sheet's one focus target; with neither, the sheet is as before.
+Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs.
+All shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges; Movies and Series each show one grid, seven across, the popular titles first and then the ones coming.
+A title the profile's saved library index already has carries the In library ribbon a request card has, under its date badge when it has one.
+Choosing a poster opens the title's full page, as on iPhone and iPad: its library page when the profile has it, or its request page when the account has a request source (Silo's own requests or Seerr).
+With neither, a sheet shows its date and overview, and Menu closes it.
+While a Silo account's request check is still running, the press waits up to five seconds for its answer before falling back to the sheet.
+If the check or a retry finds a request source while the sheet is open, the request page replaces the sheet.
+Closing the sheet, leaving Trending or changing profiles cancels the pending navigation.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.
-The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it shows that day's releases with Show all to go back.
+The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it marks and shows the coming titles the filter shows for that day, with Show all to go back.
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
 Above the grid, under the Top Results, Movies and Series tabs, a [People row](server-connections.md#people) shows the cast and crew whose names match, on the Cast & Crew rail's portrait cards under the same heading style, and choosing one opens their person page.

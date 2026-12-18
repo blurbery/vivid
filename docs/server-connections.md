@@ -524,6 +524,56 @@ Overlapping requests are coalesced and stale responses cannot replace newer stat
 Continue Watching changes when the server response reflects the update; this is separate from the private iCloud account vault and does not guarantee immediate server-push invalidation.
 The implementation is in [HomeView](../iosApp/iosApp/Screens/Home/HomeScreen.swift) and [HomeViewModel](../iosApp/iosApp/Screens/Home/HomeFeedModel.swift).
 
+### Saved library rows
+
+On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to review the filters, sort order and suggested name.
+On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
+On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
+The temporary A–Z jump is left out.
+Use **Home Sections** to edit, reorder, hide or remove a saved row.
+Removing it leaves the titles and watch history alone.
+If a newer revision arrives while the editor is open, Vivid stops the save or removal even if the row looks the same.
+Reopen the row to see the latest settings.
+Each enabled row counts towards the Home limit, even when empty.
+Until Home reloads the server list, Vivid counts previously seen rows and newly synced rows, excluding hidden ones.
+When Home is full, hide a row before adding or showing another.
+Spotlight, Studios & Networks and Collections stay separate.
+
+The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
+After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
+A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
+If credential cleanup or saving the preference deletion fails, Vivid keeps the signed-out profile available for retry and does not start a new layout lifetime.
+If you delete a profile during an iCloud sync, Vivid checks the deletion again before restoring saved sessions so an older copy cannot bring the profile back.
+When removing a server, Vivid removes each profile card as its deletion is saved.
+If a later profile fails, the server stays in Settings so you can retry the remaining profiles.
+If Delete Profile succeeds but Vivid cannot remove the unused server, you can remove that entry separately in Manage Servers.
+Deleting a profile starts a new Home layout lifetime, identified by the deletion time.
+The encrypted preference record links the layout to its server and profile so Vivid can reset both layout versions even after an older device removes the account.
+If household profiles were unavailable during server removal, the next sync checks their layouts against the server deletion time.
+When a deletion arrives after a new sign-in, Vivid keeps rows created locally since that sign-in and drops edits to the old layout.
+When you sign in again, older devices cannot merge rows or creation counters from before that deletion into the new layout.
+Vivid merges saved rows by ID so that a layout change on one device preserves rows added or edited on another.
+If two devices edit the same row before syncing, the revision with more edits wins, with a random revision ID breaking ties.
+Removing a row takes precedence over edits to it.
+To prevent stale copies from restoring rows, each layout keeps a creation counter for each installation that has added a row.
+Rows from earlier test builds without counters still use removal IDs.
+
+Home layout uploads share a 384 KiB budget across profiles, separate from the number of visible rows.
+It covers encoded layout values, including hidden rows and removal history.
+If an update would exceed the budget, the device keeps the change locally and retries on the next sync.
+Within the same profile lifetime, other devices keep the last synced layout until the update fits.
+Removing unneeded rows can free space, but hiding them cannot.
+Profile deletions still sync, and Vivid never falls back to a layout from before a profile deletion.
+Older layouts open with no saved rows.
+The results stay in memory and never supply Spotlight.
+After a successful Home load, Vivid checks the library list once and runs the enabled rows in sequence.
+Each query asks the server to filter and sort the library, then takes up to 20 distinct titles from at most three pages.
+Silo supports technical filters such as resolution.
+Emby and Jellyfin use their own catalogue filters and cannot sort saved rows by resolution.
+Home Sections reports empty results, unavailable libraries, unsupported choices and refresh failures.
+A failed request keeps the previous results until the next Home refresh.
+An unavailable library or unsupported choice clears the results and keeps the definition.
+
 ## Search matching
 
 Search finds titles whatever their spacing and punctuation, and with a typo or two, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike: `spiderman` finds Spider-Man, `xmen` finds X-Men, `oceans eleven` finds Ocean's Eleven, `walle` finds WALL·E and `interstelar` finds Interstellar.
@@ -708,11 +758,12 @@ Every device applies that tombstone before uploading its local accounts, which p
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
 Removing a server also records a server deletion, so profiles held only on another device are removed when they next sync.
+Vivid resets the saved Home layouts for deleted profiles found only in the vault before dropping their account records.
 Only entering credentials again after the deletion can deliberately restore that same server/user identity.
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.

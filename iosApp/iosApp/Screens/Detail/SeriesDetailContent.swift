@@ -161,6 +161,7 @@ struct MobileSeriesPage: View {
                 .opacity(isLoading || version == nil ? 1 : 0)
             if version != nil {
                 MobilePlaybackSelectors(
+                    seriesID: detail.contentId,
                     versions: session.nextUpDetail?.versions ?? [],
                     currentVersion: version,
                     chosenVersionId: session.nextUpVersionId,

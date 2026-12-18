@@ -137,6 +137,7 @@ struct MobileMoviePage: View {
 
     private var selectors: some View {
         MobilePlaybackSelectors(
+            seriesID: isEpisode ? detail.seriesId : nil,
             versions: detail.versions ?? [],
             currentVersion: effectiveVersion,
             chosenVersionId: session.movieVersionId,

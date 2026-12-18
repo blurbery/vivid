@@ -42,7 +42,7 @@ struct TVHomeDiscoveryFeed: View {
     /// knows focus has left the Spotlight.
     private static let studiosNetworksOwner = "vivid.home.studiosNetworks"
     /// Focus owner while the Collections row has focus, for the same reasons.
-    private static let collectionsOwner = "vivid.home.collections"
+    static let collectionsOwner = "vivid.home.collections"
 
     var body: some View {
         let _ = scrollDiagnostics.event("feed.body")
@@ -105,55 +105,45 @@ struct TVHomeDiscoveryFeed: View {
                     // tops Home and takes focus first.
                     studiosNetworksRow
 
-                    VStack(alignment: .leading, spacing: TVHomeRowGeometry.rowSpacing) {
-                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                            SectionRow(
-                                section: section,
-                                onItemTap: { id, item in
-                                    spotlightOpenedDetail = false
-                                    studiosNetworksOpenedDetail = false
-                                    collectionsOpenedDetail = false
-                                    onItemTap(id, item)
-                                },
-                                onRemoveFromContinueWatching: onRemoveFromContinueWatching,
-                                onSetWatched: onSetWatched,
-                                showsHeadingIcon: false,
-                                prefersDefaultFocusOnFirstItem: slides.isEmpty && index == 0 && !StudiosNetworksStore.shared.showsRow,
-                                defaultFocusPriority: .userInitiated,
-                                focusRequest: index == 0 ? firstRowFocusRequest : 0,
-                                defaultFocusItemId: rowFocusMemory.items[section.id],
-                                focusRequestItemId: rowFocusMemory.items[section.id],
-                                detailReturnFocusRequest: spotlightOpenedDetail || studiosNetworksOpenedDetail || collectionsOpenedDetail
-                                    ? 0 : detailReturnFocusRequest,
-                                onMoveUp: index == 0 && slides.isEmpty && !StudiosNetworksStore.shared.showsRow
-                                    ? { onTopMenuFocusRequest?() } : nil,
-                                onItemFocus: { item in
-                                    scrollDiagnostics.focus(row: index, card: section.items.firstIndex { $0.contentId == item.contentId } ?? -1)
-                                    rowArtworkWindow.focus(index: index)
-                                    rowFocusMemory.items[section.id] = item.contentId
-                                    if rowFocusOwnership.rowID != section.id { rowFocusOwnership.rowID = section.id }
-                                    TVAdaptiveAmbience.shared.focused(artwork: adaptiveArtwork(for: item, in: section))
-                                },
-                                cardWidth: VividTheme.Skyline.densePosterCardWidth,
-                                homeRowIndex: index,
-                                focusRestorationOwner: Binding(
-                                    get: { rowFocusOwnership.rowID == section.id },
-                                    set: { if $0 { rowFocusOwnership.rowID = section.id } }
-                                ),
-                                isSpotlightHandoffPending: { index == 0 && rowFocusMemory.spotlightFocused }
-                            )
-                            .frame(height: TVHomeRowGeometry.headingHeight
-                                + TVHomeRowGeometry.headingSpacing
-                                + TVHomeRowGeometry.stripHeight(
-                                    layout: section.tvHomeUsesLandscapeArtwork ? .thumbnail : .poster,
-                                    posterWidth: VividTheme.Skyline.densePosterCardWidth,
-                                    presentation: homeCards.presentation,
-                                    hasEpisodes: section.tvHomeHasEpisodes
-                                ), alignment: .top)
-                            .id(section.id)
-                            .modifier(TVHomeRowArtworkVisibility(index: index, window: rowArtworkWindow))
-                            .modifier(TVHomeDiagnosticRow(diagnostics: scrollDiagnostics, index: index))
-                        }
+                    TVHomeRailGroup(sections: sections, pool: rowArtworkWindow.pool,
+                                    presentation: homeCards.presentation) { index, section in
+                        SectionRow(
+                            section: section,
+                            onItemTap: { id, item in
+                                spotlightOpenedDetail = false
+                                studiosNetworksOpenedDetail = false
+                                collectionsOpenedDetail = false
+                                onItemTap(id, item)
+                            },
+                            onRemoveFromContinueWatching: onRemoveFromContinueWatching,
+                            onSetWatched: onSetWatched,
+                            showsHeadingIcon: false,
+                            prefersDefaultFocusOnFirstItem: slides.isEmpty && index == 0 && !StudiosNetworksStore.shared.showsRow,
+                            defaultFocusPriority: .userInitiated,
+                            focusRequest: index == 0 ? firstRowFocusRequest : 0,
+                            defaultFocusItemId: rowFocusMemory.items[section.id],
+                            focusRequestItemId: rowFocusMemory.items[section.id],
+                            detailReturnFocusRequest: spotlightOpenedDetail || studiosNetworksOpenedDetail || collectionsOpenedDetail
+                                ? 0 : detailReturnFocusRequest,
+                            onMoveUp: index == 0 && slides.isEmpty && !StudiosNetworksStore.shared.showsRow
+                                ? { onTopMenuFocusRequest?() } : nil,
+                            onItemFocus: { item in
+                                scrollDiagnostics.focus(row: index, card: section.items.firstIndex { $0.contentId == item.contentId } ?? -1)
+                                rowArtworkWindow.focus(index: index)
+                                rowFocusMemory.items[section.id] = item.contentId
+                                if rowFocusOwnership.rowID != section.id { rowFocusOwnership.rowID = section.id }
+                                TVAdaptiveAmbience.shared.focused(artwork: adaptiveArtwork(for: item, in: section))
+                            },
+                            cardWidth: VividTheme.Skyline.densePosterCardWidth,
+                            homeRowIndex: index,
+                            focusRestorationOwner: Binding(
+                                get: { rowFocusOwnership.rowID == section.id },
+                                set: { if $0 { rowFocusOwnership.rowID = section.id } }
+                            ),
+                            isSpotlightHandoffPending: { index == 0 && rowFocusMemory.spotlightFocused }
+                        )
+                        .modifier(TVHomeRowArtworkVisibility(index: index, window: rowArtworkWindow))
+                        .modifier(TVHomeDiagnosticRow(diagnostics: scrollDiagnostics, index: index))
                     }
 
                     // Always last, below the server's rows and outside their limit.
@@ -199,8 +189,10 @@ struct TVHomeDiscoveryFeed: View {
                 if !scrolledDown { spotlightAmbience.comeForward() }
             }
             .onScrollPhaseChange { (_: ScrollPhase, phase: ScrollPhase) in
-                let isIdle = phase == .idle
-                if isIdle { spotlightAmbience.scrollSettled() }
+                if phase == .idle {
+                    spotlightAmbience.scrollSettled()
+                    rowArtworkWindow.pool.updateVisibleRows()
+                }
             }
             .onChange(of: focusRequest, initial: true) { _, request in
                 guard request > appliedFocusRequest, !isTopMenuFocused else { return }
@@ -220,9 +212,10 @@ struct TVHomeDiscoveryFeed: View {
                 if focused { rowFocusOwnership.rowID = nil }
             }
         }
-        .modifier(TVHomeArtworkWarmupModifier(sections: sections,
-            presentation: homeCards.presentation, focus: rowFocusOwnership, memory: rowFocusMemory,
-            seriesBackdrops: showsCollections))
+        .background {
+            TVHomeArtworkWarmupWorker(sections: sections, presentation: homeCards.presentation,
+                focus: rowFocusOwnership, memory: rowFocusMemory, seriesBackdrops: showsCollections)
+        }
         .background {
             TVHomeTopMenuBoundary(focus: rowFocusOwnership, hasSpotlight: !slides.isEmpty)
         }
@@ -230,6 +223,11 @@ struct TVHomeDiscoveryFeed: View {
         .environment(\.showsHomeSeriesBackdrops, showsCollections)
         .environment(\.tvHomeFocusOwnership, rowFocusOwnership)
         .environment(\.tvHomeScrollDiagnostics, scrollDiagnostics.enabled ? scrollDiagnostics : nil)
+        .onChange(of: sections.map(\.id), initial: true) { _, ids in
+            let owner = rowFocusOwnership.rowID
+            let index = owner == Self.collectionsOwner ? ids.count : ids.firstIndex { $0 == owner }
+            rowArtworkWindow.resize(to: ids.count, focusedIndex: index)
+        }
         .onDisappear { rowArtworkWindow.stopPendingPreparation() }
         // Theme Mode Adaptive: start on the Spotlight's colour when nothing
         // has set one, even if focus is on the tab bar.
@@ -289,7 +287,10 @@ struct TVHomeDiscoveryFeed: View {
         TVHomeStudiosNetworksEntryRow(
             entry: studiosNetworksEntry,
             onMoveUp: slides.isEmpty ? { onTopMenuFocusRequest?() } : nil,
-            onFocused: { rowFocusOwnership.rowID = Self.studiosNetworksOwner },
+            onFocused: {
+                rowArtworkWindow.focus(index: 0)
+                rowFocusOwnership.rowID = Self.studiosNetworksOwner
+            },
             onOpen: {
                 spotlightOpenedDetail = false
                 studiosNetworksOpenedDetail = true
@@ -339,8 +340,36 @@ struct TVHomeDiscoveryFeed: View {
 
     private func enterFirstRow() {
         guard let first = sections.first else { return }
+        rowArtworkWindow.focus(index: 0)
         rowFocusOwnership.rowID = first.id
         firstRowFocusRequest += 1
+    }
+}
+
+/// Stable identities keep the headings and row frames in native scroll order.
+private struct TVHomeRailGroup<Row: View>: View {
+    let sections: [ResolvedSection]
+    let pool: TVHomeRailPool
+    let presentation: CardPresentationPreference
+    @ViewBuilder let row: (Int, ResolvedSection) -> Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TVHomeRowGeometry.rowSpacing) {
+            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                row(index, section)
+                    .frame(height: height(section), alignment: .top)
+            }
+        }
+        .environment(\.tvHomeRailPool, sections.count > TVHomeRailPool.standardLimit ? pool : nil)
+    }
+
+    private func height(_ section: ResolvedSection) -> CGFloat {
+        TVHomeRowGeometry.headingHeight + TVHomeRowGeometry.headingSpacing
+            + TVHomeRowGeometry.stripHeight(
+                layout: section.tvHomeUsesLandscapeArtwork ? .thumbnail : .poster,
+                posterWidth: VividTheme.Skyline.densePosterCardWidth,
+                presentation: presentation, hasEpisodes: section.tvHomeHasEpisodes
+            )
     }
 }
 
@@ -411,6 +440,8 @@ private struct TVHomeScrollDiagnosticsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var tvHomeRailPool: TVHomeRailPool? = nil
+
     var tvHomeFocusOwnership: TVHomeFocusOwnership? {
         get { self[TVHomeFocusOwnershipKey.self] }
         set { self[TVHomeFocusOwnershipKey.self] = newValue }

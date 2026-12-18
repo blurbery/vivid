@@ -59,6 +59,7 @@ struct TVMovieDetailPage: View {
 
     private var selectorInputs: TVDetailSelectorInputs {
         TVDetailSelectorInputs(
+            seriesID: detail.type == "episode" ? detail.seriesId : nil,
             version: currentVersion,
             subtitleContext: TVDetailPlaybackRules.subtitleContext(for: detail),
             audioPick: viewModel.preferredAudioTrackIndex,

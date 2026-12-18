@@ -368,7 +368,7 @@ struct PhoneLibraryPage: View {
     @State private var chromeScroll = PageChromeScrollState()
 
     var body: some View {
-        BrowseView(libraryId: library.id, libraryType: library.type)
+        BrowseView(libraryId: library.id, title: library.name, libraryType: library.type)
             .environment(chromeScroll)
             .navigationTitle(library.name)
             .vividNavigationTitleDisplayMode(.inline)

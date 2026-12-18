@@ -34,6 +34,7 @@ extension TVMainTabView {
         let library: Library
 
         @State private var model: TVLibraryGridViewModel?
+        @State private var smartDraft: SmartHomeDraft?
         @State private var lastControl: LibraryControl = .sort
         @Environment(AppRouter.self) private var router
 
@@ -56,7 +57,12 @@ extension TVMainTabView {
                         .padding(.top, 80)
                         .accessibilityAddTraits(.isHeader)
                     if let model {
-                        LibraryControlRow(model: model, lastControl: $lastControl)
+                        LibraryControlRow(model: model, lastControl: $lastControl) {
+                            smartDraft = SmartHomeDraft(
+                                libraryId: library.id, libraryName: library.name, mediaType: model.mediaType,
+                                filters: model.filter, empty: model.items.isEmpty && !model.isLoading && model.error == nil
+                            )
+                        }
                         content(model)
                     } else {
                         Color.clear.frame(maxWidth: .infinity, minHeight: 400)
@@ -70,6 +76,7 @@ extension TVMainTabView {
             .tvAdaptivePage()
             // Owns its 80pt insets itself, like the root pages.
             .ignoresSafeArea(edges: [.top, .horizontal])
+            .fullScreenCover(item: $smartDraft) { SmartHomeEditor($0) }
             .onAppear { ensureModel() }
             .task(id: library.id) { await openLibrary() }
         }
@@ -133,6 +140,7 @@ extension TVMainTabView {
     struct LibraryControlRow: View {
         let model: TVLibraryGridViewModel
         @Binding var lastControl: LibraryControl
+        let saveToHome: () -> Void
 
         /// Read from the library when the row appears and whenever the shown
         /// library changes.
@@ -197,6 +205,32 @@ extension TVMainTabView {
 
         @ViewBuilder
         private var filterControl: some View {
+            let count = model.filter.activeFacetCount
+            Menu {
+                filterMenuContent
+            } label: {
+                Label {
+                    if count > 0 {
+                        Text("Filter · \(count)")
+                    } else {
+                        Text("Filter")
+                    }
+                } icon: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(TVBrowseControlPillStyle(active: count > 0))
+            .accessibilityHint(model.facetsFailed ? Text("Retry filters") :
+                (model.facets == nil ? Text("Filter options are loading") : Text("Choose filters")))
+        }
+
+        @ViewBuilder
+        private var filterMenuContent: some View {
+            Section {
+                Button("Save to Home", action: saveToHome)
+                    .disabled(!AuthService.shared.hasProfile)
+            }
             if model.facetsFailed {
                 Button {
                     Task { await model.loadFacetsIfNeeded() }
@@ -207,31 +241,7 @@ extension TVMainTabView {
                         Text("Retry filters")
                     }
                 }
-                .buttonStyle(TVBrowseControlPillStyle())
-            } else {
-                let count = model.filter.activeFacetCount
-                Menu {
-                    filterMenuContent
-                } label: {
-                    Label {
-                        if count > 0 {
-                            Text("Filter · \(count)")
-                        } else {
-                            Text("Filter")
-                        }
-                    } icon: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                    }
-                }
-                .menuStyle(.button)
-                .buttonStyle(TVBrowseControlPillStyle(active: count > 0))
-                .disabled(model.facets == nil)
-                .accessibilityHint(model.facets == nil ? Text("Filter options are loading") : Text("Choose filters"))
             }
-        }
-
-        @ViewBuilder
-        private var filterMenuContent: some View {
             if let facets = model.facets {
                 ForEach(CatalogFacet.available(for: model.mediaType), id: \.self) { facet in
                     let options = facets.optionPairs(for: facet, hasProfile: AuthService.shared.hasProfile)

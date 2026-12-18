@@ -116,6 +116,7 @@ struct MobileSeasonPage: View {
     private var nextUpSelectors: some View {
         if nextUpEpisode != nil, let version = session.effectiveNextUpVersion {
             MobilePlaybackSelectors(
+                seriesID: detail.seriesId,
                 versions: session.nextUpDetail?.versions ?? [],
                 currentVersion: version,
                 chosenVersionId: session.nextUpVersionId,

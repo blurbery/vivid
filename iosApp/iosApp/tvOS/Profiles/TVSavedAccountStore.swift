@@ -89,6 +89,7 @@ final class TVSavedAccountStore {
         var restoreSession: @MainActor @Sendable (TVSavedAccountSession, _ serverID: String, _ accountID: String) async throws -> Void
         var resetLaunchBehavior: @MainActor @Sendable () -> Void
         var signedInAfterDeletion: @MainActor @Sendable (_ identity: String, VividCloudAccountVault) -> Bool
+        var pendingProfileDeletions: @MainActor @Sendable () -> [String: VividCloudAccountTombstone]
         var noteExplicitAuthentication: @MainActor @Sendable (TVSavedAccount) -> Void
         var synchronize: @MainActor @Sendable () async -> Void
         /// Clears what this device keeps for a deleted profile. Only the
@@ -112,6 +113,7 @@ final class TVSavedAccountStore {
             },
             resetLaunchBehavior: { ProfileLaunchPreferences.shared.behavior = .automatic },
             signedInAfterDeletion: { VividCloudAccountSync.shared.signedInAfterDeletion($0, in: $1) },
+            pendingProfileDeletions: { VividCloudAccountSync.shared.pendingProfileDeletions() },
             noteExplicitAuthentication: { VividCloudAccountSync.shared.noteExplicitAuthentication($0) },
             synchronize: { await VividCloudAccountSync.shared.synchronize() },
             deleteLocalData: { account in
@@ -994,8 +996,8 @@ final class TVSavedAccountStore {
     }
 
     /// Deletes saved profiles in an order that can be retried at any step:
-    /// credentials first, then the live session, local caches, unused
-    /// servers, and finally the profiles themselves and their iCloud records.
+    /// credentials first, then the live session, local caches,
+    /// the profiles and their iCloud records, then unused servers.
     private func deleteAccounts(_ selected: [TVSavedAccount], removedServerID: String?, router: AppRouter) async -> Bool {
         guard !busy else { return false }
         busy = true
@@ -1029,7 +1031,10 @@ final class TVSavedAccountStore {
         #if os(iOS)
         for account in selected { EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "") }
         #endif
-        for account in selected { RecentSearches.shared.clear(for: account.id) }
+        for account in selected {
+            RecentSearches.shared.clear(for: account.id)
+            SeriesTrackPreferences.shared.clear(profile: account.id)
+        }
         do {
             for account in selected { try await TVHomeMetadataCache.shared.deleteAccountCache(account) }
             for account in selected { await TVPosterWallStore.delete(for: account) }
@@ -1037,28 +1042,55 @@ final class TVSavedAccountStore {
             self.error = String(localized: "Couldn’t clear the account cache. Try deleting again.")
             return false
         }
-        let remainingAccounts = accounts.filter { !ids.contains($0.id) }
-        var serverIDs = Set(selected.map(\.serverID))
-        if let removedServerID { serverIDs.insert(removedServerID) }
-        for serverID in serverIDs where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: remainingAccounts)
-            && ServerRegistry.shared.entry(with: serverID) != nil {
-            guard await ServerRegistry.shared.remove(serverId: serverID) else {
-                error = String(localized: "Couldn’t remove the saved server. Try again.")
-                return false
-            }
-        }
-        accounts.removeAll { ids.contains($0.id) }
-        for id in ids { modificationDates.removeValue(forKey: id) }
-        if let unlockedID, ids.contains(unlockedID) { self.unlockedID = nil }
-        persist()
-        for account in selected { VividCloudAccountSync.shared.noteDeletion(of: account) }
-        if let removedServerID { VividCloudAccountSync.shared.noteServerDeletion(removedServerID) }
-        contentRevision = UUID()
+        let finished = await finishDeletion(
+            selected, removedServerID: removedServerID,
+            recordProfile: VividCloudAccountSync.shared.noteDeletion,
+            recordServer: VividCloudAccountSync.shared.noteServerDeletion
+        )
+        guard finished else { return false }
         if activeID == nil {
             showsSelector = !accounts.isEmpty
             if accounts.isEmpty { router.resetToServerSetup() } else { router.resetToLogin() }
         }
         await VividCloudAccountSync.shared.synchronize(router: router)
+        return true
+    }
+
+    /// The caller has signed out the selected cards. Persist each completed
+    /// removal before trying the next one. Keep the Settings entry available
+    /// for retry until all of the selected profiles have been processed.
+    func finishDeletion(
+        _ selected: [TVSavedAccount], removedServerID: String?,
+        recordProfile: (TVSavedAccount) throws -> Void,
+        recordServer: (String) -> Void
+    ) async -> Bool {
+        for account in selected {
+            do {
+                try recordProfile(account)
+            } catch {
+                self.error = String(localized: "Couldn’t delete the saved profile. Try again.")
+                return false
+            }
+            accounts.removeAll { $0.id == account.id }
+            modificationDates.removeValue(forKey: account.id)
+            if unlockedID == account.id { unlockedID = nil }
+            persist()
+            contentRevision = UUID()
+        }
+
+        var serverIDs = Set(selected.map(\.serverID))
+        if let removedServerID { serverIDs.insert(removedServerID) }
+        for serverID in serverIDs where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts)
+            && collaborators.serverEntry(serverID) != nil {
+            guard await collaborators.removeServer(serverID) else {
+                // Delete Profile has already committed. The remaining server
+                // entry is independently removable through Manage Servers.
+                if removedServerID == nil { continue }
+                error = String(localized: "Couldn’t remove the saved server. Try again.")
+                return false
+            }
+        }
+        if let removedServerID { recordServer(removedServerID) }
         return true
     }
 
@@ -1150,8 +1182,15 @@ final class TVSavedAccountStore {
         for identity in vault.tombstones.keys {
             await applyTombstone(identity, in: vault, previousActiveID: previousActiveID, result: &result)
         }
+        // Cache cleanup above can suspend while this device deletes another
+        // profile. Recheck before importing any saved sessions, without yielding.
+        let localDeletions = collaborators.pendingProfileDeletions()
         for identity in vault.accounts.keys.sorted() where vault.tombstones[identity] == nil {
             guard let envelope = vault.accounts[identity] else { continue }
+            if let deletion = localDeletions[identity],
+               VividCloudDeletionPolicy.tombstoneWins(
+                   deletedAt: deletion.deletedAt, explicitAuthenticationAt: envelope.authenticatedAt
+               ) { continue }
             importEnvelope(envelope, identity: identity, previousActiveID: previousActiveID, result: &result)
         }
         restoreMissingServers()
@@ -1208,6 +1247,7 @@ final class TVSavedAccountStore {
             biometricUnlock.disable(for: account.id)
             #endif
             modificationDates.removeValue(forKey: account.id)
+            SeriesTrackPreferences.shared.clear(profile: account.id)
             if account.id == previousActiveID { result.activeAccountDeleted = true }
             result.orphanedServerIDs.insert(account.serverID)
         }

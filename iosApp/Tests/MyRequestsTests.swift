@@ -108,6 +108,14 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertNil(TrendingTitleAction.resolve(kind: .movie, tmdbId: 0, libraryContentId: nil, hasRequestBackend: true))
     }
 
+    func testAFilteredTrendingListLeadsWithPopularTitlesAndShowsEachOnce() {
+        func title(_ id: Int, _ kind: TrendingTitle.Kind = .movie) -> TrendingTitle {
+            TrendingTitle(tmdbId: id, kind: kind, title: "Title \(id)", overview: nil, posterURL: nil, day: Date(timeIntervalSince1970: 0))
+        }
+        let mixed = TrendingTitle.mixed([title(1), title(2)], [title(2), title(3), title(1, .series)])
+        XCTAssertEqual(mixed.map(\.id), ["movie:1", "movie:2", "movie:3", "series:1"])
+    }
+
     // MARK: - Silo coding
 
     func testMinePageDecodesAndOffersCancelForPendingRequests() throws {
