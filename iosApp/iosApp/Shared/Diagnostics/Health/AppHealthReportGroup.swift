@@ -296,9 +296,12 @@ extension AppHealthReport {
             if case .object(let fields) = stack { return fields["threadAttributed"] == .bool(true) }
             return false
         } ?? stacks.first
+        // The first frame of the flat list is the first root frame, the same
+        // frame the old nested form listed first.
         guard case .object(let stack) = attributed,
-              case .array(let roots) = stack["callStackRootFrames"],
-              case .object(let frame) = roots.first else { return nil }
+              case .array(let frames) = stack[MetricKitReportSummariser.framesKey]
+                ?? stack[MetricKitReportSummariser.legacyFramesKey],
+              case .object(let frame) = frames.first else { return nil }
         var parts: [String] = []
         if case .string(let name) = frame["binaryName"] { parts.append(name) }
         if case .int(let offset) = frame["offsetIntoBinaryTextSegment"] { parts.append(String(offset)) }

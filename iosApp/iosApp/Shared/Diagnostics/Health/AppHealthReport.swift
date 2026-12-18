@@ -74,6 +74,11 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
     let occurrences: Int?
     /// When the most recent repeat happened.
     let lastSeenAt: Date?
+    /// True for a MetricKit report an earlier build stored with its call
+    /// stack nested, flattened when it was loaded. Its ID was made from the
+    /// nested form, so a copy of the same payload gets a different ID and is
+    /// matched by content instead (`isSameMetricKitDiagnostic`).
+    let flattenedFromNestedStack: Bool?
 
     var occurrenceCount: Int { max(occurrences ?? 1, 1) }
     /// When this problem last happened: the latest repeat, or when it was
@@ -142,6 +147,57 @@ extension AppHealthReport {
         )
     }
 
+    /// This report with its nested call stack replaced by the flat form,
+    /// keeping its ID.
+    func flatteningNestedCallStack(to tree: DiagnosticsJSONValue?) -> AppHealthReport {
+        withCallStackTree(tree, flattenedFromNestedStack: true)
+    }
+
+    /// This report as it leaves the device, without the store's flattening
+    /// marker.
+    var withoutStoreMarkers: AppHealthReport {
+        withCallStackTree(callStackTree, flattenedFromNestedStack: nil)
+    }
+
+    private func withCallStackTree(_ tree: DiagnosticsJSONValue?, flattenedFromNestedStack: Bool?) -> AppHealthReport {
+        AppHealthReport(
+            id: id,
+            kind: kind,
+            source: source,
+            recordedAt: recordedAt,
+            app: app,
+            details: details,
+            context: context,
+            callStackTree: tree,
+            recentEvents: recentEvents,
+            occurrences: occurrences,
+            lastSeenAt: lastSeenAt,
+            flattenedFromNestedStack: flattenedFromNestedStack
+        )
+    }
+
+    /// Whether `other`, a report just made from a MetricKit payload, is the
+    /// diagnostic this report holds, when this report's stack was flattened
+    /// from an earlier build's nested form. Stored dates keep whole seconds
+    /// only, and host tokens change with each launch's salt, so both are
+    /// compared loosely, as the report ID does.
+    func isSameMetricKitDiagnostic(as other: AppHealthReport) -> Bool {
+        flattenedFromNestedStack == true
+            && source == .metricKit && other.source == .metricKit
+            && kind == other.kind
+            && abs(recordedAt.timeIntervalSince(other.recordedAt)) < 1
+            && app == other.app
+            && Self.withoutHostTokens(details) == Self.withoutHostTokens(other.details)
+            && callStackTree == other.callStackTree
+    }
+
+    private static func withoutHostTokens(_ details: [String: DiagnosticsJSONValue]) -> [String: DiagnosticsJSONValue] {
+        details.mapValues { value in
+            if case .string(let text) = value { return .string(DiagLog.withoutHostTokens(text)) }
+            return value
+        }
+    }
+
     /// This report counted once more, keeping its first details and events.
     func repeated(at date: Date) -> AppHealthReport {
         AppHealthReport(
@@ -155,7 +211,8 @@ extension AppHealthReport {
             callStackTree: callStackTree,
             recentEvents: recentEvents,
             occurrences: occurrenceCount + 1,
-            lastSeenAt: max(date, lastSeenAt ?? recordedAt)
+            lastSeenAt: max(date, lastSeenAt ?? recordedAt),
+            flattenedFromNestedStack: flattenedFromNestedStack
         )
     }
 
@@ -170,7 +227,8 @@ extension AppHealthReport {
         callStackTree: DiagnosticsJSONValue?,
         recentEvents: [String]?,
         occurrences: Int?,
-        lastSeenAt: Date?
+        lastSeenAt: Date?,
+        flattenedFromNestedStack: Bool? = nil
     ) {
         self.format = Self.formatVersion
         self.id = id
@@ -184,6 +242,7 @@ extension AppHealthReport {
         self.recentEvents = recentEvents
         self.occurrences = occurrences
         self.lastSeenAt = lastSeenAt
+        self.flattenedFromNestedStack = flattenedFromNestedStack
     }
 }
 

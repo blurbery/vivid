@@ -152,6 +152,262 @@ final class AppHealthReportTests: XCTestCase {
         }
     }
 
+    // MARK: - Deep call stacks
+
+    /// One linear stack `depth` frames deep, in MetricKit's nested form.
+    private func nestedStackTree(depth: Int) -> [String: Any] {
+        var frame: [String: Any] = ["binaryName": "libswiftCore.dylib", "offsetIntoBinaryTextSegment": depth - 1]
+        for level in stride(from: depth - 2, through: 0, by: -1) {
+            frame = [
+                "binaryUUID": "1B2C3D4E-5F60-4718-9A0B-C1D2E3F40516",
+                "binaryName": "Vivid",
+                "offsetIntoBinaryTextSegment": level,
+                "subFrames": [frame],
+            ]
+        }
+        return ["callStackPerThread": true, "callStacks": [["threadAttributed": true, "callStackRootFrames": [frame]]]]
+    }
+
+    /// Hands a value from the test thread back to the test, under a lock.
+    private final class Box<Value>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Value?
+        var value: Value? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    /// Runs `body` on a thread with the 512 KB stack of a dispatch queue
+    /// thread, where MetricKit payloads are read.
+    private func onDispatchSizedStack<Value>(_ body: @escaping @Sendable () throws -> Value) throws -> Value {
+        let result = Box<Result<Value, Error>>()
+        let done = expectation(description: "512 KB thread")
+        let thread = Thread {
+            result.value = Result { try body() }
+            done.fulfill()
+        }
+        thread.stackSize = 512 * 1024
+        thread.start()
+        wait(for: [done], timeout: 60)
+        return try XCTUnwrap(result.value).get()
+    }
+
+    private func frames(of report: AppHealthReport) -> [[String: DiagnosticsJSONValue]] {
+        guard case .object(let tree) = report.callStackTree,
+              case .array(let stacks) = tree["callStacks"],
+              case .object(let stack) = stacks.first,
+              case .array(let frames) = stack[MetricKitReportSummariser.framesKey] else { return [] }
+        return frames.compactMap { if case .object(let frame) = $0 { return frame } else { return nil } }
+    }
+
+    /// Build 31 crashed at launch: a crash stack hundreds of frames deep,
+    /// nested one JSON level per frame, overflowed the ingest thread's stack
+    /// while it was encoded. Flat frames keep every step shallow.
+    func testDeepCallStackIsKeptFlatAndStoredOnADispatchSizedStack() throws {
+        var deepInput = try crashInput()
+        deepInput.callStackTreeJSON = try JSONSerialization.data(withJSONObject: nestedStackTree(depth: 240))
+        let input = deepInput
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let (report, reloaded, export) = try onDispatchSizedStack { () throws -> (AppHealthReport, [AppHealthReport], Data) in
+            let report = MetricKitReportSummariser.report(from: input)
+            store.add(report)
+            let reloaded = store.reports()
+            return (report, reloaded, store.exportData(reloaded))
+        }
+        let kept = frames(of: report)
+        XCTAssertEqual(kept.count, 240)
+        XCTAssertEqual(kept.first?["depth"], .int(0))
+        XCTAssertEqual(kept.last?["depth"], .int(239))
+        XCTAssertEqual(kept.last?["binaryName"], .string("libswiftCore.dylib"))
+        XCTAssertEqual(reloaded.map(\.id), [report.id])
+        XCTAssertEqual(reloaded.first?.callStackTree, report.callStackTree)
+        let exported = try AppHealthStore.decoder.decode(AppHealthExport.self, from: export)
+        XCTAssertEqual(exported.reports.map(\.report.callStackTree), [report.callStackTree])
+        XCTAssertFalse(String(decoding: export, as: UTF8.self).contains("subFrames"))
+    }
+
+    func testCallStackFramesAreFlattenedDepthFirst() throws {
+        func frame(_ offset: Int, _ subFrames: [[String: Any]] = []) -> [String: Any] {
+            var frame: [String: Any] = ["binaryName": "Vivid", "offsetIntoBinaryTextSegment": offset]
+            if !subFrames.isEmpty { frame["subFrames"] = subFrames }
+            return frame
+        }
+        let roots = [frame(1, [frame(2, [frame(3)]), frame(4)]), frame(5)]
+        var input = try crashInput()
+        input.callStackTreeJSON = try JSONSerialization.data(withJSONObject: [
+            "callStacks": [["threadAttributed": true, "callStackRootFrames": roots]],
+        ] as [String: Any])
+        let kept = frames(of: MetricKitReportSummariser.report(from: input))
+        XCTAssertEqual(kept.map { $0["offsetIntoBinaryTextSegment"] }, [1, 2, 3, 4, 5].map { .int($0) })
+        XCTAssertEqual(kept.map { $0["depth"] }, [0, 1, 2, 1, 0].map { .int($0) })
+    }
+
+    /// `JSONSerialization` refuses JSON nested past 512 levels, about 254
+    /// frames, so the depth cap is checked on an already parsed tree.
+    func testCallStackDepthLimitStillApplies() throws {
+        let tree = try XCTUnwrap(MetricKitReportSummariser.allowListedCallStackTree(
+            nestedStackTree(depth: MetricKitReportSummariser.maxDepth + 40)))
+        let report = AppHealthReport(
+            kind: .crash, source: .metricKit, recordedAt: now, app: Self.app,
+            details: [:], callStackTree: tree, fingerprintSeed: "depth")
+        let kept = frames(of: report)
+        XCTAssertEqual(kept.count, MetricKitReportSummariser.maxDepth)
+        XCTAssertEqual(kept.last?["depth"], .int(MetricKitReportSummariser.maxDepth - 1))
+    }
+
+    func testCallStackFrameBudgetIsSharedAcrossStacks() throws {
+        let wide: [[String: Any]] = (0..<2_000).map { ["binaryName": "Vivid", "offsetIntoBinaryTextSegment": $0] }
+        let tree = try XCTUnwrap(MetricKitReportSummariser.allowListedCallStackTree([
+            "callStacks": [["callStackRootFrames": wide], ["callStackRootFrames": wide]],
+        ]))
+        guard case .object(let fields) = tree, case .array(let stacks) = fields["callStacks"] else {
+            return XCTFail("no stacks")
+        }
+        let counts = stacks.map { stack -> Int in
+            guard case .object(let fields) = stack,
+                  case .array(let frames) = fields[MetricKitReportSummariser.framesKey] else { return -1 }
+            return frames.count
+        }
+        XCTAssertEqual(counts, [2_000, MetricKitReportSummariser.maxFrames - 2_000])
+    }
+
+    /// Saves `fresh` the way an earlier build did: the stack nested, its own
+    /// ID, and the server host salted by another launch. Returns the file.
+    @discardableResult
+    private func writeEarlierBuildReport(_ fresh: AppHealthReport, nestedTree: [String: Any]) throws -> URL {
+        var stored = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: AppHealthStore.encoder.encode(fresh)) as? [String: Any])
+        stored["callStackTree"] = nestedTree
+        stored["id"] = "earlierbuildreport000000"
+        var details = try XCTUnwrap(stored["details"] as? [String: Any])
+        let message = try XCTUnwrap(details["exception_message"] as? String)
+        XCTAssertTrue(message.contains("[host:"), message)
+        details["exception_message"] = message.replacingOccurrences(
+            of: "\\[host:[0-9a-f]{12}\\]", with: "[host:0123456789ab]", options: .regularExpression)
+        XCTAssertNotEqual(details["exception_message"] as? String, message)
+        stored["details"] = details
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("earlierbuildreport000000.json")
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+        return file
+    }
+
+    /// A crash payload whose report period ends part way through a second,
+    /// which the stored copy rounds to whole seconds.
+    private func deepCrashInput(depth: Int, endingAfter seconds: TimeInterval = 0.75) throws -> MetricKitDiagnosticInput {
+        var input = try crashInput()
+        input.payloadEnd = now.addingTimeInterval(seconds)
+        input.callStackTreeJSON = try JSONSerialization.data(withJSONObject: nestedStackTree(depth: depth))
+        return input
+    }
+
+    /// At launch the subscriber adds the payloads first, before anything else
+    /// reads the store: the earlier build's copy is flattened, keeps its ID
+    /// and is rewritten, and the same payload is not added again under its
+    /// new ID.
+    func testNestedStackFromAnEarlierBuildIsFlattenedOnLoad() throws {
+        let fresh = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 200))
+        let file = try writeEarlierBuildReport(fresh, nestedTree: nestedStackTree(depth: 200))
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let (addedAgain, loaded) = try onDispatchSizedStack { () -> (Bool, [AppHealthReport]) in
+            (store.add(fresh), store.reports())
+        }
+        XCTAssertFalse(addedAgain)
+        XCTAssertEqual(loaded.map(\.id), ["earlierbuildreport000000"])
+        XCTAssertEqual(loaded.first?.callStackTree, fresh.callStackTree)
+        XCTAssertEqual(loaded.first?.flattenedFromNestedStack, true)
+        let rewritten = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+        XCTAssertFalse(rewritten.contains(MetricKitReportSummariser.legacyFramesKey))
+        XCTAssertFalse(rewritten.contains("subFrames"))
+        // The store's marker stays out of what is sent.
+        XCTAssertFalse(String(decoding: store.exportData(loaded), as: UTF8.self).contains("flattenedFromNestedStack"))
+    }
+
+    func testAFlattenedReportDoesNotHideADifferentPayload() throws {
+        let earlier = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40))
+        try writeEarlierBuildReport(earlier, nestedTree: nestedStackTree(depth: 40))
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let later = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40, endingAfter: 2))
+        let otherStack = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 41))
+        XCTAssertTrue(store.add(later))
+        XCTAssertTrue(store.add(otherStack))
+        XCTAssertEqual(store.reports().count, 3)
+    }
+
+    /// When the flat copy can't be written, the earlier build's file stays
+    /// as it was and is still read and matched.
+    func testAFailedRewriteKeepsTheEarlierBuildsReport() throws {
+        let fresh = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40))
+        let file = try writeEarlierBuildReport(fresh, nestedTree: nestedStackTree(depth: 40))
+        let original = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let loaded = store.reports()
+        XCTAssertEqual(loaded.map(\.id), ["earlierbuildreport000000"])
+        XCTAssertEqual(loaded.first?.callStackTree, fresh.callStackTree)
+        XCTAssertFalse(store.add(fresh))
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+
+    /// A flat report whose text happens to name the old key is read as it
+    /// is, not emptied and rewritten.
+    func testAFlatReportNamingTheOldKeyIsLeftAlone() throws {
+        var input = try crashInput()
+        input.text["exception_name"] = MetricKitReportSummariser.legacyFramesKey
+        let report = MetricKitReportSummariser.report(from: input)
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        XCTAssertTrue(store.add(report))
+        let file = folder.appendingPathComponent(report.id).appendingPathExtension("json")
+        let written = try Data(contentsOf: file)
+        XCTAssertTrue(AppHealthStore.mayHaveNestedCallStack(written))
+        let loaded = store.reports()
+        XCTAssertEqual(loaded.first?.callStackTree, report.callStackTree)
+        XCTAssertFalse(frames(of: try XCTUnwrap(loaded.first)).isEmpty)
+        XCTAssertNil(loaded.first?.flattenedFromNestedStack)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+    }
+
+    /// Issue IDs and groups come from the stack's top frame, which is the
+    /// same frame in the flat form and the earlier nested one.
+    func testTopFrameIsTheSameInTheFlatAndNestedForms() throws {
+        func crash(_ tree: DiagnosticsJSONValue?) -> AppHealthReport {
+            AppHealthReport(
+                kind: .crash, source: .metricKit, recordedAt: now, app: Self.app,
+                details: ["signal": .int(11)], callStackTree: tree, fingerprintSeed: UUID().uuidString)
+        }
+        func tree(topOffset: Int) -> [String: Any] {
+            ["callStacks": [["threadAttributed": true, "callStackRootFrames": [[
+                "binaryName": "Vivid", "offsetIntoBinaryTextSegment": topOffset,
+                "subFrames": [["binaryName": "Vivid", "offsetIntoBinaryTextSegment": 7]],
+            ]]]]]
+        }
+        let nested = try AppHealthStore.decoder.decode(
+            DiagnosticsJSONValue.self, from: JSONSerialization.data(withJSONObject: tree(topOffset: 123)))
+        let flat = crash(MetricKitReportSummariser.allowListedCallStackTree(tree(topOffset: 123)))
+        let otherTop = crash(MetricKitReportSummariser.allowListedCallStackTree(tree(topOffset: 456)))
+        XCTAssertEqual(flat.issueID, crash(nested).issueID)
+        XCTAssertEqual(flat.groupKey, crash(nested).groupKey)
+        XCTAssertNotEqual(flat.issueID, otherTop.issueID)
+        XCTAssertNotEqual(flat.groupKey, otherTop.groupKey)
+        XCTAssertNotEqual(flat.issueID, crash(nil).issueID)
+    }
+
+    /// Matching by content is only for reports flattened from an earlier
+    /// build. Two payloads that end within the same second stay apart.
+    func testMetricKitReportsInTheFlatFormAreMatchedByIDOnly() throws {
+        var first = try crashInput()
+        var second = first
+        first.payloadEnd = now.addingTimeInterval(0.1)
+        second.payloadEnd = now.addingTimeInterval(0.8)
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        XCTAssertTrue(store.add(MetricKitReportSummariser.report(from: first)))
+        XCTAssertTrue(store.add(MetricKitReportSummariser.report(from: second)))
+        XCTAssertFalse(store.add(MetricKitReportSummariser.report(from: second)))
+        XCTAssertEqual(store.reports().count, 2)
+    }
+
     func testFreeTextIsRedactedAndUnlistedFieldsAreDropped() throws {
         let report = MetricKitReportSummariser.report(from: try crashInput())
         let text = String(decoding: try AppHealthStore.encoder.encode(report), as: UTF8.self)
