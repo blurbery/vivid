@@ -34,6 +34,10 @@ final class DeviceHandoff {
     private var timer: Task<Void, Never>?
     private var foreground: Bool { UIApplication.shared.applicationState == .active }
     var isSending: Bool { sending && active != nil }
+    func blocksSenderSeek(_ model: PlayerViewModel) -> Bool {
+        sending && publishing && player === model
+    }
+
     var canCancel: Bool { isSending && !publishing }
     var offerID: UUID? {
         guard foreground, active == nil, incoming != nil, !TVSavedAccountStore.shared.showsSelector,
@@ -145,11 +149,16 @@ final class DeviceHandoff {
                     publishing = true
                     let verdict = Task { @MainActor in
                         var outcome = await next.publishCommit(to: store)
+                        // An evicted receipt or a different profile may never
+                        // yield a verdict. Neither side may write by default.
+                        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
                         var delay = 400
                         while outcome == .unresolved {
                             try? await Task.sleep(for: .milliseconds(delay))
-                            delay = min(delay * 2, 10_000)
-                            guard self.foreground, DeviceHandoffStore.scope() == key else { continue }
+                            guard ContinuousClock.now < deadline else { return false }
+                            delay = min(delay * 2, 2_000)
+                            guard DeviceHandoffStore.scope() == key else { return false }
+                            guard self.foreground else { continue }
                             outcome = await next.reconcileCommit(in: store)
                         }
                         return outcome == .cancelled
@@ -229,9 +238,11 @@ final class DeviceHandoff {
                             try await store.save(receipt)
                             return true
                         } catch {
+                            let deadline = ContinuousClock.now.advanced(by: .seconds(20))
                             while true {
                                 try? await Task.sleep(for: .milliseconds(500))
-                                guard self.foreground, DeviceHandoffStore.scope() == key,
+                                guard ContinuousClock.now < deadline, DeviceHandoffStore.scope() == key else { return false }
+                                guard self.foreground,
                                       let latest = try? await store.read() else { continue }
                                 switch participant.decision(in: latest) {
                                 case .committed: return true

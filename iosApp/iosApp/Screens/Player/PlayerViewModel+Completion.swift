@@ -45,7 +45,7 @@ extension PlayerViewModel {
 
     /// Latches completion for the current item the first time it qualifies.
     /// Returns true only on that first time.
-    private func latchPlaybackCompletionIfReached(at position: Double, endedNaturally: Bool) -> Bool {
+    func latchPlaybackCompletionIfReached(at position: Double, endedNaturally: Bool) -> Bool {
         guard completedPlaybackContentId == nil,
               !isPlayingCinemaIntro,
               let detail = currentWatchDetail,

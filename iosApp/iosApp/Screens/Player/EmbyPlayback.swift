@@ -21,6 +21,7 @@ final class EmbyPlayback {
     private var lastPosition: Double
     private var started = false
     private var stopped = false
+    private var retryEncoderRelease = false
 
     init(connection: EmbyConnection, itemID: String, sourceID: String, playSessionID: String,
          stream: StreamRequest, method: String, audioIndex: Int?, subtitleIndex: Int?, position: Double,
@@ -291,10 +292,12 @@ final class EmbyPlayback {
     /// handoff, close the started session without moving the receiver's resume
     /// point. Emby's Failed flag suppresses the watch update.
     func stopWithoutProgress() async throws {
-        guard !stopped else { return }
+        guard !stopped || retryEncoderRelease else { return }
+        let reportStop = started && !stopped
         stopped = true
+        retryEncoderRelease = false
         var stopError: Error?
-        if started {
+        if reportStop {
             do {
                 _ = try await connection.data("POST", "/Sessions/Playing/Stopped", body: [
                     "ItemId": itemID, "MediaSourceId": sourceID,
@@ -306,8 +309,13 @@ final class EmbyPlayback {
         }
         // Release the encoder even if the stop report failed.
         if method == "Transcode" {
-            _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
-                                             query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
+            do {
+                _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
+                    query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
+            } catch {
+                retryEncoderRelease = true
+                throw error
+            }
         }
         if let stopError { throw stopError }
     }

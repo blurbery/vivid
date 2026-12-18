@@ -1114,6 +1114,13 @@ class PlayerViewModel {
         // A commit already in flight still owns the outgoing position.
         isDisposed = true
         let pendingDecision = DeviceHandoff.shared.pendingProgressDecision(for: self)
+        if pendingDecision != nil, handoffDraining {
+            // Capture the threshold before teardown clears the detail. The
+            // final report still requires a confirmed cancellation.
+            _ = latchPlaybackCompletionIfReached(
+                at: handoffDrain?.naturalEndPosition ?? currentTime,
+                endedNaturally: handoffDrain?.naturalEndPosition != nil || hasReachedEndOfFile)
+        }
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let pendingNaturalEndProgressTask = naturalEndProgressTask

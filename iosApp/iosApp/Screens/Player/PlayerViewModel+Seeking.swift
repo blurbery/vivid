@@ -226,6 +226,7 @@ extension PlayerViewModel {
             DeviceHandoff.shared.cancel(id: incomingHandoff.requestID)
             return false
         }
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return false }
         DeviceHandoff.shared.cancelSender(self)
         if !keepsReplaySubtitles {
             endReplaySubtitles(restoringSelection: true, reason: "seek")

@@ -192,7 +192,9 @@ Keep Vivid open and go to Home on the other device within 60 seconds.
 Unlock the same profile on the same server and iCloud account, check the title and choose **Continue on this device**.
 The first device to accept claims the offer.
 You can withdraw the offer with **Cancel handoff** in the original player until Vivid starts confirming the switch in iCloud.
-Once confirmation starts, the cancel option disappears.
+Once confirmation starts, the cancel option disappears and the sending player temporarily blocks seeks.
+If iCloud cannot confirm the outcome, Vivid stops retrying after 20 seconds or a profile change and skips the uncertain final progress write.
+Playback may need to restart from the last saved position.
 The receiving device has ten extra seconds to collect a confirmation that iCloud saved before the offer expired.
 
 Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
@@ -316,7 +318,9 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
   On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when the window or the player is closed.
 
-While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
+While a session runs the group's speed applies without replacing the viewer's saved speed.
+When the session ends, Vivid restores the speed from handoff if present, otherwise the saved speed.
+During the session, choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
 When the Sleep Timer stops playback, timed or at the end of the episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
 Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.
