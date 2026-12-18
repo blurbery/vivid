@@ -116,7 +116,7 @@ final class HomeSectionPreferences {
             smartRows.append(row)
             seenSectionIds.insert(row.id)
         }
-        sync.edits[row.id] = HomeLayoutSync.Edit(after: sync.edits[row.id])
+        sync.recordEdit(row.id, creating: original == nil, writer: VividCloudPreferences.shared.writer)
         smartRowsChanged()
         return nil
     }
@@ -131,8 +131,7 @@ final class HomeSectionPreferences {
         hiddenSectionIds.remove(row.id)
         smartItems[row.id] = nil
         smartMessages[row.id] = nil
-        sync.edits[row.id] = nil
-        sync.removed.insert(row.id)
+        sync.recordRemoval(row.id)
         smartRowsChanged()
         return true
     }
@@ -586,14 +585,23 @@ private struct SavedLayout: Encodable {
     let seenSectionIds: [String]
 }
 
-/// Layout edits and row edits advance independently. A removal retains only
-/// the ID, so a stale device cannot restore the definition. IDs aren't reused.
+/// A layout remembers how many creations it has observed from each writer.
+/// If it has seen a row's creation but no longer contains the row, removal
+/// wins over stale edits. No per-removal entry is needed for new rows.
 struct HomeLayoutSync: Codable, Equatable {
+    struct Creation: Codable, Equatable {
+        let writer: String
+        let sequence: UInt64
+    }
+
     struct Edit: Codable, Equatable, Comparable {
         let generation: UInt64
         let nonce: String
 
-        init(after previous: Edit?) {
+        let creation: Creation?
+
+        init(after previous: Edit?, creation: Creation? = nil) {
+            self.creation = creation ?? previous?.creation
             generation = (previous?.generation ?? 0) &+ 1
             nonce = UUID().uuidString
         }
@@ -605,7 +613,32 @@ struct HomeLayoutSync: Codable, Equatable {
 
     var layout: Edit?
     var edits: [String: Edit] = [:]
+    // Pre-counter definitions from earlier test builds still need their IDs.
     var removed: Set<String> = []
+    var observed: [String: UInt64]?
+
+    mutating func recordEdit(_ id: String, creating: Bool, writer: String) {
+        var creation: Creation?
+        if creating {
+            let current = observed?[writer] ?? 0
+            let sequence = current == .max ? 1 : current + 1
+            let origin = current == .max ? UUID().uuidString : writer
+            if observed == nil { observed = [:] }
+            observed?[origin] = sequence
+            creation = Creation(writer: origin, sequence: sequence)
+        }
+        edits[id] = Edit(after: edits[id], creation: creation)
+    }
+
+    mutating func recordRemoval(_ id: String) {
+        if edits.removeValue(forKey: id)?.creation == nil { removed.insert(id) }
+    }
+
+    func hasRemoved(_ id: String, createdBy peer: Self) -> Bool {
+        if removed.contains(id) { return true }
+        guard edits[id] == nil, let creation = peer.edits[id]?.creation else { return false }
+        return (observed?[creation.writer] ?? 0) >= creation.sequence
+    }
 
     static func matches(_ name: String) -> Bool {
         name.hasPrefix("defaults|tvos.homeSections.v2.") || name.hasPrefix("defaults|tvos.homeSections.v1.")
@@ -629,7 +662,11 @@ struct HomeLayoutSync: Codable, Equatable {
         let base = useOther ? b : a
         let secondary = useOther ? a : b
         var state = base.sync ?? Self()
-        state.removed.formUnion(secondary.sync?.removed ?? [])
+        let incomingState = secondary.sync ?? Self()
+        state.removed.formUnion(incomingState.removed)
+        if let observed = incomingState.observed {
+            state.observed = (state.observed ?? [:]).merging(observed, uniquingKeysWith: max)
+        }
         var rows = [String: SmartHomeRow]()
         for row in base.smartRows ?? [] { rows[row.id] = row }
         for row in secondary.smartRows ?? [] {
@@ -640,7 +677,10 @@ struct HomeLayoutSync: Codable, Equatable {
                 state.edits[row.id] = incoming
             }
         }
-        for id in state.removed {
+        let deleted = state.removed.union(rows.keys.filter {
+            left.hasRemoved($0, createdBy: right) || right.hasRemoved($0, createdBy: left)
+        })
+        for id in deleted {
             rows[id] = nil
             state.edits[id] = nil
         }
@@ -652,14 +692,14 @@ struct HomeLayoutSync: Codable, Equatable {
         // Let Home apply its normal capacity check to newly received rows.
         // A hidden row stays hidden even if the other device never saw it.
         let hidden = Set(base.hiddenSectionIds ?? []).union(added.intersection(secondary.hiddenSectionIds ?? []))
-        let order = (base.orderedSectionIds ?? []).filter { !state.removed.contains($0) }
+        let order = (base.orderedSectionIds ?? []).filter { !deleted.contains($0) }
         let merged = SavedLayout(
             sync: state, smartRows: definitions.isEmpty ? nil : definitions,
             orderedSectionIds: order + added.subtracting(order).sorted(),
-            hiddenSectionIds: hidden.subtracting(state.removed).sorted(),
+            hiddenSectionIds: hidden.subtracting(deleted).sorted(),
             combineEmbyNextUp: base.combineEmbyNextUp ?? false,
             combineJellyfinNextUp: base.combineJellyfinNextUp ?? false,
-            seenSectionIds: Set(base.seenSectionIds ?? []).subtracting(state.removed).sorted()
+            seenSectionIds: Set(base.seenSectionIds ?? []).subtracting(deleted).sorted()
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

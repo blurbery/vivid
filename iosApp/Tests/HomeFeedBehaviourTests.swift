@@ -836,6 +836,44 @@ extension HomeFeedBehaviourTests {
         XCTAssertTrue(store.isVisible(row.id))
     }
 
+    func testDeletedProfileRetryDoesNotRecaptureLateHomeWrites() {
+        let key = "tvos.homeSections.v2.server.deleted"
+        let other = "tvos.homeSections.v2.server.active"
+        let name = "defaults|" + key
+        let deletion = VividCloudPreference(value: nil, modifiedAt: .distantPast, writer: "phone")
+        let late = VividCloudPreference(value: Data([1]), modifiedAt: Date(), writer: "phone")
+        let result = VividCloudPreferencePolicy.refreshingHomeLayouts(
+            [name: late], keys: [key, other], writer: "phone", deletedLayouts: [name: deletion]
+        ) { requested in
+            XCTAssertEqual(requested, other)
+            return Data([2])
+        }
+        XCTAssertEqual(result[name], deletion)
+        XCTAssertEqual(result["defaults|" + other]?.value, Data([2]))
+    }
+
+    func testRemovalHistoryTracksWritersInsteadOfDeletedRows() throws {
+        var history = HomeLayoutSync()
+        history.recordEdit("smart:first", creating: true, writer: "phone")
+        var stale = history
+        history.recordRemoval("smart:first")
+        for index in 1...10000 {
+            let id = "smart:\(index)"
+            history.recordEdit(id, creating: true, writer: "phone")
+            history.recordRemoval(id)
+        }
+        stale.recordEdit("smart:first", creating: false, writer: "tv")
+        stale.recordEdit("smart:other", creating: true, writer: "tv")
+        let stored = try JSONEncoder().encode(history)
+        XCTAssertLessThan(stored.count, 256)
+        let reopened = try JSONDecoder().decode(HomeLayoutSync.self, from: stored)
+        XCTAssertTrue(reopened.hasRemoved("smart:first", createdBy: stale))
+        XCTAssertFalse(reopened.hasRemoved("smart:other", createdBy: stale))
+        XCTAssertEqual(reopened.observed, ["phone": 10001])
+        XCTAssertTrue(reopened.removed.isEmpty)
+        XCTAssertTrue(reopened.edits.isEmpty)
+    }
+
     @MainActor
     func testCloudLayoutEditsPreserveIndependentRowChangesAndRemoval() throws {
         let phone = layoutKey(), tv = layoutKey(), result = layoutKey()

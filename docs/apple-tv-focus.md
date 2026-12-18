@@ -504,7 +504,9 @@ Layout saves are written in a stable order and skipped when nothing changed, so 
 Before applying the row limit, Home reloads the stored layout, so a save cannot replace a Combine Next Up or row choice made on another device.
 Both settings editors block enabling another row until a slot is freed.
 Empty enabled rows remain in the editors so their reserved slots can be freed; Home only displays them once they contain items.
-Hidden rows remain available in Settings and can still supply Spotlight.
+Hidden rows remain available in Settings.
+Hidden server rows can still supply Spotlight.
+Saved library rows never supply Spotlight.
 The existing per-server-row limit of 20 items is unchanged; combining Continue Watching and Next Up can merge two such lists.
 
 Apple TV Home uses section payloads for cards, badges and Spotlight labels.

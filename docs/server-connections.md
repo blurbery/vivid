@@ -541,10 +541,12 @@ Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
+A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
 Vivid merges saved rows by ID so that a layout change on one device preserves rows added or edited on another.
 If two devices edit the same row before syncing, the revision with more edits wins, with a random revision ID breaking ties.
 Removing a row takes precedence over edits to it.
-Only its random ID remains in the layout to prevent a stale copy restoring it.
+To prevent stale copies from restoring rows, each layout keeps a creation counter for each installation that has added a row.
+Rows from earlier test builds without counters still use removal IDs.
 Older layouts open with no saved rows.
 The results stay in memory and never supply Spotlight.
 After a successful Home load, Vivid checks the library list once and runs the enabled rows in sequence.
@@ -743,7 +745,7 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.

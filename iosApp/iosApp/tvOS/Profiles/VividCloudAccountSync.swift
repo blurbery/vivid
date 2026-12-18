@@ -183,11 +183,13 @@ final class VividCloudAccountSync {
                 let resurrections = vault.accounts.compactMapValues(\.authenticatedAt)
                     .merging(loadResurrections(), uniquingKeysWith: max)
                 mergeDeletions(into: &vault, resurrections: resurrections)
+                var homeDeletions: [String: [String: VividCloudPreference]] = [:]
                 for account in store.accounts
                 where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
                     && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
                     try preferences.removeAccountPreferences(
                         account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
+                    homeDeletions[VividCloudAccountIdentity.key(for: account)] = preferences.homeDeletions(for: account)
                 }
 
                 guard store.pendingProfileChoice == nil else { return }
@@ -196,7 +198,13 @@ final class VividCloudAccountSync {
                 activeSessionWasInvalidated = activeSessionWasInvalidated || applyResult.activeSessionInvalidated
 
                 mergeLocalProfiles(into: &vault, resurrections: resurrections)
-                vault.preferences = try preferences.reconcile(vault.preferences ?? [:], accounts: store.accounts)
+                var deletedLayouts: [String: VividCloudPreference] = [:]
+                for (identity, layouts) in homeDeletions where !signedInAfterDeletion(identity, in: vault) {
+                    deletedLayouts.merge(layouts) { current, _ in current }
+                }
+                vault.preferences = try preferences.reconcile(
+                    vault.preferences ?? [:], accounts: store.accounts, deletedLayouts: deletedLayouts
+                )
                 applyOrder(from: vault.preferences)
                 if try await upload(vault, record: record, existingPayload: existingPayload, profileState: profileState) {
                     savedSuccessfully = true

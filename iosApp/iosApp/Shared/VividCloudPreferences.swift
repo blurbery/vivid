@@ -13,12 +13,14 @@ enum VividCloudPreferencePolicy {
     /// during that gap before the remote snapshot can replace local defaults.
     static func refreshingHomeLayouts(
         _ entries: [String: VividCloudPreference], keys: Set<String>, writer: String,
+        deletedLayouts: [String: VividCloudPreference] = [:],
         read: (String) throws -> Data?
     ) rethrows -> [String: VividCloudPreference] {
-        var local = entries
+        // A deferred defaults observer may itself have captured a late write.
+        var local = entries.merging(deletedLayouts) { _, deletion in deletion }
         for key in keys {
             let name = "defaults|" + key
-            guard HomeLayoutSync.matches(name), let value = try read(key),
+            guard deletedLayouts[name] == nil, HomeLayoutSync.matches(name), let value = try read(key),
                   value != entries[name]?.value else { continue }
             local[name] = VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
         }
@@ -116,7 +118,7 @@ final class VividCloudPreferences {
         encoder.outputFormatting = [.sortedKeys]
         return encoder
     }
-    private var writer: String {
+    var writer: String {
         if let value = UserDefaults.standard.string(forKey: writerKey) { return value }
         let value = UUID().uuidString
         UserDefaults.standard.set(value, forKey: writerKey)
@@ -586,17 +588,36 @@ final class VividCloudPreferences {
             attrs: ["duration_ms": .int(milliseconds)]
         )
     }
-    func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount]) throws -> [String: VividCloudPreference] {
+    /// Keep the original ledger deletions across asynchronous account cleanup.
+    func homeDeletions(for account: TVSavedAccount) -> [String: VividCloudPreference] {
+        var result: [String: VividCloudPreference] = [:]
+        for key in defaultsKeys(accounts: [account]) {
+            let name = "defaults|" + key
+            if HomeLayoutSync.matches(name), let entry = entries[name], entry.value == nil {
+                result[name] = entry
+            }
+        }
+        return result
+    }
+
+    func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
+                   deletedLayouts: [String: VividCloudPreference] = [:]) throws -> [String: VividCloudPreference] {
         try load()
         let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
         let local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
-            entries, keys: keys, writer: writer, read: encodedDefault
+            entries, keys: keys, writer: writer, deletedLayouts: deletedLayouts, read: encodedDefault
         )
         let candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||
                 (HomeLayoutSync.matches(key) && remote[key]?.value != nil && value.value != nil)
         }
         var merged = VividCloudPreferencePolicy.merge(candidates, remote)
+        // Cleanup may leave a signed-out card for retry. It must not restore
+        // defaults or upload edits made while its local data was being cleared.
+        for (name, deletion) in deletedLayouts {
+            merged[name] = deletion
+            SharedDefaults.shared.removeObject(forKey: String(name.dropFirst("defaults|".count)))
+        }
         let credentials = credentialKeys(accounts: accounts)
         applying = true
         defer { applying = false }
