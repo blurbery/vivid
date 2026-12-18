@@ -20,7 +20,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         var invalidate = false
         var retry = false
         var scans = 0
-        var duringPost: ((URL) async -> Void)?
+        var duringPost: (@MainActor (URL) async -> Void)?
         var unavailable: String?
         var duringScan: (() -> Void)?
         var requestTarget: Int?
@@ -29,7 +29,9 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         var delivered = ["download-completed-1", "vivid.episodeAir.other"]
         var links: [URL] = []
         var item: ItemDetail?
-        lazy var coordinator: AvailabilityNotifications = {
+        lazy var coordinator = makeCoordinator()
+
+        private func makeCoordinator() -> AvailabilityNotifications {
             var env = AvailabilityNotifications.Dependencies()
             env.defaults = defaults
             env.currentScope = { [unowned self] in self.scope }
@@ -68,7 +70,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             env.playable = { [unowned self] hit, _ in self.playable && hit.contentID != self.unavailable }
             env.requestItem = { [unowned self] _, _ in self.item }
             return AvailabilityNotifications(env)
-        }()
+        }
 
         init(requests: Bool = false) {
             defaults.set(true, forKey: requests ? scope.requestsKey : scope.availableKey)
