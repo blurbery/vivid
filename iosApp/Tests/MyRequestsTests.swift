@@ -105,9 +105,11 @@ final class MyRequestsTests: XCTestCase {
         guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
             return XCTFail("A resumed negative must not arm the alert")
         }
-        library.search = { _, _ in (["movie.1"], false) }
+        guard case .observed(nil) = try await RequestAlertScanner.resolve(
+            request, progress: &progress, library: library, passes: 3
+        ) else { return XCTFail("A complete fresh search should arm the alert") }
         library.check = { _ in true }
-        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library, passes: 3) else {
             return XCTFail("Expected a match")
         }
         XCTAssertEqual(hit?.contentID, "movie.1")

@@ -77,7 +77,7 @@ enum RequestAlertScanner {
             try await MediaRequestsSource.myRequests(cursor: cursor)
         }, lookup: { request, progress in
             guard await current() else { throw CancellationError() }
-            return try await resolve(request, progress: &progress, library: .live(auth))
+            return try await resolve(request, progress: &progress, library: .live(auth), passes: 3)
         })
         guard await current() else { return nil }
         return result
@@ -124,8 +124,11 @@ enum RequestAlertScanner {
             do {
                 switch try await lookup(row.request, &progress) {
                 case .more:
-                    state.progress[key] = progress
-                    retry = true
+                    // A completed multi-visit scan cannot establish absence.
+                    // Respect the normal cooldown before starting it again.
+                    let completed = state.progress[key] != nil && progress.series == nil && progress.searchOffset == 0
+                    state.progress[key] = completed ? nil : progress
+                    if !completed { retry = true }
                 case .observed(var hit):
                     state.progress[key] = nil
                     hit?.requestedTMDbID = row.request.tmdbId
@@ -200,12 +203,12 @@ enum RequestAlertScanner {
     /// A partial search cannot establish absence. Save its position for the
     /// next visit, including the position within a long placeholder season.
     static func resolve(
-        _ request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library
+        _ request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library, passes: Int = 1
     ) async throws -> Resolution {
         let resumed = progress.searchOffset > 0 || progress.series != nil || progress.examined != nil
         var uncertain = resumed
-        var budget = 4
-        var seasonsLeft = 2
+        var budget = 4 * passes
+        var seasonsLeft = 2 * passes
         var checked = progress.examined ?? []
         func probe(_ id: String, cursor: inout RequestAlertSnapshot.Lookup) async throws -> Resolution {
             guard safeID(id), checked.insert(id).inserted else { return .observed(nil) }
@@ -238,22 +241,23 @@ enum RequestAlertScanner {
             let result = try await probe(preferred, cursor: &progress)
             guard case .observed(nil) = result else { return result }
         }
-        try Task.checkCancellation()
-        let offset = max(0, progress.searchOffset - 1)
-        let page = try await library.search(request, offset)
-        if progress.searchOffset > 0 && (progress.boundary == nil || page.ids.first != progress.boundary
-                                         || (page.more && page.ids.count <= 1)) {
-            progress = .init()
-            return .more
-        }
-        for id in page.ids {
-            let result = try await probe(id, cursor: &progress)
-            if case .observed(nil) = result { continue }
-            return result
-        }
-        if page.more {
+        for pageNumber in 1...passes {
+            try Task.checkCancellation()
+            let offset = max(0, progress.searchOffset - 1)
+            let page = try await library.search(request, offset)
+            if progress.searchOffset > 0 && (progress.boundary == nil || page.ids.first != progress.boundary
+                                             || (page.more && page.ids.count <= 1)) {
+                progress = .init()
+                return .more
+            }
+            for id in page.ids {
+                let result = try await probe(id, cursor: &progress)
+                if case .observed(nil) = result { continue }
+                return result
+            }
+            guard page.more else { break }
             progress = .init(searchOffset: offset + page.ids.count, boundary: page.ids.last)
-            return .more
+            if pageNumber == passes { return .more }
         }
         progress = .init()
         return uncertain ? .more : .observed(nil)

@@ -183,6 +183,7 @@ final class CalendarStore {
         upcomingIsKnown = saved.upcomingLoadedAt != nil
         upcoming = Self.upcoming(for: saved.candidates, saved: saved.series, window: Self.upcomingWindow())
         upcomingFailed = false
+        upcomingReadIncomplete = false
         let today = Calendar.current.startOfDay(for: Date())
         trendingSeries = saved.trendingSeries.filter { $0.day >= today }
         trendingMovies = saved.trendingMovies.filter { $0.day >= today }

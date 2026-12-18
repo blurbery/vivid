@@ -1032,7 +1032,7 @@ These checks do not start playback or test whether a file will stream.
 Request Alerts follows the same source as My Requests, including Silo’s account-wide list or the configured Seerr user’s own requests.
 Vivid reads one page at a time and checks up to four requests per refresh.
 It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
-Each pass checks up to eight search results per request, two seasons and four episodes, starting with the earliest requested season.
+Each refresh checks up to three overlapping pages of eight search results per request, six seasons and twelve episodes, starting with the earliest requested season.
 Longer searches continue on later visits.
 Vivid checks the previous page’s last result before continuing a title search.
 A title search or series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
