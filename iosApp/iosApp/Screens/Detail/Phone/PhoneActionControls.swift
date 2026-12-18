@@ -5,6 +5,7 @@ extension EnvironmentValues {
     /// True for the actions beside Play when they share its row, as on the
     /// Duo's inner screen.
     @Entry var phoneDetailActionsShareRow = false
+    @Entry var usesMovieActionCaption = false
     /// True inside the iPad full-screen hero, whose controls copy Apple TV.
     @Entry var phoneDetailUsesTVStyle = false
     /// True for playback selectors placed beside Play rather than under the
@@ -218,13 +219,15 @@ extension PhoneDetailPrimaryActions where Selectors == EmptyView {
 /// Favourite, Watchlist, Watched and the rest, centred under Play with a
 /// rule under them, or side by side when they share Play's row.
 struct PhoneLabeledActionRow<Content: View>: View {
+    let evenlySpaceFive: Bool
     @ViewBuilder let content: () -> Content
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
     @Environment(\.phoneDetailActionsShareRow) private var sharesRow
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(@ViewBuilder content: @escaping () -> Content) {
+    init(evenlySpaceFive: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.evenlySpaceFive = evenlySpaceFive
         self.content = content
     }
 
@@ -240,10 +243,13 @@ struct PhoneLabeledActionRow<Content: View>: View {
                         content()
                     }
                 } else {
+                    let equalColumns = evenlySpaceFive && !dynamicTypeSize.isAccessibilitySize
                     MobileActionRowLayout(spacing: PhoneLabeledActionMetrics.stackedRowSpacing,
-                                          wraps: VividTextStyle.textIsGrown(dynamicTypeSize)) {
+                                          wraps: VividTextStyle.textIsGrown(dynamicTypeSize),
+                                          equalColumns: equalColumns) {
                         content()
                     }
+                    .environment(\.usesMovieActionCaption, equalColumns)
                     .frame(maxWidth: .infinity)
                     MobileActionRule()
                 }
@@ -264,8 +270,24 @@ struct MobileActionRowLayout: Layout {
     /// onto more centred lines instead of squeezing, each at its own width.
     var wraps = false
     var lineSpacing: CGFloat = 12
+    var equalColumns = false
+
+    // Keep the same subviews when the action count or text size changes.
+    // Centre the circles in equal columns even when their captions differ.
+    private func movieColumns(count: Int, available: CGFloat) -> (width: CGFloat, step: CGFloat)? {
+        guard equalColumns, count == 5 else { return nil }
+        let gap: CGFloat = 6
+        let step = (min(available, 380) + gap) / CGFloat(count)
+        guard step - gap >= minItemWidth else { return nil }
+        return (step - gap, step)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if let available = proposal.width, let columns = movieColumns(count: subviews.count, available: available) {
+            let slot = ProposedViewSize(width: columns.width, height: nil)
+            let height = subviews.map { $0.sizeThatFits(slot).height }.max() ?? 0
+            return CGSize(width: available, height: height)
+        }
         if wraps, let available = proposal.width {
             let lines = wrappedLines(subviews, available: available)
             let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(lines.count - 1, 0))
@@ -278,6 +300,15 @@ struct MobileActionRowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if let columns = movieColumns(count: subviews.count, available: bounds.width) {
+            let slot = ProposedViewSize(width: columns.width, height: nil)
+            let centre = CGFloat(subviews.count - 1) / 2
+            for (index, action) in subviews.enumerated() {
+                let x = bounds.midX + (CGFloat(index) - centre) * columns.step
+                action.place(at: CGPoint(x: x, y: bounds.minY), anchor: .top, proposal: slot)
+            }
+            return
+        }
         if wraps {
             var y = bounds.minY
             for line in wrappedLines(subviews, available: bounds.width) {
@@ -367,6 +398,7 @@ struct MobileActionRowLayout: Layout {
 }
 
 private struct MobileActionCaption: ViewModifier {
+    @Environment(\.usesMovieActionCaption) private var usesMovieActionCaption
     let sharesRow: Bool
 
     func body(content: Content) -> some View {
@@ -378,6 +410,14 @@ private struct MobileActionCaption: ViewModifier {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: true, vertical: false)
+        } else if usesMovieActionCaption {
+            // Limit only the caption. Download sheets keep the user's text size.
+            content
+                .vividFont(size: 10, weight: .medium)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             content
                 .vividFont(size: 10, weight: .medium)

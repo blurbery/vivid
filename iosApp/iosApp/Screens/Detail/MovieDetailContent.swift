@@ -174,6 +174,11 @@ struct MobileMoviePage: View {
         )
     }
 
+    private var usesStackedMovieActions: Bool {
+        detail.type == "movie" && UIDevice.current.userInterfaceIdiom == .phone
+            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
+    }
+
     private var actions: some View {
         VStack(spacing: 14) {
             PhoneDetailPrimaryActions {
@@ -185,7 +190,7 @@ struct MobileMoviePage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow {
+                PhoneLabeledActionRow(evenlySpaceFive: usesStackedMovieActions && canQueue) {
                     actionRow
                 }
             }
@@ -231,13 +236,9 @@ struct MobileMoviePage: View {
             }
             .mobileMovesToMore()
         }
-        if canQueue {
-            MobileNamedMenu(caption: "More") {
-                MobileQueueActions(makeEntry: queueEntry)
-            }
-            .mobileMovesToMore()
-        }
+        if !usesStackedMovieActions { queueMenu }
         downloadButton
+        if usesStackedMovieActions { queueMenu }
         MobileMoreMenu {
             if canQueue {
                 MobileQueueActions(makeEntry: queueEntry)
@@ -259,6 +260,16 @@ struct MobileMoviePage: View {
             } else {
                 Button("Mark as Watched") { Task { await model.toggleWatched() } }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var queueMenu: some View {
+        if canQueue {
+            MobileNamedMenu(caption: "More") {
+                MobileQueueActions(makeEntry: queueEntry)
+            }
+            .mobileMovesToMore()
         }
     }
 
