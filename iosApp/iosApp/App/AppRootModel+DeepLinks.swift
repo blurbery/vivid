@@ -34,34 +34,46 @@ extension AppRootModel {
         let searchTerm = IntentDeepLink.term(from: url)
         if searchTerm?.isEmpty == true { return }
 
-        // During the profile return lock a link must not open the previous
-        // profile's data, even briefly.
-        if ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
-            pendingDeepLink = url
-            #if os(iOS)
-            // With the saved-profile picker up as well, the link still opens
-            // only for the same saved profile.
-            let savedAccounts = TVSavedAccountStore.shared
-            pendingDeepLinkAccountID = savedAccounts.showsSelector ? savedAccounts.activeAccount?.id : nil
-            #else
+        let isAuthenticated = router.authState == .authenticated
+        #if os(iOS)
+        availabilityTap?.cancel()
+        availabilityTap = nil
+        if pendingDeepLink?.host == "availability" || host == "availability" {
+            pendingDeepLink = nil
             pendingDeepLinkAccountID = nil
-            #endif
+        }
+        // The same saved profile must still own a tap after selection.
+        if returnLocked() || selectingAccount() {
+            pendingDeepLink = url
+            pendingDeepLinkAccountID = selectingAccount() ? selectedAccount() : nil
             return
         }
-
-        #if os(iOS)
-        // While the saved-profile picker is up, a widget, Spotlight or Siri
-        // link would open under it for the last profile. It waits for the
-        // choice instead, and opens only if the same profile is chosen.
-        let savedAccounts = TVSavedAccountStore.shared
-        if savedAccounts.showsSelector {
+        if host == "availability" {
+            guard isAuthenticated, router.presentedPlayer == nil else {
+                pendingDeepLink = url
+                pendingDeepLinkAccountID = selectedAccount()
+                return
+            }
+            availabilityTap = Task { @MainActor [weak self] in
+                guard let self, let id = await self.resolveAvailability(url),
+                      !Task.isCancelled, self.router.authState == .authenticated,
+                      !self.returnLocked(), !self.selectingAccount() else { return }
+                guard self.router.presentedPlayer == nil else {
+                    self.pendingDeepLink = url
+                    self.pendingDeepLinkAccountID = self.selectedAccount()
+                    return
+                }
+                self.router.navigate(to: .itemDetail(contentId: id))
+            }
+            return
+        }
+        #else
+        if ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
             pendingDeepLink = url
-            pendingDeepLinkAccountID = savedAccounts.activeAccount?.id
+            pendingDeepLinkAccountID = nil
             return
         }
         #endif
-
-        let isAuthenticated = router.authState == .authenticated
 
         if host == "downloads" {
             guard isAuthenticated else {
@@ -140,7 +152,11 @@ extension AppRootModel {
         let account = pendingDeepLinkAccountID
         pendingDeepLink = nil
         pendingDeepLinkAccountID = nil
+        #if os(iOS)
+        if let account, selectedAccount() != account { return }
+        #else
         if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
+        #endif
         handleDeepLink(url)
     }
 }

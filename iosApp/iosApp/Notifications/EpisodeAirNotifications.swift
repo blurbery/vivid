@@ -184,8 +184,49 @@ final class EpisodeAirNotifications {
     /// series again.
     nonisolated static let refreshInterval: TimeInterval = 30 * 60
 
-    /// The switch for the active profile.
+    // Keep the saved choices independent of system permission. A temporary
+    // denial hides both choices without deleting their observation history.
     private(set) var isEnabled = false
+    private var availableEnabled = false
+    private var savedRequests = false
+    private var pendingMode: EpisodeAlertMode?
+    private var requestingAlerts = false
+    @ObservationIgnored private var requestChanges = 0
+
+    var mode: EpisodeAlertMode {
+        guard !notificationsDenied else { return .off }
+        return pendingMode ?? EpisodeAlertMode(air: isEnabled, available: availableEnabled)
+    }
+
+    var requestsEnabled: Bool { !notificationsDenied && (requestingAlerts || savedRequests) }
+
+    func setRequests(_ enabled: Bool) async {
+        guard let scope else { return }
+        requestChanges += 1
+        let change = requestChanges
+        requestingAlerts = enabled
+        if enabled {
+            let status = await center.requestAuthorization()
+            guard change == requestChanges else { return }
+            requestingAlerts = false
+            guard self.scope == scope else { return }
+            authorization = status
+            guard LocalNotificationAuthorization.allowsAlerts(status) else {
+                updateAvailability(force: true)
+                await reschedule().value
+                return
+            }
+        }
+        savedRequests = enabled
+        defaults.set(enabled, forKey: scope.requestsKey)
+        if !enabled { defaults.removeObject(forKey: scope.requestStateKey) }
+        updateAvailability(force: true)
+    }
+
+    private func updateAvailability(force: Bool) {
+        guard defaults === UserDefaults.standard else { return }
+        AvailabilityNotifications.shared.refresh(scope: scope, force: force)
+    }
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
 
     /// What the switch shows: off when notifications are off for Vivid.
@@ -241,7 +282,7 @@ final class EpisodeAirNotifications {
             || store.savedSession(for: account)?.profile?.hasPin == true
     }
 
-    private static func activeScope() -> EpisodeAirScope? {
+    static func activeScope() -> EpisodeAirScope? {
         guard let server = ServerRegistry.shared.activeServerId, !server.isEmpty,
               let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }
         return EpisodeAirScope(serverID: server, profileID: profile)
@@ -254,10 +295,15 @@ final class EpisodeAirNotifications {
     /// Sign-in, sign-out, or a server or profile switch: removes the last
     /// profile's alerts and schedules this one's when its switch is on.
     func sessionChanged(isAuthenticated: Bool) async {
+        switchChanges += 1
+        requestChanges += 1
+        requestingAlerts = false
+        pendingMode = nil
         isSignedIn = isAuthenticated
         if isAuthenticated, let scope = currentScope() { lastSignedInScope = scope }
         lastRefresh = nil
         reloadPreference()
+        updateAvailability(force: true)
         await center.removeDeliveredRequests(outside: scope?.identifierComponent)
         await reschedule().value
         await refreshCalendarIfDue()
@@ -277,6 +323,7 @@ final class EpisodeAirNotifications {
         guard isSignedIn else { return }
         reloadPreference()
         await reschedule().value
+        updateAvailability(force: false)
         await refreshCalendarIfDue()
     }
 
@@ -286,31 +333,36 @@ final class EpisodeAirNotifications {
     }
 
     func setEnabled(_ enabled: Bool) async {
+        await setMode(enabled ? .air : .off)
+    }
+
+    func setMode(_ mode: EpisodeAlertMode) async {
         guard let scope else { return }
         switchChanges += 1
         let change = switchChanges
-        guard enabled else {
-            defaults.removeObject(forKey: scope.preferenceKey)
-            isEnabled = false
-            await reschedule().value
-            return
+        pendingMode = mode == .off ? nil : mode
+        if mode != .off {
+            let status = await center.requestAuthorization()
+            guard switchChanges == change else { return }
+            pendingMode = nil
+            guard self.scope == scope else { return }
+            authorization = status
+            guard LocalNotificationAuthorization.allowsAlerts(status) else {
+                updateAvailability(force: true)
+                await reschedule().value
+                return
+            }
         }
-        // On while iOS asks, so the switch doesn't jump back first.
-        isEnabled = true
-        let status = await center.requestAuthorization()
-        authorization = status
-        // Another profile, or the switch turned off again, while iOS asked.
-        guard self.scope == scope, switchChanges == change else {
-            reloadPreference()
-            return
-        }
-        let allowed = LocalNotificationAuthorization.allowsAlerts(status)
-        if allowed {
+        if mode.air {
             defaults.set(true, forKey: scope.preferenceKey)
         } else {
             defaults.removeObject(forKey: scope.preferenceKey)
         }
-        isEnabled = allowed
+        isEnabled = mode.air
+        availableEnabled = mode.available
+        defaults.set(availableEnabled, forKey: scope.availableKey)
+        if !availableEnabled { defaults.removeObject(forKey: scope.episodeStateKey) }
+        updateAvailability(force: true)
         lastRefresh = nil
         await reschedule().value
         await refreshCalendarIfDue()
@@ -321,6 +373,9 @@ final class EpisodeAirNotifications {
         let scope = EpisodeAirScope(serverID: serverID, profileID: profileID)
         UserDefaults.standard.removeObject(forKey: scope.preferenceKey)
         UserDefaults.standard.removeObject(forKey: scope.announcedKey)
+        for key in [scope.availableKey, scope.requestsKey, scope.episodeStateKey, scope.requestStateKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     private func announcedRecord(_ scope: EpisodeAirScope) -> [String: Date] {
@@ -346,6 +401,8 @@ final class EpisodeAirNotifications {
     }
 
     private func reloadPreference() {
+        availableEnabled = scope.map { defaults.bool(forKey: $0.availableKey) } ?? false
+        savedRequests = scope.map { defaults.bool(forKey: $0.requestsKey) } ?? false
         isEnabled = scope.map { defaults.bool(forKey: $0.preferenceKey) } ?? false
     }
 

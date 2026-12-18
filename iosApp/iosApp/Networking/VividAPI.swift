@@ -166,9 +166,10 @@ actor VividAPI {
     /// trailers and extras with its detail, which costs it up to two more
     /// requests. Only a page that shows them asks. Silo sends its extras
     /// without being asked, so its request is unchanged.
-    func itemDetail(contentId: String, extras: Bool = false) async throws -> ItemDetail {
+    func itemDetail(contentId: String, extras: Bool = false,
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> ItemDetail {
         try await http.get("/api/v1/catalog/items/\(contentId)", query: extras && MediaServerProvider.active.usesNativeUser
-                           ? ["extras": "1"] : await imageSizeQuery)
+                           ? ["extras": "1"] : await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
     func catalogFilters(libraryId: Int?, includeTechnical: Bool = true) async throws -> CatalogFilters {
@@ -207,8 +208,8 @@ actor VividAPI {
         return response.files
     }
 
-    func watchDetail(contentId: String) async throws -> WatchDetail {
-        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery)
+    func watchDetail(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> WatchDetail {
+        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
     /// Subtitles Silo stores for a file (downloaded, uploaded or made by its

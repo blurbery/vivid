@@ -9288,6 +9288,76 @@
         }
       }
     },
+    "A new episode is ready to watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue Folge ist jetzt verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya puedes ver un episodio nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nouvel épisode est disponible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいエピソードを視聴できるようになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新的一集可以观看了。"
+          }
+        }
+      }
+    },
+    "A request is ready to watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein angefragter Titel ist jetzt verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya puedes ver un título que solicitaste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un titre demandé est disponible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストした作品を視聴できるようになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你请求的内容可以观看了。"
+          }
+        }
+      }
+    },
     "A series-specific subtitle setting overrides this profile default. Changes here are saved for the profile, but the series override still applies." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10975,6 +11045,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "12 小时后"
+          }
+        }
+      }
+    },
+    "Air alerts cover two weeks of Calendar’s Upcoming. Vivid checks this profile’s server for available episodes and requests when you open the app. Alerts may be delayed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für Folgen unter „Demnächst“ im Kalender erhältst du in den nächsten zwei Wochen Hinweise zur Ausstrahlung. Beim Öffnen der App prüft Vivid, welche Folgen und angefragten Titel auf dem Server dieses Profils verfügbar sind. Hinweise können sich verzögern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los avisos de emisión cubren las próximas dos semanas de «Próximos» en el Calendario. Al abrir la app, Vivid comprueba qué episodios y títulos solicitados están disponibles en el servidor de este perfil. Los avisos pueden llegar con retraso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les alertes de diffusion couvrent les deux prochaines semaines de la rubrique « À venir » du Calendrier. À l’ouverture de l’app, Vivid vérifie quels épisodes et titres demandés sont disponibles sur le serveur de ce profil. Les alertes peuvent arriver en retard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放送通知の対象は、カレンダーの「今後の予定」にある2週間分のエピソードです。アプリを開くと、Vividはこのプロフィールのサーバーでエピソードやリクエストした作品が視聴可能かどうかを確認します。通知が遅れることがあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播出提醒涵盖日历中“即将推出”里未来两周的剧集。打开 App 时，Vivid 会检查此个人资料的服务器上有哪些剧集和请求的影片可供观看。提醒可能会延迟。"
           }
         }
       }
@@ -15646,6 +15751,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "出生于 %@"
+          }
+        }
+      }
+    },
+    "Both" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beides"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ambos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les deux"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "両方"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两者都提醒"
           }
         }
       }
@@ -33423,7 +33563,7 @@
       }
     },
     "Get a notification on this device when a new episode from Calendar’s Upcoming comes out, for this profile only. Alerts cover the next two weeks and update each time you open Vivid." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -43549,6 +43689,41 @@
         }
       }
     },
+    "New episodes are ready to watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Folgen sind jetzt verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya puedes ver episodios nuevos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De nouveaux épisodes sont disponibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数の新しいエピソードを視聴できるようになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有多集新剧集可以观看了。"
+          }
+        }
+      }
+    },
     "New episodes of shows in your Continue Watching and Watchlist appear here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46720,7 +46895,7 @@
       }
     },
     "Notifications are off for Vivid. Turn them on in the Settings app to get New Episode Alerts." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -46750,6 +46925,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vivid 的通知已关闭。请在“设置”App 中开启，以接收新剧集提醒。"
+          }
+        }
+      }
+    },
+    "Notifications are off for Vivid. Turn them on in the Settings app to get alerts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen für Vivid sind deaktiviert. Aktiviere sie in der App „Einstellungen“, um Hinweise zu erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones de Vivid están desactivadas. Actívalas en la app Ajustes para recibir avisos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications de Vivid sont désactivées. Activez-les dans l’app Réglages pour recevoir des alertes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vividの通知はオフです。通知を受け取るには、設定アプリでオンにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 的通知已关闭。请在“设置”App 中打开通知以接收提醒。"
           }
         }
       }
@@ -56808,6 +57018,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "报告最多在此设备上保留 14 天，且绝不会自动上传。报告中不包含作品名称、账户详细信息或服务器地址。"
+          }
+        }
+      }
+    },
+    "Request Alerts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinweise zu Anfragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisos de solicitudes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes de demandes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストの通知"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求提醒"
           }
         }
       }
@@ -85588,6 +85833,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你想看什么？"
+          }
+        }
+      }
+    },
+    "When Available on My Server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn auf meinem Server verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando esté disponible en mi servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dès que disponible sur mon serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のサーバーで視聴可能になったとき"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在我的服务器上可观看时"
+          }
+        }
+      }
+    },
+    "When It Airs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Ausstrahlung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando se emita"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À la diffusion"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放送時"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播出时"
           }
         }
       }

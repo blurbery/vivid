@@ -163,8 +163,16 @@ extension SettingsView {
 
         private var calendarSection: some View {
             Section {
-                Toggle("New Episode Alerts", isOn: Binding(get: { episodeAlerts.isOn }, set: { isOn in
-                    Task { await episodeAlerts.setEnabled(isOn) }
+                Picker("New Episode Alerts", selection: Binding(get: { episodeAlerts.mode }, set: { mode in
+                    Task { await episodeAlerts.setMode(mode) }
+                })) {
+                    Text("Off").tag(EpisodeAlertMode.off)
+                    Text("When It Airs").tag(EpisodeAlertMode.air)
+                    Text("When Available on My Server").tag(EpisodeAlertMode.available)
+                    Text("Both").tag(EpisodeAlertMode.both)
+                }
+                Toggle("Request Alerts", isOn: Binding(get: { episodeAlerts.requestsEnabled }, set: { enabled in
+                    Task { await episodeAlerts.setRequests(enabled) }
                 }))
                 if episodeAlerts.notificationsDenied,
                    let url = URL(string: UIApplication.openNotificationSettingsURLString) {
@@ -175,9 +183,9 @@ extension SettingsView {
                 PhoneSettingsSectionHeader("Calendar")
             } footer: {
                 if episodeAlerts.notificationsDenied {
-                    Text("Notifications are off for Vivid. Turn them on in the Settings app to get New Episode Alerts.")
+                    Text("Notifications are off for Vivid. Turn them on in the Settings app to get alerts.")
                 } else {
-                    Text("Get a notification on this device when a new episode from Calendar’s Upcoming comes out, for this profile only. Alerts cover the next two weeks and update each time you open Vivid.")
+                    Text("Air alerts cover two weeks of Calendar’s Upcoming. Vivid checks this profile’s server for available episodes and requests when you open the app. Alerts may be delayed.")
                 }
             }
             .task { await episodeAlerts.refreshAuthorization() }
@@ -276,6 +284,7 @@ extension SettingsView {
             Task {
                 do {
                     try await store.connect(url: url, username: username, password: password)
+                    AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)
                     password = ""
                     message = String(localized: "Connected")
                 } catch {
@@ -288,6 +297,7 @@ extension SettingsView {
         private func disconnect() {
             do {
                 try store.disconnect()
+                AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)
                 password = ""
                 message = nil
             } catch {

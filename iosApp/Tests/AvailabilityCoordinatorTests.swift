@@ -1,0 +1,217 @@
+#if os(iOS)
+import XCTest
+import UserNotifications
+@testable import Vivid
+
+@MainActor
+final class AvailabilityCoordinatorTests: XCTestCase {
+    @MainActor
+    private final class World {
+        let scope = EpisodeAirScope(serverID: "server", profileID: "profile")
+        let suite = UUID().uuidString
+        lazy var defaults = UserDefaults(suiteName: suite)!
+        var account = "owner"
+        var locked = false
+        var allowed = true
+        var pending = false
+        var source: String? = "silo"
+        var playable = true
+        var fail = false
+        var invalidate = false
+        var retry = false
+        var scans = 0
+        var hit = AvailabilityHit(contentID: "private-episode", seriesID: "series", season: 2, episode: 1)
+        var delivered = ["download-completed-1", "vivid.episodeAir.other"]
+        var links: [URL] = []
+        var item: ItemDetail?
+        lazy var coordinator: AvailabilityNotifications = {
+            var env = AvailabilityNotifications.Dependencies()
+            env.defaults = defaults
+            env.currentScope = { [unowned self] in self.scope }
+            env.account = { [unowned self] _ in self.account }
+            env.locked = { [unowned self] in self.locked }
+            env.source = { [unowned self] in self.source }
+            env.pending = { [unowned self] in self.pending }
+            env.authorised = { [unowned self] in self.allowed }
+            env.delivered = { [unowned self] in self.delivered }
+            env.remove = { [unowned self] ids in self.delivered.removeAll { ids.contains($0) } }
+            env.capture = { [unowned self] in
+                CapturedOrdinaryRequestAuth(
+                    account: RefreshAccountIdentity(serverId: self.scope.serverID, serverURL: "https://example.invalid",
+                                                    credentialGenerationID: UUID()),
+                    credentialOwner: .persistentServer(serverId: self.scope.serverID),
+                    accessToken: nil, profileId: self.scope.profileID, profileToken: nil)
+            }
+            env.current = { _ in true }
+            env.scan = { [unowned self] _, _, _ in
+                self.scans += 1
+                return (Data([1]), [self.hit], self.retry)
+            }
+            env.post = { [unowned self] request in
+                if self.fail { throw URLError(.timedOut) }
+                self.delivered.append(request.identifier)
+                XCTAssertFalse(request.content.body.contains(self.hit.contentID))
+                let url = try XCTUnwrap(NotificationDeepLinkCoordinator.deepLinkURL(from: request.content.userInfo))
+                self.links.append(url)
+                if self.invalidate { self.locked = true }
+            }
+            env.playable = { [unowned self] _, _ in self.playable }
+            env.requestItem = { [unowned self] _, _ in self.item }
+            return AvailabilityNotifications(env)
+        }()
+
+        init(requests: Bool = false) {
+            defaults.set(true, forKey: requests ? scope.requestsKey : scope.availableKey)
+        }
+
+        func run(force: Bool = true) async {
+            await coordinator.refresh(scope: scope, force: force).value
+        }
+
+        func check(_ url: URL, _ expected: String?) async {
+            let result = await coordinator.resolve(url)
+            XCTAssertEqual(result, expected)
+        }
+
+        func clean() { defaults.removePersistentDomain(forName: suite) }
+    }
+
+    func testLockedProfileAndFailedOrInvalidatedDeliveryCanRetry() async {
+        let w = World()
+        defer { w.clean() }
+        w.locked = true
+        await w.run()
+        XCTAssertEqual(w.scans, 0)
+        w.locked = false
+        w.fail = true
+        await w.run(force: false)
+        w.fail = false
+        w.invalidate = true
+        await w.run(force: false)
+        XCTAssertEqual(w.delivered.count, 2)
+        w.invalidate = false
+        w.locked = false
+        await w.run(force: false)
+        XCTAssertEqual(w.delivered.count, 3)
+        XCTAssertEqual(w.scans, 3)
+        await w.run(force: false)
+        XCTAssertEqual(w.scans, 3)
+    }
+
+    func testCleanupIsScopedAndBothChannelsAnnounceOnce() async throws {
+        for action in ["signout", "disable", "revoke", "switch"] {
+            let w = World()
+            defer { w.clean() }
+            w.defaults.set(true, forKey: w.scope.requestsKey)
+            await w.run()
+            let url = try XCTUnwrap(w.links.first)
+            XCTAssertEqual(w.links.count, 1)
+            await w.check(url, w.hit.contentID)
+            w.playable = false
+            await w.check(url, nil)
+            w.playable = true
+            switch action {
+            case "signout": await w.coordinator.refresh(scope: nil, force: true).value
+            case "disable":
+                w.defaults.removeObject(forKey: w.scope.availableKey)
+                w.defaults.removeObject(forKey: w.scope.requestsKey)
+                await w.run()
+            case "revoke":
+                w.allowed = false
+                await w.run(force: false)
+            default:
+                w.account = "other"
+                w.fail = true
+                await w.run()
+            }
+            XCTAssertEqual(w.delivered, ["download-completed-1", "vivid.episodeAir.other"])
+            if action != "signout" { await w.check(url, nil) }
+        }
+    }
+
+    func testPendingSourcePreservesRoutesAndDoesNotThrottleRecovery() async throws {
+        let w = World(requests: true)
+        defer { w.clean() }
+        w.hit.requestedTMDbID = 42
+        await w.run()
+        let url = try XCTUnwrap(w.links.first)
+        let saved = w.defaults.data(forKey: w.scope.requestStateKey)
+        w.pending = true
+        w.source = nil
+        await w.run()
+        XCTAssertEqual(w.delivered.count, 3)
+        XCTAssertEqual(w.defaults.data(forKey: w.scope.requestStateKey), saved)
+        w.pending = false
+        w.source = "silo"
+        await w.run(force: false)
+        XCTAssertEqual(w.scans, 2)
+        XCTAssertEqual(w.links.count, 1)
+        for tmdb in [41, 42] {
+            w.item = try JSONDecoder().decode(ItemDetail.self, from: Data("""
+            {"contentId":"series","type":"series","title":"Series","tmdbId":"\(tmdb)"}
+            """.utf8))
+            await w.check(url, tmdb == 42 ? "series" : nil)
+        }
+        w.source = nil
+        await w.run()
+        XCTAssertEqual(w.delivered.count, 2)
+        await w.check(url, nil)
+    }
+
+    func testRetryDoesNotWaitForCooldown() async {
+        let w = World()
+        defer { w.clean() }
+        w.retry = true
+        await w.run()
+        await w.run(force: false)
+        XCTAssertEqual(w.scans, 2)
+    }
+
+    func testColdTapWaitsForUnlockAndPlayerAndRejectsDifferentAccount() async throws {
+        let model = AppRootModel()
+        let url = try XCTUnwrap(URL(string: "vivid://availability/one"))
+        model.selectedAccount = { "owner" }
+        model.selectingAccount = { false }
+        model.returnLocked = { false }
+        model.resolveAvailability = { $0.lastPathComponent }
+        model.handleDeepLink(url)
+        XCTAssertEqual(model.pendingDeepLink, url)
+        model.router.authState = .authenticated
+        model.returnLocked = { true }
+        model.openPendingDeepLink()
+        XCTAssertEqual(model.pendingDeepLink, url)
+        model.returnLocked = { false }
+        model.selectingAccount = { true }
+        model.openPendingDeepLink()
+        model.selectedAccount = { "other" }
+        model.selectingAccount = { false }
+        model.openPendingDeepLink()
+        XCTAssertNil(model.availabilityTap)
+        model.selectingAccount = { true }
+        model.handleDeepLink(url)
+        model.selectingAccount = { false }
+        model.router.presentPlayer(contentId: "playing")
+        model.openPendingDeepLink()
+        XCTAssertEqual(model.pendingDeepLink, url)
+        model.router.presentedPlayer = nil
+        model.openPendingDeepLink()
+        await model.availabilityTap?.value
+        XCTAssertEqual(model.router.presentedItemDetail?.contentId, "one")
+    }
+
+    func testNewestTapWins() async throws {
+        let model = AppRootModel()
+        model.router.authState = .authenticated
+        model.selectingAccount = { false }
+        model.returnLocked = { false }
+        model.resolveAvailability = { $0.lastPathComponent }
+        let url = try XCTUnwrap(URL(string: "vivid://availability/first"))
+        model.handleDeepLink(url)
+        let first = model.availabilityTap
+        model.handleDeepLink(url.appendingPathComponent("second"))
+        await first?.value
+        await model.availabilityTap?.value
+        XCTAssertEqual(model.router.presentedItemDetail?.contentId, "second")
+    }
+}
+#endif
