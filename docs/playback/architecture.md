@@ -66,6 +66,7 @@ If the file has disappeared, its duration is unknown or it runs too long, playba
 On Silo the limit also applies to the file the server selects for the initial plan, a replacement plan or an AirPlay receiver.
 Vivid retires a rejected allocation before it can play.
 If a quality or audio change returns a different file in a separate session, Vivid refuses the change and keeps playing only while the original session, plan and engine load are still active.
+A paused stream can continue, but an engine failure during the request goes through terminal playback handling so the viewer can retry.
 A failed recovery or a replacement that reuses the same session cannot rely on the old stream.
 Normal detail-page starts keep their existing file fallback.
 

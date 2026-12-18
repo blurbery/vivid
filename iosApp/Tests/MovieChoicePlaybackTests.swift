@@ -42,6 +42,15 @@ final class MovieChoicePlaybackTests: XCTestCase {
             sessionID: session, stamp: .init(playback: "play", plan: "plan", key: plan.planAttemptKey),
             limit: MoviePlaybackLimit(contentId: PlayerPolishFixture.contentId, fileId: 42, minutes: 90)
         )
+        let engine = player.vividPlaybackController.engine
+        engine.state = .paused
+        XCTAssertTrue(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        engine.errorInfo = PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Decoder stopped")
+        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        engine.errorInfo = nil
+        engine.state = .error("Decoder stopped")
+        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        engine.state = .playing
         XCTAssertTrue(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
         player.activePlaybackSessionId = "replacement"
         XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
