@@ -197,6 +197,9 @@ These transcodes are covered by request tests only and haven't been checked agai
 Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
+When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.
+It releases a transcode even if the stop report fails.
+A request test covers direct play and transcoding, but the resulting resume point hasn't been verified on a live Emby server.
 Vivid adds no viewing threshold of its own to progress: Emby's own per-library resume settings decide which positions it keeps as resume points (Emby's server is closed source, so Vivid hasn't checked their exact behaviour).
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
