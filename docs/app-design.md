@@ -340,10 +340,33 @@ The round calendar button opens a month view for the page it's on, with arrows t
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
-Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Upcoming into local notifications on the device.
-It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
-Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
-While they're off, an Open Settings button under the switch opens Vivid's notification settings in the Settings app, and coming back to Vivid checks the permission again.
+On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
+An existing On setting becomes When It Airs.
+Request Alerts is a separate switch for My Requests.
+Both controls default to off and stay on this device for the selected server and profile.
+Turning on alerts asks for notification permission.
+If iOS blocks notifications, Open Settings takes you to Vivid’s notification settings.
+
+Availability alerts check the active profile’s library when Vivid opens or returns to the foreground, normally at most every 30 minutes.
+There is no push service or background availability check, so an alert can arrive late or a short window of availability can be missed.
+Vivid silently records what is already playable on the first successful check.
+Vivid tracks numbered episodes in Upcoming for the 14 days before and after their scheduled date.
+Each refresh checks up to eight seasons.
+Episodes arriving together for one series share an alert that opens the first matching episode.
+[Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
+Availability alerts never show titles, even without a PIN.
+Vivid starts no new availability checks while the saved profile picker or return lock is up.
+When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
+A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
+If several alerts are tapped, the latest tap takes priority.
+If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
+An unverified availability link leaves a queued search alone.
+A Calendar episode and a request for its series can each trigger an alert because one opens the episode and the other opens the series.
+A failed server check can retry the next time Vivid comes to the foreground.
+Turning off iOS notification permission shows both controls as off and keeps their saved choices for when permission returns.
+A stale link, another profile or an unreachable server leaves the item closed.
+
+Broadcast reminders work independently of library availability.
 An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
 An episode that has already notified, even if the notification was swiped away, isn't announced again if its time moves by less than 36 hours, such as when TVmaze adds a time to a day-only date or after a time-zone change; a postponed episode is announced on its new day.
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
@@ -358,7 +381,7 @@ Signing out and switching server or profile also clear notifications already sho
 While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
 It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
-Notification content is built on the device from the saved Calendar, and nothing new is sent anywhere.
+Vivid builds broadcast reminders on the device from the saved Calendar.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
@@ -540,7 +563,7 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and iPhone Search (iPad Search on iPad).
+General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.

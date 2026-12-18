@@ -119,7 +119,7 @@ final class TVSavedAccountStore {
             deleteLocalData: { account in
                 CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID)
                 #if os(iOS)
-                EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "")
+                EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? account.siloProfileID ?? "")
                 #endif
                 await TVPosterWallStore.delete(for: account)
                 try await TVHomeMetadataCache.shared.deleteAccountCache(account)
@@ -1029,7 +1029,7 @@ final class TVSavedAccountStore {
         }
         for account in selected { CalendarStore.deleteSavedData(serverID: account.serverID, accountID: account.userID) }
         #if os(iOS)
-        for account in selected { EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? "") }
+        for account in selected { EpisodeAirNotifications.removePreference(serverID: account.serverID, profileID: account.profile?.id ?? account.siloProfileID ?? "") }
         #endif
         for account in selected {
             RecentSearches.shared.clear(for: account.id)

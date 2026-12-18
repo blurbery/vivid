@@ -1065,6 +1065,32 @@ A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
 It applies to that revision and does not establish every live account, quota, subtitle or cross-device scenario.
 
+## Availability alerts
+
+On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Calendar.
+Apple TV has no availability alerts.
+A broadcast date or a completed request alone cannot trigger an availability alert.
+Vivid asks Silo for watch details or reads the signed-in user’s item and media sources through the Emby or Jellyfin adapter.
+It checks the item ID, type and file list, and for episodes the series, season and episode number.
+The native adapters reject explicit playback restrictions, offline or virtual items and placeholders.
+These checks do not start playback or test whether a file will stream.
+
+Request Alerts follows the same source as My Requests, including Silo’s account-wide list or the configured Seerr user’s own requests.
+Vivid reads one page at a time and checks up to four requests per refresh.
+It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
+Each pass checks up to eight search results per request, two seasons and four episodes, starting with the earliest requested season.
+Longer searches continue on later visits.
+If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
+A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
+A series alert opens the series page after checking that a matching episode is still playable.
+Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
+An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
+Missing metadata or different title translations can prevent a match.
+If Silo’s request status is unknown, Vivid keeps the existing alerts and waits for confirmation before checking either source.
+Vivid drops tracking records for requests it has not seen for 90 days.
+Vivid keeps the last observation on this device so a failed read does not count as a missing title.
+Turning the corresponding availability option off clears its saved observations and links.
+
 ## Silo's own requests on Apple TV, iPhone and iPad
 
 A Silo server with media requests turned on fills Search's "Available to request" section and the request page from Silo itself, through the account's existing sign-in.

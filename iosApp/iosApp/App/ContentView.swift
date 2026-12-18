@@ -45,7 +45,16 @@ struct ContentView: View {
             #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: .vividSavedProfileChosen)) { _ in
                 guard model.router.authState == .authenticated else { return }
+                model.episodeAlertsSessionChanged()
                 model.openPendingDeepLink()
+            }
+            .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, shown in
+                if shown { AvailabilityNotifications.shared.pause() }
+            }
+            .onChange(of: RequestAlertScanner.sourceID) { _, _ in
+                guard router.authState == .authenticated, !RequestAlertScanner.sourcePending,
+                      EpisodeAirNotifications.shared.requestsEnabled else { return }
+                AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)
             }
             // A search that waited for the player opens once it closes.
             .onChange(of: router.presentedPlayer == nil) { _, closed in

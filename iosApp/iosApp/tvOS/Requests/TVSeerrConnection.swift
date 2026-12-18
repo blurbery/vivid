@@ -336,11 +336,12 @@ actor TVSeerrClient {
             posterPath: title?.posterPath, backdropPath: title?.backdropPath,
             status: state.status, outcome: state.outcome, targets: nil, libraryContentId: nil, lastError: nil,
             createdAt: created ?? Date(), updatedAt: Self.date(item.updatedAt) ?? created ?? Date(),
-            completedAt: nil)
+            completedAt: nil, seasons: item.seasons?.map(\.seasonNumber))
         return MyMediaRequest(
             request: request,
             canCancel: MyMediaRequest.canCancel(
-                status: state.status, outcome: state.outcome, isOwn: item.requestedBy?.id == user))
+                status: state.status, outcome: state.outcome, isOwn: item.requestedBy?.id == user),
+            isOwn: item.requestedBy?.id == user, hasTitle: title != nil, requires4K: item.is4k == true)
     }
 
     /// Seerr's dates are ISO 8601, with or without milliseconds.

@@ -1,0 +1,272 @@
+#if os(iOS)
+import Foundation
+
+/// A request appearing at the top of My Requests is not evidence that the
+/// library lacked a copy. Only arm after a successful negative observation.
+struct RequestAlertSnapshot: Codable {
+    let source: String
+    var cursor: String?
+    var offset = 0
+    var anchor: String?
+    var waiting = Set<String>()
+    var finished = Set<String>()
+    var seen: [String: Date] = [:]
+    var progress: [String: Lookup] = [:]
+
+    struct Lookup: Codable {
+        var searchOffset = 0
+        var series: String?
+        var seasonList: [Int]?
+        var episodeList: [AvailabilityHit]?
+        var seasonIndex = 0
+        var episodeIndex = 0
+    }
+
+    mutating func observe(_ key: String, playable: Bool) -> Bool {
+        guard !finished.contains(key) else { return false }
+        guard playable else {
+            waiting.insert(key)
+            return false
+        }
+        finished.insert(key)
+        return waiting.remove(key) != nil
+    }
+
+    mutating func prune(now: Date) {
+        seen = seen.filter { now.timeIntervalSince($0.value) < 90 * 86400 }
+        waiting.formIntersection(seen.keys)
+        finished.formIntersection(seen.keys)
+        progress = progress.filter { seen[$0.key] != nil }
+    }
+}
+
+@MainActor
+enum RequestAlertScanner {
+    static var sourcePending: Bool {
+        pending(provider: MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId),
+                status: RequestsFeatureStore.shared.availability)
+    }
+
+    nonisolated static func pending(provider: MediaServerProvider, status: RequestsFeatureStore.Availability) -> Bool {
+        provider == .silo && (status == .unknown || status == .failed)
+    }
+
+    static var sourceID: String? {
+        guard !sourcePending else { return nil }
+        switch MediaRequestsSource.backend {
+        case .silo: return EpisodeAirNotifications.shortHash("silo")
+        case .seerr: return EpisodeAirNotifications.shortHash(MediaRequestsSource.identity)
+        case nil: return nil
+        }
+    }
+
+    typealias Result = (Data, [AvailabilityHit], Bool)
+
+    static func scan(previous: Data?, auth: CapturedOrdinaryRequestAuth) async -> Result? {
+        guard let source = sourceID else { return nil }
+        let identity = MediaRequestsSource.identity
+        func current() async -> Bool {
+            await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: auth) != nil
+                && identity == MediaRequestsSource.identity && source == sourceID && !Task.isCancelled
+        }
+        guard await current() else { return nil }
+        let result = await scan(previous: previous, source: source, page: { cursor in
+            try await MediaRequestsSource.myRequests(cursor: cursor)
+        }, lookup: { request, progress in
+            guard await current() else { throw CancellationError() }
+            return try await resolve(request, progress: &progress, library: .live(auth))
+        })
+        guard await current() else { return nil }
+        return result
+    }
+
+    /// Resume at the next request even if newer requests have moved it down.
+    /// The numeric offset is a fallback if that request was cancelled.
+    static func scan(
+        previous: Data?, source: String, page: @MainActor (String?) async throws -> MyMediaRequestsPage,
+        lookup: @MainActor (MediaRequest, inout RequestAlertSnapshot.Lookup) async throws -> Resolution
+    ) async -> Result? {
+        var state = previous.flatMap { try? JSONDecoder().decode(RequestAlertSnapshot.self, from: $0) }
+            ?? RequestAlertSnapshot(source: source)
+        if state.source != source { state = RequestAlertSnapshot(source: source) }
+        let list: MyMediaRequestsPage
+        do {
+            list = try await page(state.cursor)
+        } catch {
+            guard state.cursor != nil, !Task.isCancelled else { return nil }
+            state.cursor = nil
+            state.anchor = nil
+            state.offset = 0
+            guard let data = try? JSONEncoder().encode(state) else { return nil }
+            return (data, [], true)
+        }
+        let keys = list.requests.map { item in
+            EpisodeAirNotifications.shortHash("\(item.request.mediaType.rawValue):\(item.request.tmdbId):\(item.id)")
+        }
+        let now = Date()
+        state.prune(now: now)
+        if let anchor = state.anchor, let index = keys.firstIndex(of: anchor) { state.offset = index }
+        var hits: [AvailabilityHit] = []
+        var retry = false
+        var budget = 4
+        for index in list.requests.indices.dropFirst(state.offset) {
+            guard !Task.isCancelled else { return nil }
+            let row = list.requests[index]
+            let key = keys[index]
+            state.offset = index + 1
+            guard eligible(row) else { continue }
+            state.seen[key] = now
+            guard !state.finished.contains(key) else { continue }
+            var progress = state.progress[key] ?? .init()
+            do {
+                switch try await lookup(row.request, &progress) {
+                case .more:
+                    state.progress[key] = progress
+                    retry = true
+                case .observed(var hit):
+                    state.progress[key] = nil
+                    hit?.requestedTMDbID = row.request.tmdbId
+                    if state.observe(key, playable: hit != nil), let hit, !hits.contains(hit) {
+                        hits.append(hit)
+                    }
+                }
+            } catch {
+                retry = true
+            }
+            budget -= 1
+            if budget == 0 { break }
+        }
+        if state.offset >= list.requests.count {
+            state.offset = 0
+            state.anchor = nil
+            state.cursor = list.nextCursor == state.cursor ? nil : list.nextCursor
+        } else {
+            state.anchor = keys[state.offset]
+        }
+        guard !Task.isCancelled, let data = try? JSONEncoder().encode(state) else { return nil }
+        return (data, hits, retry || state.cursor != nil || state.anchor != nil)
+    }
+
+    nonisolated static func eligible(_ row: MyMediaRequest) -> Bool {
+        let request = row.request
+        // Vivid can request standard copies only. A title match cannot
+        // establish that an external Seerr 4K upgrade is playable.
+        return row.isOwn && row.hasTitle && !row.requires4K && request.outcome == .active && request.tmdbId > 0
+            && !request.id.isEmpty && !request.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && [.movie, .series].contains(request.mediaType)
+            && [.pending, .approved, .queued, .downloading, .completed].contains(request.status)
+    }
+
+    enum Resolution {
+        case more
+        case observed(AvailabilityHit?)
+    }
+
+    @MainActor
+    struct Library {
+        var search: @MainActor (MediaRequest, Int) async throws -> (ids: [String], more: Bool)
+        var matches: @MainActor (String, MediaRequest) async throws -> Bool
+        var seasons: @MainActor (String) async throws -> [Int]
+        var episodes: @MainActor (String, Int) async throws -> [AvailabilityHit]
+        var check: @MainActor (AvailabilityHit) async throws -> Bool
+
+        static func live(_ auth: CapturedOrdinaryRequestAuth) -> Self {
+            Self(search: { request, offset in
+                let page = try await VividAPI.shared.catalog(query: [
+                    "source": "query", "q": request.title, "type": request.mediaType.rawValue,
+                    "limit": "8", "offset": String(offset)
+                ], as: CatalogResponse.self, expectedAuth: auth)
+                let end = offset + page.items.count
+                let more = page.hasMore ?? page.total.map { end < $0 } ?? (page.items.count == 8)
+                return (page.items.map(\.contentId), more && !page.items.isEmpty)
+            }, matches: { id, request in
+                let detail = try await VividAPI.shared.itemDetail(contentId: id, expectedAuth: auth)
+                return detail.contentId == id && detail.type.lowercased() == request.mediaType.rawValue
+                    && detail.tmdbId == String(request.tmdbId)
+            }, seasons: { id in
+                try await VividAPI.shared.seasons(seriesId: id, expectedAuth: auth).seasons.map(\.seasonNumber)
+            }, episodes: { id, number in
+                try await VividAPI.shared.episodes(seriesId: id, seasonNumber: number, expectedAuth: auth).episodes
+                    .filter { $0.seasonNumber == number && $0.episodeNumber > 0 && (MediaServerProvider.forServerID(auth.account.serverId).usesNativeUser || $0.files?.isEmpty != true) }
+                    .map { AvailabilityHit(contentID: $0.contentId, seriesID: id, season: number, episode: $0.episodeNumber) }
+            }, check: { try await EpisodeAvailability.check($0, auth: auth) })
+        }
+    }
+
+    /// A partial search cannot establish absence. Save its position for the
+    /// next visit, including the position within a long placeholder season.
+    static func resolve(
+        _ request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library
+    ) async throws -> Resolution {
+        var matched: String?
+        let preferred = progress.series ?? request.libraryContentId
+        if let id = preferred, safeID(id) {
+            do {
+                if try await library.matches(id, request) { matched = id }
+            } catch HTTPError.http(404, _) {
+                // Silo's account-wide request may point outside this profile's library.
+            }
+        }
+        if matched == nil {
+            try Task.checkCancellation()
+            let page = try await library.search(request, progress.searchOffset)
+            for id in page.ids where safeID(id) && id != preferred {
+                try Task.checkCancellation()
+                do {
+                    if try await library.matches(id, request) {
+                        matched = id
+                        break
+                    }
+                } catch HTTPError.http(404, _) {
+                    continue
+                }
+            }
+            if matched == nil && page.more {
+                progress.searchOffset += page.ids.count
+                return .more
+            }
+        }
+        guard let id = matched else { return .observed(nil) }
+        if request.mediaType == .movie {
+            let hit = AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil)
+            return .observed(try await library.check(hit) ? hit : nil)
+        }
+        if progress.series != id { progress = .init(series: id) }
+        let selected = Set(request.seasons ?? [])
+        try Task.checkCancellation()
+        let numbers = try await library.seasons(id).filter {
+            $0 > 0 && (selected.isEmpty || selected.contains($0))
+        }.sorted()
+        // A position is meaningful only in the list that supplied it.
+        if progress.seasonList != numbers {
+            progress = .init(series: id, seasonList: numbers)
+        }
+        var budget = 4
+        for index in numbers.indices.dropFirst(progress.seasonIndex).prefix(2) {
+            try Task.checkCancellation()
+            let episodes = try await library.episodes(id, numbers[index])
+            if progress.episodeList != episodes {
+                progress.episodeIndex = 0
+                progress.episodeList = episodes
+            }
+            for hit in episodes.dropFirst(progress.episodeIndex) {
+                try Task.checkCancellation()
+                guard budget > 0 else { return .more }
+                guard safeID(hit.contentID) else { throw HTTPError.invalidResponse }
+                if try await library.check(hit) { return .observed(hit) }
+                progress.episodeIndex += 1
+                budget -= 1
+            }
+            progress.episodeIndex = 0
+            progress.episodeList = nil
+            progress.seasonIndex = index + 1
+        }
+        return progress.seasonIndex < numbers.count ? .more : .observed(nil)
+    }
+
+    private static func safeID(_ id: String) -> Bool {
+        !id.isEmpty && id != "." && id != ".." && id.utf8.count <= 256
+            && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_:.".contains($0)) }
+    }
+}
+#endif

@@ -209,8 +209,8 @@ actor VividAPI {
         return response.files
     }
 
-    func watchDetail(contentId: String) async throws -> WatchDetail {
-        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery)
+    func watchDetail(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> WatchDetail {
+        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
     /// Subtitles Silo stores for a file (downloaded, uploaded or made by its

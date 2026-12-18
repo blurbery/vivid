@@ -1175,6 +1175,19 @@ struct TranscodeStartResponse: Codable {
 // MARK: - Watch Detail
 
 struct WatchDetail: Codable {
+    /// An Emby or Jellyfin listing can have metadata even when playback is restricted.
+    var nativePlaybackAllowed: Bool?
+
+    static func permitsNativePlayback(_ item: [String: Any]) -> Bool {
+        if let access = item["PlayAccess"] as? String, access.lowercased() != "full" { return false }
+        if let location = item["LocationType"] as? String, ["virtual", "offline"].contains(location.lowercased()) {
+            return false
+        }
+        return item["IsMissing"] as? Bool != true
+            && item["IsPlaceHolder"] as? Bool != true
+            && item["IsVirtualItem"] as? Bool != true
+    }
+
     let contentId: String
     let type: String
     let title: String
@@ -1200,6 +1213,7 @@ struct WatchDetail: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        nativePlaybackAllowed = try c.decodeIfPresent(Bool.self, forKey: .nativePlaybackAllowed)
         contentId = try c.decode(String.self, forKey: .contentId)
         type = try c.decode(String.self, forKey: .type)
         title = try c.decode(String.self, forKey: .title)
