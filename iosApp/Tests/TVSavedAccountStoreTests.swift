@@ -813,6 +813,63 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertNil(store.activeID)
     }
 
+    func testPartialServerDeletionPersistsOnlyCompletedCardsAndRetriesTheRest() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let first = account("first", serverID: server, userID: "1")
+        let second = account("second", serverID: server, userID: "2")
+        try seed([first, second], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        var recorded: [String] = []
+        var serverDeletions: [String] = []
+        let result = await store.finishDeletion([first, second], removedServerID: server, recordProfile: {
+            if $0.id == second.id { throw ServerRegistryError.persistenceFailed }
+            recorded.append($0.id)
+        }, recordServer: { serverDeletions.append($0) })
+        XCTAssertFalse(result)
+        XCTAssertEqual(recorded, [first.id])
+        XCTAssertEqual(store.accounts, [second])
+        XCTAssertEqual(try savedChangeDates(rig), [second.id: Self.seededAt])
+        XCTAssertTrue(serverDeletions.isEmpty)
+        XCTAssertTrue(rig.fakes.removedServerIDs.isEmpty)
+        XCTAssertNotNil(rig.fakes.servers[server])
+
+        let reopened = makeStore(rig)
+        XCTAssertEqual(reopened.accounts, [second])
+        let retry = await reopened.finishDeletion(reopened.accounts, removedServerID: server, recordProfile: {
+            recorded.append($0.id)
+        }, recordServer: { serverDeletions.append($0) })
+        XCTAssertTrue(retry)
+        XCTAssertEqual(recorded, [first.id, second.id])
+        XCTAssertEqual(rig.fakes.removedServerIDs, [server])
+        XCTAssertEqual(serverDeletions, [server])
+        XCTAssertTrue(makeStore(rig).accounts.isEmpty)
+    }
+
+    func testServerRemovalFailureCanRetryAfterLastCardIsGone() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let profile = account("only", serverID: server)
+        try seed([profile], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        var services = rig.fakes.collaborators
+        services.removeServer = { _ in false }
+        let store = TVSavedAccountStore(defaults: rig.defaults, keychain: rig.keychain, collaborators: services)
+        let result = await store.finishDeletion([profile], removedServerID: server,
+                                                recordProfile: { _ in }, recordServer: { _ in XCTFail() })
+        XCTAssertFalse(result)
+        XCTAssertNotNil(rig.fakes.servers[server])
+        let reopened = makeStore(rig)
+        XCTAssertTrue(reopened.accounts.isEmpty)
+        var deleted: [String] = []
+        let retry = await reopened.finishDeletion([], removedServerID: server,
+                                                  recordProfile: { _ in XCTFail() }, recordServer: { deleted.append($0) })
+        XCTAssertTrue(retry)
+        XCTAssertEqual(deleted, [server])
+        XCTAssertNil(rig.fakes.servers[server])
+    }
+
     func testADeletionFromICloudRemovesTheProfileItsCredentialsAndItsUnusedServer() async throws {
         let rig = try makeRig()
         let solo = Self.siloServerID()

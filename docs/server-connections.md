@@ -542,7 +542,9 @@ Spotlight, Studios & Networks and Collections stay separate.
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
-Local deletion keeps the signed-out profile available for retry if Vivid cannot save the preference deletion.
+If credential cleanup or saving the preference deletion fails, Vivid keeps the signed-out profile available for retry and does not start a new layout lifetime.
+When removing a server, Vivid removes each profile card as its deletion is saved.
+If a later profile fails, the server stays in Settings so you can retry the remaining profiles.
 Deleting a profile starts a new Home layout lifetime, identified by the deletion time.
 When you sign in again, older devices cannot merge rows or creation counters from before that deletion into the new layout.
 Vivid merges saved rows by ID so that a layout change on one device preserves rows added or edited on another.
@@ -554,7 +556,7 @@ Rows from earlier test builds without counters still use removal IDs.
 Home layout uploads share a 384 KiB budget across profiles, separate from the number of visible rows.
 It covers encoded layout values, including hidden rows and removal history.
 If an update would exceed the budget, the device keeps the change locally and retries on the next sync.
-Other devices keep the last synced layout until the update fits.
+Within the same profile lifetime, other devices keep the last synced layout until the update fits.
 Removing unneeded rows can free space, but hiding them cannot.
 Profile deletions still sync, and Vivid never falls back to a layout from before a profile deletion.
 Older layouts open with no saved rows.

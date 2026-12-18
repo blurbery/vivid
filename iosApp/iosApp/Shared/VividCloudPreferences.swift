@@ -220,8 +220,10 @@ final class VividCloudPreferences {
         }
         loaded = true
     }
-    private func persist() throws {
-        let data = try Self.encoder.encode(entries)
+    private func persist() throws { try persist(entries) }
+
+    private func persist(_ proposed: [String: VividCloudPreference]) throws {
+        let data = try Self.encoder.encode(proposed)
         guard let raw = String(data: data, encoding: .utf8), keychain.set(raw, for: ledgerKey) else { throw ServerRegistryError.persistenceFailed }
     }
     private var settingsIdentity: HTTPRequestIdentity?
@@ -431,6 +433,21 @@ final class VividCloudPreferences {
         }
         return result
     }
+    /// Never expose a reset to the defaults observer or a later sync unless
+    /// credential cleanup and the durable ledger write both succeeded.
+    static func commitDeletion(
+        _ proposed: [String: VividCloudPreference],
+        credentials: Set<String>,
+        delete: (String) -> Bool,
+        persist: ([String: VividCloudPreference]) throws -> Void
+    ) throws -> [String: VividCloudPreference] {
+        for key in credentials {
+            guard delete(key) else { throw ServerRegistryError.persistenceFailed }
+        }
+        try persist(proposed)
+        return proposed
+    }
+
     /// `deletedAt` is when another device removed the profile, when this
     /// runs for a deletion that arrived through the vault. A watchlist
     /// changed on this device after that time is kept and still sent.
@@ -444,8 +461,10 @@ final class VividCloudPreferences {
         let eligible = Set(defaults.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 })
             .union(entries.keys.filter { $0.hasPrefix("setting|" + scope) || $0.hasPrefix("vivid-setting|" + scope) })
         let deletion = VividCloudPreference.homeDeletion(at: deletedAt ?? Date(), writer: writer)
+        var proposed = entries
+        var listsToRemove: [String] = []
         for key in eligible {
-            entries[key] = HomeLayoutSync.matches(key) ? deletion
+            proposed[key] = HomeLayoutSync.matches(key) ? deletion
                 : VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
         }
         // The watchlist goes with the profile, here and on the person's other devices.
@@ -455,12 +474,11 @@ final class VividCloudPreferences {
                let changed = ProviderWatchlistPolicy.lastChange(document), changed > deletedAt {
                 continue
             }
-            entries[name] = VividCloudPreference(value: nil, modifiedAt: deletedAt ?? Date(), writer: writer)
-            ProviderWatchlistStore.remove(prefix: prefix)
+            proposed[name] = VividCloudPreference(value: nil, modifiedAt: deletedAt ?? Date(), writer: writer)
+            listsToRemove.append(prefix)
         }
-        for key in credentials {
-            guard keychain.delete(key) else { throw ServerRegistryError.persistenceFailed }
-        }
+        entries = try Self.commitDeletion(proposed, credentials: credentials, delete: keychain.delete, persist: persist)
+        for prefix in listsToRemove { ProviderWatchlistStore.remove(prefix: prefix) }
         for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
         // Simkl's and Trakt's sign-ins are per device and never in the vault, so they're removed here.
         if !profile.isEmpty {
@@ -471,7 +489,6 @@ final class VividCloudPreferences {
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
-        try persist()
         return deletion.modifiedAt
     }
 

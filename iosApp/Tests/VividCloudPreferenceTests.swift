@@ -2,6 +2,36 @@ import XCTest
 @testable import Vivid
 
 final class VividCloudPreferenceTests: XCTestCase {
+    @MainActor
+    func testFailedDeletionDoesNotAdvanceTheLayoutLifetimeDuringRecapture() throws {
+        let key = "tvos.homeSections.v2.server.profile"
+        let name = "defaults|" + key
+        let initial = VividCloudPreference(value: Data([1]), modifiedAt: Date(), writer: "phone")
+        let proposed = [name: VividCloudPreference.homeDeletion(at: Date(), writer: "phone")]
+        var live = [name: initial]
+        for failCredential in [true, false] {
+            var attemptedWrite = false
+            do {
+                live = try VividCloudPreferences.commitDeletion(proposed, credentials: ["credential"],
+                    delete: { _ in !failCredential }, persist: { _ in
+                        attemptedWrite = true
+                        throw ServerRegistryError.persistenceFailed
+                    })
+                XCTFail("Expected deletion to fail")
+            } catch {
+                XCTAssertEqual(attemptedWrite, !failCredential)
+            }
+            XCTAssertEqual(live[name], initial)
+            let captured = VividCloudPreferencePolicy.refreshingHomeLayouts(
+                live, keys: [key], writer: "phone"
+            ) { _ in Data([2]) }
+            XCTAssertEqual(captured[name]?.homeLifetime, initial.homeLifetime)
+        }
+        live = try VividCloudPreferences.commitDeletion(proposed, credentials: ["credential"],
+            delete: { _ in true }, persist: { XCTAssertEqual($0, proposed) })
+        XCTAssertEqual(live, proposed)
+    }
+
     /// TMDb keys are retired: the vault deletes them and never restores one.
     /// No other plugin's key may be caught by that.
     @MainActor
