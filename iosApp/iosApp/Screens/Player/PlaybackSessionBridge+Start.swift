@@ -220,12 +220,8 @@ extension PlaybackSessionBridge {
             currentAudioLanguage: startingAudioLanguage
         )
         let startAt = resolvedStartPosition(
-            startFromBeginning: request.startFromBeginning,
-            explicitResumePosition: Self.usableResumePosition(request.resumePosition),
-            storedResumePosition: Self.usableResumePosition(detail.userData?.positionSeconds),
-            watchDetail: detail,
-            selectedVersion: version,
-            allowNearEndResume: request.allowNearEndResume
+            request, storedPosition: detail.userData?.positionSeconds,
+            storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration
         )
         // Not for a preparation, which names neither the item nor its file.
         if attempt != nil {
@@ -425,27 +421,26 @@ extension PlaybackSessionBridge {
         #endif
     }
 
-    /// Where playback starts: 0 when starting over, otherwise the explicit or
+    /// Ordinary playback starts at 0 when starting over, otherwise at the explicit or
     /// stored resume point. Measured against the shorter of the two duration
     /// hints, a resume point in the last five seconds starts again from 0,
     /// unless `allowNearEndResume` is set, in which case a point at or past
     /// the end is moved just inside it.
-    private func resolvedStartPosition(
-        startFromBeginning: Bool,
-        explicitResumePosition: Double?,
-        storedResumePosition: Double?,
-        watchDetail: WatchDetail,
-        selectedVersion: FileVersion,
-        allowNearEndResume: Bool
+    func resolvedStartPosition(
+        _ request: StartRequest, storedPosition: Double?, storedDuration: Double?, selectedDuration: Double?
     ) -> Double? {
-        if startFromBeginning { return 0 }
-        guard let wanted = explicitResumePosition ?? storedResumePosition else { return nil }
-        let hints: [Double?] = [watchDetail.userData?.durationSeconds, selectedVersion.duration]
+        // resolveStart already validated the exact edition and its duration.
+        // The stored duration may describe a different, shorter cut.
+        if let transfer = request.handoff { return transfer.position }
+        if request.startFromBeginning { return 0 }
+        guard let wanted = Self.usableResumePosition(request.resumePosition)
+            ?? Self.usableResumePosition(storedPosition) else { return nil }
+        let hints = [storedDuration, selectedDuration]
         guard let length = hints.compactMap({ $0 }).filter({ $0.isFinite && $0 > 0 }).min() else {
             return wanted
         }
 
-        if allowNearEndResume {
+        if request.allowNearEndResume {
             if wanted < length { return wanted }
             let inside = max(0, length - Self.pastEndBackoff)
             logger.warning(

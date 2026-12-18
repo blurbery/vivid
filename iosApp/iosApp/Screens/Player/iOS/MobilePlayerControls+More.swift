@@ -101,7 +101,7 @@ struct MobilePlayerMorePopover: View {
     private var handoffRow: some View {
         let handoff = DeviceHandoff.shared
         let sending = handoff.isSending
-        if sending || viewModel.canOfferHandoff {
+        if sending ? handoff.canCancel : viewModel.canOfferHandoff {
             Button {
                 if sending { handoff.cancel() } else { handoff.send(viewModel) }
             } label: {

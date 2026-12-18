@@ -35,6 +35,28 @@ final class PlaybackStartPreparationTests: XCTestCase {
                                 quality: quality, bitrateKbps: bitrateKbps)
     }
 
+    func testHandoffKeepsLongerEditionPositionBeyondStoredDuration() async {
+        let transfer = DeviceHandoffSnapshot(contentId: "movie", fileId: 42, sourceID: nil,
+                                             position: 7_200.5, speed: 1, audioTrackIndex: nil,
+                                             subtitleTrackIndex: nil)
+        XCTAssertTrue(transfer.permitsEdition(content: "movie", selected: 42, available: [41, 42], duration: 8_100))
+        let bridge = PlaybackSessionBridge()
+        var request = PlaybackSessionBridge.StartRequest(
+            contentId: "movie", preferredFileId: 42, startFromBeginning: false,
+            resumePosition: transfer.position, allowNearEndResume: true, handoff: transfer
+        )
+        let handedOff = await bridge.resolvedStartPosition(
+            request, storedPosition: 600, storedDuration: 6_900, selectedDuration: 8_100
+        )
+        XCTAssertEqual(handedOff, transfer.position)
+
+        request.handoff = nil
+        let ordinary = await bridge.resolvedStartPosition(
+            request, storedPosition: 600, storedDuration: 6_900, selectedDuration: 8_100
+        )
+        XCTAssertEqual(ordinary, 6_900 - PlaybackSessionBridge.pastEndBackoff)
+    }
+
     // MARK: - Whether a prepared start still applies
 
     func testAPreparedStartIsUsedForTheSameEpisodeServerAndNetwork() {

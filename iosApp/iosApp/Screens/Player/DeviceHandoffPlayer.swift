@@ -165,5 +165,43 @@ extension PlayerViewModel {
         remoteDismissToken = UUID()
     }
 
+    struct HandoffDrain {
+        let epoch: VividPlaybackController.LoadEpoch
+        var naturalEndPosition: Double?
+    }
+
+    var handoffDraining: Bool {
+        guard let drain = handoffDrain else { return false }
+        return drain.epoch == activeVividLoadEpoch
+    }
+
+    func beginHandoffDrain() {
+        guard !isDisposed, !suppressHandoffProgress, let epoch = activeVividLoadEpoch else { return }
+        handoffDrain = HandoffDrain(epoch: epoch)
+        progressTask?.cancel()
+        progressTask = nil
+    }
+
+    func endHandoffDrain(transferred: Bool) {
+        guard let drain = handoffDrain else { return }
+        handoffDrain = nil
+        guard let epoch = activeVividLoadEpoch, !suppressHandoffProgress else { return }
+        if epoch == drain.epoch {
+            guard !transferred else { return }
+            // EOF has no subsequent clock tick. A close can also arrive
+            // after the watched threshold, before the next progress report.
+            updatePlaybackCompletion(
+                at: drain.naturalEndPosition ?? currentTime,
+                endedNaturally: drain.naturalEndPosition != nil || hasReachedEndOfFile
+            )
+        }
+        // A replacement may already have started its own timer while the
+        // outgoing commit was in flight. Leave its cadence alone.
+        guard !isDisposed, startedVividLoadEpoch == epoch, error == nil,
+              activePreparedProtocolV3 == nil || committedProtocolV3LoadEpoch == epoch,
+              progressTask?.isCancelled != false else { return }
+        startProgressReporting()
+    }
+
     var suppressHandoffProgress: Bool { incomingHandoff != nil || handoffRetired || handoffDraining }
 }

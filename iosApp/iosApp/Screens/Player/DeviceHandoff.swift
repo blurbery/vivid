@@ -16,11 +16,13 @@ final class DeviceHandoff {
     private var lastSent: UUID?
     private var replaceableID: UUID?
     private var publishing = false
+    private var claimSubmitted = false
     private var attached = false
     private var task: Task<Void, Error>?
     private var timer: Task<Void, Never>?
     private var foreground: Bool { UIApplication.shared.applicationState == .active }
     var isSending: Bool { sending && active != nil }
+    var canCancel: Bool { isSending && !publishing }
     var offerID: UUID? {
         guard foreground, active == nil, incoming != nil, !TVSavedAccountStore.shared.showsSelector,
               incoming?.id != lastSent, incoming?.live(at: Date()) == true else { return nil }
@@ -50,6 +52,7 @@ final class DeviceHandoff {
         scope = key
         self.sending = sending
         confirmed = false
+        claimSubmitted = false
         attached = false
         timer = Task {
             while self.valid(record.id) {
@@ -79,20 +82,22 @@ final class DeviceHandoff {
         task = Task {
             defer { end(id) }
             let store = DeviceHandoffStore(scope: key)
+            var proposal = offer
             // A cleanup and an immediate retry may race on the same change
             // tag. Re-read on conflict, never displace another active offer.
             for attempt in 0...1 {
                 let previous = try await store.read()
                 guard valid(id), model.activeVividLoadEpoch == epoch,
                       model.handoffSnapshot()?.matches(snapshot) == true else { return }
-                if previous == offer { break }
+                if previous == proposal { break }
                 if let previous, !previous.replaceable(after: replaceableID, at: Date()) { return }
+                if let previous { proposal.inheritReceipts(from: previous) }
                 do {
-                    try await store.save(offer)
+                    try await store.save(proposal)
                     break
                 } catch where attempt == 0 { continue }
             }
-            var last = offer
+            var last = proposal
             while valid(id) {
                 try await Task.sleep(for: .seconds(1))
                 guard let next = try await store.read(), valid(id), model.activeVividLoadEpoch == epoch,
@@ -104,18 +109,26 @@ final class DeviceHandoff {
                 case .claimed:
                     reply.phase = .ready
                     reply.snapshot = current
-                    try await store.save(reply)
+                    do {
+                        try await store.save(reply)
+                    } catch {
+                        // A withdrawing receiver may have released its claim.
+                        // Follow the winning change tag instead of cancelling
+                        // an offer that another receiver can still claim.
+                        guard let latest = try await store.read(), valid(id) else { return }
+                        if latest == proposal || proposal.accepts(latest, at: Date()) { continue }
+                        guard latest == reply || reply.accepts(latest, at: Date()) else { return }
+                    }
                     last = reply
                 case .playing:
-                    model.handoffDraining = true
-                    model.progressTask?.cancel()
+                    model.beginHandoffDrain()
                     await model.naturalEndProgressTask?.value
                     await model.sessionBridge.drainHandoffProgress()
                     guard valid(id), model.activeVividLoadEpoch == epoch,
                           model.handoffSnapshot(allowBuffering: true)?.matches(snapshot) == true else { return }
                     // Do not run timeout/cancellation cleanup during the
-                    // irreversible write. A successful commit owns playback
-                    // even if the original player buffers during that await.
+                    // irreversible write. Wait for receiver acceptance before
+                    // retiring this load, even when the proposal was saved.
                     publishing = true
                     var outcome = await next.publishCommit(to: store)
                     // The receiver has already demonstrated advancing playback.
@@ -157,6 +170,7 @@ final class DeviceHandoff {
             defer { end(id) }
             let store = DeviceHandoffStore(scope: key)
             guard try await store.read() == record, valid(id), router.canReceiveHandoff else { return }
+            claimSubmitted = true
             try await store.save(claim)
             var last = claim
             var mountDeadline: ContinuousClock.Instant?
@@ -194,7 +208,30 @@ final class DeviceHandoff {
                                          subtitleTrackIndex: item.subtitleTrackIndex,
                                          resumePosition: item.position, handoffID: id)
                 case .committed:
-                    guard let player, attached else { return }
+                    guard let player, attached, player.handoffStillPlaying(id),
+                          let receipt = next.cleaned(by: last, consumed: true) else { return }
+                    // This is the receiver's final decision. A lost reply may
+                    // mean the sender has already seen the receipt.
+                    publishing = true
+                    do {
+                        try await store.save(receipt)
+                    } catch {
+                        while !player.isDisposed && !Task.isCancelled {
+                            try? await Task.sleep(for: .milliseconds(500))
+                            guard foreground, DeviceHandoffStore.scope() == key,
+                                  let latest = try? await store.read() else { continue }
+                            if last.decision(in: latest) == .committed { break }
+                            if latest == next {
+                                // Race a pending acceptance with cancellation.
+                                guard let cancelled = latest.cleaned(by: last, consumed: false),
+                                      (try? await store.save(cancelled)) != nil else { continue }
+                            }
+                            publishing = false
+                            return
+                        }
+                    }
+                    publishing = false
+                    guard !player.isDisposed else { return }
                     player.completeHandoff()
                     end(id, success: true)
                     return
@@ -236,23 +273,35 @@ final class DeviceHandoff {
     private func end(_ id: UUID, success: Bool = false) {
         guard !publishing, let record = active, record.id == id, let scope else { return }
         timer?.cancel()
+        let pending = task
         task?.cancel()
         task = nil
         timer = nil
         active = nil
-        if sending, let player, player.handoffDraining {
-            player.handoffDraining = false
-            if !success && !player.isDisposed { player.startProgressReporting() }
-        }
+        if sending { player?.endHandoffDrain(transferred: success) }
         if !success && !sending { player?.abandonHandoff() }
         player = nil
-        if success && sending { return }
-        if sending || success { replaceableID = id }
+        if success {
+            if !sending { replaceableID = id }
+            return
+        }
+        if !sending && !claimSubmitted { return }
+        if sending { replaceableID = id }
         Task {
+            // Let an in-flight save settle before inspecting its result.
+            _ = await pending?.result
             let store = DeviceHandoffStore(scope: scope)
-            guard let latest = try? await store.read(),
-                  let cleaned = latest.cleaned(by: record, consumed: success) else { return }
-            try? await store.save(cleaned)
+            for attempt in 0..<4 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(400)) }
+                do {
+                    guard let latest = try await store.read() else { return }
+                    let cleaned = record.phase == .claimed
+                        ? latest.releasingClaim(record) : latest.cleaned(by: record, consumed: false)
+                    guard let cleaned else { return }
+                    try await store.save(cleaned)
+                    return
+                } catch { continue }
+            }
         }
     }
 }

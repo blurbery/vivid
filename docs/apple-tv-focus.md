@@ -87,7 +87,8 @@ A cascading selector is the main example.
 ### Player Info
 
 When a title can transfer, Up at the top of the Info overview goes to **Continue on another device** before the tab bar.
-The same button offers **Cancel handoff** while waiting.
+The same button offers **Cancel handoff** until final confirmation starts.
+If the action disappears while focused, focus returns to the tabs.
 Brief buffering keeps the action mounted.
 With no handoff action, Up goes straight to the tabs.
 

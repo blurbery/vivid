@@ -822,7 +822,9 @@ It never changes either saved-account record.
 The payload carries temporary request and receiver IDs, expiry, transfer state, content and edition IDs, position, speed and track indices.
 Neither client shares a media URL, credential or PIN.
 Both need the same current iCloud user and CloudKit environment.
-Cleanup clears the snapshot on a best-effort basis and an expired record can be replaced by a later offer.
+Acceptance clears the snapshot and cancellation tries to clear it as well.
+An expired record can be replaced by a later offer.
+The record retains random request and receiver IDs and the outcomes of up to 32 previous transfers, without media details, so delayed replies can be resolved.
 
 ### Restore and troubleshooting
 

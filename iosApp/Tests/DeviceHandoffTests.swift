@@ -194,6 +194,54 @@ extension DeviceHandoffTests {
         XCTAssertNil(consumed?.snapshot)
     }
 
+    @MainActor func testUnacceptedCommitCanBeCancelledButCannotRetireSender() async throws {
+        var playing = offer()
+        playing.phase = .playing
+        playing.receiver = UUID()
+        var proposal = playing
+        proposal.phase = .committed
+        let store = Storage(proposal)
+        let waiting = await playing.reconcileCommit(in: store, now: now)
+        XCTAssertEqual(waiting, .unresolved)
+        XCTAssertEqual(store.value, proposal)
+        let cancelled = try XCTUnwrap(proposal.cleaned(by: playing, consumed: false))
+        XCTAssertEqual(playing.decision(in: cancelled), .cancelled)
+        let expired = await playing.reconcileCommit(in: store, now: playing.expires.addingTimeInterval(11))
+        XCTAssertEqual(expired, .cancelled)
+        XCTAssertEqual(store.value.phase, .cancelled)
+    }
+
+    func testReturnOfferPreservesOnlyTheMatchingDecision() throws {
+        var proposal = offer()
+        proposal.phase = .committed
+        proposal.receiver = UUID()
+        let receipt = try XCTUnwrap(proposal.cleaned(by: proposal, consumed: true))
+        var returning = offer()
+        returning.inheritReceipts(from: receipt)
+        let decoded = try JSONDecoder().decode(DeviceHandoffRecord.self, from: JSONEncoder().encode(returning))
+        XCTAssertEqual(proposal.decision(in: decoded), .committed)
+        var wrong = proposal
+        wrong.receiver = UUID()
+        XCTAssertEqual(wrong.decision(in: decoded), .unresolved)
+        XCTAssertNil(receipt.cleaned(by: proposal, consumed: false))
+        returning.inheritReceipts(from: proposal)
+        XCTAssertEqual(proposal.decision(in: returning), .cancelled)
+    }
+
+    func testLateClaimCleanupCannotReleaseAnotherReceiver() {
+        let original = offer()
+        var claim = original
+        claim.phase = .claimed
+        claim.receiver = UUID()
+        var other = claim
+        other.receiver = UUID()
+        XCTAssertEqual(original.releasingClaim(claim), original)
+        XCTAssertEqual(claim.releasingClaim(claim), original)
+        XCTAssertNil(other.releasingClaim(claim))
+        other.phase = .ready
+        XCTAssertNil(other.releasingClaim(claim))
+    }
+
     func testModerateReceiverClockSkewDoesNotHideOffer() {
         XCTAssertTrue(offer().live(at: now.addingTimeInterval(-15)))
         XCTAssertFalse(offer().live(at: now.addingTimeInterval(-120)))

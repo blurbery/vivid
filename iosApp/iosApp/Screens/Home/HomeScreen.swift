@@ -80,7 +80,7 @@ private struct HomeHandoff: ViewModifier {
             ) { item in
                 Button("Continue on this device") {
                     guard visibleID == item.id, DeviceHandoff.shared.canReveal(id: item.id) else { return }
-                    dismissedID = item.id
+                    // A failed claim can leave this same offer available on the next refresh.
                     DeviceHandoff.shared.receive(router)
                 }
                 Button("Cancel", role: .cancel) { dismissedID = item.id }

@@ -15,7 +15,8 @@ extension TVPlayerInfoHUD {
         @FocusState private var handoffFocused: Bool
 
         private var showsHandoff: Bool {
-            DeviceHandoff.shared.isSending || viewModel.canOfferHandoff
+            let handoff = DeviceHandoff.shared
+            return handoff.isSending ? handoff.canCancel : viewModel.canOfferHandoff
         }
 
         private static let topAnchor = "info.top"
@@ -26,6 +27,9 @@ extension TVPlayerInfoHUD {
                 handoffButton
                     .disabled(!isAtTop)
                 details
+            }
+            .onChange(of: showsHandoff) { _, visible in
+                if !visible && handoffFocused { onMoveToTabs() }
             }
         }
 

@@ -47,16 +47,92 @@ final class DeviceHandoffPlayerTests: XCTestCase {
         let model = PlayerViewModel()
         model.hasStartedPlayback = true
         XCTAssertTrue(model.progressIsEligible)
-        model.handoffDraining = true
+        XCTAssertEqual(model.recoveryReportPosition(90), 90)
+        model.activeVividLoadEpoch = .init(rawValue: 1)
+        model.beginHandoffDrain()
         XCTAssertFalse(model.progressIsEligible)
+        XCTAssertNil(model.recoveryReportPosition(90))
         model.updatePlaybackCompletion(at: 90, endedNaturally: true)
         XCTAssertNil(model.naturalEndProgressTask)
-        model.handoffDraining = false
+        model.endHandoffDrain(transferred: true)
+        XCTAssertNil(model.naturalEndProgressTask)
         model.acceptHandoff(.init(contentId: "episode", fileId: 2, sourceID: nil, position: 90,
                                    speed: 1.5, audioTrackIndex: nil, subtitleTrackIndex: -1), requestID: UUID())
         XCTAssertFalse(model.progressIsEligible)
+        XCTAssertNil(model.recoveryReportPosition(90))
         model.updatePlaybackCompletion(at: 90, endedNaturally: true)
         XCTAssertNil(model.naturalEndProgressTask)
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    private func startedPlayer() throws -> PlayerViewModel {
+        let model = PlayerViewModel()
+        model.currentWatchDetail = try JSONDecoder().decode(
+            WatchDetail.self, from: Data(#"{"contentId":"episode","title":"Pilot","type":"episode"}"#.utf8)
+        )
+        model.duration = 100
+        model.hasStartedPlayback = true
+        model.activeVividLoadEpoch = .init(rawValue: 1)
+        model.startedVividLoadEpoch = model.activeVividLoadEpoch
+        model.startProgressReporting()
+        return model
+    }
+
+    func testCancelledDrainRecoversNaturalEndWithoutAnotherTick() async throws {
+        let model = try startedPlayer()
+        model.beginHandoffDrain()
+        XCTAssertNil(model.progressTask)
+        model.updatePlaybackCompletion(at: 80, endedNaturally: true)
+        XCTAssertNil(model.completedPlaybackContentId)
+        model.endHandoffDrain(transferred: false)
+        XCTAssertEqual(model.completedPlaybackContentId, "episode")
+        XCTAssertNotNil(model.naturalEndProgressTask)
+        XCTAssertEqual(model.progressTask?.isCancelled, false)
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    func testCancellationOnCloseRestoresFinalWriteWithoutRestartingTimer() async throws {
+        let model = try startedPlayer()
+        model.beginHandoffDrain()
+        model.currentTime = 95
+        model.isDisposed = true
+        model.endHandoffDrain(transferred: false)
+        XCTAssertTrue(model.progressIsEligible)
+        XCTAssertEqual(model.completedPlaybackContentId, "episode")
+        XCTAssertNil(model.progressTask)
+        model.isDisposed = false
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    func testLateTransferRestartsMissingTimerOnlyAfterReplacementStarts() async throws {
+        for started in [false, true] {
+            let model = try startedPlayer()
+            model.beginHandoffDrain()
+            model.activeVividLoadEpoch = .init(rawValue: 2)
+            if started { model.startedVividLoadEpoch = model.activeVividLoadEpoch }
+            model.endHandoffDrain(transferred: true)
+            XCTAssertEqual(model.progressTask?.isCancelled == false, started)
+            model.cleanup()
+            await model.waitForCleanupCompletion()
+        }
+    }
+
+    func testLateTransferOnlySuppressesTheOriginalEpoch() async throws {
+        let model = try startedPlayer()
+        model.beginHandoffDrain()
+        model.updatePlaybackCompletion(at: 100, endedNaturally: true)
+        model.activeVividLoadEpoch = .init(rawValue: 2)
+        model.startedVividLoadEpoch = model.activeVividLoadEpoch
+        XCTAssertTrue(model.progressIsEligible)
+        model.startProgressReporting()
+        let replacement = model.progressTask
+        XCTAssertEqual(replacement?.isCancelled, false)
+        model.endHandoffDrain(transferred: true)
+        XCTAssertEqual(replacement?.isCancelled, false)
+        XCTAssertNil(model.completedPlaybackContentId)
         model.cleanup()
         await model.waitForCleanupCompletion()
     }

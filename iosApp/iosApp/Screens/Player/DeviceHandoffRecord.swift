@@ -37,6 +37,24 @@ struct DeviceHandoffRecord: Codable, Equatable, Sendable {
     var receiver: UUID?
     var snapshot: DeviceHandoffSnapshot?
 
+    // Keep recent decisions across immediate return offers. Never retain
+    // content, tracks or positions in the receipts.
+    struct Receipt: Codable, Equatable, Sendable {
+        let id: UUID
+        let receiver: UUID
+        let accepted: Bool
+    }
+    var receipts: [Receipt]?
+
+    mutating func inheritReceipts(from previous: Self) {
+        var history = previous.receipts ?? []
+        if let receiver = previous.receiver {
+            history.append(Receipt(id: previous.id, receiver: receiver,
+                                   accepted: previous.phase == .committed && previous.snapshot == nil))
+        }
+        receipts = Array(history.suffix(32))
+    }
+
     func live(at now: Date, collectingCommit: Bool = false) -> Bool {
         let grace: TimeInterval = collectingCommit && (phase == .playing || phase == .committed) ? 10 : 0
         guard expires.addingTimeInterval(grace) > now, expires.timeIntervalSince(now) <= 120,
@@ -71,20 +89,34 @@ protocol DeviceHandoffStorage {
 }
 
 extension DeviceHandoffRecord {
-    /// A committed receipt must survive cleanup, including when the sender is
-    /// still resolving an uncertain network response. Only the receiver that
-    /// consumed it clears the media identifiers.
+    /// A commit containing a snapshot is only a proposal. Its receiver
+    /// accepts by clearing the snapshot with the same CloudKit change tag.
+    /// The resulting receipt is immutable until carried into a later offer.
     func cleaned(by participant: Self, consumed: Bool) -> Self? {
         guard id == participant.id,
               participant.receiver == nil || participant.receiver == receiver else { return nil }
         var result = self
         if phase == .committed {
-            guard consumed, let receiver, participant.receiver == receiver else { return nil }
-        } else {
-            result.phase = .cancelled
-        }
+            guard snapshot != nil, let receiver, participant.receiver == receiver else { return nil }
+        } else if consumed { return nil }
+        if !consumed { result.phase = .cancelled }
         result.snapshot = nil
         return result
+    }
+
+    /// Fence a claim whose reply was lost. A same-value write on an
+    /// unclaimed offer invalidates the original pending save's change tag.
+    func releasingClaim(_ claim: Self) -> Self? {
+        guard id == claim.id, claim.phase == .claimed, claim.receiver != nil else { return nil }
+        if phase == .offered && receiver == nil { return self }
+        guard receiver == claim.receiver else { return nil }
+        if phase == .claimed {
+            var offer = self
+            offer.phase = .offered
+            offer.receiver = nil
+            return offer
+        }
+        return cleaned(by: claim, consumed: false)
     }
 
     func replaceable(after local: UUID?, at now: Date) -> Bool {
@@ -103,23 +135,37 @@ extension DeviceHandoffRecord {
         commit.phase = .committed
         do {
             try await store.save(commit)
-            return .committed
+            return .unresolved
         } catch {
             return await reconcileCommit(in: store)
         }
     }
 
-    /// Only the matching receipt or a successful change-tag cancellation
-    /// establishes ownership. A replacement offer cannot prove either outcome.
-    @MainActor
-    func reconcileCommit(in store: any DeviceHandoffStorage) async -> CommitOutcome {
-        do {
-            guard let latest = try await store.read(), latest.id == id,
-                  latest.receiver == receiver, latest.expires == expires else { return .unresolved }
-            if latest.phase == .committed { return .committed }
-            if latest.phase == .cancelled { return .cancelled }
-            guard latest == self, let cancelled = latest.cleaned(by: self, consumed: false)
+    func decision(in latest: Self) -> CommitOutcome {
+        if latest.id != id {
+            guard let receipt = latest.receipts?.last(where: { $0.id == id && $0.receiver == receiver })
             else { return .unresolved }
+            return receipt.accepted ? .committed : .cancelled
+        }
+        guard latest.receiver == receiver, latest.expires == expires else { return .unresolved }
+        if latest.phase == .committed && latest.snapshot == nil { return .committed }
+        return latest.phase == .cancelled ? .cancelled : .unresolved
+    }
+
+    /// Sender and receiver compete on the same change tag at expiry.
+    /// Only the winning write establishes who can report progress.
+    @MainActor
+    func reconcileCommit(in store: any DeviceHandoffStorage, now: Date = Date()) async -> CommitOutcome {
+        do {
+            guard let latest = try await store.read() else { return .unresolved }
+            let outcome = decision(in: latest)
+            guard outcome == .unresolved, latest.id == id, latest.receiver == receiver,
+                  latest.expires == expires, latest.snapshot == snapshot else { return outcome }
+            if latest.phase == .committed && latest.live(at: now, collectingCommit: true) {
+                return .unresolved
+            }
+            guard latest == self || latest.phase == .committed,
+                  let cancelled = latest.cleaned(by: self, consumed: false) else { return .unresolved }
             try await store.save(cancelled)
             return .cancelled
         } catch {

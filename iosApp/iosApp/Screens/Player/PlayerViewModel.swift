@@ -176,7 +176,7 @@ class PlayerViewModel {
     var activeNotice: PlayerNotice?
     var incomingHandoff: IncomingHandoff?
     @ObservationIgnored var handoffSourceID: String?
-    @ObservationIgnored var handoffDraining = false
+    @ObservationIgnored var handoffDrain: HandoffDrain?
     @ObservationIgnored var handoffRetired = false
     var handoffSpeed: Double?
     var remoteDismissToken: UUID?
@@ -1109,12 +1109,15 @@ class PlayerViewModel {
         siloTranslationStatusTask = nil
         SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
         Self.logger.info("PlayerViewModel.cleanup()")
+        // Closing before publication cancels the drain synchronously and
+        // may restore a missed completion. Capture the final write afterwards.
+        // A commit already in flight still owns the outgoing position.
+        isDisposed = true
+        DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         let skipsFinalProgress = suppressHandoffProgress
-        isDisposed = true
-        DeviceHandoff.shared.closed(self)
         // Closing the player leaves a Prism session; everyone else watches on.
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()

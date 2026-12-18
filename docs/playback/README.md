@@ -191,7 +191,8 @@ While a movie or episode is playing, choose **Continue on another device** in Mo
 Keep Vivid open and go to Home on the other device within 60 seconds.
 Unlock the same profile on the same server and iCloud account, check the title and choose **Continue on this device**.
 The first device to accept claims the offer.
-Choose **Cancel handoff** in the original player to withdraw it.
+You can withdraw the offer with **Cancel handoff** in the original player until Vivid starts confirming the switch in iCloud.
+Once confirmation starts, the cancel option disappears.
 
 Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
 The original player waits for playback to advance on the other device before closing.
