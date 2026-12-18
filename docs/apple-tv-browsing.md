@@ -390,7 +390,8 @@ Coming back from a title or returning to Vivid with a grid on screen doesn't ref
 
 Sort, Filter and A–Z use native tvOS menus.
 A–Z is available whatever the sort; choosing a letter switches that library to Title A to Z, as on iPhone and iPad.
-Filters become available after their facets load, avoiding a partial menu that changes while open.
+On a library page, **Save to Home** stays available while filter options load.
+The Filter menu shows the options when ready or **Retry filters** if loading fails.
 The menu owns focus while presented and restores it to its trigger on dismissal.
 Up and Down between this control row and the grid use native focus, so Siri Remote swipes and clicks behave the same: Down from the row lands on the poster below, and entering the row returns to the last control used.
 A pushed library page has no top menu above it, so it needs no boundary handler, and Menu goes back to Library.

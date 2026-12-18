@@ -14,6 +14,7 @@ struct SmartHomeRow: Identifiable, Codable, Hashable {
 struct SmartHomeDraft: Identifiable {
     let row: SmartHomeRow
     let key: String
+    let revision: HomeLayoutSync.Edit?
     let editing: Bool
     let skippedLetter: Bool
     let empty: Bool
@@ -24,6 +25,7 @@ struct SmartHomeDraft: Identifiable {
         guard let key = HomeSectionPreferences.shared.smartLayoutKey else { return nil }
         self.key = key
         self.row = row
+        revision = HomeSectionPreferences.shared.smartRevision(row.id)
         editing = true
         skippedLetter = false
         empty = false
@@ -33,6 +35,7 @@ struct SmartHomeDraft: Identifiable {
     init?(libraryId: Int, libraryName: String, mediaType: BrowseMediaType, filters: CatalogFilterState, empty: Bool) {
         guard let key = HomeSectionPreferences.shared.smartLayoutKey else { return nil }
         self.key = key
+        revision = nil
         editing = false
         skippedLetter = filters.namePrefix != nil
         self.empty = empty && !skippedLetter
@@ -94,7 +97,7 @@ struct SmartHomeEditor: View {
             }
             .alert("Remove from Home?", isPresented: $confirmingRemoval) {
                 Button("Remove", role: .destructive) {
-                    if HomeSectionPreferences.shared.removeSmartRow(draft.row, expectedKey: draft.key) {
+                    if HomeSectionPreferences.shared.removeSmartRow(draft.row, expectedKey: draft.key, revision: draft.revision) {
                         dismiss()
                     } else {
                         error = String(localized: "Couldn’t Update Item")
@@ -195,7 +198,7 @@ struct SmartHomeEditor: View {
         Button("Save") {
             row.name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
             error = HomeSectionPreferences.shared.saveSmartRow(
-                row, expectedKey: draft.key, original: draft.editing ? draft.row : nil
+                row, expectedKey: draft.key, original: draft.editing ? draft.row : nil, revision: draft.revision
             )
             if error == nil { dismiss() }
         }

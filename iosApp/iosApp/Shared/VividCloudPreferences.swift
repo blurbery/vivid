@@ -9,6 +9,22 @@ struct VividCloudPreference: Codable, Equatable {
 }
 
 enum VividCloudPreferencePolicy {
+    /// Account cleanup can suspend after capture. Include Home writes made
+    /// during that gap before the remote snapshot can replace local defaults.
+    static func refreshingHomeLayouts(
+        _ entries: [String: VividCloudPreference], keys: Set<String>, writer: String,
+        read: (String) throws -> Data?
+    ) rethrows -> [String: VividCloudPreference] {
+        var local = entries
+        for key in keys {
+            let name = "defaults|" + key
+            guard HomeLayoutSync.matches(name), let value = try read(key),
+                  value != entries[name]?.value else { continue }
+            local[name] = VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
+        }
+        return local
+    }
+
     static func merge(_ local: [String: VividCloudPreference], _ remote: [String: VividCloudPreference],
                       now: Date = Date()) -> [String: VividCloudPreference] {
         var result = local
@@ -572,13 +588,15 @@ final class VividCloudPreferences {
     }
     func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount]) throws -> [String: VividCloudPreference] {
         try load()
-        let local = entries
+        let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
+        let local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
+            entries, keys: keys, writer: writer, read: encodedDefault
+        )
         let candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||
                 (HomeLayoutSync.matches(key) && remote[key]?.value != nil && value.value != nil)
         }
         var merged = VividCloudPreferencePolicy.merge(candidates, remote)
-        let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
         let credentials = credentialKeys(accounts: accounts)
         applying = true
         defer { applying = false }

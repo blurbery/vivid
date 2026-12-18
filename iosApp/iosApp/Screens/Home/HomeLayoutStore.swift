@@ -73,10 +73,14 @@ final class HomeSectionPreferences {
         arrangedSections(sections + smartSections)
     }
 
-    func saveSmartRow(_ row: SmartHomeRow, expectedKey: String, original: SmartHomeRow? = nil) -> String? {
+    func smartRevision(_ id: String) -> HomeLayoutSync.Edit? { sync.edits[id] }
+
+    func saveSmartRow(_ row: SmartHomeRow, expectedKey: String, original: SmartHomeRow? = nil,
+                      revision: HomeLayoutSync.Edit? = nil) -> String? {
         refresh()
         pickUpOutsideChanges()
-        guard loadedKey == expectedKey, original.map({ smartRows.contains($0) }) ?? true,
+        guard loadedKey == expectedKey, sync.edits[row.id] == revision,
+              !sync.removed.contains(row.id), smartRows.first(where: { $0.id == row.id }) == original,
               row.id.hasPrefix("smart:"),
               !row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return String(localized: "Couldn't save. Try again")
@@ -100,8 +104,7 @@ final class HomeSectionPreferences {
             guard hasServerList || !seenSectionIds.isEmpty else {
                 return String(localized: "Open Home first, then try again.")
             }
-            let enabled = hasServerList ? visibleRowCount : seenSectionIds.subtracting(hiddenSectionIds).count
-            guard enabled < Self.maximumVisibleRows else {
+            guard visibleRowCount < Self.maximumVisibleRows else {
                 return String(localized: "Home is full. Hide a row in Home Sections first.")
             }
             if hasServerList {
@@ -118,10 +121,10 @@ final class HomeSectionPreferences {
         return nil
     }
 
-    func removeSmartRow(_ row: SmartHomeRow, expectedKey: String) -> Bool {
+    func removeSmartRow(_ row: SmartHomeRow, expectedKey: String, revision: HomeLayoutSync.Edit?) -> Bool {
         refresh()
         pickUpOutsideChanges()
-        guard loadedKey == expectedKey, smartRows.contains(row) else { return false }
+        guard loadedKey == expectedKey, sync.edits[row.id] == revision, smartRows.contains(row) else { return false }
         smartRows.removeAll { $0.id == row.id }
         orderedSectionIds.removeAll { $0 == row.id }
         seenSectionIds.remove(row.id)
@@ -183,7 +186,11 @@ final class HomeSectionPreferences {
     // MARK: Reading
 
     var visibleRowCount: Int {
-        editorSections(rememberedRows)
+        // Imported definitions may not have gone through limit enforcement yet.
+        guard hasServerList else {
+            return seenSectionIds.union(smartRows.map(\.id)).subtracting(hiddenSectionIds).count
+        }
+        return editorSections(rememberedRows)
             .filter { !hiddenSectionIds.contains($0.id) }
             .count
     }
@@ -312,9 +319,7 @@ final class HomeSectionPreferences {
     /// too high, never too low.
     func hiddenRowsToShow(in sections: [ResolvedSection]) -> [String] {
         let arranged = arrangedSections(sections, includingHidden: true)
-        let known = rememberedRows.isEmpty
-            ? seenSectionIds.subtracting(hiddenSectionIds).count
-            : visibleRowCount
+        let known = visibleRowCount
         let shown = max(arranged.filter { !hiddenSectionIds.contains($0.id) }.count, known)
         let room = max(0, Self.maximumVisibleRows - shown)
         return Array(
@@ -365,7 +370,7 @@ final class HomeSectionPreferences {
             combineEmbyNextUp = enabled
         }
 
-        enforceVisibleRowLimit(in: rememberedRows)
+        if hasServerList { enforceVisibleRowLimit(in: rememberedRows) }
         // Only visible rows count towards the limit; rows already hidden stay as they are.
         var hidden = hiddenSectionIds
         var visibleCount = 0

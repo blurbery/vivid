@@ -303,7 +303,8 @@ Video retains its black playback canvas.
 
 Sort, Filter and A–Z are real native menus.
 Do not restore the removed centred sort/filter panels or their directional interception.
-Load filter facets before enabling the menu.
+On a library page, **Save to Home** stays available while filter options load.
+The Filter menu shows the options when ready or **Retry filters** if loading fails.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.

@@ -532,13 +532,15 @@ On Apple TV, use the remote to change the settings in the glass panel and press 
 The temporary A–Z jump is left out.
 Use **Home Sections** to edit, reorder, hide or remove a saved row.
 Removing it leaves the titles and watch history alone.
-If another device has changed the row, removal stops and the editor stays open.
+If a newer revision arrives while the editor is open, Vivid stops the save or removal even if the row looks the same.
 Reopen the row to see the latest settings.
 Each enabled row counts towards the Home limit, even when empty.
-When all are enabled, hide one before adding another.
+Until Home reloads the server list, Vivid counts previously seen rows and newly synced rows, excluding hidden ones.
+When Home is full, hide a row before adding or showing another.
 Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
+After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 Vivid merges saved rows by ID so that a layout change on one device preserves rows added or edited on another.
 If two devices edit the same row before syncing, the revision with more edits wins, with a random revision ID breaking ties.
 Removing a row takes precedence over edits to it.

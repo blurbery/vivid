@@ -762,7 +762,7 @@ extension HomeFeedBehaviourTests {
         let reopened = makeLayoutStore(key: key)
         XCTAssertEqual(reopened.smartRows, [row])
         XCTAssertTrue(makeLayoutStore(key: other).smartRows.isEmpty)
-        XCTAssertFalse(reopened.removeSmartRow(row, expectedKey: other))
+        XCTAssertFalse(reopened.removeSmartRow(row, expectedKey: other, revision: reopened.smartRevision(row.id)))
         XCTAssertEqual(reopened.smartRows, [row])
         reopened.enforceVisibleRowLimit(in: serverRows)
         reopened.setVisible(false, sectionId: row.id)
@@ -772,16 +772,68 @@ extension HomeFeedBehaviourTests {
         XCTAssertNotNil(reopened.saveSmartRow(duplicate, expectedKey: key))
         let original = row
         row.name = "New name"
-        XCTAssertNil(reopened.saveSmartRow(row, expectedKey: key, original: original))
+        XCTAssertNil(reopened.saveSmartRow(row, expectedKey: key, original: original, revision: reopened.smartRevision(row.id)))
         XCTAssertFalse(reopened.isVisible(row.id))
-        XCTAssertFalse(store.removeSmartRow(original, expectedKey: key))
+        XCTAssertFalse(store.removeSmartRow(original, expectedKey: key, revision: store.smartRevision(original.id)))
         XCTAssertEqual(makeLayoutStore(key: key).smartRows, [row])
-        XCTAssertTrue(reopened.removeSmartRow(row, expectedKey: key))
+        XCTAssertTrue(reopened.removeSmartRow(row, expectedKey: key, revision: reopened.smartRevision(row.id)))
         XCTAssertNotNil(store.saveSmartRow(original, expectedKey: key, original: original))
         XCTAssertEqual(reopened.editorSections(serverRows), serverRows)
         XCTAssertFalse(reopened.orderedSectionIds.contains(row.id))
         XCTAssertFalse(reopened.hiddenSectionIds.contains(row.id))
         XCTAssertTrue(makeLayoutStore(key: key).smartRows.isEmpty)
+    }
+
+    @MainActor
+    func testRestoredValuesDoNotAuthoriseAStaleRowEditor() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        store.enforceVisibleRowLimit(in: [try oneItemRow("a")])
+        let row = SmartHomeRow(id: "smart:test", name: "Films", libraryId: 7,
+                               libraryName: "Films", filters: .none, mediaType: .movie)
+        XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+        let opened = try XCTUnwrap(store.smartRevision(row.id))
+        let other = makeLayoutStore(key: key)
+        var edited = row
+        edited.name = "Changed"
+        XCTAssertNil(other.saveSmartRow(edited, expectedKey: key, original: row, revision: opened))
+        XCTAssertNil(other.saveSmartRow(row, expectedKey: key, original: edited, revision: other.smartRevision(row.id)))
+        XCTAssertFalse(store.removeSmartRow(row, expectedKey: key, revision: opened))
+        XCTAssertNotNil(store.saveSmartRow(edited, expectedKey: key, original: row, revision: opened))
+        XCTAssertEqual(makeLayoutStore(key: key).smartRows, [row])
+    }
+
+    @MainActor
+    func testImportedAndHiddenRowsRespectCapacityBeforeServerReload() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        let limit = HomeSectionPreferences.maximumVisibleRows
+        let sections = try (1..<limit).map { try oneItemRow("s-\($0)") }
+        store.enforceVisibleRowLimit(in: sections)
+        let row = SmartHomeRow(id: "smart:first", name: "Films", libraryId: 7,
+                               libraryName: "Films", filters: .none, mediaType: .movie)
+        XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+        var imported = try storedJSON(key)
+        imported["seenSectionIds"] = sections.map(\.id)
+        SharedDefaults.shared.set(try JSONSerialization.data(withJSONObject: imported), forKey: key)
+        store.refresh(force: true)
+        XCTAssertEqual(store.visibleRowCount, limit)
+        let extra = SmartHomeRow(id: "smart:extra", name: "TV", libraryId: 8,
+                                 libraryName: "TV", filters: .none, mediaType: .movie)
+        XCTAssertNotNil(store.saveSmartRow(extra, expectedKey: key))
+        store.enforceVisibleRowLimit(in: sections)
+        XCTAssertTrue(store.isVisible(row.id))
+        store.setVisible(false, sectionId: row.id)
+        store.enforceVisibleRowLimit(in: sections + [try oneItemRow("last")])
+        store.refresh(force: true)
+        store.setVisible(true, sectionId: row.id)
+        XCTAssertFalse(store.isVisible(row.id))
+        XCTAssertEqual(store.visibleRowCount, limit)
+        store.enforceVisibleRowLimit(in: sections)
+        store.setVisible(true, sectionId: row.id)
+        XCTAssertTrue(store.isVisible(row.id))
     }
 
     @MainActor
@@ -825,6 +877,19 @@ extension HomeFeedBehaviourTests {
             XCTAssertFalse(combined.isVisible("b"))
         }
 
+        // A save during the await in profile cleanup is absent from the ledger.
+        let key = String(name.dropFirst("defaults|".count))
+        let saved = try snapshot(phone, 1)
+        let captured = try snapshot(tv, 2)
+        let refreshed = VividCloudPreferencePolicy.refreshingHomeLayouts(
+            [name: captured], keys: [key, "unrelated"], writer: phone
+        ) { requested in
+            XCTAssertEqual(requested, key)
+            return saved.value
+        }
+        XCTAssertEqual(refreshed[name]?.value, saved.value)
+        defaults.set(try reconcile(XCTUnwrap(refreshed[name]), captured), forKey: result)
+        XCTAssertEqual(makeLayoutStore(key: result).smartRows, [row])
         let shared = try XCTUnwrap(defaults.data(forKey: result))
         defaults.set(shared, forKey: tv)
         defaults.set(shared, forKey: phone)
@@ -832,14 +897,17 @@ extension HomeFeedBehaviourTests {
         second.refresh(force: true)
         let original = row
         row.name = "New name"
-        XCTAssertNil(first.saveSmartRow(row, expectedKey: phone, original: original))
+        XCTAssertNil(first.saveSmartRow(row, expectedKey: phone, original: original, revision: first.smartRevision(row.id)))
         second.setOrder(["a", "b", row.id])
         let stale = try snapshot(tv, 5)
         defaults.set(try reconcile(snapshot(phone, 4), stale), forKey: result)
         XCTAssertEqual(makeLayoutStore(key: result).smartRows, [row])
-        XCTAssertTrue(first.removeSmartRow(row, expectedKey: phone))
+        XCTAssertTrue(first.removeSmartRow(row, expectedKey: phone, revision: first.smartRevision(row.id)))
         let removed = try snapshot(phone, 4.5)
-        defaults.set(try reconcile(removed, stale), forKey: result)
+        let refreshedRemoval = VividCloudPreferencePolicy.refreshingHomeLayouts(
+            [name: stale], keys: [key], writer: phone
+        ) { _ in removed.value }
+        defaults.set(try reconcile(XCTUnwrap(refreshedRemoval[name]), stale), forKey: result)
         let reopened = makeLayoutStore(key: result)
         XCTAssertTrue(reopened.smartRows.isEmpty)
         XCTAssertEqual(reopened.orderedSectionIds, ["a", "b"])
