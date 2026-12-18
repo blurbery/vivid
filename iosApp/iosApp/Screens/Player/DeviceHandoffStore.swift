@@ -14,6 +14,7 @@ final class DeviceHandoffStore {
     private let profileScope: String
     private var cloudUser: CKRecord.ID?
     private var snapshot: CKRecord?
+    var modifiedAt: Date? { snapshot?.modificationDate }
     private var busy = false
 
     init(scope: String) {

@@ -206,7 +206,7 @@ final class DeviceHandoff {
                     }
                     continue
                 }
-                guard last.accepts(next, at: Date()) else { return }
+                guard last.accepts(next, at: Date(), publishedAt: store.modifiedAt) else { return }
                 switch next.phase {
                 case .ready:
                     guard router.canReceiveHandoff, let item = next.snapshot else { return }

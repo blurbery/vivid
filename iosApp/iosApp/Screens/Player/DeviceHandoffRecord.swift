@@ -65,8 +65,10 @@ struct DeviceHandoffRecord: Codable, Equatable, Sendable {
         return true
     }
 
-    func accepts(_ update: Self, at now: Date) -> Bool {
+    func accepts(_ update: Self, at now: Date, publishedAt: Date? = nil) -> Bool {
         let collecting = phase == .playing && update.phase == .committed
+        // Grace is for collecting an existing proposal, never for publishing one.
+        if collecting, (publishedAt ?? now) >= expires { return false }
         guard id == update.id, expires == update.expires,
               live(at: now, collectingCommit: collecting), update.live(at: now, collectingCommit: collecting),
               let proposed = update.snapshot, snapshot?.matches(proposed) == true,

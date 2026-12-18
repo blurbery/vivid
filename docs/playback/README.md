@@ -193,6 +193,7 @@ Unlock the same profile on the same server and iCloud account, check the title a
 The first device to accept claims the offer.
 You can withdraw the offer with **Cancel handoff** in the original player until Vivid starts confirming the switch in iCloud.
 Once confirmation starts, the cancel option disappears.
+The receiving device has ten extra seconds to collect a confirmation that iCloud saved before the offer expired.
 
 Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
 The original player waits for playback to advance on the other device before closing.

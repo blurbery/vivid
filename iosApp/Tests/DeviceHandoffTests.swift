@@ -64,8 +64,10 @@ final class DeviceHandoffTests: XCTestCase {
         let late = ready.expires.addingTimeInterval(1)
         XCTAssertFalse(ready.accepts(playing, at: late))
         XCTAssertFalse(playing.live(at: late))
-        XCTAssertTrue(playing.accepts(commit, at: late))
-        XCTAssertFalse(playing.accepts(commit, at: late.addingTimeInterval(10)))
+        XCTAssertTrue(playing.accepts(commit, at: late, publishedAt: now))
+        XCTAssertFalse(playing.accepts(commit, at: late, publishedAt: ready.expires))
+        XCTAssertFalse(playing.accepts(commit, at: late))
+        XCTAssertFalse(playing.accepts(commit, at: late.addingTimeInterval(10), publishedAt: now))
     }
 
     func testEditionNeverFallsBackOrAcceptsAmbiguousSourceHashes() {
@@ -99,7 +101,14 @@ final class DeviceHandoffTests: XCTestCase {
 
 extension DeviceHandoffTests {
     @MainActor private final class Storage: DeviceHandoffStorage {
-        var value: DeviceHandoffRecord
+        var value: DeviceHandoffRecord { didSet { revision += 1 } }
+        var revision = 0
+        var delayed: (record: DeviceHandoffRecord, revision: Int)?
+        func deliverDelayedCommit() -> Bool {
+            guard let delayed, delayed.revision == revision else { return false }
+            value = delayed.record
+            return true
+        }
         var persistBeforeError = false
         var clearAfterCommit = false
         var failReads = 0
@@ -117,6 +126,8 @@ extension DeviceHandoffTests {
                 if persistBeforeError {
                     value = record
                     if clearAfterCommit { value.snapshot = nil }
+                } else {
+                    delayed = (record, revision)
                 }
                 throw URLError(.networkConnectionLost)
             }
@@ -150,6 +161,8 @@ extension DeviceHandoffTests {
         let store = Storage(playing)
         let committed = await playing.publishCommit(to: store)
         XCTAssertEqual(committed, .cancelled)
+        XCTAssertEqual(store.delayed?.record.phase, .committed)
+        XCTAssertFalse(store.deliverDelayedCommit())
         XCTAssertEqual(store.value.phase, .cancelled)
         XCTAssertNil(store.value.snapshot)
     }
