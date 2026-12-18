@@ -15,6 +15,7 @@ struct RequestAlertSnapshot: Codable {
 
     struct Lookup: Codable {
         var searchOffset = 0
+        var boundary: String?
         var series: String?
         var seasonList: [Int]?
         var episodeList: [AvailabilityHit]?
@@ -215,7 +216,16 @@ enum RequestAlertScanner {
         }
         if matched == nil {
             try Task.checkCancellation()
-            let page = try await library.search(request, progress.searchOffset)
+            // Overlap one result so a deletion before the cursor cannot
+            // silently shift a playable match into the skipped prefix.
+            let resumed = progress.searchOffset > 0
+            let offset = resumed ? progress.searchOffset - 1 : 0
+            let page = try await library.search(request, offset)
+            if resumed && (progress.boundary == nil || page.ids.first != progress.boundary
+                           || (page.more && page.ids.count <= 1)) {
+                progress = .init()
+                return .more
+            }
             for id in page.ids where safeID(id) && id != preferred {
                 try Task.checkCancellation()
                 do {
@@ -228,7 +238,8 @@ enum RequestAlertScanner {
                 }
             }
             if matched == nil && page.more {
-                progress.searchOffset += page.ids.count
+                progress.searchOffset = offset + page.ids.count
+                progress.boundary = page.ids.last
                 return .more
             }
         }
@@ -247,6 +258,7 @@ enum RequestAlertScanner {
         if progress.seasonList != numbers {
             progress = .init(series: id, seasonList: numbers)
         }
+        let resumedSeason = progress.seasonIndex > 0 || progress.episodeIndex > 0
         var budget = 4
         for index in numbers.indices.dropFirst(progress.seasonIndex).prefix(2) {
             try Task.checkCancellation()
@@ -267,7 +279,14 @@ enum RequestAlertScanner {
             progress.episodeList = nil
             progress.seasonIndex = index + 1
         }
-        return progress.seasonIndex < numbers.count ? .more : .observed(nil)
+        guard progress.seasonIndex == numbers.count else { return .more }
+        // Episode IDs do not version playability. A resumed scan can
+        // establish a positive match but cannot establish fresh absence.
+        if resumedSeason {
+            progress = .init(series: id)
+            return .more
+        }
+        return .observed(nil)
     }
 
     private static func safeID(_ id: String) -> Bool {

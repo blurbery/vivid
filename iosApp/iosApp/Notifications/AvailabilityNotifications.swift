@@ -88,7 +88,11 @@ final class AvailabilityNotifications {
     private var last: (EpisodeAirScope, Date, String?)?
     private var posting: [String: [CheckedContinuation<Void, Never>]] = [:]
 
+    var pendingTapCount: Int { posting.values.reduce(0) { $0 + $1.count } }
+    private var queuedRefresh: Task<Void, Never>?
+
     func pause() {
+        queuedRefresh?.cancel()
         work?.cancel()
         last = nil
     }
@@ -102,6 +106,7 @@ final class AvailabilityNotifications {
         let created: Date
         let items: Set<String>
         var requestKeys: Set<String>?
+        var alternatives: [AvailabilityHit]?
     }
 
     struct State: Codable {
@@ -141,6 +146,20 @@ final class AvailabilityNotifications {
 
     @discardableResult
     func refresh(scope: EpisodeAirScope?, force: Bool) -> Task<Void, Never> {
+        queuedRefresh?.cancel()
+        queuedRefresh = nil
+        // Let an in-flight post finish its identity check and save its route
+        // before a replacement reads the snapshot. Pause still cancels it.
+        if !posting.isEmpty, let current = work {
+            let queued = Task {
+                await current.value
+                guard !Task.isCancelled else { return }
+                queuedRefresh = nil
+                await refresh(scope: scope, force: force).value
+            }
+            queuedRefresh = queued
+            return queued
+        }
         work?.cancel()
         let task = Task {
             let allowed = await env.authorised()
@@ -231,7 +250,8 @@ final class AvailabilityNotifications {
                     // cancellation cannot cause earlier groups to be repeated.
                     let keys = Set(group.map(\.deliveryKey))
                     record.routes[token] = Route(hit: hit, created: Date(), items: Set(group.map(\.contentID)),
-                                                 requestKeys: requests ? keys : nil)
+                                                 requestKeys: requests ? keys : nil,
+                                                 alternatives: group.count > 1 ? Array(group.dropFirst()) : nil)
                     defaults.set(try? JSONEncoder().encode(record), forKey: key)
                     announced.formUnion(keys)
                 }
@@ -275,12 +295,15 @@ final class AvailabilityNotifications {
             }
             let key = requests ? scope.requestStateKey : scope.episodeStateKey
             guard let id = owner(scope, requests: requests),
-                  let route = state(key, owner: id).route(for: url, owner: id, now: Date()),
-                  await matchesRequest(route.hit, auth: auth),
-                  await env.playable(route.hit, auth),
-                  await valid(scope, requests: requests, id: id, auth: auth),
-                  state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { continue }
-            return route.hit.destination
+                  let route = state(key, owner: id).route(for: url, owner: id, now: Date()) else { continue }
+            for hit in [route.hit] + (route.alternatives ?? []) {
+                guard await valid(scope, requests: requests, id: id, auth: auth),
+                      state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { return nil }
+                guard await matchesRequest(hit, auth: auth), await env.playable(hit, auth) else { continue }
+                guard await valid(scope, requests: requests, id: id, auth: auth),
+                      state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { return nil }
+                return hit.destination
+            }
         }
         return nil
     }

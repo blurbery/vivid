@@ -93,7 +93,7 @@ final class MyRequestsTests: XCTestCase {
         let request = record(libraryID: "hidden")
         var progress = RequestAlertSnapshot.Lookup()
         var library = RequestAlertScanner.Library(search: { _, offset in
-            offset == 0 ? (["a", "b", "c", "d", "e"], true) : (["movie.1"], false)
+            offset == 0 ? (["a", "b", "c", "d", "e"], true) : (["e", "movie.1"], false)
         }, matches: { id, _ in
             if id == "hidden" { throw HTTPError.http(statusCode: 404, body: nil) }
             return id == "movie.1"
@@ -175,6 +175,26 @@ final class MyRequestsTests: XCTestCase {
             }
             XCTAssertEqual(hit?.season, 1)
         }
+    }
+
+    @MainActor
+    func testShiftedSearchAndResumedEpisodeNegativesCannotArm() async throws {
+        var progress = RequestAlertSnapshot.Lookup(searchOffset: 8, boundary: "old")
+        let library = RequestAlertScanner.Library(search: { _, offset in
+            XCTAssertEqual(offset, 7)
+            return (["different"], false)
+        }, matches: { _, request in request.mediaType == .series }, seasons: { _ in [1] },
+           episodes: { id, season in
+               (1...5).map { AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0) }
+           }, check: { _ in false })
+        let series = record(type: .series, libraryID: "series")
+        for request in [record(libraryID: "hidden"), series, series] {
+            guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("A stale observation cannot arm a request")
+            }
+            XCTAssertEqual(progress.searchOffset, 0)
+        }
+        XCTAssertEqual(progress.episodeIndex, 0)
     }
 
     @MainActor

@@ -20,7 +20,8 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         var invalidate = false
         var retry = false
         var scans = 0
-        var duringPost: ((URL) -> Void)?
+        var duringPost: ((URL) async -> Void)?
+        var unavailable: String?
         var duringScan: (() -> Void)?
         var requestTarget: Int?
         var batch: [AvailabilityHit]?
@@ -61,10 +62,10 @@ final class AvailabilityCoordinatorTests: XCTestCase {
                 XCTAssertFalse(request.content.body.contains(self.hit.contentID))
                 let url = try XCTUnwrap(NotificationDeepLinkCoordinator.deepLinkURL(from: request.content.userInfo))
                 self.links.append(url)
-                self.duringPost?(url)
+                await self.duringPost?(url)
                 if self.invalidate { self.locked = true }
             }
-            env.playable = { [unowned self] _, _ in self.playable }
+            env.playable = { [unowned self] hit, _ in self.playable && hit.contentID != self.unavailable }
             env.requestItem = { [unowned self] _, _ in self.item }
             return AvailabilityNotifications(env)
         }()
@@ -248,11 +249,30 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             var tap: Task<String?, Never>?
             w.duringPost = { [unowned w] url in
                 tap = Task { await w.coordinator.resolve(url) }
+                let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+                while w.coordinator.pendingTapCount == 0 && ContinuousClock.now < deadline {
+                    await Task.yield()
+                }
+                XCTAssertEqual(w.coordinator.pendingTapCount, 1)
             }
             await w.run()
             let result = await tap?.value
             XCTAssertEqual(result, invalidate ? nil : w.hit.contentID)
         }
+    }
+
+    func testReplacementWaitsForPostedRoute() async {
+        let w = World()
+        defer { w.clean() }
+        var replacement: Task<Void, Never>?
+        w.duringPost = { [unowned w] _ in
+            w.duringPost = nil
+            replacement = w.coordinator.refresh(scope: w.scope, force: true)
+        }
+        await w.run()
+        await replacement?.value
+        XCTAssertEqual(w.links.count, 1)
+        XCTAssertEqual(w.scans, 2)
     }
 
     func testPauseCancelsWorkAndDoesNotAdvanceSnapshot() async {
@@ -300,6 +320,8 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         await calendar.run()
         await calendar.run()
         XCTAssertEqual(calendar.links.count, 1)
+        calendar.unavailable = calendar.hit.contentID
+        if let url = calendar.links.first { await calendar.check(url, next.destination) }
         var first = calendar.hit
         first.requestedTMDbID = 42
         first.requestKey = "first"
