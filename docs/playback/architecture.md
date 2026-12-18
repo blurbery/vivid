@@ -139,6 +139,9 @@ The receiver waits for advancing source time near the requested position on the 
 It holds progress reports until the sender drains pending writes and commits the transfer.
 Before publishing the commit, the sender blocks new progress reports and waits for both completion tasks and pending server writes.
 A lost response triggers a read of the same request and receiver IDs.
+While the result is unknown, the original load can keep playing but cannot report progress.
+Vivid retries the read with increasing delays of up to ten seconds while that load remains open.
+Only a confirmed cancellation permits the original load to resume reporting.
 A matching commit retires the sender without a final position.
 If the record still shows the pending acknowledgement, the sender tries to cancel it with the same change tag.
 Cleanup removes the snapshot from a consumed commit without changing it to a cancellation.

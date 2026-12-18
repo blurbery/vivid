@@ -103,6 +103,7 @@ extension DeviceHandoffTests {
         var persistBeforeError = false
         var clearAfterCommit = false
         var failReads = 0
+        var loseCancellationReply = false
         init(_ value: DeviceHandoffRecord) { self.value = value }
         func read() async throws -> DeviceHandoffRecord? {
             if failReads > 0 {
@@ -120,6 +121,7 @@ extension DeviceHandoffTests {
                 throw URLError(.networkConnectionLost)
             }
             value = record
+            if loseCancellationReply { throw URLError(.networkConnectionLost) }
         }
     }
 
@@ -130,9 +132,13 @@ extension DeviceHandoffTests {
         let store = Storage(playing)
         store.persistBeforeError = true
         store.clearAfterCommit = true
-        store.failReads = 1
-        let committed = await playing.publishCommit(to: store)
-        XCTAssertTrue(committed)
+        store.failReads = 6
+        var outcome = await playing.publishCommit(to: store)
+        for _ in 0..<6 {
+            XCTAssertEqual(outcome, .unresolved)
+            outcome = await playing.reconcileCommit(in: store)
+        }
+        XCTAssertEqual(outcome, .committed)
         XCTAssertEqual(store.value.phase, .committed)
         XCTAssertNil(store.value.cleaned(by: playing, consumed: false))
     }
@@ -143,9 +149,31 @@ extension DeviceHandoffTests {
         playing.receiver = UUID()
         let store = Storage(playing)
         let committed = await playing.publishCommit(to: store)
-        XCTAssertFalse(committed)
+        XCTAssertEqual(committed, .cancelled)
         XCTAssertEqual(store.value.phase, .cancelled)
         XCTAssertNil(store.value.snapshot)
+    }
+
+    @MainActor func testLostCancellationReplyRequiresConfirmationBeforeResuming() async {
+        var playing = offer()
+        playing.phase = .playing
+        playing.receiver = UUID()
+        let store = Storage(playing)
+        store.loseCancellationReply = true
+        let outcome = await playing.publishCommit(to: store)
+        XCTAssertEqual(outcome, .unresolved)
+        let retry = await playing.reconcileCommit(in: store)
+        XCTAssertEqual(retry, .cancelled)
+    }
+
+    @MainActor func testReplacingAnAmbiguousReceiptDoesNotAuthoriseProgress() async {
+        var playing = offer()
+        playing.phase = .playing
+        playing.receiver = UUID()
+        let store = Storage(offer())
+        let outcome = await playing.reconcileCommit(in: store)
+        XCTAssertEqual(outcome, .unresolved)
+        XCTAssertEqual(store.value.phase, .offered)
     }
 
     func testImmediateRetryAndReverseDoNotDisplaceAnotherReceiver() {

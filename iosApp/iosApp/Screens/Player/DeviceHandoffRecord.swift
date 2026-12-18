@@ -91,31 +91,39 @@ extension DeviceHandoffRecord {
         id == local || !live(at: now, collectingCommit: true)
     }
 
-    /// Once the final compare-and-swap is submitted, a cancelled task or lost
-    /// response doesn't establish whether the receiver saw it. Read back the
-    /// matching receipt, or fence off a still-pending write with its change tag.
+    enum CommitOutcome: Equatable {
+        case committed, cancelled, unresolved
+    }
+
+    /// Publish once. A lost reply is not proof that the write failed.
     @MainActor
-    func publishCommit(to store: any DeviceHandoffStorage) async -> Bool {
-        guard phase == .playing, receiver != nil else { return false }
+    func publishCommit(to store: any DeviceHandoffStorage) async -> CommitOutcome {
+        guard phase == .playing, receiver != nil else { return .unresolved }
         var commit = self
         commit.phase = .committed
         do {
             try await store.save(commit)
-            return true
+            return .committed
         } catch {
-            for attempt in 0..<4 {
-                if attempt > 0 { try? await Task.sleep(for: .milliseconds(400)) }
-                do {
-                    guard let latest = try await store.read(), latest.id == id,
-                          latest.receiver == receiver else { return false }
-                    if latest.phase == .committed { return true }
-                    guard latest == self, let cancelled = latest.cleaned(by: self, consumed: false)
-                    else { return false }
-                    try await store.save(cancelled)
-                    return false
-                } catch { continue }
-            }
-            return false
+            return await reconcileCommit(in: store)
+        }
+    }
+
+    /// Only the matching receipt or a successful change-tag cancellation
+    /// establishes ownership. A replacement offer cannot prove either outcome.
+    @MainActor
+    func reconcileCommit(in store: any DeviceHandoffStorage) async -> CommitOutcome {
+        do {
+            guard let latest = try await store.read(), latest.id == id,
+                  latest.receiver == receiver, latest.expires == expires else { return .unresolved }
+            if latest.phase == .committed { return .committed }
+            if latest.phase == .cancelled { return .cancelled }
+            guard latest == self, let cancelled = latest.cleaned(by: self, consumed: false)
+            else { return .unresolved }
+            try await store.save(cancelled)
+            return .cancelled
+        } catch {
+            return .unresolved
         }
     }
 }

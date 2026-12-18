@@ -117,11 +117,26 @@ final class DeviceHandoff {
                     // irreversible write. A successful commit owns playback
                     // even if the original player buffers during that await.
                     publishing = true
-                    let committed = await next.publishCommit(to: store)
+                    var outcome = await next.publishCommit(to: store)
+                    // The receiver has already demonstrated advancing playback.
+                    // Keep the original clock running without progress writes
+                    // during an outage. Never publish a second commit.
+                    var delay = 400
+                    while outcome == .unresolved, !model.isDisposed,
+                          model.activeVividLoadEpoch == epoch, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        delay = min(delay * 2, 10_000)
+                        guard !model.isDisposed, model.activeVividLoadEpoch == epoch,
+                              !Task.isCancelled else { break }
+                        guard foreground, DeviceHandoffStore.scope() == key else { continue }
+                        outcome = await next.reconcileCommit(in: store)
+                    }
                     publishing = false
-                    guard committed else { return }
+                    guard outcome != .cancelled else { return }
+                    // A closed or replaced load must never restart its timer.
+                    // Only retire the exact load whose commit was confirmed.
                     end(id, success: true)
-                    if model.activeVividLoadEpoch == epoch, !model.isDisposed {
+                    if outcome == .committed, model.activeVividLoadEpoch == epoch, !model.isDisposed {
                         model.finishHandoff()
                     }
                     return
