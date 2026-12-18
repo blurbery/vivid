@@ -838,6 +838,28 @@ extension PlayerViewModel {
                 if generation == self.streamLoadGeneration {
                     undo.apply(to: self)
                 }
+            } catch let refusal as PlaybackSessionBridge.RefusedPickerChange {
+                guard !Task.isCancelled, !self.isDisposed, self.streamLoadGeneration == generation else { return }
+                guard let epoch = undo.loadEpoch, self.canKeepPickerStream(refusal, epoch: epoch) else {
+                    self.finalizeTerminalPlaybackError(message)
+                    return
+                }
+                // No candidate reached the engine. Keep the live position,
+                // rather than restoring the snapshot from before the request.
+                self.isLoading = false
+                self.startProgressReporting()
+                if completesQualitySwitch {
+                    self.qualitySwitchError = String(localized: "Couldn't change quality right now. Try again.")
+                } else {
+                    self.adoptVividInventory()
+                    self.viewingAudioLanguage = self.audioTracks.first {
+                        $0.trackId == self.selectedAudioId
+                    }.flatMap { self.viewingAudioLanguage(for: $0) }
+                    self.reapplyAutomaticSubtitlePolicy()
+                    self.showNotice(title: String(localized: "Couldn't change audio"),
+                                    message: String(localized: "The audio track couldn't be switched. Try again."),
+                                    tone: .warning, duration: 5)
+                }
             } catch {
                 let recovery = Self.protocolV3LoadFailureRecovery(error)
                 if let candidate {
@@ -878,6 +900,19 @@ extension PlayerViewModel {
             }
         }
         return true
+    }
+
+    func canKeepPickerStream(_ refusal: PlaybackSessionBridge.RefusedPickerChange,
+                             epoch: VividPlaybackController.LoadEpoch) -> Bool {
+        guard let plan = activePreparedProtocolV3, let version = currentSelectedVersion,
+              let detail = currentWatchDetail else { return false }
+        return activePlaybackSessionId == refusal.sessionID && plan.plan.sessionId == refusal.sessionID &&
+            plan.plan.effectiveMediaFileId == refusal.limit.fileId &&
+            plan.playbackAttemptId == refusal.stamp.playback && plan.planAttemptId == refusal.stamp.plan &&
+            plan.planAttemptKey == refusal.stamp.key && refusal.limit.allows(contentId: detail.contentId, version: version) &&
+            activeVividLoadEpoch == epoch && startedVividLoadEpoch == epoch &&
+            vividPlaybackController.activeLoadEpoch == epoch && error == nil &&
+            !hasReachedEndOfFile && pendingUnexpectedEndEpoch == nil
     }
 
     /// Adopts the plan a replan answered with and loads it. `onCommit` runs

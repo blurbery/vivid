@@ -122,14 +122,20 @@ extension PlayerViewModel: PrismPlaybackTarget {
         !isDisposed && lastLoadRequest?.movieLimit?.contentId != id
     }
 
+    /// A group join can pin a cut without going through the version menu.
+    func acceptsPrismFile(contentId: String, fileId: Int?) -> Bool {
+        guard let limit = lastLoadRequest?.movieLimit, limit.contentId == contentId else { return true }
+        return fileId == nil || fileId == limit.fileId
+    }
+
     /// Loads an item for the group: the group's title found on this server,
     /// or another version of it. `position` nil resumes as Play would.
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {
-        guard !isDisposed else { return }
+        guard !isDisposed, acceptsPrismFile(contentId: contentId, fileId: fileId) else { return }
         let sameItem = lastLoadRequest?.contentId == contentId
         var request = LoadRequest(
             contentId: contentId,
-            preferredFileId: fileId,
+            preferredFileId: fileId ?? (sameItem ? lastLoadRequest?.movieLimit?.fileId : nil),
             preferredAudioTrackIndex: sameItem ? resolvedAudioTrackIndexForResume() : nil,
             preferredSubtitleTrackIndex: sameItem ? resolvedSubtitleTrackIndexForResume() : nil,
             preferredSidecarSubtitleTrackId: sameItem ? resolvedSidecarSubtitleTrackIdForResume() : nil,

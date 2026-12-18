@@ -58,12 +58,15 @@ Credential changes use Vivid’s reload boundary on both platforms.
 A time-limited movie or episode from Choose for me carries its content ID, file ID and maximum duration to playback.
 Prism keeps the limit when it reloads the same title and clears it when the group changes titles.
 Prism leaves the current stream playing and declines version switches for a time-limited pick because the limit pins one file.
+If a group pins another cut of that title, Prism leaves the group before replacing the local stream.
 Picture in Picture restores the session only into the cover created for that restore, even when a new Play targets the same title.
 A newer Play ends the superseded session and completes the pending restore request.
 The player checks the file against fresh watch metadata before opening a stream.
 If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.
 On Silo the limit also applies to the file the server selects for the initial plan, a replacement plan or an AirPlay receiver.
 Vivid retires a rejected allocation before it can play.
+If a quality or audio change returns a different file in a separate session, Vivid refuses the change and keeps playing only while the original session, plan and engine load are still active.
+A failed recovery or a replacement that reuses the same session cannot rely on the old stream.
 Normal detail-page starts keep their existing file fallback.
 
 Final playback teardown releases shared audio only when that controller actually started an engine load.
