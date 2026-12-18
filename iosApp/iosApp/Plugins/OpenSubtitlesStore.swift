@@ -160,6 +160,7 @@ final class OpenSubtitlesStore {
     }
 
     func queueSelection(contentID: String, fileID: Int?) -> QueuedOpenSubtitle? {
+        reload()
         guard let fileID, loadedScope == scope, isConnected else { return nil }
         if let pending = pendingSelection, pending.revision == revision, pending.expires > Date(),
            pending.isFor(contentID: contentID, fileID: fileID) {

@@ -29,10 +29,12 @@ final class MobileDetailSession {
     /// The movie or episode page's choices. Nil follows the defaults.
     var movieVersionId: Int?
     var movieAudioIndex: Int?
+    private(set) var movieAudioFileID: Int?
 
     /// The series and season pages' choices for the next episode.
     var nextUpVersionId: Int?
     var nextUpAudioIndex: Int?
+    private(set) var nextUpAudioFileID: Int?
     var nextUpDetail: WatchDetail?
     var isLoadingNextUp = false
 
@@ -101,6 +103,7 @@ final class MobileDetailSession {
     }
 
     func chooseMovieAudio(_ index: Int?, detail: ItemDetail) {
+        movieAudioFileID = effectiveMovieVersion(detail)?.fileId
         movieAudioIndex = Self.checkedAudioIndex(index, in: effectiveMovieVersion(detail))
     }
 
@@ -111,6 +114,7 @@ final class MobileDetailSession {
     }
 
     func chooseNextUpAudio(_ index: Int?) {
+        nextUpAudioFileID = effectiveNextUpVersion?.fileId
         nextUpAudioIndex = Self.checkedAudioIndex(index, in: effectiveNextUpVersion)
         nextUpChoiceCount += 1
     }
@@ -300,7 +304,7 @@ final class MobileDetailSession {
         if detail.type == "episode", episode.contentId == detail.contentId {
             version = effectiveMovieVersion(detail)
             let pick = QueueEditionSelection(selected: movieVersionId, displayed: version?.fileId,
-                                             audio: movieAudioIndex)
+                                             audio: movieAudioFileID == version?.fileId ? movieAudioIndex : nil)
             fileId = pick.fileID
             audio = pick.audio
         } else if (isSeries || detail.type == "season"),
@@ -310,10 +314,10 @@ final class MobileDetailSession {
             if let chosen = nextUpVersionId,
                version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
                 fileId = chosen
-                audio = nextUpAudioIndex
+                audio = nextUpAudioFileID == chosen ? nextUpAudioIndex : nil
             } else {
                 let pick = QueueEditionSelection(selected: nextUpVersionId, displayed: version?.fileId,
-                                                 audio: nextUpAudioIndex)
+                                                 audio: nextUpAudioFileID == version?.fileId ? nextUpAudioIndex : nil)
                 fileId = pick.fileID
                 audio = pick.audio
             }

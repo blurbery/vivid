@@ -479,6 +479,8 @@ extension TVItemDetailView {
             audio = TVDetailPlaybackRules.sanitisedAudio(
                 current ? viewModel.preferredAudioTrackIndex : viewModel.preferredNextUpAudioTrackIndex, version: version
             )
+            let audioFile = current ? viewModel.preferredAudioFileID : viewModel.preferredNextUpAudioFileID
+            if audioFile != version?.fileId { audio = nil }
             subtitle = TVDetailPlaybackRules.sanitisedSubtitle(
                 current ? viewModel.preferredSubtitleTrackIndex : viewModel.preferredNextUpSubtitleTrackIndex, version: version
             )
@@ -538,6 +540,7 @@ extension TVItemDetailView {
 
     private func pickMovieAudio(_ index: Int?) {
         let version = TVDetailPlaybackRules.effectiveVersion(of: viewModel.detail, filePick: viewModel.preferredVersionFileId)
+        viewModel.preferredAudioFileID = version?.fileId
         viewModel.preferredAudioTrackIndex = TVDetailPlaybackRules.sanitisedAudio(index, version: version)
     }
 
@@ -572,6 +575,7 @@ extension TVItemDetailView {
     }
 
     private func pickNextUpAudio(_ index: Int?) {
+        viewModel.preferredNextUpAudioFileID = nextUpVersion?.fileId
         viewModel.preferredNextUpAudioTrackIndex = sanitisedNextUpAudio(index, version: nextUpVersion)
     }
 

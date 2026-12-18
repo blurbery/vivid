@@ -78,11 +78,14 @@ final class QueueSubtitleTests: XCTestCase {
         let model = try PlayerPolishFixture.make(in: self).model
         model.pendingQueueEntry = .init(contentId: "film", title: "Film", preferredFileId: 9, subtitleTrackIndex: 4)
         model.startedFromQueue = true
+        model.pendingAudioFfIndex = 2
         model.pendingSubtitleFfIndex = 4
         model.hasExplicitSubtitleChoice = true
         model.validateQueuedEdition(fileID: 9)
+        XCTAssertEqual(model.pendingAudioFfIndex, 2)
         XCTAssertEqual(model.pendingSubtitleFfIndex, 4)
         model.validateQueuedEdition(fileID: 10)
+        XCTAssertNil(model.pendingAudioFfIndex)
         XCTAssertNil(model.pendingSubtitleFfIndex)
         XCTAssertFalse(model.hasExplicitSubtitleChoice)
     }

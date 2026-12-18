@@ -23,6 +23,7 @@ extension PlayerViewModel {
     func validateQueuedEdition(fileID: Int) {
         guard startedFromQueue, let entry = pendingQueueEntry ?? failedQueueEntry,
               let requested = entry.preferredFileId, requested != fileID else { return }
+        pendingAudioFfIndex = nil
         pendingSubtitleFfIndex = nil
         hasExplicitSubtitleChoice = false
         viewingAudioSeedOrdinal = nil

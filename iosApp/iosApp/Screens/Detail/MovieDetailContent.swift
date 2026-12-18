@@ -320,7 +320,7 @@ struct MobileMoviePage: View {
             contentID: contentId, fileID: version?.fileId
         ) : nil
         let pick = QueueEditionSelection(selected: session.movieVersionId, displayed: version?.fileId,
-                                         audio: session.movieAudioIndex)
+                                         audio: session.movieAudioFileID == version?.fileId ? session.movieAudioIndex : nil)
         let fileId = pick.fileID ?? (choice != nil || download != nil ? version?.fileId : nil)
         return PlaybackQueueEntry(
             contentId: contentId, title: detail.title, seriesId: detail.seriesId,

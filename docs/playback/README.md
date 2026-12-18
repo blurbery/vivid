@@ -80,6 +80,7 @@ On a series or season page, the queue actions in More apply to the episode shown
 On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
+Queued audio choices apply only to the file on which you chose them.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
