@@ -422,11 +422,13 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges, and choosing a poster shows its date and overview.
-When the profile's saved library index already has the title, that sheet has an Open in Library button, which closes the sheet and opens the title's page; otherwise, when the account has a request source (Silo's own requests or Seerr), it has a Request Movie or Request Series button, which closes the sheet and opens the title's request page.
-The button is then the sheet's one focus target; with neither, the sheet is as before.
+Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs.
+All shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges; Movies and Series each show one grid, seven across, the popular titles first and then the ones coming.
+A title the profile's saved library index already has carries the In library ribbon a request card has, under its date badge when it has one.
+Choosing a poster opens the title's full page, as on iPhone and iPad: its library page when the profile has it, or its request page when the account has a request source (Silo's own requests or Seerr).
+With neither, a sheet shows its date and overview, and Menu closes it.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.
-The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it shows that day's releases with Show all to go back.
+The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it marks and shows the coming titles the filter shows for that day, with Show all to go back.
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
 Above the grid, under the Top Results, Movies and Series tabs, a [People row](server-connections.md#people) shows the cast and crew whose names match, on the Cast & Crew rail's portrait cards under the same heading style, and choosing one opens their person page.

@@ -309,9 +309,9 @@ Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
-Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
+Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
-On iPhone and iPad a title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
+A title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
 With neither, a sheet shows its poster, date and overview.
 Apple TV still shows the sheet first, and the next three sentences are about its sheet.
 When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.

@@ -15,18 +15,6 @@ struct CalendarView: View {
             }
         }
     }
-    private enum TrendingFilter: String, CaseIterable {
-        case all = "All", movies = "Movies", series = "Series"
-
-        var title: String {
-            switch self {
-            case .all: String(localized: "All")
-            case .movies: String(localized: "Movies")
-            case .series: String(localized: "Series")
-            }
-        }
-    }
-
     @State private var store = CalendarStore.shared
     @State private var tmdb = TVTMDbStore.shared
     @State private var page: Page = .upcoming
@@ -86,13 +74,6 @@ struct CalendarView: View {
         }
     }
 
-    /// The popular titles, then the coming ones the popular list doesn't
-    /// already have, which a title can be in both of around its release day.
-    private static func mixed(_ popular: [TrendingTitle], _ coming: [TrendingTitle]) -> [TrendingTitle] {
-        let shown = Set(popular.map(\.id))
-        return popular + coming.filter { !shown.contains($0.id) }
-    }
-
     private static func zoomID(_ title: TrendingTitle) -> String { "trending:" + title.id }
 
     private struct LibraryMarksKey: Equatable {
@@ -110,15 +91,9 @@ struct CalendarView: View {
             markedContext = context
             libraryTitles = [:]
         }
-        var found: [String: String] = [:]
-        for title in store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies {
-            if let contentId = await StudiosNetworksStore.shared.libraryContentId(
-                tmdbId: title.tmdbId, media: title.kind == .movie ? .movie : .series
-            ) {
-                found[title.id] = contentId
-            }
-            if Task.isCancelled { return }
-        }
+        guard let found = await TrendingTitle.libraryContentIds(
+            for: store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies
+        ) else { return }
         libraryTitles = found
     }
 
@@ -449,9 +424,9 @@ struct CalendarView: View {
                 trendingRail("Movies coming soon", titles: store.trendingMovies)
             case .movies:
                 // One grid: the popular titles, then the ones coming.
-                filteredTrending(Self.mixed(store.popularMovies, store.trendingMovies), failed: store.moviesFailed)
+                filteredTrending(TrendingTitle.mixed(store.popularMovies, store.trendingMovies), failed: store.moviesFailed)
             case .series:
-                filteredTrending(Self.mixed(store.popularSeries, store.trendingSeries), failed: store.seriesFailed)
+                filteredTrending(TrendingTitle.mixed(store.popularSeries, store.trendingSeries), failed: store.seriesFailed)
             }
             Text("From TMDb, most popular first.")
                 .vividFont(.small)

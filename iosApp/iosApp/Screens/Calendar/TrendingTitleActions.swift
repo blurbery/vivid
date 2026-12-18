@@ -79,3 +79,42 @@ final class TrendingTitleActionModel {
         hasLookedUp = true
     }
 }
+
+/// Trending's All, Movies and Series filter.
+enum TrendingFilter: String, CaseIterable {
+    case all = "All", movies = "Movies", series = "Series"
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .movies: String(localized: "Movies")
+        case .series: String(localized: "Series")
+        }
+    }
+}
+
+extension TrendingTitle {
+    /// The popular titles, then the coming ones the popular list doesn't
+    /// already have, which a title can be in both of around its release day.
+    static func mixed(_ popular: [TrendingTitle], _ coming: [TrendingTitle]) -> [TrendingTitle] {
+        let shown = Set(popular.map(\.id))
+        return popular + coming.filter { !shown.contains($0.id) }
+    }
+
+    /// Looks each title up in the saved library index: the ones the active
+    /// profile's library has, by title ID, with each one's content ID
+    /// there. Nil when the task was cancelled partway.
+    @MainActor
+    static func libraryContentIds(for titles: [TrendingTitle]) async -> [String: String]? {
+        var found: [String: String] = [:]
+        for title in titles {
+            if let contentId = await StudiosNetworksStore.shared.libraryContentId(
+                tmdbId: title.tmdbId, media: title.kind == .movie ? .movie : .series
+            ) {
+                found[title.id] = contentId
+            }
+            if Task.isCancelled { return nil }
+        }
+        return found
+    }
+}

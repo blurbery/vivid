@@ -107,6 +107,8 @@ Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
 Its Calendar pill, where Library keeps Filter and A–Z, opens a month view whose day buttons and month arrows are the only focus targets; days with nothing on them aren't focusable.
 Trending posters put only the artwork in the native card button, with a 24-point gap above the captions so the focus lift never covers the title.
+Trending's All, Movies and Series filters are a row of their own under the sub-tabs; the row's focus section is the page's full width, so Up from any poster lands on a filter.
+Selecting a Trending poster pushes its library or request page, and Menu returns focus to the poster.
 The Profile control opens Settings directly.
 Do not restore the removed Movies/Series/For You/Profile dropdowns when fixing focus.
 The Movies, Series and For You tabs themselves are gone too: Library replaced them.
