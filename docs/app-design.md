@@ -442,7 +442,11 @@ The wobble honours Reduce Motion.
 
 Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.
 More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then Watch with Prism and Stats; a row opens its choices in the same popover with a back button, and the choices are ticked rows like Quality's.
-Watch with Prism is an action row with the `shareplay` symbol that reads Leave Prism during a session, when a Version row also appears above it if the title has more than one version, and a "Prism · N watching" chip in the sleep timer chip's style sits beside it in the time row; on Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.
+Watch with Prism uses the `shareplay` symbol and reads Leave Prism during a session.
+A Version row appears above it when the current title has multiple versions.
+Prism hides this row for a time-limited movie or episode from Choose for me to keep the selected file.
+The "Prism · N watching" chip uses the sleep timer chip's style and sits beside it in the time row.
+On Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.
 blurbery approved this placement on 16 December 2026; see [Prism](playback/README.md#prism).
 Subtitle Delay is a native stepper at the top of the Subtitles popover while a subtitle is on.
 The half-folded iPhone Duo deck shows More as a sixth tile.
