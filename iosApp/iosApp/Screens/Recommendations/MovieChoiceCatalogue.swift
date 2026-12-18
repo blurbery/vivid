@@ -15,6 +15,7 @@ final class MovieChoiceCatalogue {
     private var offset = 0
     private var wrapped = false
     private var pageIndex = 0
+    private var previousIDs: [String]?
 
     // Alternate between opposite halves of an exact catalogue, visiting
     // each page once without allocating an array of every page number.
@@ -131,7 +132,12 @@ final class MovieChoiceCatalogue {
         } else if let total = first.total, first.totalExact != false {
             more = next < total
         } else {
-            more = page.items.count == pageSize
+            // A server may cap the requested limit. Without an explicit
+            // end marker, probe the next offset until it returns no rows.
+            let ids = page.items.map(\.contentId)
+            // Stop if the server ignores the offset and repeats a page.
+            more = !ids.isEmpty && ids != previousIDs
+            previousIDs = ids
         }
         if !overflow, !page.items.isEmpty, more {
             offset = next

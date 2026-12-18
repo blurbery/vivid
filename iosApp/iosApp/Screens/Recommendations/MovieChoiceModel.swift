@@ -211,20 +211,13 @@ final class MovieChoiceModel {
         let cached = StudiosNetworksStore.shared.pickerMatches(serverID: current.account.serverId,
                                                                profileID: current.profileId)
         brands.include(studios: [], networks: [], cached: cached)
-        // A cached match may have no server tag. Apply the filter locally
-        // then, otherwise Silo can narrow the search using its own aliases.
+        // Observed server tags are only a sample. Match the full set of
+        // brand aliases locally, including titles known only to the cache.
         if let id = MovieChoice.Brands.id(studio) {
             choice.studioMatches = Set(cached[id] ?? [])
-            if choice.studioMatches.isEmpty, !MediaServerProvider.active.usesNativeUser {
-                filters.studios = brands.studioTags[id] ?? []
-            }
         }
         if let id = MovieChoice.Brands.id(network) {
             choice.networkMatches = Set(cached[id] ?? [])
-            if choice.networkMatches.isEmpty, !MediaServerProvider.active.usesNativeUser,
-               brands.studioTags[id] == nil {
-                filters.networks = brands.networkTags[id] ?? []
-            }
         }
         if let genre { filters.genres = [genre] }
         if case .original(let code) = language, !MediaServerProvider.active.usesNativeUser {
