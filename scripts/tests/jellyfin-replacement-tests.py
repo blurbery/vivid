@@ -60,6 +60,7 @@ struct FileVersion {
 }
 struct UserData { let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
 struct WatchDetail {
+    let seriesId: String? = nil
     let contentId: String
     var versions: [FileVersion] { [FileVersion()] }
     let type = "movie"
