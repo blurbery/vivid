@@ -309,14 +309,12 @@ Pulling down looks every series up again.
 Trending is kept on the device too and refreshes after 6 hours.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
-Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; on iPhone and iPad, tapping a title opens its library page when the profile has it, or its request page when the account has a request source.
+Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
-On iPhone and iPad a title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
+A title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
 With neither, a sheet shows its poster, date and overview.
-Apple TV still shows the sheet first, and the next three sentences are about its sheet.
-When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
-Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
-With neither, the sheet is as before.
+On iPhone and iPad the sheet looks the title up again while it's open: if the saved library index then has it, the sheet adds Open in Library, and otherwise, if the account then has a request source (Silo's own requests or Seerr), Request Movie or Request Series; either closes the sheet and opens that page over Calendar.
+On Apple TV the sheet has no buttons, and Menu closes it (see [Apple TV browsing](apple-tv-browsing.md)).
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
@@ -407,10 +405,12 @@ The wobble honours Reduce Motion.
 
 ### Collections
 
-iPhone and iPad Home pin a Collections row below the last server row, outside the six-row limit, with the same Large posters, captions, heading and spacing as the other rows.
+iPhone and iPad Home pin a Collections row below the last server row, outside the 12-row limit, with the same Large posters, captions, heading and spacing as the other rows.
 As on Apple TV, it only shows when Home has another row or a Spotlight; otherwise Home shows its empty state.
-When the server has rows but every row with titles is hidden, that empty state says "Home sections are hidden"; on iPhone and iPad it adds a Show Home Sections button, which turns the hidden rows with titles back on in Home's order, as many as fit under the six-row limit alongside the rows still shown, empty ones included.
+When the server has rows but every row with titles is hidden, that empty state says "Home sections are hidden"; on iPhone and iPad it adds a Show Home Sections button, which turns the hidden rows with titles back on in Home's order, as many as fit under the 12-row limit alongside the rows still shown, empty ones included.
 Each poster opens the collection's page.
+Show Home Sections restores server rows only.
+To show a hidden saved library row, open Home Sections in Settings.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
 Settings > General > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.
 Tap a carousel poster to add it or remove it.

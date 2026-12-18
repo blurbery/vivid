@@ -175,6 +175,7 @@ final class HomeViewModel {
     /// after Home's own last fetch.
     private func adopt(_ recent: RecentHomeSections) {
         HomeSectionPreferences.shared.enforceVisibleRowLimit(in: recent.response.sections)
+        HomeSectionPreferences.shared.refreshSmartRows()
         let rows = recent.response.sections.filter { !$0.items.isEmpty }
         #if os(iOS)
         sectionsSession = recent.session
@@ -214,9 +215,20 @@ final class HomeViewModel {
             isRefreshing = false
         }
         error = nil
+        let layoutKey = HomeSectionPreferences.shared.smartLayoutKey
+        let generation = fetchGeneration
+        var applied = false
+        defer {
+            // A catalogue can still answer when the server's Home endpoint fails.
+            if !applied, !Task.isCancelled, generation == fetchGeneration,
+               layoutKey == HomeSectionPreferences.shared.smartLayoutKey {
+                HomeSectionPreferences.shared.refreshSmartRows()
+            }
+        }
 
         do {
             try await fetchAndApply()
+            applied = true
         } catch {
             // A fetch cut off by an invalidation isn't the server failing.
             if !(error is CancellationError) {
@@ -237,6 +249,7 @@ final class HomeViewModel {
             guard !Task.isCancelled else { return }
             do {
                 try await fetchAndApply()
+                applied = true
             } catch {
                 self.error = ErrorState(error)
             }
@@ -245,17 +258,20 @@ final class HomeViewModel {
 
     private func fetchAndApply() async throws {
         let generation = fetchGeneration
+        let layoutKey = HomeSectionPreferences.shared.smartLayoutKey
         #if os(iOS)
         let session = HomeWidgetPublisher.currentSession()
         #endif
         let cacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
         let response = try await fetchHomeSections()
+        guard layoutKey == HomeSectionPreferences.shared.smartLayoutKey else { return }
         refreshSchedule.recordSuccess(at: Date())
         rowsCacheGeneration = cacheGeneration
         // A playback refresh, dismissal or watched change while this was in
         // flight makes the answer stale.
         guard generation == fetchGeneration else { return }
         HomeSectionPreferences.shared.enforceVisibleRowLimit(in: response.sections)
+        HomeSectionPreferences.shared.refreshSmartRows()
         let rows = response.sections.filter { !$0.items.isEmpty }
         #if os(iOS)
         sectionsSession = session

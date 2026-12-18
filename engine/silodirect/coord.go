@@ -44,7 +44,7 @@ const (
 	opNetmap       = "netmap"
 
 	// registrationBudget is the client's timeout for one registration request
-	// in shunpike v0.2.0 (its unexported registrationTimeout). A netmap
+	// in shunpike v0.2.1 (its unexported registrationTimeout). A netmap
 	// request gets protocol.NetmapRequestTimeout, which is longer, so a
 	// request whose deadline lies beyond the midpoint of the two is a netmap.
 	registrationBudget = 15 * time.Second

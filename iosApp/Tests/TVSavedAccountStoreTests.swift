@@ -813,6 +813,79 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertNil(store.activeID)
     }
 
+    func testPartialServerDeletionPersistsOnlyCompletedCardsAndRetriesTheRest() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let first = account("first", serverID: server, userID: "1")
+        let second = account("second", serverID: server, userID: "2")
+        try seed([first, second], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        var recorded: [String] = []
+        var serverDeletions: [String] = []
+        let result = await store.finishDeletion([first, second], removedServerID: server, recordProfile: {
+            if $0.id == second.id { throw ServerRegistryError.persistenceFailed }
+            recorded.append($0.id)
+        }, recordServer: { serverDeletions.append($0) })
+        XCTAssertFalse(result)
+        XCTAssertEqual(recorded, [first.id])
+        XCTAssertEqual(store.accounts, [second])
+        XCTAssertEqual(try savedChangeDates(rig), [second.id: Self.seededAt])
+        XCTAssertTrue(serverDeletions.isEmpty)
+        XCTAssertTrue(rig.fakes.removedServerIDs.isEmpty)
+        XCTAssertNotNil(rig.fakes.servers[server])
+
+        let reopened = makeStore(rig)
+        XCTAssertEqual(reopened.accounts, [second])
+        let retry = await reopened.finishDeletion(reopened.accounts, removedServerID: server, recordProfile: {
+            recorded.append($0.id)
+        }, recordServer: { serverDeletions.append($0) })
+        XCTAssertTrue(retry)
+        XCTAssertEqual(recorded, [first.id, second.id])
+        XCTAssertEqual(rig.fakes.removedServerIDs, [server])
+        XCTAssertEqual(serverDeletions, [server])
+        XCTAssertTrue(makeStore(rig).accounts.isEmpty)
+    }
+
+    func testProfileDeletionCompletesWhenUnusedServerCleanupFails() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let profile = account("only", serverID: server)
+        try seed([profile], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        var services = rig.fakes.collaborators
+        services.removeServer = { _ in false }
+        let store = TVSavedAccountStore(defaults: rig.defaults, keychain: rig.keychain, collaborators: services)
+        let result = await store.finishDeletion([profile], removedServerID: nil,
+                                                recordProfile: { _ in }, recordServer: { _ in XCTFail() })
+        XCTAssertTrue(result)
+        XCTAssertTrue(makeStore(rig).accounts.isEmpty)
+        XCTAssertNotNil(rig.fakes.servers[server])
+    }
+
+    func testServerRemovalFailureCanRetryAfterLastCardIsGone() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let profile = account("only", serverID: server)
+        try seed([profile], in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        var services = rig.fakes.collaborators
+        services.removeServer = { _ in false }
+        let store = TVSavedAccountStore(defaults: rig.defaults, keychain: rig.keychain, collaborators: services)
+        let result = await store.finishDeletion([profile], removedServerID: server,
+                                                recordProfile: { _ in }, recordServer: { _ in XCTFail() })
+        XCTAssertFalse(result)
+        XCTAssertNotNil(rig.fakes.servers[server])
+        let reopened = makeStore(rig)
+        XCTAssertTrue(reopened.accounts.isEmpty)
+        var deleted: [String] = []
+        let retry = await reopened.finishDeletion([], removedServerID: server,
+                                                  recordProfile: { _ in XCTFail() }, recordServer: { deleted.append($0) })
+        XCTAssertTrue(retry)
+        XCTAssertEqual(deleted, [server])
+        XCTAssertNil(rig.fakes.servers[server])
+    }
+
     func testADeletionFromICloudRemovesTheProfileItsCredentialsAndItsUnusedServer() async throws {
         let rig = try makeRig()
         let solo = Self.siloServerID()
@@ -847,6 +920,31 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertNotEqual(store.contentRevision, revision)
         XCTAssertEqual(Set(try savedChangeDates(rig).keys), [kept.id])
         XCTAssertEqual(makeStore(rig).accounts, [kept])
+    }
+
+    func testLocalDeletionDuringCloudCleanupBlocksStaleSessionUntilNewSignIn() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let cleanup = account("cleanup", serverID: server)
+        let deleted = account("deleted", serverID: server, userID: "2")
+        let kept = account("kept", serverID: server, userID: "3")
+        try seed([cleanup], activeID: nil, in: rig)
+        let store = makeStore(rig)
+        let identity = Self.identity(deleted)
+        rig.fakes.duringCleanup = { [weak fakes = rig.fakes] in
+            fakes?.pendingDeletions[identity] = VividCloudAccountTombstone(deletedAt: Self.later)
+        }
+        var stale = Self.envelope(deleted, session: Self.session("old"), changedAt: Self.later)
+        stale.authenticatedAt = Self.later
+        let other = Self.envelope(kept, session: Self.session("kept"), changedAt: Self.later)
+        _ = await store.applyCloudVault(Self.vault([stale, other], deleting: [cleanup]))
+
+        XCTAssertEqual(makeStore(rig).accounts, [kept])
+        XCTAssertNil(rig.keychain.get(Self.sessionAccount(deleted.id)))
+        var fresh = Self.envelope(deleted, session: Self.session("new"), changedAt: Self.later.addingTimeInterval(1))
+        fresh.authenticatedAt = fresh.updatedAt
+        _ = await store.applyCloudVault(Self.vault([fresh]))
+        XCTAssertEqual(store.savedSession(for: deleted)?.accessToken, "access-new")
     }
 
     func testASignInAfterTheDeletionKeepsTheProfile() async throws {
@@ -1345,6 +1443,8 @@ private final class SavedAccountStoreFakes {
     var synchronizeCount = 0
     var localDataDeletions: [String] = []
     var localDataDeletionFails = false
+    var duringCleanup: (() -> Void)?
+    var pendingDeletions: [String: VividCloudAccountTombstone] = [:]
     var savedProfileChangeNotices = 0
 
     var collaborators: TVSavedAccountStore.Collaborators {
@@ -1378,10 +1478,12 @@ private final class SavedAccountStoreFakes {
             },
             resetLaunchBehavior: { self.launchBehaviorResets += 1 },
             signedInAfterDeletion: { identity, _ in self.signedInAfterDeletion.contains(identity) },
+            pendingProfileDeletions: { self.pendingDeletions },
             noteExplicitAuthentication: { self.explicitAuthentications.append($0) },
             synchronize: { self.synchronizeCount += 1 },
             deleteLocalData: { account in
                 self.localDataDeletions.append(account.id)
+                self.duringCleanup?()
                 if self.localDataDeletionFails { throw SavedAccountStoreTestFailure() }
             },
             savedProfilesDidChange: { self.savedProfileChangeNotices += 1 }

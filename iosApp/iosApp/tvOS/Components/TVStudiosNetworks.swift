@@ -32,6 +32,7 @@ struct TVStudiosNetworksRow: View {
 
     @State private var store = StudiosNetworksStore.shared
     @FocusState private var focusedTile: String?
+    @Environment(\.tvHomeScrollDiagnostics) private var diagnostics
     @State private var lastTile: String?
     @Environment(AppRouter.self) private var router
 
@@ -81,6 +82,8 @@ struct TVStudiosNetworksRow: View {
                 }
                 .onChange(of: focusedTile) { _, tile in
                     guard let tile else { return }
+                    diagnostics?.pinnedFocus(studios: true, card: store.picks.firstIndex(of: tile),
+                                             count: store.picks.count)
                     lastTile = tile
                     onFocused()
                 }

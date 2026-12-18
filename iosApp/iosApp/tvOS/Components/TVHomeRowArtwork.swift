@@ -27,10 +27,87 @@ extension EnvironmentValues {
     }
 }
 
-/// Non-observable bookkeeping: a focus event updates only gates whose state
-/// changes. Nearby rows remain enabled across short Up/Down reversals.
+/// Opt-in for local measurements. A dedicated hardware build can run
+/// without a debugger. Ordinary Release builds ignore the launch arguments.
+enum TVHomeRowTrial {
+    #if DEBUG || VIVID_HOME_ROW_TRIAL
+    private static let arguments = ProcessInfo.processInfo.arguments
+    static let count: Int? = {
+        if let index = arguments.firstIndex(of: "--home-trial-rows") {
+            guard let value = arguments.dropFirst(index + 1).first,
+                  let count = Int(value), [6, 8, 12, 16, 20].contains(count) else { return nil }
+            return count
+        }
+        #if VIVID_HOME_ROW_TRIAL
+        return 12
+        #else
+        return nil
+        #endif
+    }()
+    static let includeHidden = arguments.contains("--home-trial-include-hidden")
+    #else
+    static let count: Int? = nil
+    static let includeHidden = false
+    #endif
+
+    static func expand(_ visible: [ResolvedSection], candidates: [ResolvedSection], to count: Int) -> [ResolvedSection] {
+        guard !visible.isEmpty, count > visible.count else { return visible }
+        var rows = visible
+        var ids = Set(rows.map(\.id))
+        for row in candidates where rows.count < count && !row.items.isEmpty && ids.insert(row.id).inserted {
+            rows.append(row)
+        }
+        // A small library can still exercise a long focus graph. Keep the
+        // media IDs intact and give each rail independent focus memory.
+        var serial = 0
+        while rows.count < count {
+            let source = visible[serial % visible.count]
+            serial += 1
+            let id = "vivid.trial.\(serial).\(source.id)"
+            guard ids.insert(id).inserted else { continue }
+            rows.append(ResolvedSection(
+                id: id, sectionType: source.sectionType, title: source.title,
+                featured: source.featured, itemLimit: source.itemLimit, totalCount: source.totalCount,
+                isCustom: source.isCustom, customized: source.customized, items: source.items
+            ))
+        }
+        return rows
+    }
+}
+
+
+/// Only horizontal collections move in and out of the view hierarchy.
+/// Their fixed row frames stay in the vertical scroll view.
+final class TVHomeRailPool {
+    static let standardLimit = 6
+    private(set) var current = 0
+    var rows: [ObjectIdentifier: @MainActor (Int) -> Void] = [:]
+
+    @MainActor func move(to index: Int) {
+        current = index
+        updateVisibleRows()
+    }
+
+    // A hold can end before the viewport catches up with focus. Check the
+    // final frames once at rest so passed rows leave the focus hierarchy.
+    @MainActor func updateVisibleRows() {
+        for update in rows.values { update(current) }
+    }
+}
+
 final class TVHomeRowArtworkWindow {
     private var current = 0
+    let pool = TVHomeRailPool()
+    private var rowCount = TVHomeRowTrial.count ?? 6
+
+    @MainActor func resize(to count: Int, focusedIndex: Int?) {
+        guard count != rowCount || (focusedIndex != nil && focusedIndex != current) else { return }
+        rowCount = count
+        let target = focusedIndex ?? min(current, max(0, count - 1))
+        pool.move(to: target)
+        focus(index: target)
+    }
+
     private var gates: [Int: TVHomeRowArtworkGate] = [:]
     private var settle: DispatchWorkItem?
 
@@ -43,9 +120,10 @@ final class TVHomeRowArtworkWindow {
         if gates[index] === gate { gates.removeValue(forKey: index) }
     }
 
-    func focus(index: Int) {
+    @MainActor func focus(index: Int) {
         guard current != index else { return }
         current = index
+        if rowCount > TVHomeRailPool.standardLimit, pool.current != index { pool.move(to: index) }
         // Only the immediate destinations are enabled in the focus callback.
         for offset in -1...1 {
             if let gate = gates[index + offset], !gate.enabled { gate.enabled = true }
@@ -65,12 +143,21 @@ final class TVHomeRowArtworkWindow {
         settle = nil
     }
 
+    func releaseDistantArtwork() {
+        stopPendingPreparation()
+        for (index, gate) in gates where abs(index - current) > 1 && gate.enabled {
+            gate.enabled = false
+        }
+    }
+
     deinit { settle?.cancel() }
 
     private func update(_ gate: TVHomeRowArtworkGate, index: Int) {
         if (current - 1 ... current + 2).contains(index) {
             if !gate.enabled { gate.enabled = true }
-        } else if abs(index - current) > 4, gate.enabled {
+        } else if rowCount <= TVHomeRailPool.standardLimit, abs(index - current) > 4, gate.enabled {
+            // The long feed already bounds its cell pools. Closing a slot's
+            // shared gate at either end discards its decoded images.
             gate.enabled = false
         }
     }
@@ -92,20 +179,20 @@ struct TVHomeRowArtworkVisibility: ViewModifier {
                 window.register(gate, index: newIndex)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                window.stopPendingPreparation()
-                gate.enabled = false
+                window.releaseDistantArtwork()
             }
     }
 }
 
 private struct TVHomeArtworkWarmupKey: Equatable {
+    let rowID: String?
     let sections: [ResolvedSection]
     let presentation: CardPresentationPreference
-    let rowID: String?
     let scenePhase: ScenePhase
 }
 
-struct TVHomeArtworkWarmupModifier: ViewModifier {
+/// Observe the focus owner here, without invalidating the enclosing scroll view.
+struct TVHomeArtworkWarmupWorker: View {
     let sections: [ResolvedSection]
     let presentation: CardPresentationPreference
     let focus: TVHomeFocusOwnership
@@ -115,14 +202,15 @@ struct TVHomeArtworkWarmupModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @State private var artworkWarmup = TVHomeArtworkWarmup()
 
-    func body(content: Content) -> some View {
-        content
-            .task(id: TVHomeArtworkWarmupKey(sections: sections, presentation: presentation,
-                rowID: focus.rowID, scenePhase: scenePhase)) {
+    var body: some View {
+        Color.clear.allowsHitTesting(false)
+            .task(id: TVHomeArtworkWarmupKey(rowID: focus.rowID, sections: sections,
+                presentation: presentation, scenePhase: scenePhase)) {
                 // Cached Home starts warming immediately. Repeated row changes
                 // defer request construction and reprioritisation until a pause.
                 if focus.rowID != nil {
-                    do { try await Task.sleep(for: .milliseconds(120)) }
+                    let delay = sections.count > TVHomeRailPool.standardLimit ? 350 : 120
+                    do { try await Task.sleep(for: .milliseconds(delay)) }
                     catch { return }
                 }
                 guard !Task.isCancelled else { return }
@@ -136,7 +224,10 @@ struct TVHomeArtworkWarmupModifier: ViewModifier {
 
     private var homeArtworkRequests: [VividImageRequest] {
         guard scenePhase == .active, !sections.isEmpty else { return [] }
-        let current = sections.firstIndex { $0.id == focus.rowID } ?? 0
+        // Collections sits after the final media section. Returning upwards
+        // needs that section, not the artwork at the top of Home.
+        let current = focus.rowID == TVHomeDiscoveryFeed.collectionsOwner
+            ? sections.count - 1 : sections.firstIndex { $0.id == focus.rowID } ?? 0
         let indices = [current] + Array((current + 1)..<min(sections.count, current + 4))
             + (current > 0 ? [current - 1] : [])
         let viewportWidth = max(1, UIScreen.main.bounds.width - VividTheme.safePadding * 2)

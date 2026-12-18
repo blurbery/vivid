@@ -40,6 +40,13 @@ enum MediaRequestsSource {
 
     static var isAvailable: Bool { backend != nil }
 
+    /// True while a Silo account's status check hasn't answered yet, so
+    /// whether it has a request service isn't known.
+    static var isPending: Bool {
+        RequestsFeatureStore.shared.availability == .unknown
+            && MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId) == .silo
+    }
+
     /// Changes whenever the backend, account, profile or Seerr connection
     /// does, so screens can start again and late answers can be dropped.
     static var identity: String {

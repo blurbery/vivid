@@ -5,7 +5,7 @@ import Foundation
 //
 // Audio and subtitle tracks are chosen on the device on every server
 // (Settings > Playback > Audio Language and Settings > Subtitles), and a pick
-// lasts only for the viewing. The app never reads or writes
+// lasts for the viewing unless saved for the series. The app never reads or writes
 // `/api/v1/audio-prefs/{series_id}` or `/api/v1/subtitle-prefs/{series_id}`,
 // and never picks a track from the `effective_audio_*` or
 // `effective_subtitle_*` fields.

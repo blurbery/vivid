@@ -19,6 +19,34 @@ final class CloudServerDeletionTests: XCTestCase {
         XCTAssertEqual(Set(vault.tombstones.keys), ["cloud", "offline"])
     }
 
+    func testServerDeletionResetsCloudOnlyHomeScopesAndKeepsNewSignIns() throws {
+        var vault = VividCloudAccountVault()
+        let deletedAt = Date(timeIntervalSince1970: 20)
+        let profile = UserProfile(id: "viewer", name: "Viewer", avatarEmoji: nil, hasPin: false,
+                                  isChild: false, isPrimary: true)
+        var cloud = envelope(server: "emby", user: "cloud")
+        cloud.account.profile = profile
+        var kept = envelope(server: "emby", user: "new", authenticatedAt: deletedAt.addingTimeInterval(1))
+        kept.account.profile = UserProfile(id: "new", name: "New", avatarEmoji: nil, hasPin: false,
+                                           isChild: false, isPrimary: true)
+        var other = envelope(server: "other", user: "cloud")
+        other.account.profile = profile
+        vault.accounts = ["cloud": cloud, "kept": kept, "other": other]
+        vault.serverTombstones = ["emby": VividCloudAccountTombstone(deletedAt: deletedAt)]
+        vault.applyServerDeletions(local: [:], authentications: [:])
+        let resets = vault.removeDeletedAccounts(writer: "phone")
+        XCTAssertEqual(Set(vault.accounts.keys), ["kept", "other"])
+        XCTAssertEqual(Array(resets.keys), ["cloud"])
+        let layouts = try XCTUnwrap(resets["cloud"])
+        XCTAssertEqual(layouts.count, 2)
+        for version in ["v1", "v2"] {
+            let name = "defaults|tvos.homeSections.\(version).emby.viewer"
+            let stale = VividCloudPreference(value: Data([1]), modifiedAt: .distantFuture, writer: "offline")
+            let merged = VividCloudPreferencePolicy.merge([name: stale], layouts)
+            XCTAssertEqual(merged[name], .homeDeletion(at: deletedAt, writer: "phone"))
+        }
+    }
+
     func testExplicitReauthenticationSurvivesPersistedServerDeletion() throws {
         var vault = VividCloudAccountVault()
         vault.accounts = ["new": envelope(server: "emby", user: "new", authenticatedAt: Date(timeIntervalSince1970: 30))]

@@ -54,6 +54,7 @@ struct TVHomeDiagnosticGeometry: Equatable {
 @MainActor
 final class TVHomeScrollDiagnostics: NSObject {
     let enabled = ProcessInfo.processInfo.arguments.contains("--home-scroll-diagnostics")
+    private let includesPinnedRows = ProcessInfo.processInfo.arguments.contains("--home-diagnostics-pinned")
     private struct Sample: Codable, Sendable {
         let time: Double
         let event: String
@@ -68,6 +69,14 @@ final class TVHomeScrollDiagnostics: NSObject {
     private var samples: [Sample] = []
     private var geometry: TVHomeDiagnosticGeometry?
     private var rows: [Int: CGRect] = [:]
+    private var mountedRails = 0
+
+    func rail(_ index: Int?, mounted: Bool) {
+        guard enabled, let index else { return }
+        mountedRails += mounted ? 1 : -1
+        event(mounted ? "rail.mount" : "rail.unmount", index: index, values: [Double(mountedRails)])
+    }
+
     private var focusedRow = -1
     private var focusedCard = -1
     private var started: Double?
@@ -128,7 +137,8 @@ final class TVHomeScrollDiagnostics: NSObject {
         displayLink = link
         let stop = DispatchWorkItem { [weak self] in self?.finish() }
         deadline = stop
-        DispatchQueue.main.asyncAfter(deadline: .now() + (VividImageDiagnostics.shared.enabled ? 90 : 60), execute: stop)
+        let duration: Double = includesPinnedRows ? 180 : (VividImageDiagnostics.shared.enabled ? 90 : 60)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: stop)
     }
 
     func scroll(_ geometry: TVHomeDiagnosticGeometry) {
@@ -139,6 +149,13 @@ final class TVHomeScrollDiagnostics: NSObject {
     func row(_ index: Int, frame: CGRect) {
         rows[index] = frame
         event("row", index: index, values: [frame.minX, frame.minY, frame.width, frame.height])
+    }
+
+    func pinnedFocus(studios: Bool, card: Int?, count: Int) {
+        guard includesPinnedRows, let card else { return }
+        let row = studios ? -1 : 100
+        focus(row: row, card: card)
+        event("pinned.count", index: row, values: [Double(count)])
     }
 
     func focus(row: Int, card: Int) {
@@ -184,6 +201,7 @@ final class TVHomeScrollDiagnostics: NSObject {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
+        event("rail.count", values: [Double(mountedRails)])
         event("resources", values: [percent, result == KERN_SUCCESS ? Double(info.phys_footprint) : -1])
     }
 

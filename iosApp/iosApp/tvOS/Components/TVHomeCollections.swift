@@ -62,6 +62,7 @@ struct TVHomeCollectionsRow: View {
 
     @State private var store = HomeCollectionsStore.shared
     @FocusState private var focusedCard: String?
+    @Environment(\.tvHomeScrollDiagnostics) private var diagnostics
     @State private var lastCard: String?
     @Environment(AppRouter.self) private var router
 
@@ -91,6 +92,8 @@ struct TVHomeCollectionsRow: View {
         .focusSection()
         .onChange(of: focusedCard) { _, card in
             guard let card else { return }
+            diagnostics?.pinnedFocus(studios: false, card: store.rowCollections.firstIndex { $0.id == card },
+                                     count: store.rowCollections.count)
             lastCard = card
             onFocused()
             TVAdaptiveAmbience.shared.focused(artwork: store.rowCollections.first { $0.id == card }?.collection.posterUrl)

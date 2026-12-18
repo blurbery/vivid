@@ -13,6 +13,7 @@ extension PlaybackSessionBridge {
         var preferredFileId: Int?
         var preferredAudioTrackIndex: Int?
         var viewingAudioLanguage: String?
+        var seriesAudio: [String: String] = [:]
         var preferredSubtitleTrackIndex: Int?
         var preferredProtocolV3SubtitleIndex: Int?
         var initialSubtitlePreferences: InitialProtocolV3SubtitlePreferences?

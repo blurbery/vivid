@@ -28,14 +28,108 @@ struct TVCalendarView: View {
     @State private var monthPick: Date?
     /// Trending narrowed to one day from its month view.
     @State private var trendingDay: Date?
-    @State private var selectedTitle: TrendingTitle?
-    /// What a Trending title's sheet was asked to open, used once it closes.
-    @State private var titleAction: TrendingTitleAction?
+    @State private var trendingFilter: TrendingFilter = .all
+    /// A Trending title with no page to open, shown in its sheet.
+    private struct Fallback: Identifiable {
+        let title: TrendingTitle
+        let context: String
+        var id: String { title.id }
+    }
+    @State private var selectedTitle: Fallback?
+    @State private var readyRequest: Fallback?
+    /// The library lookup for the Trending title that was last chosen.
+    @State private var openingTitle: Task<Void, Never>?
+    /// The Trending titles the profile's library has, by title ID, with
+    /// each one's content ID there.
+    @State private var libraryTitles: [String: String] = [:]
+    /// The profile `libraryTitles` was read for.
+    @State private var markedContext: String?
     @FocusState private var focusedTab: Page?
     @FocusState private var monthFocused: Bool
     @Environment(AppRouter.self) private var router
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 40, alignment: .top), count: 3)
+
+    private var allTrendingTitles: [TrendingTitle] {
+        store.popularSeries + store.popularMovies + store.trendingSeries + store.trendingMovies
+    }
+
+    private struct LibraryMarksKey: Equatable {
+        let titles: [String]
+        let context: String
+        let libraryRevision: Int
+    }
+
+    /// A Trending title opens its full page, as on iPhone and iPad: its
+    /// library page when the profile has it, or its request page when the
+    /// account can request. With neither, the sheet shows what TMDb says
+    /// about it.
+    private func open(_ title: TrendingTitle) {
+        // A second press while the first is still opening its page is
+        // dropped, so the page isn't pushed twice.
+        guard page == .trending, openingTitle == nil else { return }
+        let context = tmdb.contextKey
+        openingTitle = Task {
+            defer { if !Task.isCancelled { openingTitle = nil } }
+            let actions = TrendingTitleActionModel(title: title)
+            await actions.load()
+            // A Silo account whose request check is still running may turn
+            // out to have requests, so the sheet waits for its answer, for
+            // a few seconds at most.
+            var waits = 0
+            while actions.action == nil, MediaRequestsSource.isPending, waits < 25, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                waits += 1
+            }
+            guard !Task.isCancelled, page == .trending, context == tmdb.contextKey else { return }
+            switch actions.action {
+            case .openInLibrary(let contentId):
+                router.navigate(to: .itemDetail(contentId: contentId))
+            case .request(let mediaType, let tmdbId):
+                router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
+            case nil:
+                selectedTitle = Fallback(title: title, context: context)
+            }
+        }
+    }
+
+    private func cancelLookup() {
+        openingTitle?.cancel()
+        openingTitle = nil
+    }
+
+    private func cancelOpening() {
+        cancelLookup()
+        readyRequest = nil
+        selectedTitle = nil
+    }
+
+    private func openReadyRequest() {
+        defer { readyRequest = nil }
+        guard let readyRequest, page == .trending, readyRequest.context == tmdb.contextKey,
+              MediaRequestsSource.isAvailable else { return }
+        let title = readyRequest.title
+        router.navigate(to: .requestDetail(mediaType: title.kind == .movie ? .movie : .series, tmdbId: title.tmdbId))
+    }
+
+    /// Looks every Trending title up in the saved library index, so the
+    /// ones the profile already has can say so.
+    private func markLibraryTitles() async {
+        // Another profile's marks never show while this one's are read.
+        let context = tmdb.contextKey
+        if markedContext != context {
+            markedContext = context
+            libraryTitles = [:]
+        }
+        guard let found = await TrendingTitle.libraryContentIds(for: allTrendingTitles) else { return }
+        libraryTitles = found
+    }
+
+    private func poster(_ title: TrendingTitle, showsDate: Bool) -> some View {
+        TVTrendingPoster(title: title, showsDate: showsDate, isInLibrary: libraryTitles[title.id] != nil) {
+            open(title)
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -81,20 +175,28 @@ struct TVCalendarView: View {
         .onAppear {
             if focusRequest > 0, !isTopMenuFocused { focusedTab = page }
         }
-        .sheet(item: $selectedTitle, onDismiss: {
-            guard let action = titleAction else { return }
-            titleAction = nil
-            switch action {
-            case .openInLibrary(let contentId):
-                router.navigate(to: .itemDetail(contentId: contentId))
-            case .request(let mediaType, let tmdbId):
-                router.navigate(to: .requestDetail(mediaType: mediaType, tmdbId: tmdbId))
-            }
-        }) { title in
-            TVTrendingTitleSheet(title: title) { action in
-                titleAction = action
-                selectedTitle = nil
-            }
+        .onChange(of: page) { _, _ in cancelOpening() }
+        .onChange(of: tmdb.contextKey) { _, _ in cancelOpening() }
+        .onDisappear(perform: cancelLookup)
+        // Again when the lists change, when the profile does, and when the
+        // saved library index has been read or rebuilt.
+        .task(id: LibraryMarksKey(
+            titles: allTrendingTitles.map(\.id),
+            context: tmdb.contextKey,
+            libraryRevision: StudiosNetworksStore.shared.movieLookupRevision
+        )) {
+            await markLibraryTitles()
+        }
+        .sheet(item: $selectedTitle, onDismiss: openReadyRequest) { fallback in
+            TVTrendingTitleSheet(title: fallback.title)
+                // A late status response or retry can complete the original
+                // selection. Menu dismissal leaves no pending navigation.
+                .onChange(of: MediaRequestsSource.isAvailable, initial: true) { _, available in
+                    guard available, fallback.title.tmdbId > 0, selectedTitle?.id == fallback.id,
+                          page == .trending, tmdb.contextKey == fallback.context else { return }
+                    readyRequest = fallback
+                    selectedTitle = nil
+                }
         }
     }
 
@@ -198,6 +300,18 @@ struct TVCalendarView: View {
 
     @ViewBuilder
     private var trending: some View {
+        HStack(spacing: 14) {
+            ForEach(TrendingFilter.allCases, id: \.self) { filter in
+                Button { trendingFilter = filter } label: { Text(filter.title) }
+                    .buttonStyle(TVBrowseControlPillStyle(active: trendingFilter == filter))
+                    .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
+            }
+        }
+        // The row's full width is its focus section, so Up from any poster
+        // below lands on a filter.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, VividTheme.safePadding)
+        .focusSection()
         if store.hasNoTrendingTitles {
             if store.isLoadingTrending {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 360)
@@ -221,24 +335,75 @@ struct TVCalendarView: View {
                     Button { self.trendingDay = nil } label: { Text("Show all") }
                         .buttonStyle(TVBrowseControlPillStyle())
                 }
-                let titles = (store.trendingSeries + store.trendingMovies).filter { $0.day == trendingDay }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 40, alignment: .top), count: VividTheme.Skyline.posterGridColumns), alignment: .leading, spacing: 48) {
-                    ForEach(titles) { title in
-                        TVTrendingPoster(title: title) { selectedTitle = title }
-                    }
+                let titles = trendingTitles.filter { $0.day == trendingDay }
+                if titles.isEmpty {
+                    EmptyStateView(
+                        icon: "calendar",
+                        title: Text("Nothing coming out that day"),
+                        subtitle: Text("Choose another day or show all.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 360)
+                } else {
+                    trendingGrid(titles)
                 }
             }
             .padding(.horizontal, VividTheme.safePadding)
         } else {
-            // What's out already leads, then what's coming.
-            trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
-            trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
-            trendingRail("New series coming soon", titles: store.trendingSeries)
-            trendingRail("Movies coming soon", titles: store.trendingMovies)
+            switch trendingFilter {
+            case .all:
+                // What's out already leads, then what's coming.
+                trendingRail("Popular Series", titles: store.popularSeries, showsDates: false)
+                trendingRail("Popular Movies", titles: store.popularMovies, showsDates: false)
+                trendingRail("New series coming soon", titles: store.trendingSeries)
+                trendingRail("Movies coming soon", titles: store.trendingMovies)
+            case .movies:
+                // One grid: the popular titles, then the ones coming.
+                filteredTrending(TrendingTitle.mixed(store.popularMovies, store.trendingMovies), failed: store.moviesFailed)
+            case .series:
+                filteredTrending(TrendingTitle.mixed(store.popularSeries, store.trendingSeries), failed: store.seriesFailed)
+            }
             Text("From TMDb, most popular first.")
                 .font(.system(size: 20))
                 .foregroundStyle(Color.vividSecondaryText)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// One filter's grid. Its list can be empty while the other has titles,
+    /// or failed to load on its own.
+    @ViewBuilder
+    private func filteredTrending(_ titles: [TrendingTitle], failed: Bool) -> some View {
+        if titles.isEmpty {
+            EmptyStateView(
+                icon: failed ? "wifi.exclamationmark" : "sparkles",
+                title: Text(failed ? "Couldn't load what's coming" : "Nothing coming soon"),
+                subtitle: failed ? Text("Try again in a moment.") : nil
+            )
+            .frame(maxWidth: .infinity, minHeight: 360)
+        } else {
+            trendingGrid(titles)
+                .padding(.horizontal, VividTheme.safePadding)
+        }
+    }
+
+    /// The coming titles the Trending filter shows.
+    private var trendingTitles: [TrendingTitle] {
+        switch trendingFilter {
+        case .all: store.trendingSeries + store.trendingMovies
+        case .movies: store.trendingMovies
+        case .series: store.trendingSeries
+        }
+    }
+
+    private func trendingGrid(_ titles: [TrendingTitle]) -> some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 40, alignment: .top), count: VividTheme.Skyline.posterGridColumns),
+            alignment: .leading, spacing: 48
+        ) {
+            ForEach(titles) { title in
+                // Only a title still to come has a day badge.
+                poster(title, showsDate: title.day >= Calendar.current.startOfDay(for: Date()))
+            }
         }
     }
 
@@ -255,7 +420,7 @@ struct TVCalendarView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 40) {
                         ForEach(titles) { title in
-                            TVTrendingPoster(title: title, showsDate: showsDates) { selectedTitle = title }
+                            poster(title, showsDate: showsDates)
                                 .frame(width: VividTheme.Skyline.railPosterWidth)
                         }
                     }
@@ -275,7 +440,7 @@ struct TVCalendarView: View {
     private var monthSheet: some View {
         let isUpcoming = page == .upcoming
         return TVCalendarMonthSheet(
-            markedDays: Set(isUpcoming ? store.upcoming.map(\.day) : (store.trendingSeries + store.trendingMovies).map(\.day)),
+            markedDays: Set(isUpcoming ? store.upcoming.map(\.day) : trendingTitles.map(\.day)),
             windowDays: isUpcoming ? CalendarStore.upcomingDays : CalendarStore.trendingDays,
             caption: isUpcoming
                 ? "Dots mark days with new episodes. Choose one to jump to it."
@@ -360,6 +525,8 @@ private struct TVTrendingPoster: View {
     let title: TrendingTitle
     /// The day badge. A title that's out already has none.
     var showsDate = true
+    /// Shows the ribbon a request card has for a title in the library.
+    var isInLibrary = false
     let action: () -> Void
 
     var body: some View {
@@ -382,9 +549,12 @@ private struct TVTrendingPoster: View {
         }
     }
 
-    private var spokenLabel: Text {
+    private var spokenLabel: String {
         let day = title.day.formatted(.dateTime.day().month(.wide))
-        return title.kind == .movie ? Text("\(title.title), movie, \(day)") : Text("\(title.title), series, \(day)")
+        let label = title.kind == .movie
+            ? String(localized: "\(title.title), movie, \(day)")
+            : String(localized: "\(title.title), series, \(day)")
+        return isInLibrary ? label + ", " + RequestBadge.inLibrary.label : label
     }
 
     private var artwork: some View {
@@ -393,36 +563,32 @@ private struct TVTrendingPoster: View {
                 if let url = title.posterURL {
                     AsyncImageView(url: url.absoluteString, targetSize: CGSize(width: VividTheme.Skyline.railPosterWidth, height: VividTheme.Skyline.railPosterWidth * 1.5), contentMode: .fill)
                 }
-                if showsDate {
-                    Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Color.white, in: Capsule())
-                        .padding(10)
+                // The top corner holds the day, the In library ribbon, or
+                // the day with the ribbon under it.
+                VStack(alignment: .leading, spacing: 8) {
+                    if showsDate {
+                        Text(title.day.formatted(.dateTime.day().month(.abbreviated)).uppercased())
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.white, in: Capsule())
+                    }
+                    if isInLibrary {
+                        RequestStatusRibbon(badge: .inLibrary)
+                    }
                 }
+                .padding(10)
             }
             .aspectRatio(2 / 3, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
-/// A Trending title's poster, date and overview. Menu closes it. A title
-/// in the library gets Open in Library, and any other can be requested when
-/// the account has a request service; the sheet closes first and the page
-/// then opens over Calendar. The button is the sheet's one focus target
-/// when there is one; otherwise the text is, as before.
+/// A Trending title's poster, date and overview, for a title with no page
+/// to open: one the library doesn't have, on an account with no request
+/// service. Menu closes it, and the text is its one focus target.
 private struct TVTrendingTitleSheet: View {
     let title: TrendingTitle
-    let onAction: (TrendingTitleAction) -> Void
-    @State private var actions: TrendingTitleActionModel
-    @FocusState private var buttonFocused: Bool
-
-    init(title: TrendingTitle, onAction: @escaping (TrendingTitleAction) -> Void) {
-        self.title = title
-        self.onAction = onAction
-        _actions = State(initialValue: TrendingTitleActionModel(title: title))
-    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 60) {
@@ -444,23 +610,11 @@ private struct TVTrendingTitleSheet: View {
                     Text(overview).font(.system(size: 26)).foregroundStyle(Color.vividOnSurface).padding(.top, 12)
                 }
                 Text("From TMDb.").font(.system(size: 20)).foregroundStyle(Color.vividSecondaryText)
-                if let action = actions.action {
-                    Button { onAction(action) } label: { Text(action.title) }
-                        .buttonStyle(TVBrowseControlPillStyle())
-                        .focused($buttonFocused)
-                        .padding(.top, 12)
-                }
             }
             .frame(maxWidth: 1000, alignment: .leading)
-            .focusable(actions.action == nil)
+            .focusable()
         }
         .padding(80)
-        .task { await actions.load() }
-        // The text stops being a focus target as the button appears, so
-        // focus is handed to the button rather than dropped.
-        .onChange(of: actions.action) { old, new in
-            if old == nil, new != nil { buttonFocused = true }
-        }
     }
 }
 

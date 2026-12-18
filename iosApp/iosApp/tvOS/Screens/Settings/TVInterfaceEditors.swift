@@ -49,10 +49,11 @@ extension TVSettingsView {
     struct HomeSectionsEditorPage: View {
         private enum EditorFocus: Hashable {
             case done, edit
-            case up(String), down(String), eye(String)
+            case up(String), down(String), eye(String), customise(String)
         }
 
         @State private var preferences = HomeSectionPreferences.shared
+        @State private var smartDraft: SmartHomeDraft?
         @State private var sections: [ResolvedSection] = []
         @State private var isLoading = false
         @State private var failed = false
@@ -63,14 +64,14 @@ extension TVSettingsView {
         @Environment(\.resetFocus) private var resetFocus
         @Environment(\.dismiss) private var dismiss
 
-        private var rows: [ResolvedSection] { preferences.arrangedSections(sections, includingHidden: true) }
+        private var rows: [ResolvedSection] { preferences.editorSections(sections) }
 
         var body: some View {
             let arranged = rows
             EditorPage {
                 TVSettingsPageHeader(title: "Home Sections",
                                      subtitle: isEditing ? "Move rows into your preferred order."
-                                                         : "Choose up to 6 Home rows. A seventh slot is reserved for Spotlight, even when hidden.") {
+                                                         : "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.") {
                     Button(isEditing ? "Done Editing" : "Edit") {
                         withAnimation(.easeOut(duration: 0.12)) { isEditing.toggle() }
                     }
@@ -101,30 +102,38 @@ extension TVSettingsView {
                     .focusSection()
                     TVSettingsFooter(isEditing
                                      ? "Use the arrow buttons to move rows. The new order saves immediately."
-                                     : "\(preferences.visibleRowCount) of 6 rows enabled. Hide a row before showing another when all six are enabled. Hidden rows keep their settings and can still supply Spotlight.")
+                                     : "\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Hidden rows keep their settings and can still supply Spotlight.")
                 }
             }
             .focusScope(scope)
             .defaultFocus($focus, .done)
             .onAppear(perform: focusDone)
             .onChange(of: focus) { _, newFocus in
-                if newFocus == nil && !isClosing { focusDone() }
+                if newFocus == nil && !isClosing && smartDraft == nil { focusDone() }
             }
             .onExitCommand(perform: close)
-            .onDisappear { isClosing = true }
+            .onDisappear { if smartDraft == nil { isClosing = true } }
+            .fullScreenCover(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }
         }
 
         private func row(_ section: ResolvedSection, index: Int, count: Int) -> some View {
             let visible = preferences.isVisible(section.id)
+            let custom = preferences.smartRows.first { $0.id == section.id }
             return HStack(spacing: TVSettingsLayout.scaled(14)) {
                 VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(4)) {
                     Text(section.title)
                         .font(.tvSettings(26, weight: .medium))
                         .lineLimit(1)
-                    Text("\(section.items.count) items")
-                        .font(.tvSettings(18))
-                        .foregroundStyle(Color.vividSecondaryText)
+                    Group {
+                        if let custom {
+                            Text(verbatim: preferences.smartStatus(section.id) ?? custom.libraryName)
+                        } else {
+                            Text("\(section.items.count) items")
+                        }
+                    }
+                    .font(.tvSettings(18))
+                    .foregroundStyle(Color.vividSecondaryText)
                 }
                 .opacity(visible ? 1 : 0.42)
                 Spacer(minLength: TVSettingsLayout.scaled(16))
@@ -139,6 +148,12 @@ extension TVSettingsView {
                     }
                     .disabled(index == count - 1)
                     .focused($focus, equals: .down(section.id))
+                }
+                if let custom {
+                    EditorSymbolButton(systemName: "pencil", label: Text("Edit")) {
+                        smartDraft = SmartHomeDraft(editing: custom)
+                    }
+                    .focused($focus, equals: .customise(section.id))
                 }
                 EditorSymbolButton(systemName: visible ? "eye" : "eye.slash",
                                    label: visible ? Text("Hide \(section.title)") : Text("Show \(section.title)")) {

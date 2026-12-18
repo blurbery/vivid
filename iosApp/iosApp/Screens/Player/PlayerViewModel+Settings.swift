@@ -194,7 +194,7 @@ extension PlayerViewModel {
         applySubtitleAppearanceToPlayer()
         subtitleOrderingLanguage = settings.subtitleSystemSelectionPreferences.preferredLanguages.first
         guard !hasExplicitSubtitleChoice, viewingSubtitlePrefs == nil else { return }
-        prefsForCurrentItem = systemCaptionPrefsSnapshot()
+        prefsForCurrentItem = automaticSubtitlePrefsSnapshot()
         prefsResolvedForCurrentItem = false
         applyAutoSubtitlePreferencesIfNeeded(forceReevaluation: true)
     }

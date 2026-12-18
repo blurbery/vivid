@@ -98,13 +98,15 @@ struct SubtitleAutoResolver {
             return resolveForcedOnly(inputs, preferredLanguages: preferredLanguages)
         }
 
-        if let signature = inputs.trackSignature, let match = bestSignatureMatch(signature, in: tracks) {
-            return .select(match)
-        }
-
         // With Show Forced Subtitles off, a forced (signs-only) track is never
         // chosen automatically, not even as the only track in the language.
         let readable = inputs.showForced ? tracks : tracks.filter { !isForced($0) }
+
+        // A remembered full-dialogue track doesn't turn into a signs-only one.
+        if let signature = inputs.trackSignature,
+           let match = bestSignatureMatch(signature, in: signature.forced ? tracks : readable) {
+            return .select(match)
+        }
 
         guard let rawLanguage = inputs.preferredLanguage else {
             if inputs.disableWhenNoLanguageMatch { return .disable }
@@ -288,14 +290,18 @@ struct SubtitleAutoResolver {
     /// The best track for a carried pick, by score. A track needs a strong
     /// signal (its language or its title) to count: forced, CC and codec
     /// agree on nearly every track, so on their own they'd hijack Auto.
+    /// A track whose known language differs from the pick's never counts.
     private static func bestSignatureMatch(_ signature: SubtitleTrackSignature,
                                            in tracks: [PlayerTrack]) -> PlayerTrack? {
         var best: (track: PlayerTrack, score: Int)?
         for track in tracks {
             var score = 0
             var strongSignal = false
-            if let language = signature.language, !language.isEmpty,
-               let trackLanguage = track.lang, languagesMatch(trackLanguage, language) {
+            if let language = usableLanguage(signature.language),
+               let trackLanguage = usableLanguage(track.lang) {
+                // A known language that differs rules the track out, even
+                // when its title matches.
+                guard languagesMatch(trackLanguage, language) else { continue }
                 score += 5
                 strongSignal = true
             }

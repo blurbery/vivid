@@ -189,7 +189,7 @@ extension PlayerViewModel {
             selectedOrdinal: prepared.protocolV3?.plan.selectedTracks.audio?.index,
             tracks: catalogAudio,
             fallbackLanguage: VividInitialAudioPreference.preferredLanguage(
-                viewing: viewingAudioLanguage,
+                viewing: viewingAudioLanguage ?? savedTracks(for: prepared.watchDetail)?.audio,
                 settings: settings.audioLanguage,
                 tracks: catalogAudio
             )

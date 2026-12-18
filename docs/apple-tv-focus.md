@@ -107,6 +107,8 @@ Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
 Its Calendar pill, where Library keeps Filter and A–Z, opens a month view whose day buttons and month arrows are the only focus targets; days with nothing on them aren't focusable.
 Trending posters put only the artwork in the native card button, with a 24-point gap above the captions so the focus lift never covers the title.
+Trending's All, Movies and Series filters are a row of their own under the sub-tabs; the row's focus section is the page's full width, so Up from any poster lands on a filter.
+Selecting a Trending poster pushes its library or request page, and Menu returns focus to the poster.
 The Profile control opens Settings directly.
 Do not restore the removed Movies/Series/For You/Profile dropdowns when fixing focus.
 The Movies, Series and For You tabs themselves are gone too: Library replaced them.
@@ -230,8 +232,9 @@ Its visible rows reserve a stable card-strip height using Home's Large poster si
 Poster and landscape rows retain different artwork heights; missing metadata still reserves its caption line.
 The reserved caption height follows the card type: poster and landscape rows both reserve 24-point and 22-point caption lines, each from the sizes its own cards draw with.
 Cards align at their top edge and row headings reserve one fixed line.
-Current Home uses a VStack with row heights reserved from the existing card and caption geometry, with up to six enabled media rails plus Spotlight.
-All normal Home rails use VividCollectionMediaRow with the same CollectionHStack revision as Swiftfin, UIKit cell reuse and plain continuous scrolling.
+Current Home uses a VStack with row heights reserved from the existing card and caption geometry, with up to 12 enabled media rails plus Spotlight.
+VividCollectionMediaRow uses CollectionHStack for up to six media rows and native horizontal collections for longer feeds.
+Both paths use UIKit cell reuse and continuous scrolling.
 The focus engine picks each resting offset, so the last card of a row comes fully on screen with its focus lift; this was checked on the Apple TV 4K simulator for Continue Watching and a poster row with Large posters.
 Where the row then rests against the right gutter was not measured.
 Do not go back to the package's leading-edge snapping: it re-aligns every scroll to a card's left edge and only reaches the end of a row on an exact match, which left the last card of a row running off the right edge (88 points short for Large landscape cards, 160 for Large posters).
@@ -303,7 +306,8 @@ Video retains its black playback canvas.
 
 Sort, Filter and A–Z are real native menus.
 Do not restore the removed centred sort/filter panels or their directional interception.
-Load filter facets before enabling the menu.
+On a library page, **Save to Home** stays available while filter options load.
+The Filter menu shows the options when ready or **Retry filters** if loading fails.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
@@ -395,6 +399,12 @@ The profile rows take the same white focus highlight as the category rows.
 
 Home Screen, Home Sections and Tab Bar editors push onto the existing navigation stack.
 Each has one white page heading; Home Screen and Home Sections retain their Done buttons and saved-value actions.
+[Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
+The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
+Back dismisses the editor without saving.
+On Home, saved rows use the same media row views and focus memory as server rows.
+Results arrive together after the queries finish.
+Moving focus does not start catalogue requests.
 About and its Privacy, Licences, Acknowledgements and Contact pages use the same selected app canvas.
 Privacy and Licences push full-page reading destinations onto the existing Settings navigation stack, like Acknowledgements.
 Earlier full-screen covers left the About content visible behind the reading text; the pushed destinations avoid that presentation.
@@ -434,7 +444,9 @@ The earlier six-row configuration has the historical device feedback recorded be
 
 ## Home investigation outcome
 
-Home retains eager vertical row geometry, CollectionHStack rails, stable image-request identities, bounded artwork preparation and a six-media-row cap, reserving a seventh slot for Spotlight even when hidden.
+Home keeps fixed vertical row frames and prepares nearby artwork for up to 12 media rows.
+Feeds with six or fewer media rows use CollectionHStack.
+Longer feeds use native horizontal collections and keep the focused row, its neighbours and the path to the viewport attached.
 Destination metadata loads after selection, rather than while browsing Home.
 The trial that forced faster vertical deceleration was removed after worse device feedback.
 Old MediaRow and lazy-row comparisons describe superseded Home implementations; they are not instructions to restore those paths.
@@ -452,6 +464,133 @@ That supports the earlier capped configuration on the tested device, without pro
 
 The [original investigation and per-build measurements](https://github.com/blurbery/vivid/blob/39a8f097ac3804a2fc503a9f0377e24f295afb15/docs/apple-tv-focus.md#collection-rollout-validation) remain in source history.
 Those local diagnostic build numbers are independent of TestFlight counters, and their results apply only to the recorded workloads and revisions.
+
+### Longer Home feeds on Apple TV
+
+On a physical Apple TV, blurbery reported severe lag moving down between rows in local build 37, before repeated horizontal traversal.
+That twelve-row trial kept all the horizontal collections mounted and changed when distant artwork was retired.
+No trace isolated the cause.
+
+The early trial kept Home's fixed vertical geometry and original artwork timing.
+Only six media rows at a time hosted horizontal collections.
+Build 39 kept up to two destinations either side of focus ready during each move.
+Build 40 tried preparing the second neighbours 32 ms later while keeping immediate neighbours available.
+On the same physical Apple TV, blurbery reported that navigation felt worse than in build 39.
+In a separate build 39 recording, the median longest display callback gap was 93.0 ms for 137 vertical moves with a collection appearance and 32.2 ms for 95 moves without one.
+Each window ended at the next move or after 150 ms, whichever came first.
+This association does not establish the cause or measure remote input latency.
+
+Local build 41 removes the delay and reuses six row slots in vertical order.
+When the window moves by one row, only the departing slot takes a different section.
+Padding above and below the group reserves the heights and spacing of the omitted rows.
+Each section keeps its last card ID independently.
+A reused slot cancels the previous section's pending focus request and scrolls to the remembered card or the first card without asking for focus.
+The card can return at a different horizontal position.
+
+In a 90-second build 41 recording, six collections stayed mounted throughout 144 slot changes.
+After the first sustained horizontal run, the median wait from vertical focus change to the next display callback was 98.3 ms for 121 moves with a slot change and 15.3 ms for 96 moves without one.
+This measures a different interval from the build 39 comparison.
+Local build 42 skips repositioning when the collection confirms the target ID at the expected index and the card fits fully within the horizontal viewport.
+If the collection is unavailable, still scrolling by drag or deceleration, or has pending updates, the previous positioning path remains available.
+Scroll diagnostics record `rail.position.skip` for a visible target and `rail.position.begin` and `rail.position.end` around the synchronous scroll call.
+Check that the remembered card stays visible and opens the right item after moving six rows away and back.
+Studios & Networks and Collections remain separate.
+
+In a 90-second recording of build 42 on Apple TV 4K, all 122 vertical moves that reused a slot waited over 50 ms for the next display callback.
+One of the 95 moves without reuse exceeded 50 ms.
+Local build 43 compares individual cards when a collection supplies its visible content again.
+A change to the section, item data, display settings or artwork source still refreshes the card.
+Actions use the current row’s callbacks and ignore events from a previous section.
+The `rail.bind` event records the old and new item counts, shared ID count, whether the card shape changed and the horizontal offset at binding.
+Compare `image.rail.cell.make`, `image.leaf.CollectionMediaCell.body` and `image.cell.appear` to separate requests for a view from evaluations of its body and appearances.
+The counters can include measurement views, focus updates and artwork changes.
+Check that progress and badges still update for unchanged media IDs and that returning from detail restores the right row.
+
+Build 43 recorded 132 slot changes with no shared item IDs between outgoing and incoming sections.
+Every one waited more than 50 ms for the next display callback.
+Local build 44 uses a fixed-size horizontal UIKit collection for each of the six active slots on longer feeds.
+The ordinary six-row feed still uses `CollectionHStack`.
+Each slot remembers horizontal offsets by section and checks that the remembered card fits before reusing an offset.
+Otherwise it calculates a position from the card width, horizontal margins and viewport before laying out the new section.
+Switching sections reloads the collection without animating a deletion and insertion of every card.
+An insertion or removal within the same section still uses the collection’s batch update path once layout is ready.
+Each SwiftUI card remains the focus target.
+Compare `rail.position.initial` with `rail.position.laidOut` to check the requested offset, actual offset and whether UIKit put the target in its visible set.
+Test moving across and then down, rapid reversals, a Continue Watching removal, returning from detail and a change between landscape and poster cards.
+
+Build 44 reached all twelve rows and the median wait on a slot change was 44.0 ms over 72 moves, compared with 97.4 ms over 132 moves on build 43.
+The manual runs differed in pace and horizontal positions.
+The build 44 recording also showed eleven backwards jumps of six posters and one of three wide cards during horizontal navigation.
+Local build 45 enables UIKit cell prefetching and clears a reused cell’s old hosting configuration before assigning another card.
+The `rail.nativeFocus` event records the focused UIKit cell index and horizontal offset when the focus system supplies a view.
+Compare it with the SwiftUI `focus` event and check movement in both directions across multiple screen widths.
+
+The 230 UIKit focus reports on build 45 matched SwiftUI in sequence, including a backwards jump from the ninth to the second poster as the scroll offset continued to increase.
+Build 46 keeps the fixed row layout and gives each reusable cell a persistent hosting controller.
+Its flow layout requests one more card pitch on either side of the viewport.
+The layout keeps the existing card frames and insets.
+Use `rail.willDisplay` and `rail.didEnd` during horizontal movement to check whether the next button exists before focus reaches it.
+During a slot change the outgoing cell’s end event may carry the incoming row index.
+Verify quick presses, held movement to the end of each row, immediate reversals and Up or Down partway through a horizontal scroll.
+
+On the physical Apple TV, a four-second Right hold on build 46 stopped at the eighth of twenty posters on both tested rows.
+The next cell needs a focusable button before UIKit calls `willDisplay`.
+Build 47 attaches the hosting controller when UIKit requests the cell, keeps it attached through reuse and uses standard flow layout with prefetching.
+On the same two rows, all 76 horizontal moves reached consecutive cards in both directions.
+The first time the ninth card gained focus, UIKit had yet to call `willDisplay` for it.
+When testing this path, compare the full order of focused indices with the expected sequence through the last card and back.
+A test runner completing a series of presses does not prove that focus moved.
+
+Build 69 of the longer-feed trial gives each section a stable row frame and its own horizontal collection.
+The focused row and its neighbours stay attached, along with any rows between focus and the scrolling viewport.
+Home checks the frame on a row change and detaches the collection only after both focus and the viewport have passed it.
+This keeps a fast hold from removing artwork while it is still crossing the screen.
+The detached collection keeps its horizontal position and reusable cells.
+The `rail.count` event counts row wrappers, so it cannot tell you how many collections are attached.
+The trial disables collection prefetching and attaches each card’s hosting controller when UIKit requests the cell.
+The row already accounts for safe area margins, so the individual hosting views ignore safe areas.
+Check the gap beside the first and last cards, including while a card is focused, in both poster and landscape rows.
+On a memory warning, Home cancels pending artwork preparation and closes distant artwork gates while keeping the focused row and its neighbours available.
+Build 73 rechecks the same row frames when vertical scrolling reaches idle, because a hold can leave focus several rows ahead of the screen.
+In build 75, the destination collection starts updating neighbouring rows when UIKit confirms the focused card.
+SwiftUI still updates artwork and focus memory, and handles entry from the pinned rows when needed.
+The `rail.nativeFocus` marker follows that collection update, so compare display gaps across the whole route when testing against earlier builds.
+In the longer-feed trial, media rows wide enough to fill Home use their card buttons directly for directional focus.
+An extra focus section on each full row made tvOS search for fallback targets when reversing from Collections.
+Short rows retain their focus section so a press from an empty column can still enter the row.
+The ordinary six-row feed, Spotlight, Studios & Networks and Collections keep their existing focus sections.
+When testing, reverse from Collections immediately, after waiting two seconds and after holding Down against the bottom.
+Compare the display interval containing `rail.nativeFocus` with the wait from the SwiftUI `focus` event to the next display callback.
+Check both moving from the last card into a shorter row and changing the length of a focused row during a refresh.
+Artwork stays available across short reversals and extra prefetching waits until focus pauses for 350 ms on long feeds.
+With Collections focused, the prefetch window starts at the last media row.
+
+To include both pinned rows, add `--home-diagnostics-pinned` to the three image diagnostic launch arguments.
+This extends the recording limit to 180 seconds and records Studios & Networks as row -1 and Collections as row 100.
+The `pinned.count` event gives the number of available cards.
+Check that the media rows appear in order between these two indices and that a horizontal sweep reaches both ends without a jump.
+Record the initial Spotlight handoff separately from the first directional press.
+Compare the entire run's gaps between display callbacks as well as the first callback after focus changes.
+These intervals cannot measure remote input latency or GPU presentation.
+
+For a local build that repeats rows in smaller libraries, add `VIVID_HOME_ROW_TRIAL` to the active Swift compilation conditions for that build only.
+Debug and trial builds accept `--home-trial-rows` followed by 6, 8, 12, 16 or 20.
+The trial repeats populated visible rows with independent row IDs, leaving the saved layout unchanged.
+The cards still open the original media and watched actions apply to the real items.
+With `--home-trial-include-hidden`, available hidden rows from this profile fill the extra places before repeats.
+Ordinary Release builds display up to 12 real media rows and never repeat sections to fill the screen.
+
+First compare individual Down presses and short Up reversals with six rows and twelve rows on the same device.
+Then traverse each row horizontally, reverse at the bottom and repeat without relaunching.
+Check for blank strips, skipped rows, lost focus and delays returning from detail.
+Scroll diagnostics record `rail.mount`, `rail.unmount` and `rail.count` from the horizontal collections' appearance callbacks.
+The `rail.reuse` event records a change of section in an existing slot.
+The appearance events measure view appearances, not allocated memory or the lifetime of UIKit objects.
+Compare the count with frame gaps and process memory over successive passes.
+On a physical Apple TV 4K, blurbery reported that lag no longer seemed to build up in local Release 1.1 (39), based on `608fce14` with the twelve-row trial and per-series playback changes.
+Horizontal scrolling felt smooth and vertical navigation was fairly smooth, with some stuttering during rapid Up or Down presses.
+This run used repeated rows and did not measure frame times or memory.
+Twelve distinct populated rows and focus restoration after returning from detail still need checking.
 
 ### Image diagnostics
 
@@ -485,19 +624,25 @@ Their correlation distinguishes possible causes without labelling every cancella
 
 ### Apple TV Home sections and background work
 
-Home allows six media rows on iOS and tvOS.
-A seventh slot is always reserved for Spotlight, even when Spotlight is hidden.
+Home allows up to 12 media rows on iPhone, iPhone Duo, iPad and Apple TV.
+Spotlight has its own slot even when hidden.
 The pinned Studios & Networks row sits outside this limit: up to 20 logo tiles in one scrolling focus section, with no poster artwork or prefetch window.
-It has not yet been measured on a physical Apple TV alongside six media rows.
+In a physical Apple TV 4K test of local build 53, the remote runner reached all 12 Studios & Networks tiles, 234 media positions across twelve trial rows and 20 Collections cards in both directions.
+The trial repeated populated media sections, each with its own focus memory.
+The test still measured vertical stutter, including 11 of 22 changes between media rows that took over 50 ms to the next display callback on the complete sweep.
 The Collections row pinned below the last row is also outside the limit: up to 20 posters in one focus section, gated by the same nearby-row artwork window as the server rows.
-Existing order and hidden choices are retained.
+The first layout update on a 12-row client imports the earlier order and hidden choices when no newer layout exists.
+Updated clients sync the new layout separately so older clients cannot overwrite it when they hide rows beyond six.
+Earlier automatic hides are indistinguishable from manual ones and can be reversed in Home Sections.
 Each server/profile layout remembers which rows it has already shown; refresh only hides newly appearing rows that would exceed the free slots, and never switches off a row that was already showing.
 Layouts saved before this tracking had their hidden rows reset once, returning to the first six rows enabled, because the earlier refresh could hide rows the user never switched off.
 Layout saves are written in a stable order and skipped when nothing changed, so iCloud preference sync does not see unchanged layouts as new values.
 Before applying the row limit, Home reloads the stored layout, so a save cannot replace a Combine Next Up or row choice made on another device.
 Both settings editors block enabling another row until a slot is freed.
 Empty enabled rows remain in the editors so their reserved slots can be freed; Home only displays them once they contain items.
-Hidden rows remain available in Settings and can still supply Spotlight.
+Hidden rows remain available in Settings.
+Hidden server rows can still supply Spotlight.
+Saved library rows never supply Spotlight.
 The existing per-server-row limit of 20 items is unchanged; combining Continue Watching and Next Up can merge two such lists.
 
 Apple TV Home uses section payloads for cards, badges and Spotlight labels.
@@ -511,11 +656,11 @@ These are configured budgets and task limits, not measured total memory use:
 
 | Work or storage | Current code behaviour |
 | --- | --- |
-| Home metadata | Up to 20 items per server row, with up to six media rows displayed. The shared response cache and Home model retain the current response, which can also contain hidden row definitions and Spotlight sources. |
+| Home metadata | Up to 20 items per server row, with up to 12 media rows displayed. The shared response cache and Home model retain the current response, which can also contain hidden row definitions and Spotlight sources. |
 | Persistent Home snapshot | Enabled rows, up to 10 Spotlight slides from up to three sources, navigation library summaries and crop/tint records. Writes and reads reject snapshots over 8 MiB; this does not cap live memory. |
 | Full Home artwork download | All unique enabled-row artwork URLs plus Spotlight artwork can queue for disk caching, including off-screen rows. This worker allows two requests at once. |
 | Startup decoded artwork | Up to 28 Home images are queued through a shared worker with two active requests. |
-| Nearby decoded artwork | A screenful from the current row, three following rows and one preceding row. A separate worker allows two active requests after a 120 ms row-change pause. |
+| Nearby decoded artwork | A screenful from the current row, three following rows and one preceding row. A separate worker allows two active requests. With a focused row it waits 120 ms for up to six rows or 350 ms for longer feeds. Without a focused row it starts immediately. |
 | Shared decoded-image cache | While Home warms artwork, a 192 MiB target on devices with at most 3.5 GB physical memory, otherwise 320 MiB, and a 600-image count target. These NSCache targets exclude images retained directly by views. |
 | Shared artwork disk cache | Up to 256 MiB per account/profile artwork scope. |
 | Image decoding | Two decode operations at once. Visible image loads and Spotlight crop/tint preparation also use the pipeline, so prefetch-worker limits are not a global request limit. |
