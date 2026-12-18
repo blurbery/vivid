@@ -186,8 +186,8 @@ extension PlaybackSessionBridge {
         let subtitlePrefs = initialSubtitlePreferences
         let subtitles = Self.initialProtocolV3SubtitleIntent(
             version: version,
-            explicitFFmpegIndex: request.preferredSubtitleTrackIndex,
-            explicitCombinedIndex: request.preferredProtocolV3SubtitleIndex,
+            explicitFFmpegIndex: matchesFile ? request.preferredSubtitleTrackIndex : nil,
+            explicitCombinedIndex: matchesFile ? request.preferredProtocolV3SubtitleIndex : nil,
             preferredLanguage: subtitlePrefs?.preferredLanguage,
             additionalPreferredLanguages: subtitlePrefs?.additionalPreferredLanguages ?? [],
             mode: subtitlePrefs == nil ? .off : subtitlePrefs?.mode,

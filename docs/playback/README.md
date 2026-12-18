@@ -84,7 +84,7 @@ The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
 If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
-If an edition disappears during playback preparation, its track indexes no longer apply to the replacement file.
+If an edition disappears during playback preparation, Vivid drops its audio and subtitle indexes before asking the server to start the replacement file.
 The player carries your quality setting across queued titles.
 
 Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
