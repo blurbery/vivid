@@ -371,7 +371,11 @@ final class MovieChoiceModel {
                     state = userState
                 } else if source == .watchlist {
                     let saved = try await VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
-                    state = MediaItemUserState(isFavorite: item.userState?.isFavorite ?? false, inWatchlist: saved)
+                    var liked = item.userState?.isFavorite
+                    if saved && liked == nil {
+                        liked = try? await VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)
+                    }
+                    state = MediaItemUserState(isFavorite: liked ?? false, inWatchlist: saved)
                 } else if source == .favourites {
                     let liked = try await VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)
                     let saved = try? await VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
