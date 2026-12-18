@@ -524,6 +524,29 @@ Overlapping requests are coalesced and stale responses cannot replace newer stat
 Continue Watching changes when the server response reflects the update; this is separate from the private iCloud account vault and does not guarantee immediate server-push invalidation.
 The implementation is in [HomeView](../iosApp/iosApp/Screens/Home/HomeScreen.swift) and [HomeViewModel](../iosApp/iosApp/Screens/Home/HomeFeedModel.swift).
 
+### Saved library rows
+
+On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to review the filters, sort order and suggested name.
+On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
+On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
+The temporary A–Z jump is left out.
+Use **Home Sections** to edit, reorder, hide or remove a saved row.
+Removing it leaves the titles and watch history alone.
+Each enabled row counts towards the Home limit, even when empty.
+When all are enabled, hide one before adding another.
+Spotlight, Studios & Networks and Collections stay separate.
+
+The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
+Older layouts open with no saved rows.
+The results stay in memory and never supply Spotlight.
+After a successful Home load, Vivid checks the library list once and runs the enabled rows in sequence.
+Each query asks the server to filter and sort the library, then takes up to 20 distinct titles from at most three pages.
+Silo supports technical filters such as resolution.
+Emby and Jellyfin use their own catalogue filters and cannot sort saved rows by resolution.
+Home Sections reports empty results, unavailable libraries, unsupported choices and refresh failures.
+A failed request keeps the previous results until the next Home refresh.
+An unavailable library or unsupported choice clears the results and keeps the definition.
+
 ## Search matching
 
 Search finds titles whatever their spacing and punctuation, and with a typo or two, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike: `spiderman` finds Spider-Man, `xmen` finds X-Men, `oceans eleven` finds Ocean's Eleven, `walle` finds WALL·E and `interstelar` finds Interstellar.

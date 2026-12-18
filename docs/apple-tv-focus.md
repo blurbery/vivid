@@ -395,6 +395,11 @@ The profile rows take the same white focus highlight as the category rows.
 
 Home Screen, Home Sections and Tab Bar editors push onto the existing navigation stack.
 Each has one white page heading; Home Screen and Home Sections retain their Done buttons and saved-value actions.
+[Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
+Back dismisses the editor without saving.
+On Home, saved rows use the same media row views and focus memory as server rows.
+Results arrive together after the queries finish.
+Moving focus does not start catalogue requests.
 About and its Privacy, Licences, Acknowledgements and Contact pages use the same selected app canvas.
 Privacy and Licences push full-page reading destinations onto the existing Settings navigation stack, like Acknowledgements.
 Earlier full-screen covers left the About content visible behind the reading text; the pushed destinations avoid that presentation.

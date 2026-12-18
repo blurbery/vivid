@@ -324,6 +324,8 @@ extension EmbyAdapter {
         if let sort = input["sort"], let mapped = Self.catalogSorts[sort] { query["SortBy"] = mapped }
         // Older servers fall back to the newest episode's arrival.
         if input["sort"] == "last_air_date", !Self.sortsByLastEpisodeAired(version: try await serverVersion()) {
+            // A saved Home row must keep the sort the person chose.
+            if input["emby_require_exact_sort"] == "true" { throw EmbyError.unsupportedFeature }
             query["SortBy"] = Self.catalogSorts["latest_episode_added"]
         }
         if let library = input["library_id"] { query["ParentId"] = try await libraryID(library) }

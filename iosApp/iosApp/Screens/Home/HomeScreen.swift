@@ -44,7 +44,7 @@ struct HomeView: View {
     // MARK: Shared
 
     private var shownRows: [ResolvedSection] {
-        layout.arrangedSections(model.regularSections)
+        layout.feedSections(model.regularSections)
     }
 
     private var isInFront: Bool {

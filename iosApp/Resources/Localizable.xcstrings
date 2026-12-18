@@ -11663,6 +11663,41 @@
         }
       }
     },
+    "Already saved as “%@” in Home Sections." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits als „%@“ in den Startseitenbereichen gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya se guardó como «%@» en Secciones de Inicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà enregistré sous « %@ » dans les sections de l’accueil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームのセクションに「%@」として保存済みです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在首页分区中保存为“%@”。"
+          }
+        }
+      }
+    },
     "Always" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23790,6 +23825,41 @@
         }
       }
     },
+    "Couldn’t refresh this row." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Zeile konnte nicht aktualisiert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo actualizar esta fila."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’actualiser cette rangée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この行を更新できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法刷新此行。"
+          }
+        }
+      }
+    },
     "Couldn’t remove the PIN." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34844,6 +34914,41 @@
         }
       }
     },
+    "Home is full. Hide a row in Home Sections first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Startseite ist voll. Blende zuerst eine Zeile in den Startseitenbereichen aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicio está lleno. Oculta una fila en Secciones de Inicio primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accueil est plein. Masquez d’abord une rangée dans les sections de l’accueil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームの行数が上限に達しました。先にホームのセクションで1行非表示にしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首页已满。请先在首页分区中隐藏一行。"
+          }
+        }
+      }
+    },
     "Home is required. Use the arrows to reorder tabs. Downloads (when available), Search, and Profile stay automatic." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -37661,6 +37766,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "资料库查找"
+          }
+        }
+      }
+    },
+    "Library unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mediathek nicht verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biblioteca no disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bibliothèque indisponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリを利用できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒体库不可用"
           }
         }
       }
@@ -47126,6 +47266,41 @@
         }
       }
     },
+    "Open Home first, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne zuerst die Startseite und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Inicio y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez d’abord l’accueil, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームを開いてからもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先打开首页，然后重试。"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55621,6 +55796,41 @@
         }
       }
     },
+    "Remove from Home?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von der Startseite entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar de Inicio?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer de l’accueil ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームから削除しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从首页移除？"
+          }
+        }
+      }
+    },
     "Remove from Recent Searches" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -59139,6 +59349,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "存储连接"
+          }
+        }
+      }
+    },
+    "Save to Home" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf der Startseite speichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar en Inicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer sur l’accueil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームに保存"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存到首页"
           }
         }
       }
@@ -72684,6 +72929,41 @@
         }
       }
     },
+    "The A–Z jump isn’t saved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Sprung zu einem Buchstaben wird nicht gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se guarda el salto alfabético."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le saut alphabétique n’est pas enregistré."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A～Zのジャンプ位置は保存されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不会保存按字母跳转的位置。"
+          }
+        }
+      }
+    },
     "The Emby server returned an invalid address." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77088,6 +77368,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此服务器无法存储该偏好设置。"
+          }
+        }
+      }
+    },
+    "This server can’t use these filters or sort order." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server unterstützt diese Filter oder Sortierung nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor no admite estos filtros o este orden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne prend pas en charge ces filtres ou cet ordre de tri."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバーではこのフィルタまたは並び順を使用できません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器不支持这些筛选条件或排序方式。"
           }
         }
       }
@@ -86933,6 +87248,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的密钥存储在钥匙串中，并通过 Vivid 的加密 iCloud 保险库为匹配的服务器账户和个人资料同步。同步会共享媒体标识符、观看日期和待播清单更改，绝不会共享服务器登录信息。断开连接后会保留现有的历史记录和待播清单。"
+          }
+        }
+      }
+    },
+    "Your library and watch history won’t change." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Mediathek und dein Wiedergabeverlauf bleiben unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu biblioteca y tu historial de reproducción no cambiarán."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre bibliothèque et votre historique de lecture resteront inchangés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリと視聴履歴は変更されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒体库和观看记录不会改变。"
           }
         }
       }

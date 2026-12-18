@@ -4,15 +4,17 @@ import SwiftUI
 /// poster grid. Shown inside the Libraries tab on iPhone and iPad.
 struct BrowseView: View {
     private let libraryId: Int?
+    private let libraryName: String?
     private let libraryType: String?
 
     #if os(iOS)
     @State private var model = Model()
+    @State private var smartDraft: SmartHomeDraft?
     @Environment(AppRouter.self) private var router
     #endif
 
-    /// `title` is accepted for callers' sake and not shown.
     init(libraryId: Int?, title: String? = nil, libraryType: String? = nil) {
+        self.libraryName = title
         self.libraryId = libraryId
         self.libraryType = libraryType
     }
@@ -28,6 +30,7 @@ struct BrowseView: View {
     var body: some View {
         content
             .vividBackground()
+            .sheet(item: $smartDraft) { SmartHomeEditor($0) }
             .overlay(alignment: .top) {
                 if isOffline && !model.items.isEmpty {
                     ServerUnreachablePill()
@@ -179,6 +182,18 @@ struct BrowseView: View {
                 Divider()
             } else if model.isLoadingFacets {
                 Text("Loading filter options…")
+            }
+            if let libraryId, let libraryName {
+                Button {
+                    smartDraft = SmartHomeDraft(
+                        libraryId: libraryId, libraryName: libraryName, mediaType: model.mediaType,
+                        filters: model.filters, empty: model.items.isEmpty && !model.isLoading && model.error == nil
+                    )
+                } label: {
+                    Label("Save to Home", systemImage: "house")
+                }
+                .disabled(model.libraryId != libraryId || !AuthService.shared.hasProfile)
+                Divider()
             }
             facetMenus
             Divider()

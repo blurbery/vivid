@@ -680,8 +680,10 @@ final class HomeFeedBehaviourTests: XCTestCase {
         posted.isInverted = true
 
         refreshAfterWrite()
-        await fulfillment(of: [posted], timeout: 0.2)
+        // The callback invalidates synchronously. Check it before yielding
+        // to the host app, which can hydrate its own profile's disk snapshot.
         XCTAssertEqual(cachedItemIDs(), [["episode-one"]])
+        await fulfillment(of: [posted], timeout: 0.2)
     }
 
     @MainActor
@@ -727,5 +729,128 @@ final class HomeFeedBehaviourTests: XCTestCase {
         let state = MediaItemUserState(played: played, isFavorite: false, inWatchlist: false)
         let stateJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
         return try makeItem("target", extra: ["title": "Test", "userState": stateJSON])
+    }
+}
+
+extension HomeFeedBehaviourTests {
+    @MainActor
+    func testSmartRowsCountEmptyResultsAndKeepServerRowsAcrossProfiles() throws {
+        let key = layoutKey()
+        let other = layoutKey()
+        defer {
+            SharedDefaults.shared.removeObject(forKey: key)
+            SharedDefaults.shared.removeObject(forKey: other)
+        }
+        let store = makeLayoutStore(key: key)
+        let limit = HomeSectionPreferences.maximumVisibleRows
+        let serverRows = try (1..<limit).map { try oneItemRow("server-\($0)") }
+        store.enforceVisibleRowLimit(in: serverRows)
+        var filters = CatalogFilterState()
+        filters.sort = .addedAt
+        filters.watchStatus = .unwatched
+        filters.genres = ["Horror", "Action"]
+        var row = SmartHomeRow(id: "smart:first", name: "Latest", libraryId: 7,
+                               libraryName: "Films", filters: filters, mediaType: .movie)
+        XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+        XCTAssertEqual(store.visibleRowCount, limit)
+        XCTAssertEqual(store.feedSections(serverRows), serverRows)
+        XCTAssertEqual(store.editorSections(serverRows).last?.id, row.id)
+        let extra = SmartHomeRow(id: "smart:second", name: "Other", libraryId: 8,
+                                 libraryName: "Films", filters: filters, mediaType: .movie)
+        XCTAssertNotNil(store.saveSmartRow(extra, expectedKey: key))
+        XCTAssertTrue(store.hiddenSectionIds.isEmpty)
+        let reopened = makeLayoutStore(key: key)
+        XCTAssertEqual(reopened.smartRows, [row])
+        XCTAssertTrue(makeLayoutStore(key: other).smartRows.isEmpty)
+        reopened.removeSmartRow(row, expectedKey: other)
+        XCTAssertEqual(reopened.smartRows, [row])
+        reopened.enforceVisibleRowLimit(in: serverRows)
+        reopened.setVisible(false, sectionId: row.id)
+        XCTAssertEqual(reopened.visibleRowCount, limit - 1)
+        let duplicate = SmartHomeRow(id: "smart:duplicate", name: "Copy", libraryId: 7,
+                                     libraryName: "Films", filters: filters, mediaType: .movie)
+        XCTAssertNotNil(reopened.saveSmartRow(duplicate, expectedKey: key))
+        let original = row
+        row.name = "New name"
+        XCTAssertNil(reopened.saveSmartRow(row, expectedKey: key, original: original))
+        XCTAssertFalse(reopened.isVisible(row.id))
+        reopened.removeSmartRow(row, expectedKey: key)
+        XCTAssertNotNil(store.saveSmartRow(original, expectedKey: key, original: original))
+        XCTAssertEqual(reopened.editorSections(serverRows), serverRows)
+        XCTAssertFalse(reopened.orderedSectionIds.contains(row.id))
+        XCTAssertFalse(reopened.hiddenSectionIds.contains(row.id))
+        XCTAssertTrue(makeLayoutStore(key: key).smartRows.isEmpty)
+    }
+
+    @MainActor
+    func testDistinctSmartFiltersKeepOrderAcrossReload() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let store = makeLayoutStore(key: key)
+        store.enforceVisibleRowLimit(in: [])
+        var ids = [String]()
+        let limit = HomeSectionPreferences.maximumVisibleRows
+        for index in 1...limit {
+            var filters = CatalogFilterState()
+            filters.genres = ["Genre \(index)"]
+            filters.order = index.isMultiple(of: 2) ? .desc : .asc
+            let row = SmartHomeRow(id: "smart:\(index)", name: "Row \(index)", libraryId: 1,
+                                   libraryName: "Movies", filters: filters, mediaType: .movie)
+            XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+            ids.insert(row.id, at: 0)
+        }
+        store.setOrder(ids)
+        let restored = makeLayoutStore(key: key)
+        XCTAssertEqual(restored.editorSections([]).map(\.id), ids)
+        XCTAssertEqual(restored.visibleRowCount, limit)
+        XCTAssertEqual(Set(restored.smartRows.map(\.filters)).count, limit)
+        XCTAssertEqual(restored.smartRows.first?.filters.order, .asc)
+    }
+
+    @MainActor
+    func testSmartRowRejectsMissingLibraryAndUnsupportedProviderFilters() async throws {
+        var row = SmartHomeRow(id: "smart:test", name: "UHD", libraryId: 7,
+                               libraryName: "Films", filters: .none, mediaType: .movie)
+        row.filters.resolutions = ["4K"]
+        XCTAssertTrue(SmartHomeQuery.supports(row, provider: .silo))
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            XCTAssertFalse(SmartHomeQuery.supports(row, provider: provider))
+        }
+        do {
+            _ = try await SmartHomeQuery.load(row, provider: .silo, libraries: LibrariesResponse(libraries: []))
+            XCTFail("A missing library must not become an all-library query")
+        } catch SmartHomeQuery.Failure.unavailable {}
+    }
+}
+
+extension HomeFeedBehaviourTests {
+    @MainActor
+    func testSmartRowPagesUseServerSortSnapshotAndRawOffsets() async throws {
+        var filters = CatalogFilterState()
+        filters.sort = .addedAt
+        filters.genres = ["Horror"]
+        filters.watchStatus = .unwatched
+        let row = SmartHomeRow(id: "smart:test", name: "New", libraryId: 7,
+                               libraryName: "Movies", filters: filters, mediaType: .movie)
+        for provider in [MediaServerProvider.silo, .emby, .jellyfin] {
+            var offsets: [String] = []
+            let cards = try await SmartHomeQuery.collect(row, provider: provider) { query in
+                offsets.append(try XCTUnwrap(query["offset"]))
+                XCTAssertEqual(query["library_id"], "7")
+                XCTAssertEqual(query["sort"], "added_at")
+                XCTAssertEqual(query["order"], "desc")
+                if offsets.count > 1 { XCTAssertEqual(query["snapshot"], "snap") }
+                if provider.usesNativeUser {
+                    XCTAssertEqual(query["genre"], "Horror")
+                    XCTAssertEqual(query[provider == .emby ? "emby_watch_status" : "jellyfin_watch_status"], "unwatched")
+                } else {
+                    XCTAssertTrue(query.values.contains("Horror"))
+                }
+                let items = try [makeItem("repeat"), makeItem("item-\(offsets.count)")]
+                return SmartHomeQuery.Page(items: items, hasMore: true, snapshot: "snap")
+            }
+            XCTAssertEqual(offsets, ["0", "2", "4"])
+            XCTAssertEqual(cards.map(\.contentId), ["repeat", "item-1", "item-2", "item-3"])
+        }
     }
 }

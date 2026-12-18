@@ -216,11 +216,12 @@ extension SettingsView {
     /// order.
     struct HomeSectionsEditor: View {
         @State private var preferences = HomeSectionPreferences.shared
+        @State private var smartDraft: SmartHomeDraft?
         @State private var sections: [ResolvedSection] = []
         @State private var isLoading = false
         @State private var failed = false
 
-        private var rows: [ResolvedSection] { preferences.arrangedSections(sections, includingHidden: true) }
+        private var rows: [ResolvedSection] { preferences.editorSections(sections) }
 
         var body: some View {
             List {
@@ -259,11 +260,13 @@ extension SettingsView {
             .navigationTitle("")
             .toolbar { EditButton() }
             .refreshable { await load() }
+            .sheet(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }
         }
 
         private func row(_ section: ResolvedSection) -> some View {
             let visible = preferences.isVisible(section.id)
+            let custom = preferences.smartRows.first { $0.id == section.id }
             return HStack(spacing: 12) {
                 Button {
                     preferences.setVisible(!visible, sectionId: section.id)
@@ -283,13 +286,29 @@ extension SettingsView {
                         .font(.body.weight(.medium))
                         .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
-                    if !section.items.isEmpty || section.totalCount != nil {
+                    if let custom {
+                        Text(verbatim: preferences.smartStatus(section.id) ?? custom.libraryName)
+                            .font(.caption)
+                            .foregroundStyle(Color.vividSecondaryText)
+                    } else if !section.items.isEmpty || section.totalCount != nil {
                         Text("\(section.items.count) items")
                             .font(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
                 }
                 Spacer(minLength: 8)
+                if let custom {
+                    Button {
+                        smartDraft = SmartHomeDraft(editing: custom)
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text(verbatim: custom.name))
+                }
             }
             .opacity(visible ? 1 : 0.42)
             .animation(.easeInOut(duration: 0.12), value: visible)

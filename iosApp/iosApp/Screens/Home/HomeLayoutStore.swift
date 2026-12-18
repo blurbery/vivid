@@ -40,10 +40,145 @@ final class HomeSectionPreferences {
         refresh()
     }
 
+    // Smart rows share the layout's profile key and sync transaction. Only
+    // definitions persist. Results never enter Spotlight or the server cache.
+    private(set) var smartRows: [SmartHomeRow] = []
+    private var smartItems: [String: [SectionItem]] = [:]
+    private var smartMessages: [String: String] = [:]
+    @ObservationIgnored private var smartFetch: Task<Void, Never>?
+
+    var smartLayoutKey: String? {
+        refresh()
+        return loadedKey
+    }
+
+    func smartStatus(_ id: String) -> String? { smartMessages[id] }
+
+    private var smartSections: [ResolvedSection] {
+        smartRows.map { row in
+            let items = smartItems[row.id] ?? []
+            return ResolvedSection(
+                id: row.id, sectionType: "smart", title: row.name, featured: false,
+                itemLimit: nil, totalCount: items.count, isCustom: true, customized: true, items: items
+            )
+        }
+    }
+
+    func editorSections(_ sections: [ResolvedSection]) -> [ResolvedSection] {
+        arrangedSections(sections + smartSections, includingHidden: true)
+    }
+
+    func feedSections(_ sections: [ResolvedSection]) -> [ResolvedSection] {
+        arrangedSections(sections + smartSections)
+    }
+
+    func saveSmartRow(_ row: SmartHomeRow, expectedKey: String, original: SmartHomeRow? = nil) -> String? {
+        refresh()
+        pickUpOutsideChanges()
+        guard loadedKey == expectedKey, original.map({ smartRows.contains($0) }) ?? true,
+              row.id.hasPrefix("smart:"),
+              !row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return String(localized: "Couldn't save. Try again")
+        }
+        guard SmartHomeQuery.supports(row, provider: .active) else {
+            return String(localized: "This server can’t use these filters or sort order.")
+        }
+        if let duplicate = smartRows.first(where: {
+            $0.id != row.id && $0.libraryId == row.libraryId &&
+            $0.filters.cacheKeyFragment == row.filters.cacheKeyFragment
+        }) {
+            return String(localized: "Already saved as “\(duplicate.name)” in Home Sections.")
+        }
+        if let index = smartRows.firstIndex(where: { $0.id == row.id }) {
+            if smartRows[index].filters != row.filters {
+                smartItems[row.id] = nil
+                smartMessages[row.id] = nil
+            }
+            smartRows[index] = row
+        } else {
+            guard hasServerList || !seenSectionIds.isEmpty else {
+                return String(localized: "Open Home first, then try again.")
+            }
+            let enabled = hasServerList ? visibleRowCount : seenSectionIds.subtracting(hiddenSectionIds).count
+            guard enabled < Self.maximumVisibleRows else {
+                return String(localized: "Home is full. Hide a row in Home Sections first.")
+            }
+            if hasServerList {
+                let current = editorSections(rememberedRows).map(\.id)
+                let listed = Set(current)
+                orderedSectionIds = current + orderedSectionIds.filter { !listed.contains($0) }
+            }
+            orderedSectionIds.append(row.id)
+            smartRows.append(row)
+            seenSectionIds.insert(row.id)
+        }
+        smartRowsChanged()
+        return nil
+    }
+
+    func removeSmartRow(_ row: SmartHomeRow, expectedKey: String) {
+        refresh()
+        pickUpOutsideChanges()
+        guard loadedKey == expectedKey, smartRows.contains(row) else { return }
+        smartRows.removeAll { $0.id == row.id }
+        orderedSectionIds.removeAll { $0 == row.id }
+        seenSectionIds.remove(row.id)
+        hiddenSectionIds.remove(row.id)
+        smartItems[row.id] = nil
+        smartMessages[row.id] = nil
+        smartRowsChanged()
+    }
+
+    private func smartRowsChanged() {
+        smartFetch?.cancel()
+        layoutRevision &+= 1
+        save()
+        NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
+    }
+
+    func cancelSmartRefresh() { smartFetch?.cancel() }
+
+    /// One library list and one serial batch per Home refresh. Publish once
+    /// so the focus graph doesn't change after every catalogue response.
+    func refreshSmartRows() {
+        smartFetch?.cancel()
+        let rows = smartRows.filter { isVisible($0.id) }.prefix(Self.maximumVisibleRows)
+        guard !rows.isEmpty, let key = loadedKey else { return }
+        let provider = MediaServerProvider.active
+        smartFetch = Task { [weak self] in
+            guard !Task.isCancelled, self?.storageKey() == key else { return }
+            let libraries = try? await StartupContentPrefetcher.fetchUserLibraries()
+            var items = self?.smartItems ?? [:]
+            var messages: [String: String] = [:]
+            for row in rows {
+                guard !Task.isCancelled, self?.storageKey() == key else { return }
+                do {
+                    guard let libraries else { throw URLError(.badServerResponse) }
+                    let results = try await SmartHomeQuery.load(row, provider: provider, libraries: libraries)
+                    items[row.id] = results
+                    if results.isEmpty { messages[row.id] = String(localized: "No results") }
+                } catch SmartHomeQuery.Failure.unavailable {
+                    items[row.id] = nil
+                    messages[row.id] = String(localized: "Library unavailable")
+                } catch SmartHomeQuery.Failure.unsupported {
+                    items[row.id] = nil
+                    messages[row.id] = String(localized: "This server can’t use these filters or sort order.")
+                } catch {
+                    messages[row.id] = String(localized: "Couldn’t refresh this row.")
+                }
+            }
+            guard let self, !Task.isCancelled, storageKey() == key, loadedKey == key else { return }
+            if smartItems != items { smartItems = items }
+            smartMessages = messages
+        }
+    }
+
+    @ObservationIgnored private var hasServerList = false
+
     // MARK: Reading
 
     var visibleRowCount: Int {
-        arrangedSections(rememberedRows, includingHidden: true)
+        editorSections(rememberedRows)
             .filter { !hiddenSectionIds.contains($0.id) }
             .count
     }
@@ -55,6 +190,10 @@ final class HomeSectionPreferences {
     func refresh(force: Bool = false) {
         let key = storageKey()
         guard force || key != loadedKey else { return }
+        smartFetch?.cancel()
+        smartItems = [:]
+        smartMessages = [:]
+        hasServerList = false
         loadedKey = key
         rememberedRows = []
         apply(key.flatMap { defaults.data(forKey: $0) })
@@ -65,7 +204,7 @@ final class HomeSectionPreferences {
         let combines = provider == .jellyfin ? combineJellyfinNextUp : combineEmbyNextUp
         let kept = Self.combinedSections(sections, enabled: combines, provider: provider).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
-            guard provider == .emby else { return true }
+            guard provider == .emby, section.sectionType != "smart" else { return true }
             return !EmbyAdapter.excludesHomeRow(id: section.id, type: section.sectionType, title: section.title)
         }
 
@@ -89,8 +228,9 @@ final class HomeSectionPreferences {
         refresh()
         pickUpOutsideChanges()
         rememberedRows = sections
+        hasServerList = true
 
-        let arranged = arrangedSections(sections, includingHidden: true)
+        let arranged = editorSections(sections)
         var hidden = hiddenSectionIds
         let seenVisible = arranged.filter { seenSectionIds.contains($0.id) && !hidden.contains($0.id) }.count
         var room = max(0, Self.maximumVisibleRows - seenVisible)
@@ -145,6 +285,7 @@ final class HomeSectionPreferences {
         }
         layoutRevision &+= 1
         save()
+        smartFetch?.cancel()
         if !visible {
             TVHomeMetadataCache.shared.clear(sectionId)
         }
@@ -219,7 +360,7 @@ final class HomeSectionPreferences {
         // Only visible rows count towards the limit; rows already hidden stay as they are.
         var hidden = hiddenSectionIds
         var visibleCount = 0
-        for section in arrangedSections(rememberedRows, includingHidden: true)
+        for section in editorSections(rememberedRows)
         where !hiddenSectionIds.contains(section.id) {
             if visibleCount >= Self.maximumVisibleRows {
                 hidden.insert(section.id)
@@ -305,6 +446,7 @@ final class HomeSectionPreferences {
 
     private var layoutValues: LayoutValues {
         LayoutValues(
+            smartRows: smartRows,
             order: orderedSectionIds,
             hidden: hiddenSectionIds,
             seen: seenSectionIds,
@@ -328,7 +470,16 @@ final class HomeSectionPreferences {
     }
 
     private func apply(_ data: Data?) {
-        if let layout = data.flatMap(StoredLayout.decode),
+        let decoded = data.flatMap(StoredLayout.decode)
+        var ids = Set<String>()
+        let definitions = (decoded?.smartRows ?? []).filter { $0.id.hasPrefix("smart:") && ids.insert($0.id).inserted }
+        if definitions != smartRows {
+            smartFetch?.cancel()
+            smartItems = [:]
+            smartMessages = [:]
+            smartRows = definitions
+        }
+        if let layout = decoded,
            let order = layout.orderedSectionIds,
            let hidden = layout.hiddenSectionIds {
             var listed = Set<String>()
@@ -359,9 +510,10 @@ final class HomeSectionPreferences {
     }
 
     private func save() {
-        guard let key = storageKey() else { return }
+        guard let key = storageKey(), key == loadedKey else { return }
         loadedKey = key
         let layout = SavedLayout(
+            smartRows: smartRows.isEmpty ? nil : smartRows,
             orderedSectionIds: orderedSectionIds,
             hiddenSectionIds: hiddenSectionIds.sorted(),
             combineEmbyNextUp: combineEmbyNextUp,
@@ -381,6 +533,7 @@ final class HomeSectionPreferences {
 }
 
 private struct LayoutValues: Equatable {
+    let smartRows: [SmartHomeRow]
     let order: [String]
     let hidden: Set<String>
     let seen: Set<String>
@@ -390,6 +543,7 @@ private struct LayoutValues: Equatable {
 
 /// The stored layout as read: every key may be missing.
 private struct StoredLayout: Decodable {
+    let smartRows: [SmartHomeRow]?
     let orderedSectionIds: [String]?
     let hiddenSectionIds: [String]?
     let combineEmbyNextUp: Bool?
@@ -403,8 +557,9 @@ private struct StoredLayout: Decodable {
     }
 }
 
-/// The stored layout as written: all five keys, always.
+/// The stored layout as written: older layouts omit smart rows.
 private struct SavedLayout: Encodable {
+    let smartRows: [SmartHomeRow]?
     let orderedSectionIds: [String]
     let hiddenSectionIds: [String]
     let combineEmbyNextUp: Bool
