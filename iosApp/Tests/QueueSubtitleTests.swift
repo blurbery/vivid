@@ -49,4 +49,41 @@ final class QueueSubtitleTests: XCTestCase {
         queue.sessionChanged(locked: true)
         XCTAssertNil(model.queuedSubtitleChoice(contentID: "film", fileID: 3))
     }
+
+    func testRepeatedDownloadsAndAutoAreIndependentOfLaterPicks() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
+        model.playbackQueue = queue
+        model.attachPlaybackQueue(to: "film", offline: false)
+        model.startedFromQueue = true
+        let revision = UUID()
+        for id in [1, 2] {
+            let result = OpenSubtitleResult(id: id, name: "File", language: "en", hearingImpaired: false)
+            let pick = QueuedOpenSubtitle(result: result, data: Data([UInt8(id)]), revision: revision)
+            queue.add(.init(contentId: "film", title: "Film", preferredFileId: 9, downloadedSubtitle: pick),
+                      next: false)
+        }
+        queue.add(.init(contentId: "film", title: "Film", preferredFileId: 9), next: false)
+        for (index, entry) in queue.entries.enumerated() {
+            model.pendingQueueEntry = entry
+            XCTAssertTrue(model.isStartingQueuedSelection)
+            let pick = model.queuedDownload(contentID: "film", fileID: 9, revision: revision)
+            XCTAssertEqual(pick?.result.id, index == 2 ? nil : index + 1)
+            XCTAssertNil(model.queuedDownload(contentID: "film", fileID: 10, revision: revision))
+            XCTAssertNil(model.queuedDownload(contentID: "film", fileID: 9, revision: UUID()))
+        }
+    }
+
+    func testFallbackEditionDisarmsQueuedSubtitleIndex() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.pendingQueueEntry = .init(contentId: "film", title: "Film", preferredFileId: 9, subtitleTrackIndex: 4)
+        model.startedFromQueue = true
+        model.pendingSubtitleFfIndex = 4
+        model.hasExplicitSubtitleChoice = true
+        model.validateQueuedEdition(fileID: 9)
+        XCTAssertEqual(model.pendingSubtitleFfIndex, 4)
+        model.validateQueuedEdition(fileID: 10)
+        XCTAssertNil(model.pendingSubtitleFfIndex)
+        XCTAssertFalse(model.hasExplicitSubtitleChoice)
+    }
 }

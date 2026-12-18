@@ -16,6 +16,7 @@ struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     var audioTrackIndex: Int? = nil
     var subtitleTrackIndex: Int? = nil
     var subtitleChoice: LucidSubtitleInventory.Choice? = nil
+    var downloadedSubtitle: QueuedOpenSubtitle? = nil
     var editionName: String? = nil
 
     var displayTitle: String {
@@ -152,9 +153,9 @@ final class PlaybackQueue {
         }
     }
 
-    func takePresented(for contentId: String) -> UUID? {
+    func takePresented(for contentId: String, presentationID caller: UUID?) -> UUID? {
         presentationChanged()
-        guard presentationID != nil, let reservedID else { return nil }
+        guard let caller, presentationID == caller, let reservedID else { return nil }
         guard canStart(), entries.contains(where: { $0.id == reservedID && $0.contentId == contentId }) else {
             finish(reservedID, started: false)
             return nil

@@ -10,6 +10,7 @@ import UIKit
 /// chapters and playback settings.
 struct PlayerView: View {
     let contentId: String
+    let presentationID: UUID?
     let preferredFileId: Int?
     let preferredAudioTrackIndex: Int?
     let preferredSubtitleTrackIndex: Int?
@@ -53,6 +54,7 @@ struct PlayerView: View {
 
     init(
         contentId: String,
+        presentationID: UUID? = nil,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
         preferredSubtitleTrackIndex: Int? = nil,
@@ -66,6 +68,7 @@ struct PlayerView: View {
         onDismissRequested: (() -> Void)? = nil
     ) {
         self.contentId = contentId
+        self.presentationID = presentationID
         self.preferredFileId = preferredFileId
         self.preferredAudioTrackIndex = preferredAudioTrackIndex
         self.preferredSubtitleTrackIndex = preferredSubtitleTrackIndex

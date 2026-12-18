@@ -13,6 +13,7 @@ extension PlayerViewModel {
     /// pick in the player does.
     func loadAndPlay(
         contentId: String,
+        presentationID: UUID? = nil,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
         preferredSubtitleTrackIndex: Int? = nil,
@@ -31,7 +32,7 @@ extension PlayerViewModel {
             offlineDownloadId: offlineDownloadId
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
-        attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil)
+        attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
@@ -457,6 +458,7 @@ extension PlayerViewModel {
         // Auto's inputs (Settings > Subtitles, the device's caption settings or
         // this viewing's pick), read once the engine lists its tracks. A pick
         // passed in with the request always wins, so none is taken then.
+        validateQueuedEdition(fileID: prepared.selectedVersion.fileId)
         seriesSubtitlePrefsForCurrentItem = savedTracks(for: prepared.watchDetail)?.subtitles
         if !hasExplicitSubtitleChoice {
             prefsForCurrentItem = automaticSubtitlePrefsSnapshot()

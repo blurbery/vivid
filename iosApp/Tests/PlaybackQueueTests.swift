@@ -78,8 +78,11 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertNil(queue.reservedID)
         XCTAssertEqual(queue.entries, [item])
         queue.present(item, router: router)
-        XCTAssertEqual(queue.takePresented(for: "1"), item.id)
-        XCTAssertNil(queue.takePresented(for: "1"))
+        XCTAssertNil(queue.takePresented(for: "1", presentationID: nil))
+        XCTAssertNil(queue.takePresented(for: "1", presentationID: UUID()))
+        XCTAssertEqual(queue.reservedID, item.id)
+        XCTAssertEqual(queue.takePresented(for: "1", presentationID: router.presentedPlayer?.id), item.id)
+        XCTAssertNil(queue.takePresented(for: "1", presentationID: router.presentedPlayer?.id))
     }
 
     @MainActor
@@ -118,7 +121,7 @@ final class PlaybackQueueTests: XCTestCase {
         queue.present(item, router: router)
         XCTAssertEqual(queue.reservedID, item.id)
         available = false
-        XCTAssertNil(queue.takePresented(for: item.contentId))
+        XCTAssertNil(queue.takePresented(for: item.contentId, presentationID: router.presentedPlayer?.id))
         XCTAssertNil(queue.reservedID)
         XCTAssertEqual(queue.entries, [item])
     }
@@ -153,6 +156,13 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertEqual(screen.titleName, "Show")
         model.queuedNextUpEntry = nil
         XCTAssertTrue(screen.isMovie)
+    }
+
+    func testDirectEpisodeDetailRejectsOnlyKnownUnavailableEpisodes() {
+        XCTAssertTrue(EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: nil, hasFiles: nil))
+        XCTAssertFalse(EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: nil, hasFiles: false))
+        XCTAssertFalse(EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: "2099-01-01", hasFiles: true))
+        XCTAssertTrue(EpisodeShuffleQueue.canQueueDetail(type: "movie", airDate: nil, hasFiles: false))
     }
 
     func testEpisodeQueueAllowsUnknownAvailabilityButRejectsMissingOrFuture() {

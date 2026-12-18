@@ -3,6 +3,14 @@ import Foundation
 import CryptoKit
 import Observation
 
+/// A queue selection owns its bytes independently of the next ordinary Play.
+/// Changing the plugin key or profile invalidates it, just like a staged pick.
+struct QueuedOpenSubtitle: Equatable, Sendable {
+    let result: OpenSubtitleResult
+    let data: Data
+    let revision: UUID
+}
+
 /// The OpenSubtitles key for the active server account and profile, its
 /// searches and downloads, and the subtitle each title will use next.
 ///
@@ -149,6 +157,16 @@ final class OpenSubtitlesStore {
         guard isConnected, let scope else { return nil }
         return OpenSubtitlesSelectionMemory.shared.record(scope: scope,
             contentID: context.contentID, fileID: context.fileID)?.name
+    }
+
+    func queueSelection(contentID: String, fileID: Int?) -> QueuedOpenSubtitle? {
+        guard let fileID, loadedScope == scope, isConnected else { return nil }
+        if let pending = pendingSelection, pending.revision == revision, pending.expires > Date(),
+           pending.isFor(contentID: contentID, fileID: fileID) {
+            return QueuedOpenSubtitle(result: pending.result, data: pending.data, revision: revision)
+        }
+        guard let saved = rememberedSelection(contentID: contentID, fileID: fileID) else { return nil }
+        return QueuedOpenSubtitle(result: saved.result, data: saved.data, revision: revision)
     }
 
     /// The staged pick for this item, handed over once. An expired pick, or

@@ -5,7 +5,7 @@ import Observation
 extension PlayerViewModel {
     /// Only a start explicitly issued by the queue owns an entry. An ordinary
     /// Play of the same title must not consume a later, deliberate repeat.
-    func attachPlaybackQueue(to contentId: String, offline: Bool) {
+    func attachPlaybackQueue(to contentId: String, offline: Bool, presentationID: UUID? = nil) {
         detachPlaybackQueue()
         guard !offline else { return }
         playbackQueue.sessionChanged()
@@ -14,9 +14,18 @@ extension PlayerViewModel {
         playbackQueueChanges = playbackQueue.changes.sink { [weak self] _ in
             self?.queueChanged()
         }
-        if let id = playbackQueue.takePresented(for: contentId) {
+        if let id = playbackQueue.takePresented(for: contentId, presentationID: presentationID) {
             pendingQueueEntry = playbackQueue.entries.first { $0.id == id }
         }
+    }
+
+    /// A removed edition may fall back to a file with different stream indexes.
+    func validateQueuedEdition(fileID: Int) {
+        guard startedFromQueue, let entry = pendingQueueEntry ?? failedQueueEntry,
+              let requested = entry.preferredFileId, requested != fileID else { return }
+        pendingSubtitleFfIndex = nil
+        hasExplicitSubtitleChoice = false
+        viewingAudioSeedOrdinal = nil
     }
 
     func detachPlaybackQueue() {

@@ -338,6 +338,7 @@ struct TVMainTabView: View {
     private func playerCover(_ presentation: AppRouter.PlayerPresentation) -> some View {
         PlayerView(
             contentId: presentation.contentId,
+            presentationID: presentation.id,
             preferredFileId: presentation.fileId,
             preferredAudioTrackIndex: presentation.audioTrackIndex,
             preferredSubtitleTrackIndex: presentation.subtitleTrackIndex,

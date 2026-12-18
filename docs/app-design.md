@@ -694,7 +694,9 @@ Nested actor pages use Back, with pull-to-dismiss disabled.
 Reduce Motion disables parallax and Reduce Transparency disables the blurred artwork surface; on iPad the blur below the hero becomes a solid dark fill.
 Home retains its separate parallax.
 Playback readouts remain compact equal-width glass pills.
-Long descriptions open separately; mobile movie and series pages have no extra More button.
+Long descriptions open separately.
+On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
+On series and season pages, the queue actions apply to the episode on Play.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 

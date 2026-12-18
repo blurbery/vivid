@@ -40,7 +40,9 @@ Picture readiness comes from the active sample-buffer display layer.
 When an episode with another one after it has a credits marker that runs to the end of the file (ending within 10 seconds of it, and starting in the second half), Next Up opens as the credits begin instead of a Skip Credits prompt, whatever the Show Next Up setting says: the credits play on in the preview, a short countdown starts the next episode when Auto-play is on, and Play Now is the skip.
 Returning to the episode from the preview during the credits keeps Next Up away until the episode ends or the viewer seeks back before the credits; Menu on the Apple TV remote brings it back (and closes the player from there), and on iPhone and iPad the Skip Credits button does.
 Automatic credit skipping doesn't act on these credits.
-Everything else is unchanged: credits that stop earlier, and the credits of movies and last episodes, keep Skip Credits and automatic skipping, and an episode with no marker has no Skip Credits and shows Next Up before the end as the Show Next Up setting says.
+A movie or last episode with a queued successor also opens Next Up when these credits begin.
+Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
+An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -48,7 +50,8 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
-While Next Up shows a streamed next episode, Vivid works out that episode's start ahead of time, so Play Now and the end of the countdown don't wait for it.
+Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
+Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
 A change of episode or sign-in, a change between network kinds, or going offline and back drops what was prepared, and a change of version, audio, subtitle or quality negotiates the stream again; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
 
@@ -78,7 +81,9 @@ On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 The queue numbers repeats and shows the selected edition when available.
-Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off.
+Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
+Changing the OpenSubtitles key or profile invalidates queued downloads.
+If an edition disappears, its track indexes no longer apply to the replacement file.
 The player carries your quality setting across queued titles.
 
 Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.

@@ -484,7 +484,10 @@ extension TVItemDetailView {
             )
         }
         let choice = LucidSubtitleInventory.shared.queueChoice(contentID: id, fileID: version?.fileId)
-        if file == nil, audio != nil || subtitle != nil || choice != nil { file = version?.fileId }
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: id, fileID: file ?? version?.fileId
+        ) : nil
+        if file == nil, audio != nil || subtitle != nil || choice != nil || download != nil { file = version?.fileId }
         let entry = PlaybackQueueEntry(
             contentId: id,
             title: episode.map { EpisodeCardCaption.ownTitle($0.title) ?? String(localized: "Episode \(String($0.episodeNumber))") } ?? detail.title,
@@ -495,7 +498,8 @@ extension TVItemDetailView {
             preferredFileId: file,
             audioTrackIndex: audio,
             subtitleTrackIndex: subtitle,
-            subtitleChoice: choice, editionName: file == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: file == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
         )
         PlaybackQueue.shared.add(entry, next: next)
     }

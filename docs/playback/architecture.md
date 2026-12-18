@@ -663,7 +663,8 @@ The order, gaps, specials and edge cases are described in [Playback](README.md).
 
 ### Preparing the next episode
 
-While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+For a streamed episode in series order or Shuffle, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+Queued selections skip preparation so Play Now and autoplay use the edition and tracks saved on each entry.
 [PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
 Only work that starts nothing on the server is prepared.
 For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, builds the stream or transcode address from the answer without opening it, and reports no play session until the episode starts.

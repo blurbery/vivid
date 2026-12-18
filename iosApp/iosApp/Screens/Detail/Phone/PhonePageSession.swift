@@ -302,7 +302,8 @@ final class MobileDetailSession {
             fileId = movieVersionId ?? (movieAudioIndex != nil ? version?.fileId : nil)
             audio = movieAudioIndex
         } else if (isSeries || detail.type == "season"),
-                  episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId {
+                  episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
+                  nextUpDetail?.contentId == episode.contentId {
             version = effectiveNextUpVersion
             if let chosen = nextUpVersionId,
                version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
@@ -315,14 +316,18 @@ final class MobileDetailSession {
         let choice = LucidSubtitleInventory.shared.queueChoice(
             contentID: episode.contentId, fileID: fileId ?? version?.fileId
         )
-        if choice != nil, fileId == nil { fileId = version?.fileId }
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: episode.contentId, fileID: fileId ?? version?.fileId
+        ) : nil
+        if choice != nil || download != nil, fileId == nil { fileId = version?.fileId }
         return PlaybackQueueEntry(
             contentId: episode.contentId, title: MobileEpisodeText.title(episode),
             seriesId: isSeries ? detail.contentId : detail.seriesId,
             seriesTitle: isSeries ? detail.title : detail.seriesTitle,
             seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
             preferredFileId: fileId, audioTrackIndex: fileId == nil ? nil : audio,
-            subtitleChoice: choice, editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
         )
     }
 

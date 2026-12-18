@@ -308,19 +308,26 @@ struct MobileMoviePage: View {
         }
     }
 
-    private var canQueue: Bool { detail.type == "movie" || isEpisode }
+    private var canQueue: Bool {
+        EpisodeShuffleQueue.canQueueDetail(type: detail.type, airDate: detail.airDate ?? detail.releaseDate,
+                                           hasFiles: detail.versions.map { !$0.isEmpty })
+    }
 
     private func queueEntry() -> PlaybackQueueEntry {
         let version = effectiveVersion
         let choice = LucidSubtitleInventory.shared.queueChoice(contentID: contentId, fileID: version?.fileId)
-        let pinFile = session.movieAudioIndex != nil || choice != nil
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: contentId, fileID: version?.fileId
+        ) : nil
+        let pinFile = session.movieAudioIndex != nil || choice != nil || download != nil
         let fileId = session.movieVersionId ?? (pinFile ? version?.fileId : nil)
         return PlaybackQueueEntry(
             contentId: contentId, title: detail.title, seriesId: detail.seriesId,
             seriesTitle: detail.seriesTitle, seasonNumber: detail.seasonNumber,
             episodeNumber: detail.episodeNumber, preferredFileId: fileId,
             audioTrackIndex: fileId == nil ? nil : session.movieAudioIndex,
-            subtitleChoice: choice, editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
         )
     }
 
