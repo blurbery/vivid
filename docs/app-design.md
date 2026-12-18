@@ -329,11 +329,13 @@ If iOS blocks notifications, Open Settings takes you to Vivid’s notification s
 Availability alerts check the active profile’s library when Vivid opens or returns to the foreground, normally at most every 30 minutes.
 There is no push service or background availability check, so an alert can arrive late or a short window of availability can be missed.
 Vivid silently records what is already playable on the first successful check.
-It follows numbered episodes from Upcoming for up to two weeks after their scheduled date, checking up to eight seasons per refresh.
+Vivid tracks numbered episodes in Upcoming for the 14 days before and after their scheduled date.
+Each refresh checks up to eight seasons.
 Episodes arriving together for one series share an alert that opens the first matching episode.
 [Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
 Availability alerts never show titles, even without a PIN.
-Checks pause while the saved profile picker or return lock is up.
+Vivid starts no new availability checks while the saved profile picker or return lock is up.
+When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
 A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
 If several alerts are tapped, the latest tap takes priority.
 If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
