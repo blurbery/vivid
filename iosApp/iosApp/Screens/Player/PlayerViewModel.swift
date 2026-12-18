@@ -1121,8 +1121,9 @@ class PlayerViewModel {
                 at: handoffDrain?.naturalEndPosition ?? currentTime,
                 endedNaturally: handoffDrain?.naturalEndPosition != nil || hasReachedEndOfFile)
         }
+        let pendingSender = pendingDecision != nil && handoffDraining && hasStartedPlayback
         DeviceHandoff.shared.closed(self)
-        recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
+        recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         let skipsFinalProgress = suppressHandoffProgress

@@ -309,12 +309,20 @@ final class EmbyPlayback {
         }
         // Release the encoder even if the stop report failed.
         if method == "Transcode" {
-            do {
-                _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
-                    query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
-            } catch {
-                retryEncoderRelease = true
-                throw error
+            // The bridge detaches this playback before stopping it. Retry
+            // the session-specific DELETE here, without replaying Stopped.
+            for attempt in 0...1 {
+                do {
+                    _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
+                        query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
+                    break
+                } catch {
+                    guard attempt == 0, !Task.isCancelled else {
+                        retryEncoderRelease = true
+                        throw error
+                    }
+                    try await Task.sleep(for: .milliseconds(300))
+                }
             }
         }
         if let stopError { throw stopError }

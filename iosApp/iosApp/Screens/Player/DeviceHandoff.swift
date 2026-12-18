@@ -147,7 +147,7 @@ final class DeviceHandoff {
                     // irreversible write. Wait for receiver acceptance before
                     // retiring this load, even when the proposal was saved.
                     publishing = true
-                    let verdict = Task { @MainActor in
+                    let verdict = Task { @MainActor () -> DeviceHandoffRecord.CommitOutcome in
                         var outcome = await next.publishCommit(to: store)
                         // An evicted receipt or a different profile may never
                         // yield a verdict. Neither side may write by default.
@@ -155,25 +155,29 @@ final class DeviceHandoff {
                         var delay = 400
                         while outcome == .unresolved {
                             try? await Task.sleep(for: .milliseconds(delay))
-                            guard DeviceHandoffStore.scope() == key else { return false }
+                            guard DeviceHandoffStore.scope() == key else { return .unresolved }
                             if ContinuousClock.now >= deadline {
                                 // Compete with acceptance on the same change tag.
                                 // Only a confirmed cancellation can resume writes.
                                 let final = await next.reconcileCommit(in: store, cancelPending: true)
-                                return final == .cancelled
+                                if final == .unresolved, let latest = try? await store.read() {
+                                    return next.decision(in: latest)
+                                }
+                                return final
                             }
                             delay = min(delay * 2, 2_000)
                             guard self.foreground else { continue }
                             outcome = await next.reconcileCommit(in: store)
                         }
-                        return outcome == .cancelled
+                        return outcome
                     }
-                    decision = verdict
-                    let senderOwnsProgress = await verdict.value
+                    decision = Task { await verdict.value == .cancelled }
+                    let outcome = await verdict.value
                     decision = nil
                     publishing = false
-                    guard !senderOwnsProgress else { return }
-                    end(id, success: true)
+                    guard outcome != .cancelled else { return }
+                    // An unknown owner must not overwrite a possible receipt.
+                    end(id, success: outcome == .committed, uncertain: outcome == .unresolved)
                     if model.activeVividLoadEpoch == epoch, !model.isDisposed {
                         model.finishHandoff()
                     }
@@ -246,7 +250,12 @@ final class DeviceHandoff {
                             let deadline = ContinuousClock.now.advanced(by: .seconds(20))
                             while true {
                                 try? await Task.sleep(for: .milliseconds(500))
-                                guard ContinuousClock.now < deadline, DeviceHandoffStore.scope() == key else { return false }
+                                guard DeviceHandoffStore.scope() == key else { return false }
+                                if ContinuousClock.now >= deadline {
+                                    // The receipt may have landed before a lost reply or suspension.
+                                    guard let latest = try? await store.read() else { return false }
+                                    return participant.decision(in: latest) == .committed
+                                }
                                 guard self.foreground,
                                       let latest = try? await store.read() else { continue }
                                 switch participant.decision(in: latest) {
@@ -305,7 +314,7 @@ final class DeviceHandoff {
         if let id = active?.id { end(id) }
     }
 
-    private func end(_ id: UUID, success: Bool = false) {
+    private func end(_ id: UUID, success: Bool = false, uncertain: Bool = false) {
         guard !publishing, let record = active, record.id == id, let scope else { return }
         timer?.cancel()
         let pending = task
@@ -313,9 +322,10 @@ final class DeviceHandoff {
         task = nil
         timer = nil
         active = nil
-        if sending { player?.endHandoffDrain(transferred: success) }
+        if sending { player?.endHandoffDrain(transferred: success || uncertain) }
         if !success && !sending { player?.abandonHandoff() }
         player = nil
+        if uncertain { return }
         if success {
             if !sending { replaceableID = id }
             return

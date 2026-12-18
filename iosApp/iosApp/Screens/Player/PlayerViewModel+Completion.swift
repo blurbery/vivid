@@ -69,8 +69,8 @@ extension PlayerViewModel {
     /// replacement load or teardown clears `currentWatchDetail`. The series
     /// and its season page are included because Apple TV keeps the combined
     /// series page loaded while its episode plays.
-    func recordCurrentPlaybackMutation(markedCompleted: Bool) {
-        guard progressIsEligible else { return }
+    func recordCurrentPlaybackMutation(markedCompleted: Bool, pendingSender: Bool = false) {
+        guard progressIsEligible || pendingSender else { return }
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)

@@ -68,6 +68,7 @@ extension PlayerViewModel {
     /// burst of presses becomes a single seek once they stop. Seeking on the
     /// first press and again at the end made the picture jump twice.
     private func queueSkipDebounce(delta: Double) {
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return }
         if skipDebounceTask == nil {
             // A press that moves a scrub's preview isn't a skip from the
             // playhead, so it doesn't count as one for replay subtitles.
@@ -124,6 +125,7 @@ extension PlayerViewModel {
     /// so the following presses reach the player rather than the scrubber
     /// or the transport buttons.
     func beginHoldSeek(forward: Bool) {
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return }
         guard !hasReachedEndOfFile, !isHoldSeeking else { return }
         Self.logger.info(
             "[CMP-SEEK] hold seek begin direction=\(forward ? "forward" : "backward", privacy: .public) current=\(self.currentTime, privacy: .public)"
@@ -226,7 +228,10 @@ extension PlayerViewModel {
             DeviceHandoff.shared.cancel(id: incomingHandoff.requestID)
             return false
         }
-        guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return false }
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else {
+            cancelScrub()
+            return false
+        }
         DeviceHandoff.shared.cancelSender(self)
         if !keepsReplaySubtitles {
             endReplaySubtitles(restoringSelection: true, reason: "seek")
@@ -401,6 +406,10 @@ extension PlayerViewModel {
             Self.logger.info(
                 "[CMP-SEEK] scrub ended without movement; resuming without seek at current=\(self.currentTime, privacy: .public)"
             )
+        }
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else {
+            scheduleHideControls()
+            return
         }
         if resumePlayback, !reloadsPlaybackPipeline {
             vividPlaybackController.play()
