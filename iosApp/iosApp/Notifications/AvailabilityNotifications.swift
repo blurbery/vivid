@@ -86,7 +86,7 @@ final class AvailabilityNotifications {
 
     private var work: Task<Void, Never>?
     private var last: (EpisodeAirScope, Date, String?)?
-    private var posting: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var posting: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
 
     var pendingTapCount: Int { posting.values.reduce(0) { $0 + $1.count } }
     private var queuedRefresh: Task<Void, Never>?
@@ -98,7 +98,7 @@ final class AvailabilityNotifications {
     }
 
     private func finishPosting(_ token: String) {
-        for waiter in posting.removeValue(forKey: token) ?? [] { waiter.resume() }
+        posting.removeValue(forKey: token)?.values.forEach { $0.resume() }
     }
 
     struct Route: Codable {
@@ -113,6 +113,7 @@ final class AvailabilityNotifications {
         let owner: String
         var accountKey: String?
         var previous: Data?
+        var otherBaselines: [String: Data]?
         var routes: [String: Route] = [:]
 
         func route(for url: URL, owner current: String, now: Date) -> Route? {
@@ -139,9 +140,16 @@ final class AvailabilityNotifications {
 
     private func state(_ key: String, owner: String) -> State {
         guard let data = defaults.data(forKey: key),
-              let saved = try? JSONDecoder().decode(State.self, from: data),
-              saved.owner == owner else { return State(owner: owner) }
-        return saved
+              let saved = try? JSONDecoder().decode(State.self, from: data) else { return State(owner: owner) }
+        if saved.owner == owner { return saved }
+        // Only the baseline survives a source switch. Routes belong to
+        // the active source and all baselines clear together on opt-out.
+        guard let scope = env.currentScope(), key == scope.requestStateKey,
+              let account = accountKey(scope), account == saved.accountKey else { return State(owner: owner) }
+        var baselines = saved.otherBaselines ?? [:]
+        baselines[saved.owner] = saved.previous
+        let previous = baselines.removeValue(forKey: owner)
+        return State(owner: owner, accountKey: account, previous: previous, otherBaselines: baselines)
     }
 
     @discardableResult
@@ -233,7 +241,7 @@ final class AvailabilityNotifications {
                     let identifier = Self.prefix + token
                     // A tap can arrive during post or its final identity check.
                     // Wait for that delivery only, without persisting a phantom route.
-                    posting[token] = []
+                    posting[token] = [:]
                     defer { finishPosting(token) }
                     do {
                         try await env.post(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
@@ -280,7 +288,12 @@ final class AvailabilityNotifications {
     func resolve(_ url: URL) async -> String? {
         let token = url.lastPathComponent
         if posting[token] != nil {
-            await withCheckedContinuation { posting[token]?.append($0) }
+            let waiter = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { posting[token]?[waiter] = $0 }
+            } onCancel: {
+                Task { @MainActor in self.posting[token]?.removeValue(forKey: waiter)?.resume() }
+            }
         }
         guard !Task.isCancelled, !env.locked(), let scope = env.currentScope(),
               let auth = await env.capture(),

@@ -102,9 +102,10 @@ final class MyRequestsTests: XCTestCase {
             return XCTFail("A partial search is not evidence of absence")
         }
         XCTAssertEqual(progress.searchOffset, 5)
-        guard case .observed(nil) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
-            return XCTFail("An unplayable placeholder must arm the alert")
+        guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("A resumed negative must not arm the alert")
         }
+        library.search = { _, _ in (["movie.1"], false) }
         library.check = { _ in true }
         guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
             return XCTFail("Expected a match")
@@ -181,8 +182,8 @@ final class MyRequestsTests: XCTestCase {
     func testShiftedSearchAndResumedEpisodeNegativesCannotArm() async throws {
         var progress = RequestAlertSnapshot.Lookup(searchOffset: 8, boundary: "old")
         let library = RequestAlertScanner.Library(search: { _, offset in
-            XCTAssertEqual(offset, 7)
-            return (["different"], false)
+            XCTAssertTrue(offset == 7 || offset == 0)
+            return (offset == 7 ? ["different"] : [], false)
         }, matches: { _, request in request.mediaType == .series }, seasons: { _ in [1] },
            episodes: { id, season in
                (1...5).map { AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0) }

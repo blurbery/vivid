@@ -300,6 +300,10 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         await w.run(force: false)
         XCTAssertEqual(w.scans, 4)
         XCTAssertEqual(w.delivered.count, 4)
+        let count = w.links.count
+        w.source = "silo"
+        await w.run(force: false)
+        XCTAssertEqual(w.links.count, count)
     }
 
     func testPendingSourceCannotSuppressCalendar() async {
@@ -341,13 +345,21 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         model.router.authState = .authenticated
         model.selectingAccount = { false }
         model.returnLocked = { false }
-        model.resolveAvailability = { $0.lastPathComponent }
+        var release: CheckedContinuation<Void, Never>?
         let url = try XCTUnwrap(URL(string: "vivid://availability/first"))
+        model.resolveAvailability = { link in
+            if link == url { await withCheckedContinuation { release = $0 } }
+            return link.lastPathComponent
+        }
         model.handleDeepLink(url)
         let first = model.availabilityTap
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while release == nil && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertNotNil(release)
         model.handleDeepLink(url.appendingPathComponent("second"))
-        await first?.value
         await model.availabilityTap?.value
+        release?.resume()
+        await first?.value
         XCTAssertEqual(model.router.presentedItemDetail?.contentId, "second")
     }
 }

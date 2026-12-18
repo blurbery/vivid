@@ -1035,7 +1035,7 @@ It checks the supplied library ID first, then searches by title and verifies the
 Each pass checks up to eight search results per request, two seasons and four episodes, starting with the earliest requested season.
 Longer searches continue on later visits.
 Vivid checks the previous page’s last result before continuing a title search.
-A series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
+A title search or series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
 This can prevent an alert for a series with many placeholder episodes or seasons.
 If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
 A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
@@ -1043,7 +1043,9 @@ A series alert opens the series page after checking that a matching episode is s
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
 An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
 Missing metadata or different title translations can prevent a match.
-If Silo’s request status is unknown, Vivid keeps the existing alerts and waits for confirmation before checking either source.
+While Silo’s status is unknown, Vivid waits for confirmation.
+If the status check fails, Vivid follows My Requests to the configured Seerr connection when available.
+Each source keeps its own baseline for the profile until Request Alerts is turned off.
 Vivid drops tracking records for requests it has not seen for 90 days.
 Vivid keeps the last observation on this device so a failed read does not count as a missing title.
 Turning the corresponding availability option off clears its saved observations and links.

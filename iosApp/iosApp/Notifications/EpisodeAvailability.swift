@@ -35,7 +35,7 @@ enum EpisodeAvailability {
             verify: { try await check($0, auth: auth) }
         )
         guard await isCurrent(auth), let (state, hits, retry) = result else { return nil }
-        return (state, hits, retry || calendar.upcomingFailed)
+        return (state, hits, retry || calendar.upcomingFailed || calendar.upcomingReadIncomplete)
     }
 
     /// Upcoming stops listing yesterday's episodes. Keep looking for late arrivals

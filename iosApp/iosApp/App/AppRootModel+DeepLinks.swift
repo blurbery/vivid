@@ -65,10 +65,10 @@ extension AppRootModel {
                 let id = await self.resolveAvailability(url)
                 guard !Task.isCancelled, self.pendingDeepLink == url else { return }
                 // Leave the original link queued for the same viewer on unlock.
-                guard !self.returnLocked(), !self.selectingAccount(), self.router.presentedPlayer == nil else { return }
+                guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount(), self.router.presentedPlayer == nil else { return }
                 self.pendingDeepLink = nil
                 self.pendingDeepLinkAccountID = nil
-                guard let id, self.router.authState == .authenticated,
+                guard let id,
                       originalAccount == nil || self.selectedAccount() == originalAccount else { return }
                 self.router.navigate(to: .itemDetail(contentId: id))
             }

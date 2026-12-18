@@ -218,7 +218,10 @@ final class EpisodeAirNotifications {
         }
         savedRequests = enabled
         defaults.set(enabled, forKey: scope.requestsKey)
-        if !enabled { defaults.removeObject(forKey: scope.requestStateKey) }
+        if !enabled {
+            if defaults === UserDefaults.standard { AvailabilityNotifications.shared.pause() }
+            defaults.removeObject(forKey: scope.requestStateKey)
+        }
         updateAvailability(force: true)
     }
 
@@ -360,7 +363,10 @@ final class EpisodeAirNotifications {
         isEnabled = mode.air
         availableEnabled = mode.available
         defaults.set(availableEnabled, forKey: scope.availableKey)
-        if !availableEnabled { defaults.removeObject(forKey: scope.episodeStateKey) }
+        if !availableEnabled {
+            if defaults === UserDefaults.standard { AvailabilityNotifications.shared.pause() }
+            defaults.removeObject(forKey: scope.episodeStateKey)
+        }
         updateAvailability(force: true)
         lastRefresh = nil
         await reschedule().value

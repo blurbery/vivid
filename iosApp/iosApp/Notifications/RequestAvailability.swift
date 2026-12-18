@@ -16,6 +16,7 @@ struct RequestAlertSnapshot: Codable {
     struct Lookup: Codable {
         var searchOffset = 0
         var boundary: String?
+        var examined: Set<String>?
         var series: String?
         var seasonList: [Int]?
         var episodeList: [AvailabilityHit]?
@@ -44,7 +45,8 @@ struct RequestAlertSnapshot: Codable {
 @MainActor
 enum RequestAlertScanner {
     static var sourcePending: Bool {
-        pending(provider: MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId),
+        if MediaRequestsSource.backend == .seerr { return false }
+        return pending(provider: MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId),
                 status: RequestsFeatureStore.shared.availability)
     }
 
@@ -200,67 +202,73 @@ enum RequestAlertScanner {
     static func resolve(
         _ request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library
     ) async throws -> Resolution {
-        func playableMatch(_ id: String) async throws -> Bool {
-            guard try await library.matches(id, request) else { return false }
-            guard request.mediaType == .movie else { return true }
-            return try await library.check(AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil))
-        }
-        var matched: String?
-        let preferred = progress.series ?? request.libraryContentId
-        if let id = preferred, safeID(id) {
-            do {
-                if try await playableMatch(id) { matched = id }
-            } catch HTTPError.http(404, _) {
-                // Silo's account-wide request may point outside this profile's library.
-            }
-        }
-        if matched == nil {
+        let resumed = progress.searchOffset > 0 || progress.series != nil || progress.examined != nil
+        var uncertain = resumed
+        var budget = 4
+        var seasonsLeft = 2
+        var checked = progress.examined ?? []
+        func probe(_ id: String, cursor: inout RequestAlertSnapshot.Lookup) async throws -> Resolution {
+            guard safeID(id), checked.insert(id).inserted else { return .observed(nil) }
             try Task.checkCancellation()
-            // Overlap one result so a deletion before the cursor cannot
-            // silently shift a playable match into the skipped prefix.
-            let resumed = progress.searchOffset > 0
-            let offset = resumed ? progress.searchOffset - 1 : 0
-            let page = try await library.search(request, offset)
-            if resumed && (progress.boundary == nil || page.ids.first != progress.boundary
-                           || (page.more && page.ids.count <= 1)) {
-                progress = .init()
-                return .more
-            }
-            for id in page.ids where safeID(id) && id != preferred {
-                try Task.checkCancellation()
-                do {
-                    if try await playableMatch(id) {
-                        matched = id
-                        break
-                    }
-                } catch HTTPError.http(404, _) {
-                    continue
+            do {
+                guard try await library.matches(id, request) else { return .observed(nil) }
+                if request.mediaType == .movie {
+                    let hit = AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil)
+                    return .observed(try await library.check(hit) ? hit : nil)
                 }
-            }
-            if matched == nil && page.more {
-                progress.searchOffset = offset + page.ids.count
-                progress.boundary = page.ids.last
-                return .more
+                let result = try await inspectSeries(id, request: request, progress: &cursor, library: library,
+                                                     budget: &budget, seasonsLeft: &seasonsLeft, uncertain: &uncertain)
+                if case .more = result {
+                    checked.remove(id)
+                    cursor.examined = checked
+                }
+                return result
+            } catch HTTPError.http(404, _) {
+                // A supplied Silo ID can be hidden from this profile.
+                return .observed(nil)
             }
         }
-        guard let id = matched else { return .observed(nil) }
-        if request.mediaType == .movie {
-            let hit = AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil)
-            return .observed(hit)
+        if let preferred = progress.series ?? request.libraryContentId {
+            let result = try await probe(preferred, cursor: &progress)
+            if case .observed(nil) = result {} else { return result }
         }
-        if progress.series != id { progress = .init(series: id) }
+        try Task.checkCancellation()
+        let offset = max(0, progress.searchOffset - 1)
+        let page = try await library.search(request, offset)
+        if progress.searchOffset > 0 && (progress.boundary == nil || page.ids.first != progress.boundary
+                                         || (page.more && page.ids.count <= 1)) {
+            progress = .init()
+            return .more
+        }
+        for id in page.ids {
+            let result = try await probe(id, cursor: &progress)
+            if case .observed(nil) = result { continue }
+            return result
+        }
+        if page.more {
+            progress = .init(searchOffset: offset + page.ids.count, boundary: page.ids.last)
+            return .more
+        }
+        progress = .init()
+        return uncertain ? .more : .observed(nil)
+    }
+
+    private static func inspectSeries(
+        _ id: String, request: MediaRequest, progress: inout RequestAlertSnapshot.Lookup, library: Library,
+        budget: inout Int, seasonsLeft: inout Int, uncertain: inout Bool
+    ) async throws -> Resolution {
         let selected = Set(request.seasons ?? [])
         try Task.checkCancellation()
         let numbers = try await library.seasons(id).filter {
             $0 > 0 && (selected.isEmpty || selected.contains($0))
         }.sorted()
         // A position is meaningful only in the list that supplied it.
-        if progress.seasonList != numbers {
-            progress = .init(series: id, seasonList: numbers)
+        if progress.series != id || progress.seasonList != numbers {
+            progress = .init(searchOffset: progress.searchOffset, boundary: progress.boundary,
+                             series: id, seasonList: numbers)
         }
-        let resumedSeason = progress.seasonIndex > 0 || progress.episodeIndex > 0
-        var budget = 4
-        for index in numbers.indices.dropFirst(progress.seasonIndex).prefix(2) {
+        for index in numbers.indices.dropFirst(progress.seasonIndex).prefix(seasonsLeft) {
+            seasonsLeft -= 1
             try Task.checkCancellation()
             let episodes = try await library.episodes(id, numbers[index])
             if progress.episodeList != episodes {
@@ -271,7 +279,11 @@ enum RequestAlertScanner {
                 try Task.checkCancellation()
                 guard budget > 0 else { return .more }
                 guard safeID(hit.contentID) else { throw HTTPError.invalidResponse }
-                if try await library.check(hit) { return .observed(hit) }
+                do {
+                    if try await library.check(hit) { return .observed(hit) }
+                } catch HTTPError.http(404, _) {
+                    uncertain = true
+                }
                 progress.episodeIndex += 1
                 budget -= 1
             }
@@ -280,12 +292,7 @@ enum RequestAlertScanner {
             progress.seasonIndex = index + 1
         }
         guard progress.seasonIndex == numbers.count else { return .more }
-        // Episode IDs do not version playability. A resumed scan can
-        // establish a positive match but cannot establish fresh absence.
-        if resumedSeason {
-            progress = .init(series: id)
-            return .more
-        }
+        progress = .init(searchOffset: progress.searchOffset, boundary: progress.boundary)
         return .observed(nil)
     }
 

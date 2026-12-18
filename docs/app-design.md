@@ -344,7 +344,7 @@ If the picker interrupts a lookup, Vivid checks the link again after the same pr
 An unverified availability link leaves a queued search alone.
 A Calendar episode and a request for its series can each trigger an alert because one opens the episode and the other opens the series.
 A failed server check can retry the next time Vivid comes to the foreground.
-Turning off iOS notification permission shows both controls as off and keeps their saved choices for when permission returns.
+When iOS blocks notifications, both controls show the saved choices and let you turn them off.
 A stale link, another profile or an unreachable server leaves the item closed.
 
 Broadcast reminders work independently of library availability.
