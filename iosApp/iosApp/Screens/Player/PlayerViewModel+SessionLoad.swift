@@ -87,6 +87,19 @@ extension PlayerViewModel {
         origin: LoadOrigin = .userInitiated
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        // Keep the outgoing epoch and session intact until CloudKit decides.
+        if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
+            let generation = freshLoadGeneration
+            Task { @MainActor [weak self] in
+                _ = await publication.result
+                guard let self, !self.isDisposed, self.freshLoadGeneration == generation else { return }
+                self.beginFreshLoad(request: request, progressPosition: progressPosition,
+                                    finalizeCurrentSession: finalizeCurrentSession,
+                                    resumePositionOverride: resumePositionOverride,
+                                    allowNearEndResume: allowNearEndResume, origin: origin)
+            }
+            return
+        }
         if incomingHandoff != nil, lastLoadRequest != nil {
             abandonHandoff()
             return

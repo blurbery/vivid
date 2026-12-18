@@ -22,7 +22,7 @@ struct HandoffPlaybackClock {
         }
         defer { self.previous = position }
         guard let previous else { return false }
-        return position > previous
+        return position >= target && position > previous
     }
 
     mutating func interrupted() { previous = nil }

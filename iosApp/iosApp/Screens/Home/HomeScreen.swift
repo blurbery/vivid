@@ -38,7 +38,9 @@ private struct HomeHandoff: ViewModifier {
         guard let id = visibleID, let offer = handoff.offer else { return }
         while !Task.isCancelled, visibleID == id, handoff.canReveal(id: id) {
             do {
-                let detail = try await VividAPI.shared.watchDetail(contentId: offer.contentId)
+                guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+                      !Task.isCancelled, visibleID == id, handoff.canReveal(id: id) else { return }
+                let detail = try await VividAPI.shared.watchDetail(contentId: offer.contentId, expectedAuth: auth)
                 guard !Task.isCancelled, visibleID == id, handoff.canReveal(id: id),
                       detail.contentId == offer.contentId,
                       detail.versions.filter({ $0.fileId == offer.fileId }).count == 1 else { return }

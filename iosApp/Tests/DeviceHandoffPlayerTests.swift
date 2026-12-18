@@ -8,6 +8,10 @@ import XCTest
 @MainActor
 final class DeviceHandoffPlayerTests: XCTestCase {
     func testDelayedCommitAtTripleSpeedStillNeedsTwoAdvancingSamples() {
+        var preroll = HandoffPlaybackClock(startedAt: 100)
+        XCTAssertFalse(preroll.observe(position: 28.5, target: 30, speed: 1, now: 101))
+        XCTAssertFalse(preroll.observe(position: 29, target: 30, speed: 1, now: 102))
+        XCTAssertTrue(preroll.observe(position: 30, target: 30, speed: 1, now: 103))
         var clock = HandoffPlaybackClock(startedAt: 100)
         XCTAssertFalse(clock.observe(position: 39, target: 30, speed: 3, now: 103))
         XCTAssertFalse(clock.observe(position: 39, target: 30, speed: 3, now: 103.1))

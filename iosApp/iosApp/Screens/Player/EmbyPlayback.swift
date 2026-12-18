@@ -296,18 +296,18 @@ final class EmbyPlayback {
         var stopError: Error?
         if started {
             do {
-                _ = try await connection.request("POST", "/Sessions/Playing/Stopped", body: [
+                _ = try await connection.data("POST", "/Sessions/Playing/Stopped", body: [
                     "ItemId": itemID, "MediaSourceId": sourceID,
                     "PlaySessionId": playSessionID, "Failed": true,
-                ])
+                ], expireOnUnauthorized: false)
             } catch {
                 stopError = error
             }
         }
         // Release the encoder even if the stop report failed.
         if method == "Transcode" {
-            _ = try await connection.request("DELETE", "/Videos/ActiveEncodings",
-                                             query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID])
+            _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
+                                             query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
         }
         if let stopError { throw stopError }
     }

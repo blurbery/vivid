@@ -16,6 +16,18 @@ final class DeviceHandoff {
     private var lastSent: UUID?
     private var replaceableID: UUID?
     private var publishing = false
+    private var mountDeadline: ContinuousClock.Instant?
+    // Keep the verdict independent of the player lifetime. A closing player
+    // holds the outgoing bridge until it knows who owns the final write.
+    private var decision: Task<Bool, Never>?
+
+    func pendingProgressDecision(for model: PlayerViewModel) -> Task<Bool, Never>? {
+        player === model ? decision : nil
+    }
+    func pendingPublication(for model: PlayerViewModel) -> Task<Void, Error>? {
+        player === model && publishing ? task : nil
+    }
+
     private var claimSubmitted = false
     private var attached = false
     private var task: Task<Void, Error>?
@@ -54,6 +66,7 @@ final class DeviceHandoff {
         confirmed = false
         claimSubmitted = false
         attached = false
+        mountDeadline = nil
         timer = Task {
             while self.valid(record.id) {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -130,26 +143,24 @@ final class DeviceHandoff {
                     // irreversible write. Wait for receiver acceptance before
                     // retiring this load, even when the proposal was saved.
                     publishing = true
-                    var outcome = await next.publishCommit(to: store)
-                    // The receiver has already demonstrated advancing playback.
-                    // Keep the original clock running without progress writes
-                    // during an outage. Never publish a second commit.
-                    var delay = 400
-                    while outcome == .unresolved, !model.isDisposed,
-                          model.activeVividLoadEpoch == epoch, !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(delay))
-                        delay = min(delay * 2, 10_000)
-                        guard !model.isDisposed, model.activeVividLoadEpoch == epoch,
-                              !Task.isCancelled else { break }
-                        guard foreground, DeviceHandoffStore.scope() == key else { continue }
-                        outcome = await next.reconcileCommit(in: store)
+                    let verdict = Task { @MainActor in
+                        var outcome = await next.publishCommit(to: store)
+                        var delay = 400
+                        while outcome == .unresolved {
+                            try? await Task.sleep(for: .milliseconds(delay))
+                            delay = min(delay * 2, 10_000)
+                            guard self.foreground, DeviceHandoffStore.scope() == key else { continue }
+                            outcome = await next.reconcileCommit(in: store)
+                        }
+                        return outcome == .cancelled
                     }
+                    decision = verdict
+                    let senderOwnsProgress = await verdict.value
+                    decision = nil
                     publishing = false
-                    guard outcome != .cancelled else { return }
-                    // A closed or replaced load must never restart its timer.
-                    // Only retire the exact load whose commit was confirmed.
+                    guard !senderOwnsProgress else { return }
                     end(id, success: true)
-                    if outcome == .committed, model.activeVividLoadEpoch == epoch, !model.isDisposed {
+                    if model.activeVividLoadEpoch == epoch, !model.isDisposed {
                         model.finishHandoff()
                     }
                     return
@@ -173,7 +184,6 @@ final class DeviceHandoff {
             claimSubmitted = true
             try await store.save(claim)
             var last = claim
-            var mountDeadline: ContinuousClock.Instant?
             while valid(id) {
                 try await Task.sleep(for: .seconds(1))
                 let update: DeviceHandoffRecord?
@@ -213,25 +223,33 @@ final class DeviceHandoff {
                     // This is the receiver's final decision. A lost reply may
                     // mean the sender has already seen the receipt.
                     publishing = true
-                    do {
-                        try await store.save(receipt)
-                    } catch {
-                        while !player.isDisposed && !Task.isCancelled {
-                            try? await Task.sleep(for: .milliseconds(500))
-                            guard foreground, DeviceHandoffStore.scope() == key,
-                                  let latest = try? await store.read() else { continue }
-                            if last.decision(in: latest) == .committed { break }
-                            if latest == next {
-                                // Race a pending acceptance with cancellation.
-                                guard let cancelled = latest.cleaned(by: last, consumed: false),
-                                      (try? await store.save(cancelled)) != nil else { continue }
+                    let participant = last
+                    let verdict = Task { @MainActor in
+                        do {
+                            try await store.save(receipt)
+                            return true
+                        } catch {
+                            while true {
+                                try? await Task.sleep(for: .milliseconds(500))
+                                guard self.foreground, DeviceHandoffStore.scope() == key,
+                                      let latest = try? await store.read() else { continue }
+                                switch participant.decision(in: latest) {
+                                case .committed: return true
+                                case .cancelled: return false
+                                case .unresolved:
+                                    guard latest == next,
+                                          let cancelled = latest.cleaned(by: participant, consumed: false),
+                                          (try? await store.save(cancelled)) != nil else { continue }
+                                    return false
+                                }
                             }
-                            publishing = false
-                            return
                         }
                     }
+                    decision = verdict
+                    let accepted = await verdict.value
+                    decision = nil
                     publishing = false
-                    guard !player.isDisposed else { return }
+                    guard accepted, !player.isDisposed else { return }
                     player.completeHandoff()
                     end(id, success: true)
                     return
@@ -243,6 +261,7 @@ final class DeviceHandoff {
 
     func attach(_ model: PlayerViewModel, id: UUID) -> Bool {
         guard valid(id), !sending, player == nil, active?.phase == .ready,
+              let mountDeadline, ContinuousClock.now < mountDeadline,
               let snapshot = active?.snapshot else { return false }
         player = model
         attached = true

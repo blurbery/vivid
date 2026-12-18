@@ -450,8 +450,13 @@ extension PlayerViewModel {
     /// has made it pointless.
     private func reopenCommittedPlan(_ attempt: SameRouteReload, generation: UInt64) async throws -> SameRouteReloadResult {
         let controller: VividPlaybackController = vividPlaybackController
-        guard let reportedPosition = recoveryReportPosition(attempt.startPosition) else { throw CancellationError() }
-        if attempt.prematureEnd {
+        // A transient reopen needs no progress write. A credential refresh
+        // must never publish a position while the other device may own it.
+        let reportedPosition = recoveryReportPosition(attempt.startPosition)
+        if attempt.renewsCredential && reportedPosition == nil && !attempt.prematureEnd {
+            throw URLError(.userAuthenticationRequired)
+        }
+        if attempt.prematureEnd, let reportedPosition {
             // Renew an expired bearer first. If that fails, reopen with
             // whatever credential is current anyway.
             try? await sessionBridge.refreshPlaybackAuthentication(
@@ -459,7 +464,7 @@ extension PlayerViewModel {
                 position: reportedPosition,
                 isPaused: !controller.shouldPlayWhenReady
             )
-        } else if attempt.renewsCredential {
+        } else if attempt.renewsCredential, let reportedPosition {
             // This goes through the normal API transport, which refreshes
             // TokenStore on a 401 and tries again. Its own answer doesn't
             // matter much: comparing the headers below decides.

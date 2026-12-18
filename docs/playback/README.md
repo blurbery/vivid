@@ -196,6 +196,7 @@ Once confirmation starts, the cancel option disappears.
 
 Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
 The original player waits for playback to advance on the other device before closing.
+If either player closes during acceptance, its final progress report waits for confirmation of which device owns playback.
 If a request expires or the edition is unavailable, keep watching on the original device.
 The devices need a connection to iCloud and the server, which must allow both streams during the switch.
 Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions and queues do not transfer.

@@ -1113,6 +1113,7 @@ class PlayerViewModel {
         // may restore a missed completion. Capture the final write afterwards.
         // A commit already in flight still owns the outgoing position.
         isDisposed = true
+        let pendingDecision = DeviceHandoff.shared.pendingProgressDecision(for: self)
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
@@ -1218,7 +1219,7 @@ class PlayerViewModel {
         // The real position is reported. Watched state is sent separately
         // after progress and Stop, with the same rule as offline playback.
         let finalPosition = completionProgressPositionForCurrentItem()
-        let finalProgressEligible = progressIsEligible
+        let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
         let completedPlaybackContentIds = completedContentIdsNeedingDetailAdvance
@@ -1229,7 +1230,8 @@ class PlayerViewModel {
 
         cleanupCompletionTask = Task {
             await pendingNaturalEndProgressTask?.value
-            if stopsServerSession && skipsFinalProgress {
+            let ownsProgress = await pendingDecision?.value ?? !skipsFinalProgress
+            if stopsServerSession && !ownsProgress {
                 // Drain the bridge's pending writes and release the stream without
                 // replacing the other device's progress with our last position.
                 await sessionBridge.stopSession(
