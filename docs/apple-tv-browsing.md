@@ -478,7 +478,7 @@ Crew show there only when the source sends their photos, which neither does yet,
 A series page was checked in the Apple TV simulator on tvOS 27.2 with a Silo account, for a series already requested: the page's layout, the request button taking focus as it opens, Down to the Cast & Crew rail, Up back to the button and Menu back to Search.
 A movie's page, a title that can still be requested and the button's other states have not been run on Apple TV, and nothing was checked on a physical Apple TV.
 The results sit closer to the Top Results, Movies and Series tabs.
-While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits just under the keyboard, over its divider line.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) sit in a row above the tabs, with a bin that clears them; the page moves up so the row sits in the space just under the keyboard's divider line, about as far from the line as from the tabs, which stay where they are.
 
 ### Siri search
 
