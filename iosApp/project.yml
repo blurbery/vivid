@@ -153,6 +153,8 @@ targets:
       - path: Tests/MyRequestsTests.swift
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
+      # The Who's watching wall's drift is shared with iPhone and iPad.
+      - path: Tests/TVPosterWallDriftTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift

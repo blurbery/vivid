@@ -172,6 +172,29 @@ struct TVPosterWallSet: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.files == rhs.files }
 }
 
+/// Where the clock puts the wall's columns. Even columns rise through one
+/// set of their posters every 95 seconds and odd columns fall through one
+/// every 120, each starting where the next begins, so the picture is the
+/// same at both ends of a loop.
+enum TVPosterWallDrift {
+    /// How long a column takes to travel one set of its posters.
+    static func period(column: Int) -> TimeInterval {
+        column.isMultiple(of: 2) ? 95 : 120
+    }
+
+    /// A column's offset once the wall has drifted for `elapsed` seconds,
+    /// where `loop` is the height of one set of its posters. With Reduce
+    /// Motion the columns hold their starting places.
+    static func offset(elapsed: TimeInterval, column: Int, loop: CGFloat, reduceMotion: Bool) -> CGFloat {
+        let rises = column.isMultiple(of: 2)
+        guard !reduceMotion else { return rises ? 0 : -loop }
+        let period = period(column: column)
+        // How far through its loop the column is.
+        let progress = CGFloat(max(0, elapsed).truncatingRemainder(dividingBy: period) / period)
+        return -loop * (rises ? progress : 1 - progress)
+    }
+}
+
 /// Who's watching's background: a tilted wall of the focused profile's
 /// posters drifting slowly, alternate columns in opposite directions, dimmed
 /// towards the edges. Turning to another profile shuffles its posters in,
@@ -183,11 +206,12 @@ struct TVPosterWall: View {
     var generation = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isDrifting = false
-    #if os(iOS)
-    /// Counts the times the screen changed size, as when it turns or folds.
-    @State private var layout = 0
-    #endif
+    /// When the wall first appeared, or Reduce Motion was last turned off,
+    /// which the drift is timed from. The columns are placed by the clock,
+    /// not by an animation set going once, so nothing that happens to the
+    /// page can leave them stopped: a shuffle of posters, a sheet over the
+    /// page, the app leaving the screen or the screen changing size.
+    @State private var driftStart = Date()
 
     /// How the wall divides a screen. Apple TV always has nine columns of
     /// five posters, 20 points apart. iPhone and iPad keep the tiles near
@@ -200,6 +224,13 @@ struct TVPosterWall: View {
         let cornerRadius: CGFloat
         /// How far from the centre the wall is at its darkest.
         let shadeRadius: CGFloat
+
+        /// What tells one layout of the tiles from another.
+        struct Shape: Hashable {
+            let columns: Int
+            let perColumn: Int
+            let wallWidth: CGFloat
+        }
 
         init(screen: CGSize) {
             #if os(tvOS)
@@ -237,30 +268,43 @@ struct TVPosterWall: View {
             // A column holds its posters twice, so moving it by one set
             // lands on the same picture and the drift never shows a seam.
             let loop = CGFloat(perColumn) * (tileHeight + spacing)
+            #if os(iOS)
+            let shape = Grid.Shape(columns: columns, perColumn: perColumn, wallWidth: wallWidth)
+            #endif
             ZStack {
                 Color.black
-                HStack(alignment: .top, spacing: spacing) {
-                    ForEach(0..<columns, id: \.self) { column in
-                        let rises = column.isMultiple(of: 2)
-                        VStack(spacing: spacing) {
-                            ForEach(0..<perColumn * 2, id: \.self) { row in
-                                shuffledTile(
-                                    column: column, row: row % perColumn, grid: grid,
-                                    size: CGSize(width: tileWidth, height: tileHeight)
-                                )
+                TimelineView(.animation(paused: reduceMotion)) { timeline in
+                    let elapsed = timeline.date.timeIntervalSince(driftStart)
+                    HStack(alignment: .top, spacing: spacing) {
+                        ForEach(0..<columns, id: \.self) { column in
+                            // Only the offset changes from frame to frame.
+                            // The tiles are drawn again when the posters or
+                            // the layout change, not on every frame.
+                            TVPosterWallColumn(
+                                posters: posters, generation: generation, column: column,
+                                perColumn: perColumn, spacing: spacing,
+                                tileSize: CGSize(width: tileWidth, height: tileHeight),
+                                cornerRadius: grid.cornerRadius
+                            )
+                            .equatable()
+                            // Placed without animation, so an animation
+                            // running on the page never eases the drift.
+                            .animation(nil) {
+                                $0.offset(y: TVPosterWallDrift.offset(
+                                    elapsed: elapsed, column: column, loop: loop, reduceMotion: reduceMotion
+                                ))
                             }
                         }
-                        .offset(y: rises == isDrifting ? -loop : 0)
-                        .animation(
-                            reduceMotion ? nil : .linear(duration: rises ? 95 : 120).repeatForever(autoreverses: false),
-                            value: isDrifting
-                        )
                     }
+                    .frame(width: wallWidth, height: wallHeight(screen.size, wallWidth: wallWidth), alignment: .top)
+                    #if os(iOS)
+                    // A new screen size, as when it turns or folds, lays
+                    // the wall out afresh without animation, so no tile is
+                    // seen changing size or sliding to its new place.
+                    .id(shape)
+                    .transaction(value: shape) { $0.disablesAnimations = true }
+                    #endif
                 }
-                .frame(width: wallWidth, height: wallHeight(screen.size, wallWidth: wallWidth), alignment: .top)
-                #if os(iOS)
-                .id(layout)
-                #endif
                 .rotationEffect(.degrees(-9))
                 .opacity(0.55)
                 RadialGradient(
@@ -274,33 +318,15 @@ struct TVPosterWall: View {
             }
             .frame(width: screen.size.width, height: screen.size.height)
             .clipped()
-            #if os(iOS)
-            .onChange(of: screen.size) { restartDrift() }
-            #endif
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        .onAppear { isDrifting = !reduceMotion }
-    }
-
-    #if os(iOS)
-    /// A new screen size changes how far the columns travel, which would
-    /// leave the drift stopped where it was. The wall is laid out again at
-    /// rest and set drifting afresh.
-    private func restartDrift() {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) {
-            isDrifting = false
-            layout += 1
-        }
-        Task { @MainActor in
-            // After the wall has been drawn at rest.
-            try? await Task.sleep(for: .milliseconds(50))
-            isDrifting = !reduceMotion
+        // Reduce Motion turned off while the page is up: the drift sets
+        // off from the places the columns were held at.
+        .onChange(of: reduceMotion) { _, still in
+            if !still { driftStart = Date() }
         }
     }
-    #endif
 
     /// The tilted wall's height. iPhone and iPad cut it a little taller, so
     /// the tilt never shows its top or bottom edge on any shape of screen.
@@ -311,25 +337,54 @@ struct TVPosterWall: View {
         screen.height * 1.5 + wallWidth * 0.16
         #endif
     }
+}
+
+/// One column of the wall: its posters twice over, one set above the other.
+/// It is equal to itself from frame to frame, so the drift moves it without
+/// drawing its tiles again.
+private struct TVPosterWallColumn: View, Equatable {
+    let posters: [UIImage]
+    let generation: Int
+    let column: Int
+    let perColumn: Int
+    let spacing: CGFloat
+    let tileSize: CGSize
+    let cornerRadius: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.generation == rhs.generation && lhs.column == rhs.column && lhs.perColumn == rhs.perColumn
+            && lhs.spacing == rhs.spacing && lhs.tileSize == rhs.tileSize && lhs.cornerRadius == rhs.cornerRadius
+            && lhs.posters.elementsEqual(rhs.posters, by: ===)
+    }
+
+    var body: some View {
+        VStack(spacing: spacing) {
+            ForEach(0..<perColumn * 2, id: \.self) { row in
+                shuffledTile(row: row % perColumn)
+            }
+        }
+    }
 
     /// A tile that swaps its poster when the wall's posters change: the old
     /// card shrinks away as the new one grows in, each tile at its own
     /// moment so the wall looks shuffled. Only the tile changes identity,
-    /// never its column, which would restart the drift. Both copies of a
-    /// poster in a column share their moment, so the loop keeps no seam.
-    private func shuffledTile(column: Int, row: Int, grid: Grid, size: CGSize) -> some View {
+    /// never its column. Both copies of a poster in a column share their
+    /// moment, so the loop keeps no seam.
+    private func shuffledTile(row: Int) -> some View {
         ZStack {
-            tile(column: column, row: row, perColumn: grid.perColumn)
-                .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous))
+            tile(row: row)
+                .frame(width: tileSize.width, height: tileSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .id(generation)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.55).combined(with: .opacity))
         }
-        .frame(width: size.width, height: size.height)
-        .animation(shuffle(column: column, row: row), value: generation)
+        .frame(width: tileSize.width, height: tileSize.height)
+        .animation(shuffle(row: row), value: generation)
     }
 
-    private func shuffle(column: Int, row: Int) -> Animation {
+    private func shuffle(row: Int) -> Animation {
         if reduceMotion { return .easeInOut(duration: 0.4) }
         // A steady scatter over 0.6 seconds, the same on every shuffle.
         let step = (column &* 7 &+ row &* 11 &+ column &* row &* 3) % 13
@@ -337,7 +392,7 @@ struct TVPosterWall: View {
     }
 
     @ViewBuilder
-    private func tile(column: Int, row: Int, perColumn: Int) -> some View {
+    private func tile(row: Int) -> some View {
         let index = column * perColumn + row
         if posters.isEmpty {
             Color.white.opacity(0.07 + 0.03 * Double((column + row) % 3))
