@@ -3,6 +3,21 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// Resolve the stored pick against the file the refreshed page actually
+/// displays. Track indexes from a removed file cannot follow its replacement.
+struct QueueEditionSelection {
+    let fileID: Int?
+    let audio: Int?
+    let subtitle: Int?
+
+    init(selected: Int?, displayed: Int?, audio: Int?, subtitle: Int? = nil) {
+        let stale = displayed == nil || (selected != nil && selected != displayed)
+        self.audio = stale ? nil : audio
+        self.subtitle = stale ? nil : subtitle
+        fileID = selected != nil || audio != nil || subtitle != nil ? displayed : nil
+    }
+}
+
 /// Two selections of the same title are independent, even with identical editions.
 struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     fileprivate(set) var id = UUID()
@@ -141,7 +156,7 @@ final class PlaybackQueue {
         guard canPresent, root.authState == .authenticated,
               root.presentedPlayer == nil, router.presentedPlayer == nil,
               reserve(entry.id) else { return }
-        router.presentPlayer(contentId: entry.contentId, fileId: entry.preferredFileId,
+        router.presentPlayer(contentId: entry.contentId, queueEntryID: entry.id, fileId: entry.preferredFileId,
                              audioTrackIndex: entry.audioTrackIndex, subtitleTrackIndex: entry.subtitleTrackIndex)
         presenter = router
         presentationID = router.presentedPlayer?.id

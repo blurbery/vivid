@@ -83,7 +83,8 @@ You can mix movies and episodes and add the same title more than once.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
-If an edition disappears, its track indexes no longer apply to the replacement file.
+If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
+If an edition disappears during playback preparation, its track indexes no longer apply to the replacement file.
 The player carries your quality setting across queued titles.
 
 Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
@@ -94,6 +95,7 @@ Starting a title with ordinary Play leaves the queue intact.
 
 Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
 When the queue is empty, the normal Next Up rules apply to the current title.
+If SharePlay starts joining before the player opens, the queued title stays in the queue without starting locally.
 A failed or cancelled start leaves the title in place.
 Retry it or remove it from the queue.
 Downloads, Shuffle and SharePlay keep their own playback order.

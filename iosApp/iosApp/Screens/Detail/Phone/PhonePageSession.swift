@@ -299,8 +299,10 @@ final class MobileDetailSession {
         var version: FileVersion?
         if detail.type == "episode", episode.contentId == detail.contentId {
             version = effectiveMovieVersion(detail)
-            fileId = movieVersionId ?? (movieAudioIndex != nil ? version?.fileId : nil)
-            audio = movieAudioIndex
+            let pick = QueueEditionSelection(selected: movieVersionId, displayed: version?.fileId,
+                                             audio: movieAudioIndex)
+            fileId = pick.fileID
+            audio = pick.audio
         } else if (isSeries || detail.type == "season"),
                   episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
                   nextUpDetail?.contentId == episode.contentId {
@@ -308,10 +310,13 @@ final class MobileDetailSession {
             if let chosen = nextUpVersionId,
                version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
                 fileId = chosen
-            } else if nextUpAudioIndex != nil {
-                fileId = version?.fileId
+                audio = nextUpAudioIndex
+            } else {
+                let pick = QueueEditionSelection(selected: nextUpVersionId, displayed: version?.fileId,
+                                                 audio: nextUpAudioIndex)
+                fileId = pick.fileID
+                audio = pick.audio
             }
-            audio = nextUpAudioIndex
         }
         let choice = LucidSubtitleInventory.shared.queueChoice(
             contentID: episode.contentId, fileID: fileId ?? version?.fileId
