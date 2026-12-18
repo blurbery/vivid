@@ -116,10 +116,10 @@ final class HomeSectionPreferences {
         return nil
     }
 
-    func removeSmartRow(_ row: SmartHomeRow, expectedKey: String) {
+    func removeSmartRow(_ row: SmartHomeRow, expectedKey: String) -> Bool {
         refresh()
         pickUpOutsideChanges()
-        guard loadedKey == expectedKey, smartRows.contains(row) else { return }
+        guard loadedKey == expectedKey, smartRows.contains(row) else { return false }
         smartRows.removeAll { $0.id == row.id }
         orderedSectionIds.removeAll { $0 == row.id }
         seenSectionIds.remove(row.id)
@@ -127,6 +127,7 @@ final class HomeSectionPreferences {
         smartItems[row.id] = nil
         smartMessages[row.id] = nil
         smartRowsChanged()
+        return true
     }
 
     private func smartRowsChanged() {
@@ -191,8 +192,12 @@ final class HomeSectionPreferences {
         let key = storageKey()
         guard force || key != loadedKey else { return }
         smartFetch?.cancel()
-        smartItems = [:]
-        smartMessages = [:]
+        // A forced reload may only reflect an unrelated cloud preference.
+        // apply clears cached results when the definitions themselves change.
+        if key != loadedKey {
+            smartItems = [:]
+            smartMessages = [:]
+        }
         hasServerList = false
         loadedKey = key
         rememberedRows = []

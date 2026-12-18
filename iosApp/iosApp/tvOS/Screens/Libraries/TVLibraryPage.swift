@@ -205,6 +205,32 @@ extension TVMainTabView {
 
         @ViewBuilder
         private var filterControl: some View {
+            let count = model.filter.activeFacetCount
+            Menu {
+                filterMenuContent
+            } label: {
+                Label {
+                    if count > 0 {
+                        Text("Filter · \(count)")
+                    } else {
+                        Text("Filter")
+                    }
+                } icon: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(TVBrowseControlPillStyle(active: count > 0))
+            .accessibilityHint(model.facetsFailed ? Text("Retry filters") :
+                (model.facets == nil ? Text("Filter options are loading") : Text("Choose filters")))
+        }
+
+        @ViewBuilder
+        private var filterMenuContent: some View {
+            Section {
+                Button("Save to Home", action: saveToHome)
+                    .disabled(!AuthService.shared.hasProfile)
+            }
             if model.facetsFailed {
                 Button {
                     Task { await model.loadFacetsIfNeeded() }
@@ -215,34 +241,6 @@ extension TVMainTabView {
                         Text("Retry filters")
                     }
                 }
-                .buttonStyle(TVBrowseControlPillStyle())
-            } else {
-                let count = model.filter.activeFacetCount
-                Menu {
-                    filterMenuContent
-                } label: {
-                    Label {
-                        if count > 0 {
-                            Text("Filter · \(count)")
-                        } else {
-                            Text("Filter")
-                        }
-                    } icon: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                    }
-                }
-                .menuStyle(.button)
-                .buttonStyle(TVBrowseControlPillStyle(active: count > 0))
-                .disabled(model.facets == nil)
-                .accessibilityHint(model.facets == nil ? Text("Filter options are loading") : Text("Choose filters"))
-            }
-        }
-
-        @ViewBuilder
-        private var filterMenuContent: some View {
-            Section {
-                Button("Save to Home", action: saveToHome)
-                    .disabled(!AuthService.shared.hasProfile)
             }
             if let facets = model.facets {
                 ForEach(CatalogFacet.available(for: model.mediaType), id: \.self) { facet in

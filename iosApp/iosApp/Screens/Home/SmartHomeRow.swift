@@ -94,8 +94,11 @@ struct SmartHomeEditor: View {
             }
             .alert("Remove from Home?", isPresented: $confirmingRemoval) {
                 Button("Remove", role: .destructive) {
-                    HomeSectionPreferences.shared.removeSmartRow(draft.row, expectedKey: draft.key)
-                    dismiss()
+                    if HomeSectionPreferences.shared.removeSmartRow(draft.row, expectedKey: draft.key) {
+                        dismiss()
+                    } else {
+                        error = String(localized: "Couldn’t Update Item")
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {

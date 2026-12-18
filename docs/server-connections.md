@@ -532,6 +532,8 @@ On Apple TV, use the remote to change the settings in the glass panel and press 
 The temporary A–Z jump is left out.
 Use **Home Sections** to edit, reorder, hide or remove a saved row.
 Removing it leaves the titles and watch history alone.
+If another device has changed the row, removal stops and the editor stays open.
+Reopen the row to see the latest settings.
 Each enabled row counts towards the Home limit, even when empty.
 When all are enabled, hide one before adding another.
 Spotlight, Studios & Networks and Collections stay separate.
