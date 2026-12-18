@@ -11,6 +11,9 @@ struct MovieChoicePage: View {
     @State private var started = false
     #if os(tvOS)
     @FocusState private var focus: TVDetailHeroFocus?
+    @Namespace private var scope
+    @State private var playHadFocus = false
+    @State private var pressed: TVDetailHeroFocus?
     #endif
 
     private enum Action { case another, save, restart, play, retry, hide, resetHidden }
@@ -101,72 +104,76 @@ struct MovieChoicePage: View {
         .padding()
     }
 
-    private var filterMenu: some View {
+    @ViewBuilder private var filterItems: some View {
         @Bindable var model = model
-        return Menu {
-            Picker("Type", selection: $model.mediaType) {
-                Text("Both").tag(BrowseMediaType.mixed)
-                Text("Movies").tag(BrowseMediaType.movie)
-                Text("Series").tag(BrowseMediaType.series)
+        Picker("Type", selection: $model.mediaType) {
+            Text("Both").tag(BrowseMediaType.mixed)
+            Text("Movies").tag(BrowseMediaType.movie)
+            Text("Series").tag(BrowseMediaType.series)
+        }
+        .pickerStyle(.menu)
+        Picker("Duration", selection: $model.minutes) {
+            Text("Any").tag(nil as Int?)
+            ForEach([30, 60, 90, 120], id: \.self) { minutes in
+                Text("Up to \(minutes) minutes").tag(Optional(minutes))
             }
-            .pickerStyle(.menu)
-            Picker("Duration", selection: $model.minutes) {
-                Text("Any").tag(nil as Int?)
-                ForEach([30, 60, 90, 120], id: \.self) { minutes in
-                    Text("Up to \(minutes) minutes").tag(Optional(minutes))
-                }
+        }
+        .pickerStyle(.menu)
+        Picker("Source", selection: $model.source) {
+            ForEach(MovieChoiceSource.allCases, id: \.self) { source in
+                Text(verbatim: source.label).tag(source)
             }
-            .pickerStyle(.menu)
-            Picker("Source", selection: $model.source) {
-                ForEach(MovieChoiceSource.allCases, id: \.self) { source in
-                    Text(verbatim: source.label).tag(source)
-                }
-            }
-            .pickerStyle(.menu)
-            if !model.genres.isEmpty || model.genre != nil {
-                Picker("Genre", selection: $model.genre) {
-                    Text("Any").tag(nil as String?)
-                    ForEach(model.genres, id: \.self) { genre in
-                        Text(verbatim: genre).tag(Optional(genre))
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-            if !model.studios.isEmpty {
-                Picker("Studio", selection: $model.studio) {
-                    Text("Any").tag(nil as String?)
-                    ForEach(model.studios, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
-                }
-                .pickerStyle(.menu)
-            }
-            if !model.networks.isEmpty {
-                Picker("Network", selection: $model.network) {
-                    Text("Any").tag(nil as String?)
-                    ForEach(model.networks, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
-                }
-                .pickerStyle(.menu)
-            }
-            Picker(selection: $model.languageCode) {
+        }
+        .pickerStyle(.menu)
+        if !model.genres.isEmpty || model.genre != nil {
+            Picker("Genre", selection: $model.genre) {
                 Text("Any").tag(nil as String?)
-                ForEach(model.languageOptions) { option in
-                    Text(verbatim: option.label).tag(Optional(option.code))
+                ForEach(model.genres, id: \.self) { genre in
+                    Text(verbatim: genre).tag(Optional(genre))
                 }
-            } label: {
-                if model.usesAudioLanguage { Text("Audio Language") } else { Text("Original Language") }
             }
             .pickerStyle(.menu)
-            Button("Clear filters") {
-                model.mediaType = .mixed
-                model.studio = nil
-                model.network = nil
-                model.languageCode = nil
-                model.minutes = nil
-                model.genre = nil
-                model.source = .library
+        }
+        if !model.studios.isEmpty {
+            Picker("Studio", selection: $model.studio) {
+                Text("Any").tag(nil as String?)
+                ForEach(model.studios, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
             }
-            if model.canResetHidden {
-                Button("Reset hidden titles") { action = .resetHidden }
+            .pickerStyle(.menu)
+        }
+        if !model.networks.isEmpty {
+            Picker("Network", selection: $model.network) {
+                Text("Any").tag(nil as String?)
+                ForEach(model.networks, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
             }
+            .pickerStyle(.menu)
+        }
+        Picker(selection: $model.languageCode) {
+            Text("Any").tag(nil as String?)
+            ForEach(model.languageOptions) { option in
+                Text(verbatim: option.label).tag(Optional(option.code))
+            }
+        } label: {
+            if model.usesAudioLanguage { Text("Audio Language") } else { Text("Original Language") }
+        }
+        .pickerStyle(.menu)
+        Button("Clear filters") {
+            model.mediaType = .mixed
+            model.studio = nil
+            model.network = nil
+            model.languageCode = nil
+            model.minutes = nil
+            model.genre = nil
+            model.source = .library
+        }
+        if model.canResetHidden {
+            Button("Reset hidden titles") { action = .resetHidden }
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            filterItems
         } label: {
             Label {
                 Text(verbatim: criteriaLabel)
@@ -243,57 +250,101 @@ struct MovieChoicePage: View {
 
     #if os(tvOS)
     private func result(_ detail: ItemDetail) -> some View {
-        TVDetailStandardSurface(backdropUrl: detail.backdropUrl) {
+        let filtered = model.source != .library || model.mediaType != .mixed || model.minutes != nil ||
+            model.genre != nil || model.languageCode != nil || model.studio != nil || model.network != nil
+        let type = model.episode == nil ? String(localized: "Movie") :
+            String(localized: "series.typeLabel", defaultValue: "Series", comment: "Media type label for a single series")
+        return TVDetailNativeShell(
+            backdropUrl: detail.backdropUrl ?? detail.posterUrl,
+            backdropThumbhash: detail.backdropUrl == nil ? detail.posterThumbhash : detail.backdropThumbhash,
+            logoUrl: detail.logoUrl, title: detail.title, pinsLogo: true, hasShelves: false
+        ) { showcase in
             TVDetailHeroPanel(
-                layout: .standard(clipsToHeight: false, metadataRows: 1),
-                backdropUrl: detail.backdropUrl ?? detail.posterUrl,
-                backdropThumbhash: detail.backdropUrl == nil ? detail.posterThumbhash : detail.backdropThumbhash,
+                layout: .showcase(height: showcase),
+                poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
+                eyebrow: filtered ? criteriaLabel : nil,
                 creditLine: recommendation
             ) {
-                TVDetailStandardPrimary(
-                    treatment: .logo(url: detail.logoUrl, title: detail.title),
-                    metadata: TVDetailMetadataSlots(
-                        separatesSourceRow: false,
-                        sourceTokens: TVHeroMetadata.genreTokens(detail),
-                        facts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: model.runtimeMinutes),
-                        contentRating: TVHeroMetadata.contentRating(detail)
-                    ),
+                TVDetailCompactPrimary(
+                    headingTokens: [type],
+                    genres: TVHeroMetadata.genreTokens(detail),
+                    contentRating: TVHeroMetadata.contentRating(detail),
                     overview: detail.overview,
-                    synopsisEnabled: true,
+                    synopsisEnabled: playHadFocus,
                     focus: $focus
                 )
             } summary: {
-                if model.saveFailed { Text("Couldn't save. Try again") }
-            } actions: {
-                HStack(spacing: 18) {
-                    Button(action: play) { Label("Play", systemImage: "play.fill") }
-                        .buttonStyle(TVPillButtonStyle(kind: .primary))
-                        .focused($focus, equals: .play)
-                    Button(action: another) { Label("Another", systemImage: "die.face.5") }
-                        .buttonStyle(TVPillButtonStyle(kind: .secondary))
-                    Button(action: save) {
-                        if model.isSaving {
-                            ProgressView().accessibilityLabel(Text("Save for Later"))
-                        } else if model.isSaved {
-                            Label("Saved", systemImage: "checkmark")
-                        } else {
-                            Label("Save for Later", systemImage: "plus")
-                        }
-                    }
-                    .buttonStyle(TVPillButtonStyle(kind: .secondary))
-                    if model.canHide {
-                        Button(action: hide) { Label("Not interested", systemImage: "hand.thumbsdown") }
-                            .buttonStyle(TVPillButtonStyle(kind: .secondary))
-                    }
-                    filterMenu
+                if model.saveFailed {
+                    Text("Couldn't save. Try again")
+                } else {
+                    TVDetailTechnicalRow(
+                        releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: model.runtimeMinutes),
+                        badges: TVHeroMetadata.sourceBadges(model.version),
+                        tmdbScore: nil
+                    )
                 }
-                .font(.system(size: 28, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            } actions: {
+                choiceActions
+            }
+        } shelves: {
+            EmptyView()
+        }
+        .focusScope(scope)
+        .defaultFocus($focus, .play, priority: .userInitiated)
+        .onChange(of: focus) { _, target in
+            if target == .play { playHadFocus = true }
+        }
+        .onPlayPauseCommand(perform: play)
+    }
+
+    private var choiceActions: some View {
+        TVDetailActionStrip(
+            play: TVDetailPlayAction(title: String(localized: "Play"), offersStartOver: false,
+                                     play: play, startOver: play),
+            focus: $focus, scope: scope,
+            // Another replaces the pick in place, without reclaiming Play.
+            claimKey: TVDetailFocusClaimKey(pageKey: "picker")
+        ) { expanded in
+            choiceButton(.another, "Another", "die.face.5", expanded, action: another)
+            choiceButton(.watchlist, model.isSaved ? "Saved" : "Save for Later",
+                         model.isSaved ? "checkmark" : "plus", expanded, action: save)
+            if model.canHide {
+                choiceButton(.notInterested, "Not interested", "hand.thumbsdown", expanded, action: hide)
+            }
+            TVDetailCircleButton(
+                title: "Filter", systemImage: "line.3.horizontal.decrease",
+                isExpanded: expanded == .filter, isFocused: focus == .filter, isPressed: false
+            ) {
+                Menu {
+                    filterItems
+                        .disabled(model.isSaving || model.isLoading)
+                } label: {
+                    TVDetailCircleHitArea()
+                }
+                .menuStyle(.button)
+                .buttonStyle(TVDetailInvisibleControlStyle())
+                .focusEffectDisabled()
+                .focused($focus, equals: .filter)
+                .accessibilityLabel(Text("Filter"))
+                .accessibilityValue(Text(verbatim: criteriaLabel))
             }
         }
-        .defaultFocus($focus, .play, priority: .userInitiated)
-        .onPlayPauseCommand(perform: play)
+    }
+
+    private func choiceButton(_ target: TVDetailHeroFocus, _ title: LocalizedStringKey,
+                              _ icon: String, _ expanded: TVDetailHeroFocus,
+                              action: @escaping () -> Void) -> some View {
+        TVDetailCircleButton(
+            title: title, systemImage: icon,
+            isExpanded: expanded == target, isFocused: focus == target, isPressed: pressed == target
+        ) {
+            Button(action: action) { TVDetailCircleHitArea() }
+                .buttonStyle(TVDetailInvisibleControlStyle { pressed = $0 ? target : nil })
+                .focusEffectDisabled()
+                .focused($focus, equals: target)
+                .accessibilityLabel(Text(title))
+        }
+        .opacity(target == .watchlist && model.isSaving ? 0.55 : 1)
     }
     #else
     private func result(_ detail: ItemDetail) -> some View {

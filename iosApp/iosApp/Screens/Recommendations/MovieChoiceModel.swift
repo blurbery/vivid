@@ -57,7 +57,7 @@ final class MovieChoiceModel {
     private var reachedEnd = false
     private var seeded = false
     private var batch: [BrowseItem] = []
-    private var version: FileVersion?
+    private(set) var version: FileVersion?
     private var favourite = false
     private var currentItem: BrowseItem?
     var canHide: Bool { choice.feedback != nil && currentItem != nil && detail != nil }
