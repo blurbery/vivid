@@ -407,9 +407,9 @@ The wobble honours Reduce Motion.
 
 ### Collections
 
-iPhone and iPad Home pin a Collections row below the last server row, outside the six-row limit, with the same Large posters, captions, heading and spacing as the other rows.
+iPhone and iPad Home pin a Collections row below the last server row, outside the 12-row limit, with the same Large posters, captions, heading and spacing as the other rows.
 As on Apple TV, it only shows when Home has another row or a Spotlight; otherwise Home shows its empty state.
-When the server has rows but every row with titles is hidden, that empty state says "Home sections are hidden"; on iPhone and iPad it adds a Show Home Sections button, which turns the hidden rows with titles back on in Home's order, as many as fit under the six-row limit alongside the rows still shown, empty ones included.
+When the server has rows but every row with titles is hidden, that empty state says "Home sections are hidden"; on iPhone and iPad it adds a Show Home Sections button, which turns the hidden rows with titles back on in Home's order, as many as fit under the 12-row limit alongside the rows still shown, empty ones included.
 Each poster opens the collection's page.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
 Settings > General > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.

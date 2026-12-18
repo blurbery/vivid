@@ -11,7 +11,7 @@ extension Notification.Name {
 @Observable @MainActor
 final class HomeSectionPreferences {
     static let shared = HomeSectionPreferences()
-    static let maximumVisibleRows = 6
+    static let maximumVisibleRows = 12
 
     private(set) var orderedSectionIds: [String] = []
     private(set) var hiddenSectionIds: Set<String> = []
@@ -83,7 +83,7 @@ final class HomeSectionPreferences {
         return Array(arranged.filter { !hiddenSectionIds.contains($0.id) }.prefix(Self.maximumVisibleRows))
     }
 
-    // MARK: The six-row limit
+    // MARK: The 12-row limit
 
     func enforceVisibleRowLimit(in sections: [ResolvedSection], provider: MediaServerProvider = .active) {
         refresh()
@@ -154,7 +154,7 @@ final class HomeSectionPreferences {
 
     /// The hidden rows Home's Show Home Sections button turns back on: rows
     /// with titles to show, in Home's order, as many as fit under the
-    /// six-row limit. Home passes only rows with titles, so the rows already
+    /// 12-row limit. Home passes only rows with titles, so the rows already
     /// shown are also counted from the server's whole list, empty rows
     /// included, the same count the limit and the Home Sections editor use.
     /// Until that list is known again, such as after a reload from iCloud,

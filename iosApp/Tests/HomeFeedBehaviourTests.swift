@@ -85,7 +85,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
     }
 
     @MainActor
-    func testRowsBeyondSixStartHidden() throws {
+    func testRowsBeyondTwelveStartHidden() throws {
         let key = layoutKey()
         let otherKey = layoutKey()
         defer {
@@ -93,24 +93,24 @@ final class HomeFeedBehaviourTests: XCTestCase {
             SharedDefaults.shared.removeObject(forKey: otherKey)
         }
         let store = makeLayoutStore(key: key)
-        let six = try ["a", "b", "c", "d", "e", "f"].map(oneItemRow)
-        store.enforceVisibleRowLimit(in: six)
-        XCTAssertEqual(store.arrangedSections(six).map(\.id), ["a", "b", "c", "d", "e", "f"])
+        let twelve = try (1...12).map { try oneItemRow(String($0)) }
+        store.enforceVisibleRowLimit(in: twelve)
+        XCTAssertEqual(store.arrangedSections(twelve).map(\.id), twelve.map(\.id))
 
-        let withNew = [try oneItemRow("new")] + six
+        let withNew = [try oneItemRow("new")] + twelve
         store.enforceVisibleRowLimit(in: withNew)
         XCTAssertFalse(store.isVisible("new"))
-        XCTAssertEqual(store.arrangedSections(withNew).map(\.id), ["a", "b", "c", "d", "e", "f"])
+        XCTAssertEqual(store.arrangedSections(withNew).map(\.id), twelve.map(\.id))
 
-        store.enforceVisibleRowLimit(in: Array(six[2...]))
+        store.enforceVisibleRowLimit(in: Array(twelve[2...]))
         store.enforceVisibleRowLimit(in: withNew)
-        XCTAssertEqual(store.arrangedSections(withNew).map(\.id), ["a", "b", "c", "d", "e", "f"])
+        XCTAssertEqual(store.arrangedSections(withNew).map(\.id), twelve.map(\.id))
 
         let fresh = makeLayoutStore(key: otherKey)
-        let eight = try (1...8).map { try oneItemRow(String($0)) }
-        fresh.enforceVisibleRowLimit(in: eight)
-        XCTAssertEqual(fresh.arrangedSections(eight).map(\.id), ["1", "2", "3", "4", "5", "6"])
-        XCTAssertFalse(fresh.isVisible("7"))
+        let fourteen = try (1...14).map { try oneItemRow(String($0)) }
+        fresh.enforceVisibleRowLimit(in: fourteen)
+        XCTAssertEqual(fresh.arrangedSections(fourteen).map(\.id), (1...12).map(String.init))
+        XCTAssertFalse(fresh.isVisible("13"))
     }
 
     @MainActor
@@ -118,21 +118,21 @@ final class HomeFeedBehaviourTests: XCTestCase {
         let key = layoutKey()
         defer { SharedDefaults.shared.removeObject(forKey: key) }
         let store = makeLayoutStore(key: key)
-        let rows = try (1...8).map { try oneItemRow(String($0)) }
+        let rows = try (1...14).map { try oneItemRow(String($0)) }
         store.enforceVisibleRowLimit(in: rows)
         for row in rows { store.setVisible(false, sectionId: row.id) }
         XCTAssertTrue(store.arrangedSections(rows).isEmpty)
 
-        XCTAssertEqual(store.hiddenRowsToShow(in: rows), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), (1...12).map(String.init))
         store.showHiddenRows(in: rows)
-        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
-        XCTAssertEqual(store.hiddenSectionIds, ["7", "8"])
+        XCTAssertEqual(store.arrangedSections(rows).map(\.id), (1...12).map(String.init))
+        XCTAssertEqual(store.hiddenSectionIds, ["13", "14"])
         // No room left under the limit, so there is nothing more to show.
         XCTAssertEqual(store.hiddenRowsToShow(in: rows), [])
 
         let reopened = makeLayoutStore(key: key)
         reopened.enforceVisibleRowLimit(in: rows)
-        XCTAssertEqual(reopened.arrangedSections(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(reopened.arrangedSections(rows).map(\.id), (1...12).map(String.init))
     }
 
     @MainActor
@@ -142,7 +142,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         // Every row with titles is hidden; an empty row is still turned on
         // and counts towards the limit, and an empty hidden row has nothing
         // to show.
-        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let populated = try (1...12).map { try oneItemRow("p\($0)") }
         let hiddenIds = populated.map(\.id) + ["empty-hidden"]
         let stored = """
         {"orderedSectionIds":[],"hiddenSectionIds":\(hiddenIds),"seenSectionIds":\(hiddenIds + ["empty-shown"])}
@@ -155,10 +155,10 @@ final class HomeFeedBehaviourTests: XCTestCase {
         ] + populated
         XCTAssertTrue(store.arrangedSections(rows).isEmpty)
 
-        XCTAssertEqual(store.hiddenRowsToShow(in: rows), ["p1", "p2", "p3", "p4", "p5"])
+        XCTAssertEqual(store.hiddenRowsToShow(in: rows), populated.prefix(11).map(\.id))
         store.showHiddenRows(in: rows)
-        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["p1", "p2", "p3", "p4", "p5"])
-        XCTAssertEqual(store.hiddenSectionIds, ["p6", "empty-hidden"])
+        XCTAssertEqual(store.arrangedSections(rows).map(\.id), populated.prefix(11).map(\.id))
+        XCTAssertEqual(store.hiddenSectionIds, ["p12", "empty-hidden"])
     }
 
     @MainActor
@@ -172,14 +172,14 @@ final class HomeFeedBehaviourTests: XCTestCase {
             makeRow("continue", type: "continue_watching", total: 0, items: []),
             makeRow("next", type: "next_up", total: 0, items: []),
         ]
-        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let populated = try (1...12).map { try oneItemRow("p\($0)") }
         store.enforceVisibleRowLimit(in: empty + populated)
         for row in populated { store.setVisible(false, sectionId: row.id) }
 
-        XCTAssertEqual(store.hiddenRowsToShow(in: populated), ["p1", "p2", "p3", "p4"])
+        XCTAssertEqual(store.hiddenRowsToShow(in: populated), populated.prefix(10).map(\.id))
         store.showHiddenRows(in: populated)
         XCTAssertEqual(store.visibleRowCount, HomeSectionPreferences.maximumVisibleRows)
-        XCTAssertEqual(store.arrangedSections(populated).map(\.id), ["p1", "p2", "p3", "p4"])
+        XCTAssertEqual(store.arrangedSections(populated).map(\.id), populated.prefix(10).map(\.id))
     }
 
     @MainActor
@@ -190,7 +190,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         // the saved layout but not the server's whole list, and Home still
         // shows only its rows with titles. The two empty rows still shown
         // must count.
-        let populated = try (1...6).map { try oneItemRow("p\($0)") }
+        let populated = try (1...12).map { try oneItemRow("p\($0)") }
         let hidden = populated.map(\.id)
         let stored = """
         {"orderedSectionIds":[],"hiddenSectionIds":\(hidden),"seenSectionIds":\(hidden + ["continue", "next"])}
@@ -198,9 +198,9 @@ final class HomeFeedBehaviourTests: XCTestCase {
         SharedDefaults.shared.set(Data(stored.utf8), forKey: key)
         let store = makeLayoutStore(key: key)
 
-        XCTAssertEqual(store.hiddenRowsToShow(in: populated), ["p1", "p2", "p3", "p4"])
+        XCTAssertEqual(store.hiddenRowsToShow(in: populated), populated.prefix(10).map(\.id))
         store.showHiddenRows(in: populated)
-        XCTAssertEqual(store.hiddenSectionIds, ["p5", "p6"])
+        XCTAssertEqual(store.hiddenSectionIds, ["p11", "p12"])
     }
 
     @MainActor
@@ -283,18 +283,18 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(store.orderedSectionIds, ["b", "a"])
         XCTAssertTrue(store.combineEmbyNextUp)
 
-        let rows = try ["a", "b", "c", "d", "e", "f", "g", "h"].map(oneItemRow)
+        let rows = try ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"].map(oneItemRow)
         store.enforceVisibleRowLimit(in: rows)
-        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["b", "a", "c", "d", "e", "f"])
-        XCTAssertFalse(store.isVisible("g"))
-        XCTAssertFalse(store.isVisible("h"))
+        XCTAssertEqual(store.arrangedSections(rows).map(\.id), ["b", "a", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"])
+        XCTAssertFalse(store.isVisible("m"))
+        XCTAssertFalse(store.isVisible("n"))
 
         store.setVisible(false, sectionId: "c")
         let reopened = makeLayoutStore(key: key)
         reopened.enforceVisibleRowLimit(in: rows)
-        XCTAssertEqual(reopened.hiddenSectionIds, ["c", "g", "h"])
-        XCTAssertEqual(reopened.arrangedSections(rows).map(\.id), ["b", "a", "d", "e", "f"])
-        XCTAssertEqual(HomeSectionPreferences.hiddenSections(server: server, profile: "profile"), ["c", "g", "h"])
+        XCTAssertEqual(reopened.hiddenSectionIds, ["c", "m", "n"])
+        XCTAssertEqual(reopened.arrangedSections(rows).map(\.id), ["b", "a", "d", "e", "f", "g", "h", "i", "j", "k", "l"])
+        XCTAssertEqual(HomeSectionPreferences.hiddenSections(server: server, profile: "profile"), ["c", "m", "n"])
         XCTAssertTrue(reopened.combineEmbyNextUp)
     }
 

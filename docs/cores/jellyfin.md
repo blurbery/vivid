@@ -276,7 +276,7 @@ Home also still fails when every row fails, the library list or user settings ca
 Updates still depend on the Jellyfin server completing its library scan and returning current data.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
-The shared Apple TV six-row cap applies after combining rows.
+The shared Apple TV 12-row cap applies after combining rows.
 Spotlight presents the combined Continue Watching choice too, interleaving resume and Next Up items within its ten-slide limit. iPhone, iPad and Apple TV support eight saved server-account cards.
 Person IDs map to Vivid navigation IDs within the Jellyfin account, including crew.
 More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.

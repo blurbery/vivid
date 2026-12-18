@@ -225,7 +225,7 @@ extension SettingsView {
         var body: some View {
             List {
                 SettingsPageHeader(title: "Home Sections",
-                                   subtitle: "Choose up to 6 Home rows. A seventh slot is reserved for Spotlight, even when hidden.",
+                                   subtitle: "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.",
                                    systemImage: "rectangle.3.group")
                     .settingsPageHeaderRow()
                 let arranged = rows
@@ -250,7 +250,7 @@ extension SettingsView {
                                 preferences.setOrder(ids)
                             }
                     } footer: {
-                        Text("\(preferences.visibleRowCount) of 6 rows enabled. Hide a row before showing another when all six are enabled. Open eye: shown on Home. Closed eye: hidden and dimmed here. Tap Edit to drag rows into a new order. Changes save automatically for this profile on this device.")
+                        Text("\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Open eye: shown on Home. Closed eye: hidden and dimmed here. Tap Edit to drag rows into a new order. Changes save automatically for this profile on this device.")
                     }
                 }
             }

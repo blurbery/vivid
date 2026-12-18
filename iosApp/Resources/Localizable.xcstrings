@@ -6164,8 +6164,78 @@
         }
       }
     },
-    "%lld of 6 rows enabled. Hide a row before showing another when all six are enabled. Hidden rows keep their settings and can still supply Spotlight." : {
+    "%lld of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Hidden rows keep their settings and can still supply Spotlight." : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von 12 Reihen aktiviert. Sind alle zwölf aktiviert, blende zuerst eine Reihe aus, bevor du eine andere einblendest. Ausgeblendete Reihen behalten ihre Einstellungen und können weiterhin das Spotlight füllen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld de 12 filas activadas. Cuando las doce estén activadas, oculta una fila antes de mostrar otra. Las filas ocultas conservan sus ajustes y pueden seguir alimentando Destacados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rangées activées : %lld sur 12. Lorsque les douze sont activées, masquez une rangée avant d’en afficher une autre. Les rangées masquées conservent leurs réglages et peuvent toujours alimenter À la une."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12行中%lld行が有効です。12行すべてが有効なときは、別の行を表示する前にいずれかの行を非表示にしてください。非表示の行も設定は保持され、引き続きスポットライトに使用できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用 %lld 行（共 12 行）。十二行全部启用时，需先隐藏一行才能显示另一行。隐藏的行会保留其设置，仍可为聚光灯提供内容。"
+          }
+        }
+      }
+    },
+    "%lld of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Open eye: shown on Home. Closed eye: hidden and dimmed here. Tap Edit to drag rows into a new order. Changes save automatically for this profile on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von 12 Reihen aktiviert. Sind alle zwölf aktiviert, blende zuerst eine Reihe aus, bevor du eine andere einblendest. Offenes Auge: auf Home angezeigt. Geschlossenes Auge: ausgeblendet und hier abgedunkelt. Tippe auf „Bearbeiten“, um Reihen in eine neue Reihenfolge zu ziehen. Änderungen werden für dieses Profil auf diesem Gerät automatisch gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld de 12 filas activadas. Cuando las doce estén activadas, oculta una fila antes de mostrar otra. Ojo abierto: se muestra en Inicio. Ojo cerrado: oculta y atenuada aquí. Toca Editar para arrastrar las filas a un nuevo orden. Los cambios se guardan automáticamente para este perfil en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rangées activées : %lld sur 12. Lorsque les douze sont activées, masquez une rangée avant d’en afficher une autre. Œil ouvert : affichée sur l’accueil. Œil fermé : masquée et atténuée ici. Touchez Modifier pour faire glisser les rangées dans un nouvel ordre. Les modifications sont enregistrées automatiquement pour ce profil sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12行中%lld行が有効です。12行すべてが有効なときは、別の行を表示する前にいずれかの行を非表示にしてください。開いた目：ホームに表示。閉じた目：非表示になり、ここでは淡色表示されます。「編集」をタップすると、行をドラッグして並べ替えられます。変更はこのデバイスのこのプロフィールに自動的に保存されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用 %lld 行（共 12 行）。十二行全部启用时，需先隐藏一行才能显示另一行。睁眼：在主页上显示。闭眼：已隐藏，并在此处变暗显示。轻点“编辑”可拖移行以重新排序。更改会为此设备上的这个个人资料自动存储。"
+          }
+        }
+      }
+    },
+    "%lld of 6 rows enabled. Hide a row before showing another when all six are enabled. Hidden rows keep their settings and can still supply Spotlight." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -6200,7 +6270,7 @@
       }
     },
     "%lld of 6 rows enabled. Hide a row before showing another when all six are enabled. Open eye: shown on Home. Closed eye: hidden and dimmed here. Tap Edit to drag rows into a new order. Changes save automatically for this profile on this device." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -18603,6 +18673,41 @@
         }
       }
     },
+    "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle bis zu 12 Home-Reihen. Ein eigener Platz ist für das Spotlight reserviert, auch wenn es ausgeblendet ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige hasta 12 filas de Inicio. Se reserva un espacio propio para Destacados, aunque no se muestre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez jusqu’à 12 rangées d’accueil. Un emplacement distinct est réservé à À la une, même si elle est masquée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームに表示する行を最大12行まで選択できます。スポットライトは非表示でも専用の枠が確保されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多选择 12 个主页行。即使隐藏聚光灯，也会为其保留专用位置。"
+          }
+        }
+      }
+    },
     "Choose up to 3 spotlight rows. %lld selected." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18639,7 +18744,7 @@
       }
     },
     "Choose up to 6 Home rows. A seventh slot is reserved for Spotlight, even when hidden." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

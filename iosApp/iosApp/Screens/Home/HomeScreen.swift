@@ -109,7 +109,7 @@ struct HomeView: View {
     }
 
     /// On iPhone and iPad, a button shows the hidden rows again, as many as
-    /// fit under the six-row limit.
+    /// fit under the 12-row limit.
     private var hiddenSectionsState: EmptyStateView {
         let empty = EmptyStateView(
             icon: "eye.slash",
@@ -147,6 +147,16 @@ struct HomeView: View {
     #if os(tvOS)
     // MARK: Apple TV
 
+    /// Only the displayed feed participates. Neither the cache nor the
+    /// profile layout should persist trial rows or change Spotlight sources.
+    private var trialRows: [ResolvedSection] {
+        let rows = shownRows
+        guard let count = TVHomeRowTrial.count, count > rows.count, !rows.isEmpty else { return rows }
+        let extra = TVHomeRowTrial.includeHidden
+            ? layout.arrangedSections(model.regularSections, includingHidden: true) : []
+        return TVHomeRowTrial.expand(rows, candidates: extra, to: count)
+    }
+
     private var slides: [TVHomeSpotlightSlide] {
         TVHomeSpotlightPreferences.shared.slides(from: model.regularSections)
     }
@@ -157,7 +167,7 @@ struct HomeView: View {
 
     private var content: some View {
         TVHomeDiscoveryFeed(
-            sections: shownRows,
+            sections: trialRows,
             slides: slides,
             focusRequest: homeFocusRequest,
             detailReturnFocusRequest: detailReturnFocusRequest,

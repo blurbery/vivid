@@ -140,7 +140,7 @@ The Library tab holds every library with Watchlist, Favourites, Collections and,
   With the spotlight turned off, Up from the row returns to the top menu.
   Returning from a brand page puts focus back on the tile that opened it.
   An earlier manual Down handler raced native focus on Siri Remote swipes and pulled focus to the remembered Continue Watching card, so the row no longer claims focus for vertical moves.
-  It is not a Home section: it is excluded from the six-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
+  It is not a Home section: it is excluded from the 12-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
 - The catalogue covers Netflix, HBO, Apple TV, Disney+, Prime Video, Hulu, Peacock, Paramount+, Stan, BritBox, AMC, FX, Crunchyroll, Hallmark, Pixar, Marvel Studios, A24, Lucasfilm, DreamWorks, Studio Ghibli, Sony Pictures, Warner Bros., Universal, Walt Disney Pictures, DC and 20th Century Studios.
   TMDb supplies each logo, shown as a white silhouette; the lettering of Marvel's block and the Warner Bros. and DC shields is knocked out, the near-square shields and the 20th Century Studios logo may use a little more of the tile's height so they don't look smaller than the wide wordmarks, and Apple TV uses a wordmark in the system typeface because its TMDb logo carries the Apple mark.
   The wordmark is drawn once and scaled like the logos, so its letter spacing is the same on every tile size.
@@ -233,14 +233,14 @@ The Library tab holds every library with Watchlist, Favourites, Collections and,
   Titles brand matching can't key, with neither a TMDb ID nor a year or whose keys another title already holds (such as a second copy of a film), are kept in it for Search.
   See [Search matching](server-connections.md#library-index).
 
-Home applies the shared six-section limit to Jellyfin as well as the other providers.
+Home applies the shared 12-section limit to Jellyfin as well as the other providers.
 Emby and Jellyfin each offer their own Combine Continue Watching and Next Up option.
 When enabled, Spotlight’s Continue Watching choice includes both sources, interleaved within the ten-item limit; the Home row retains resume ordering and removes duplicate Next Up items.
 
 ## Collections row
 
 - Home pins a Collections row below the last server row.
-  Whenever it shows, it is the bottom row, and it sits outside the six-row limit.
+  Whenever it shows, it is the bottom row, and it sits outside the 12-row limit.
   It holds up to 20 collections as posters at Home's Large size with the Home caption setting (the second line is the collection's title count), and selecting one opens the collection's page.
   Down from the last server row and Up back are native, and returning from a collection's page puts focus back on the card that opened it.
   The row reserves the same height as a poster row and uses the same nearby-row artwork window.
@@ -309,7 +309,7 @@ Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails
 Row dimensions follow Home Sections visibility and the caption setting; Home posters are always Large.
 A Home poster is 220 by 330 points, and a landscape card (Continue Watching, Next Up, episode rows and library cards) is 400 by 222 points.
 The episode rail on season pages and the older movie layout uses 400 by 225 point stills, the size of the series page's episode shelf.
-The six-enabled-rail limit excludes Spotlight; empty enabled rows reserve a slot.
+The 12-row limit excludes Spotlight; empty enabled rows reserve a slot.
 Row focus updates are isolated from the feed.
 The owner accepted the cleanup and native card effects on Apple TV.
 

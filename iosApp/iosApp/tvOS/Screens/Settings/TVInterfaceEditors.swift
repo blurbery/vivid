@@ -70,7 +70,7 @@ extension TVSettingsView {
             EditorPage {
                 TVSettingsPageHeader(title: "Home Sections",
                                      subtitle: isEditing ? "Move rows into your preferred order."
-                                                         : "Choose up to 6 Home rows. A seventh slot is reserved for Spotlight, even when hidden.") {
+                                                         : "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.") {
                     Button(isEditing ? "Done Editing" : "Edit") {
                         withAnimation(.easeOut(duration: 0.12)) { isEditing.toggle() }
                     }
@@ -101,7 +101,7 @@ extension TVSettingsView {
                     .focusSection()
                     TVSettingsFooter(isEditing
                                      ? "Use the arrow buttons to move rows. The new order saves immediately."
-                                     : "\(preferences.visibleRowCount) of 6 rows enabled. Hide a row before showing another when all six are enabled. Hidden rows keep their settings and can still supply Spotlight.")
+                                     : "\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Hidden rows keep their settings and can still supply Spotlight.")
                 }
             }
             .focusScope(scope)
