@@ -237,6 +237,7 @@ Both aims for an even mix by suggesting a movie and a series in random order for
 If only one type fits, the picker keeps suggesting that type.
 When a title fails the playback checks, another eligible title of the outstanding type gets priority before personal ranking.
 A series suggestion shows the season and episode number.
+Unless you are resuming an episode, Choose for me checks that earlier numbered seasons are complete.
 Play opens that episode, and the time limit applies to its selected file.
 When Both still needs a movie or series to complete a pair, Vivid looks beyond the current batch within the search limit before offering the other type.
 Studio and Network use the same supported brands and aliases as Studios & Networks.

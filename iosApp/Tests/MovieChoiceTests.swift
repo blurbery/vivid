@@ -36,6 +36,16 @@ final class MovieChoiceTests: XCTestCase {
         }
     }
 
+    func testWatchedSampleReopensOutstandingSeriesSearch() throws {
+        var choice = MovieChoice(unwatched: true, mediaType: .mixed)
+        choice.didShow(try item("first"))
+        let watched = try item("watched", ["type": "series"])
+        let batch = try [item("second"), watched]
+        XCTAssertFalse(choice.needsOtherType(in: batch))
+        choice.interests = .init(watched: [watched])
+        XCTAssertTrue(choice.needsOtherType(in: batch))
+    }
+
     func testEnglishEventsCannotCrowdOutOtherFilms() throws {
         var choice = MovieChoice(language: .original("en"))
         let events = try (1...32).map { try item("event-\($0)", ["title": "UFC \($0): Main Event", "originalLanguage": "en"]) }

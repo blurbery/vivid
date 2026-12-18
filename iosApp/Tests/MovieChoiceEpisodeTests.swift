@@ -37,6 +37,13 @@ final class MovieChoiceEpisodeTests: XCTestCase {
     }
 
     @MainActor
+    func testEarlierSeasonGaps() {
+        XCTAssertTrue(MovieChoiceEpisode.hasEarlierSeasons(before: 1, completed: []))
+        XCTAssertTrue(MovieChoiceEpisode.hasEarlierSeasons(before: 3, completed: [1, 2, 4]))
+        XCTAssertFalse(MovieChoiceEpisode.hasEarlierSeasons(before: 3, completed: [0, 2, 4]))
+    }
+
+    @MainActor
     func testDoesNotRestartSkipGapsOrSelectSpecials() throws {
         XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(2, played: true), try row(3)], season: 1))
         XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(1, played: true)], season: 1))

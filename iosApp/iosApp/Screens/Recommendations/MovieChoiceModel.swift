@@ -43,6 +43,7 @@ final class MovieChoiceModel {
     private(set) var runtimeMinutes: Int?
     private(set) var isLoading = false
     private(set) var isSaved = false
+    private var needsWatchlistCheck = false
     private(set) var isSaving = false
     private(set) var saveFailed = false
     private(set) var exhausted = false
@@ -321,6 +322,10 @@ final class MovieChoiceModel {
                         choice.prefersDiscovery = source == .library || source == .unwatched
                     }
                     seeded = true
+                    // A watched row without user flags may have filled the
+                    // outstanding type before the history sample arrived.
+                    batch.removeAll { !choice.eligible($0) }
+                    continue
                 }
                 guard let item = pending ?? choice.take(from: batch) else {
                     detail = nil
@@ -366,6 +371,7 @@ final class MovieChoiceModel {
                 }
                 // Silo can omit per-user flags on a catalogue row.
                 let state: MediaItemUserState
+                var unknownWatchlist = false
                 // A prefetched row can outlive a list edit on another device.
                 if source != .watchlist, source != .favourites, let userState = item.userState {
                     state = userState
@@ -378,8 +384,14 @@ final class MovieChoiceModel {
                     state = MediaItemUserState(isFavorite: liked ?? false, inWatchlist: saved)
                 } else if source == .favourites {
                     let liked = try await VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)
+                    guard generation == turn, sameFilters, !Task.isCancelled else { return }
+                    guard liked else {
+                        pending = nil
+                        continue
+                    }
                     let saved = try? await VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
-                    state = MediaItemUserState(isFavorite: liked, inWatchlist: saved ?? item.userState?.inWatchlist ?? false)
+                    unknownWatchlist = saved == nil
+                    state = MediaItemUserState(isFavorite: true, inWatchlist: saved ?? false)
                 } else {
                     async let saved = VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
                     async let liked = VividAPI.shared.isFavorite(contentId: item.contentId, expectedAuth: auth)
@@ -399,6 +411,7 @@ final class MovieChoiceModel {
                     runtimeMinutes = (nextEpisode ?? result).runtime.flatMap { $0 > 0 ? $0 : nil }
                 }
                 favourite = state.isFavorite
+                needsWatchlistCheck = unknownWatchlist
                 isSaved = state.inWatchlist
                 currentItem = item
                 detail = result
@@ -422,6 +435,17 @@ final class MovieChoiceModel {
         let turn = generation
         isSaving = true
         defer { isSaving = false }
+        if needsWatchlistCheck {
+            let current = try? await VividAPI.shared.isInWatchlist(contentId: detail.contentId, expectedAuth: auth)
+            guard await validateViewer(), generation == turn, sameFilters, !Task.isCancelled else { return }
+            guard let current else { saveFailed = true; return }
+            needsWatchlistCheck = false
+            if current {
+                isSaved = true
+                saveFailed = false
+                return
+            }
+        }
         let saved = await PersonalListSync.setWatchlist(
             contentId: detail.contentId, isFavorite: favourite, inWatchlist: true, expectedAuth: auth
         )

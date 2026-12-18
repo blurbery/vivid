@@ -15,29 +15,23 @@ enum MovieChoiceEpisode {
 
         // Emby can omit season counts. Only advance past a page we actually
         // know is finished, and never scan an entire long-running show.
+        var completed = Set(response.seasons.compactMap { row -> Int? in
+            guard row.seasonNumber > 0, row.isSpecials != true, row.userData?.played == true else { return nil }
+            return row.seasonNumber
+        })
         for current in regular.drop(while: { $0.seasonNumber != season.seasonNumber }).prefix(2) {
             let number = current.seasonNumber
-            if number > season.seasonNumber {
-                let completed = Set(response.seasons.compactMap { row -> Int? in
-                    guard row.seasonNumber > season.seasonNumber, row.seasonNumber < number,
-                          row.isSpecials != true, row.userData?.played == true else { return nil }
-                    return row.seasonNumber
-                })
-                guard completed.count == number - season.seasonNumber - 1 else { return nil }
-            }
             try Task.checkCancellation()
             let page = try await VividAPI.shared.episodes(
                 seriesId: series.contentId, seasonNumber: number, expectedAuth: auth
             )
             guard let row = candidate(in: page.episodes, season: number) else {
                 guard isComplete(page.episodes, season: number) else { return nil }
+                completed.insert(number)
                 continue
             }
-            if number > 1, row.episodeNumber == 1, row.userData?.isInProgress != true,
-               number == season.seasonNumber {
-                guard response.seasons.contains(where: {
-                    $0.seasonNumber == number - 1 && $0.isSpecials != true && $0.userData?.played == true
-                }) else { return nil }
+            if row.userData?.isInProgress != true, !hasEarlierSeasons(before: number, completed: completed) {
+                return nil
             }
             try Task.checkCancellation()
             let detail = try await VividAPI.shared.itemDetail(contentId: row.contentId, expectedAuth: auth)
@@ -49,6 +43,10 @@ enum MovieChoiceEpisode {
             return detail
         }
         return nil
+    }
+
+    static func hasEarlierSeasons(before number: Int, completed: Set<Int>) -> Bool {
+        number > 0 && completed.filter { $0 > 0 && $0 < number }.count == number - 1
     }
 
     private static func regularRows(_ episodes: [EpisodeListItem], season: Int) -> [EpisodeListItem] {
