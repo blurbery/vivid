@@ -27,6 +27,8 @@ struct AvailabilityHit: Codable, Hashable, Sendable {
     let episode: Int?
     var requestedTMDbID: Int?
 
+    var destination: String { requestedTMDbID == nil ? contentID : (seriesID ?? contentID) }
+
     static func groups(_ hits: [Self]) -> [[Self]] {
         Dictionary(grouping: Set(hits)) { hit in
             hit.seriesID.map { "series:" + $0 } ?? "movie:" + hit.contentID
@@ -79,7 +81,17 @@ final class AvailabilityNotifications {
     init(_ dependencies: Dependencies) { env = dependencies }
 
     private var work: Task<Void, Never>?
-    private var last: (EpisodeAirScope, Date)?
+    private var last: (EpisodeAirScope, Date, String?)?
+    private var posting: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    func pause() {
+        work?.cancel()
+        last = nil
+    }
+
+    private func finishPosting(_ token: String) {
+        for waiter in posting.removeValue(forKey: token) ?? [] { waiter.resume() }
+    }
 
     struct Route: Codable {
         let hit: AvailabilityHit
@@ -130,12 +142,14 @@ final class AvailabilityNotifications {
             guard !Task.isCancelled else { return }
             if allowed, let scope {
                 guard !env.locked(), accountKey(scope) != nil else { last = nil; return }
-                if !force, let last, last.0 == scope, (-1800...0).contains(last.1.timeIntervalSinceNow) { return }
+                if !force, let last, last.0 == scope, last.2 == env.source(), (-1800...0).contains(last.1.timeIntervalSinceNow) { return }
             }
             last = nil
             let delivered = await env.delivered()
             guard !Task.isCancelled else { return }
             var keep = Set<String>()
+            // A retained notification for an unavailable source cannot stand
+            // in for a new delivery. Deduplicate only equivalent destinations.
             var announced = Set<String>()
             if allowed, let scope {
                 for requests in [false, true] {
@@ -152,7 +166,9 @@ final class AvailabilityNotifications {
                     }
                     for (token, route) in saved.routes where route.created.timeIntervalSinceNow > -30 * 86400 {
                         keep.insert(Self.prefix + token)
-                        announced.formUnion(route.items)
+                        if !requests || !env.pending() {
+                            announced.insert(route.hit.destination)
+                        }
                     }
                 }
             }
@@ -177,7 +193,7 @@ final class AvailabilityNotifications {
                 retry = retry || needsRetry
                 record.routes = record.routes.filter { $0.value.created.timeIntervalSinceNow > -30 * 86400 }
                 var complete = true
-                for group in AvailabilityHit.groups(hits.filter { !announced.contains($0.contentID) }) {
+                for group in AvailabilityHit.groups(hits.filter { !announced.contains($0.destination) }) {
                     guard let hit = group.first else { continue }
                     let token = UUID().uuidString
                     let content = UNMutableNotificationContent()
@@ -187,6 +203,10 @@ final class AvailabilityNotifications {
                     content.sound = .default
                     content.userInfo = [NotificationDeepLinkCoordinator.urlUserInfoKey: "vivid://availability/" + token]
                     let identifier = Self.prefix + token
+                    // A tap can arrive during post or its final identity check.
+                    // Wait for that delivery only, without persisting a phantom route.
+                    posting[token] = []
+                    defer { finishPosting(token) }
                     do {
                         try await env.post(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
                     } catch {
@@ -202,12 +222,12 @@ final class AvailabilityNotifications {
                     // cancellation cannot cause earlier groups to be repeated.
                     record.routes[token] = Route(hit: hit, created: Date(), items: Set(group.map(\.contentID)))
                     defaults.set(try? JSONEncoder().encode(record), forKey: key)
-                    announced.formUnion(group.map(\.contentID))
+                    announced.insert(hit.destination)
                 }
                 if complete { record.previous = next } else { retry = true }
                 defaults.set(try? JSONEncoder().encode(record), forKey: key)
             }
-            if !retry && !Task.isCancelled { last = (scope, Date()) }
+            if !retry && !Task.isCancelled { last = (scope, Date(), env.source()) }
         }
         work = task
         return task
@@ -227,7 +247,11 @@ final class AvailabilityNotifications {
     }
 
     func resolve(_ url: URL) async -> String? {
-        guard !env.locked(), let scope = env.currentScope(),
+        let token = url.lastPathComponent
+        if posting[token] != nil {
+            await withCheckedContinuation { posting[token]?.append($0) }
+        }
+        guard !Task.isCancelled, !env.locked(), let scope = env.currentScope(),
               let auth = await env.capture(),
               auth.account.serverId == scope.serverID, auth.profileId == scope.profileID else { return nil }
         for requests in [false, true] {
@@ -245,7 +269,7 @@ final class AvailabilityNotifications {
                   await env.playable(route.hit, auth),
                   await valid(scope, requests: requests, id: id, auth: auth),
                   state(key, owner: id).routes[url.lastPathComponent] != nil else { continue }
-            return requests ? (route.hit.seriesID ?? route.hit.contentID) : route.hit.contentID
+            return route.hit.destination
         }
         return nil
     }

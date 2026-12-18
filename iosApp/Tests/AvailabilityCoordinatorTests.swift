@@ -20,6 +20,9 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         var invalidate = false
         var retry = false
         var scans = 0
+        var duringPost: ((URL) -> Void)?
+        var duringScan: (() -> Void)?
+        var requestTarget: Int?
         var hit = AvailabilityHit(contentID: "private-episode", seriesID: "series", season: 2, episode: 1)
         var delivered = ["download-completed-1", "vivid.episodeAir.other"]
         var links: [URL] = []
@@ -43,9 +46,12 @@ final class AvailabilityCoordinatorTests: XCTestCase {
                     accessToken: nil, profileId: self.scope.profileID, profileToken: nil)
             }
             env.current = { _ in true }
-            env.scan = { [unowned self] _, _, _ in
+            env.scan = { [unowned self] requests, previous, _ in
                 self.scans += 1
-                return (Data([1]), [self.hit], self.retry)
+                self.duringScan?()
+                var target = self.hit
+                if requests, let tmdb = self.requestTarget { target.requestedTMDbID = tmdb }
+                return (Data([1]), previous == nil ? [target] : [], self.retry)
             }
             env.post = { [unowned self] request in
                 if self.fail { throw URLError(.timedOut) }
@@ -53,6 +59,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
                 XCTAssertFalse(request.content.body.contains(self.hit.contentID))
                 let url = try XCTUnwrap(NotificationDeepLinkCoordinator.deepLinkURL(from: request.content.userInfo))
                 self.links.append(url)
+                self.duringPost?(url)
                 if self.invalidate { self.locked = true }
             }
             env.playable = { [unowned self] _, _ in self.playable }
@@ -197,6 +204,89 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         model.openPendingDeepLink()
         await model.availabilityTap?.value
         XCTAssertEqual(model.router.presentedItemDetail?.contentId, "one")
+    }
+
+    func testPickerInterruptsValidationAndRetriesOnlyForOriginalViewer() async throws {
+        for changed in [false, true] {
+            let model = AppRootModel()
+            model.router.authState = .authenticated
+            model.returnLocked = { false }
+            model.selectedAccount = { "owner" }
+            model.selectingAccount = { false }
+            let url = try XCTUnwrap(URL(string: "vivid://availability/item"))
+            model.resolveAvailability = { [weak model] _ in
+                model?.selectingAccount = { true }
+                return nil
+            }
+            model.handleDeepLink(url)
+            await model.availabilityTap?.value
+            XCTAssertEqual(model.pendingDeepLink, url)
+            model.selectingAccount = { false }
+            model.selectedAccount = { changed ? "other" : "owner" }
+            model.resolveAvailability = { _ in "verified" }
+            model.openPendingDeepLink()
+            await model.availabilityTap?.value
+            XCTAssertEqual(model.router.presentedItemDetail?.contentId, changed ? nil : "verified")
+        }
+    }
+
+    func testPrivateLinkCannotDisplaceQueuedSearch() throws {
+        let model = AppRootModel()
+        let search = try XCTUnwrap(URL(string: "vivid://search?q=movie"))
+        model.pendingDeepLink = search
+        model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://availability/invalid")))
+        XCTAssertEqual(model.pendingDeepLink, search)
+    }
+
+    func testEarlyTapWaitsForCommitAndAbortedDeliveryDoesNotResolve() async {
+        for invalidate in [false, true] {
+            let w = World()
+            defer { w.clean() }
+            w.invalidate = invalidate
+            var tap: Task<String?, Never>?
+            w.duringPost = { [unowned w] url in
+                tap = Task { await w.coordinator.resolve(url) }
+            }
+            await w.run()
+            let result = await tap?.value
+            XCTAssertEqual(result, invalidate ? nil : w.hit.contentID)
+        }
+    }
+
+    func testPauseCancelsWorkAndDoesNotAdvanceSnapshot() async {
+        let w = World()
+        defer { w.clean() }
+        w.duringScan = { [unowned w] in w.coordinator.pause() }
+        await w.run()
+        XCTAssertTrue(w.links.isEmpty)
+        XCTAssertNil(w.defaults.data(forKey: w.scope.episodeStateKey))
+        w.duringScan = nil
+        await w.run(force: false)
+        XCTAssertEqual(w.links.count, 1)
+    }
+
+    func testDistinctDestinationsAndSourceChangeBypassCooldown() async {
+        let w = World()
+        defer { w.clean() }
+        w.requestTarget = 42
+        w.defaults.set(true, forKey: w.scope.requestsKey)
+        await w.run()
+        XCTAssertEqual(w.links.count, 2)
+        w.source = "new"
+        await w.run(force: false)
+        XCTAssertEqual(w.scans, 4)
+        XCTAssertEqual(w.delivered.count, 4)
+    }
+
+    func testPendingSourceCannotSuppressCalendar() async {
+        let w = World(requests: true)
+        defer { w.clean() }
+        await w.run()
+        w.source = nil
+        w.pending = true
+        w.defaults.set(true, forKey: w.scope.availableKey)
+        await w.run(force: false)
+        XCTAssertEqual(w.links.count, 2)
     }
 
     func testNewestTapWins() async throws {

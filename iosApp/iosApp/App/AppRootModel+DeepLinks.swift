@@ -36,6 +36,9 @@ extension AppRootModel {
 
         let isAuthenticated = router.authState == .authenticated
         #if os(iOS)
+        // A private link is unverified until the resolver checks its route.
+        // Never let it displace unrelated navigation waiting for the player.
+        if host == "availability", let pendingDeepLink, pendingDeepLink.host != "availability" { return }
         availabilityTap?.cancel()
         availabilityTap = nil
         if pendingDeepLink?.host == "availability" || host == "availability" {
@@ -54,15 +57,19 @@ extension AppRootModel {
                 pendingDeepLinkAccountID = selectedAccount()
                 return
             }
+            let originalAccount = selectedAccount()
+            pendingDeepLink = url
+            pendingDeepLinkAccountID = originalAccount
             availabilityTap = Task { @MainActor [weak self] in
-                guard let self, let id = await self.resolveAvailability(url),
-                      !Task.isCancelled, self.router.authState == .authenticated,
-                      !self.returnLocked(), !self.selectingAccount() else { return }
-                guard self.router.presentedPlayer == nil else {
-                    self.pendingDeepLink = url
-                    self.pendingDeepLinkAccountID = self.selectedAccount()
-                    return
-                }
+                guard let self, !Task.isCancelled else { return }
+                let id = await self.resolveAvailability(url)
+                guard !Task.isCancelled, self.pendingDeepLink == url else { return }
+                // Leave the original link queued for the same viewer on unlock.
+                guard !self.returnLocked(), !self.selectingAccount(), self.router.presentedPlayer == nil else { return }
+                self.pendingDeepLink = nil
+                self.pendingDeepLinkAccountID = nil
+                guard let id, self.router.authState == .authenticated,
+                      originalAccount == nil || self.selectedAccount() == originalAccount else { return }
                 self.router.navigate(to: .itemDetail(contentId: id))
             }
             return

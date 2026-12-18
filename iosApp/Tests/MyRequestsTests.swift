@@ -177,6 +177,32 @@ final class MyRequestsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testChangedSeasonAndEpisodeListsRestartPartialChecks() async throws {
+        let request = record(type: .series, libraryID: "series")
+        for changeSeason in [false, true] {
+            var changed = false
+            var progress = RequestAlertSnapshot.Lookup()
+            let library = RequestAlertScanner.Library(search: { _, _ in ([], false) },
+                matches: { _, _ in true }, seasons: { _ in
+                    changeSeason ? (changed ? [1, 2, 3, 4] : [2, 3, 4]) : [1]
+                }, episodes: { id, season in
+                    guard season == 1 else { return [] }
+                    return (1...6).filter { !changed || $0 != 1 }.map {
+                        AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0)
+                    }
+                }, check: { $0.episode == 5 })
+            guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected a partial pass")
+            }
+            changed = true
+            guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected the newly visible candidate")
+            }
+            XCTAssertEqual(hit?.episode, 5)
+        }
+    }
+
     func testRequestAlertsRequireOwnershipAndActiveOutcomeEvenAfterCompletion() {
         let completed = record(status: .completed)
         XCTAssertFalse(RequestAlertScanner.eligible(MyMediaRequest(

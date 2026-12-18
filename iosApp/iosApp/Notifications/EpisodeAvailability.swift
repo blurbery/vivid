@@ -31,6 +31,7 @@ enum EpisodeAvailability {
             seasonNumbers: { series in
                 try await VividAPI.shared.seasons(seriesId: series, expectedAuth: auth).seasons.map(\.seasonNumber)
             },
+            verifyEmptyFiles: MediaServerProvider.forServerID(auth.account.serverId).usesNativeUser,
             verify: { try await check($0, auth: auth) }
         )
         guard await isCurrent(auth), let (state, hits, retry) = result else { return nil }
@@ -43,6 +44,7 @@ enum EpisodeAvailability {
         previous: Data?, upcoming: [UpcomingEpisode], now: Date,
         episodes: (String, Int) async throws -> [EpisodeListItem],
         seasonNumbers: (String) async throws -> [Int] = { _ in throw URLError(.badServerResponse) },
+        verifyEmptyFiles: Bool = false,
         verify: (AvailabilityHit) async throws -> Bool
     ) async -> (Data, [AvailabilityHit], Bool)? {
         let span: TimeInterval = 14 * 24 * 60 * 60
@@ -77,7 +79,7 @@ enum EpisodeAvailability {
             } catch HTTPError.http(404, _) {
                 // A missing season can mean a future premiere, but a 404 alone
                 // can also mean the series is inaccessible to this profile.
-                guard let listed = try? await seasonNumbers(season.seriesID), !listed.contains(season.number) else {
+                guard !Task.isCancelled, let listed = try? await seasonNumbers(season.seriesID), !listed.contains(season.number) else {
                     retry = true
                     continue
                 }
@@ -96,7 +98,7 @@ enum EpisodeAvailability {
                 // A list with no file information needs watch details. Only
                 // arm the alert when every copy is confirmed unavailable.
                 var unknown = false
-                for row in matches where row.files?.isEmpty != true {
+                for row in matches where verifyEmptyFiles || row.files?.isEmpty != true {
                     guard !Task.isCancelled else { return nil }
                     let hit = AvailabilityHit(contentID: row.contentId, seriesID: season.seriesID,
                                               season: season.number, episode: target.episode)

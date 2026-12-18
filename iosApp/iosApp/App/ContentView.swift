@@ -48,7 +48,10 @@ struct ContentView: View {
                 model.episodeAlertsSessionChanged()
                 model.openPendingDeepLink()
             }
-            .onChange(of: RequestsFeatureStore.shared.availability) { _, _ in
+            .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, shown in
+                if shown { AvailabilityNotifications.shared.pause() }
+            }
+            .onChange(of: RequestAlertScanner.sourceID) { _, _ in
                 guard router.authState == .authenticated, !RequestAlertScanner.sourcePending,
                       EpisodeAirNotifications.shared.requestsEnabled else { return }
                 AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)

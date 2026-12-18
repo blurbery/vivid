@@ -16,6 +16,8 @@ struct RequestAlertSnapshot: Codable {
     struct Lookup: Codable {
         var searchOffset = 0
         var series: String?
+        var seasonList: [Int]?
+        var episodeList: [AvailabilityHit]?
         var seasonIndex = 0
         var episodeIndex = 0
     }
@@ -185,7 +187,7 @@ enum RequestAlertScanner {
                 try await VividAPI.shared.seasons(seriesId: id, expectedAuth: auth).seasons.map(\.seasonNumber)
             }, episodes: { id, number in
                 try await VividAPI.shared.episodes(seriesId: id, seasonNumber: number, expectedAuth: auth).episodes
-                    .filter { $0.seasonNumber == number && $0.episodeNumber > 0 && $0.files?.isEmpty != true }
+                    .filter { $0.seasonNumber == number && $0.episodeNumber > 0 && (MediaServerProvider.forServerID(auth.account.serverId).usesNativeUser || $0.files?.isEmpty != true) }
                     .map { AvailabilityHit(contentID: $0.contentId, seriesID: id, season: number, episode: $0.episodeNumber) }
             }, check: { try await EpisodeAvailability.check($0, auth: auth) })
         }
@@ -206,6 +208,7 @@ enum RequestAlertScanner {
             }
         }
         if matched == nil {
+            try Task.checkCancellation()
             let page = try await library.search(request, progress.searchOffset)
             for id in page.ids where safeID(id) && id != preferred {
                 try Task.checkCancellation()
@@ -230,14 +233,24 @@ enum RequestAlertScanner {
         }
         if progress.series != id { progress = .init(series: id) }
         let selected = Set(request.seasons ?? [])
+        try Task.checkCancellation()
         let numbers = try await library.seasons(id).filter {
             $0 > 0 && (selected.isEmpty || selected.contains($0))
         }.sorted()
+        // A position is meaningful only in the list that supplied it.
+        if progress.seasonList != numbers {
+            progress = .init(series: id, seasonList: numbers)
+        }
         var budget = 4
         for index in numbers.indices.dropFirst(progress.seasonIndex).prefix(2) {
             try Task.checkCancellation()
             let episodes = try await library.episodes(id, numbers[index])
+            if progress.episodeList != episodes {
+                progress.episodeIndex = 0
+                progress.episodeList = episodes
+            }
             for hit in episodes.dropFirst(progress.episodeIndex) {
+                try Task.checkCancellation()
                 guard budget > 0 else { return .more }
                 guard safeID(hit.contentID) else { throw HTTPError.invalidResponse }
                 if try await library.check(hit) { return .observed(hit) }
@@ -245,6 +258,7 @@ enum RequestAlertScanner {
                 budget -= 1
             }
             progress.episodeIndex = 0
+            progress.episodeList = nil
             progress.seasonIndex = index + 1
         }
         return progress.seasonIndex < numbers.count ? .more : .observed(nil)

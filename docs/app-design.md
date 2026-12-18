@@ -336,6 +336,9 @@ Availability alerts never show titles, even without a PIN.
 Checks pause while the saved profile picker or return lock is up.
 A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
 If several alerts are tapped, the latest tap takes priority.
+If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
+An unverified availability link leaves a queued search alone.
+A Calendar episode and a request for its series can each trigger an alert because one opens the episode and the other opens the series.
 A failed server check can retry the next time Vivid comes to the foreground.
 Turning off iOS notification permission shows both controls as off and keeps their saved choices for when permission returns.
 A stale link, another profile or an unreachable server leaves the item closed.

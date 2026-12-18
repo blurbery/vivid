@@ -1034,6 +1034,8 @@ Vivid reads one page at a time and checks up to four requests per refresh.
 It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
 Each pass checks up to eight search results per request, two seasons and four episodes, starting with the earliest requested season.
 Longer searches continue on later visits.
+If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
+A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
 A series alert opens the series page after checking that a matching episode is still playable.
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
 An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
