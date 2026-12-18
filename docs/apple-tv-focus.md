@@ -102,6 +102,9 @@ Decide which focus model the control should use, then remove the other one.
 
 Home, Library and Calendar are direct root tabs.
 Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
+Choose for me is a native button beside the Library filters, leaving the path from the library cards up to the top menu clear.
+The pushed page requests Play as its initial focus and replaces the movie in place on Another.
+The system handles movement between buttons, closing the filter menu and going back to Library.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.

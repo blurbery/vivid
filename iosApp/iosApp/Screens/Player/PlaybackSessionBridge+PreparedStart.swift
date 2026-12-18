@@ -21,6 +21,7 @@ extension PlaybackSessionBridge {
         var resumePosition: Double?
         var allowNearEndResume = false
         var prefersLastUsedVersion = false
+        var movieLimit: MoviePlaybackLimit? = nil
         var preferredQualityOverride: String?
         var carriedBandwidthCap: CarriedBandwidthCap?
         var serverBurnInSubtitleIndex: Int?

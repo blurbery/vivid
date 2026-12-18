@@ -56,9 +56,15 @@ enum PersonalListSync {
         return true
     }
 
-    static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool) async -> Bool {
+    static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool,
+                             expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
         do {
-            try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist)
+            try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist,
+                                                      expectedAuth: expectedAuth)
+            if let expectedAuth,
+               await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
+                return false
+            }
         } catch {
             return false
         }

@@ -56,6 +56,7 @@ final class AppRouter {
         let startFromBeginning: Bool
         let resumePosition: Double?
         let prefersLastUsedVersion: Bool
+        var movieLimit: MoviePlaybackLimit? = nil
         let returnToContentId: String?
         var offlineDownloadId: String? = nil
         /// The detail sheet that opened the player; nil for the root.
@@ -397,6 +398,7 @@ final class AppRouter {
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
+        movieLimit: MoviePlaybackLimit? = nil,
         returnToContentId: String? = nil,
         posterURL: String? = nil,
         backdropURL: String? = nil
@@ -413,6 +415,7 @@ final class AppRouter {
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
+            movieLimit: movieLimit,
             returnToContentId: returnToContentId,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,

@@ -19,6 +19,7 @@ struct PlayerView: View {
     let startFromBeginning: Bool
     let resumePositionOverride: Double?
     let prefersLastUsedVersion: Bool
+    let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
     /// `OfflinePlaybackBuilder` (the saved manifest and the local file, no
     /// server session), so it works without a network and progress waits for
@@ -59,6 +60,7 @@ struct PlayerView: View {
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
         prefersLastUsedVersion: Bool = false,
+        movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
         posterURLHint: String? = nil,
         backdropURLHint: String? = nil,
@@ -72,6 +74,7 @@ struct PlayerView: View {
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
         self.prefersLastUsedVersion = prefersLastUsedVersion
+        self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
         self.posterURLHint = posterURLHint
         self.backdropURLHint = backdropURLHint

@@ -11,6 +11,11 @@
 Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
+With a movie or mixed library, Choose for me opens a single movie from Library, with Play, Another and Save for Later.
+Save for Later uses Watchlist.
+The filter menu narrows the current profile's movies by duration, genre and source.
+Another keeps those choices and skips movies already tried.
+Keep looking continues a search that paused after a batch, and Start Over repeats an exhausted search.
 
 ## Home and discovery spotlight
 

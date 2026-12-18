@@ -8,6 +8,7 @@ enum Route: Hashable {
     case home
     case search
     case browse(libraryId: Int?)
+    case movieChoice
     case library(libraryId: Int, title: String?)
     case libraryCollection(libraryId: Int, collectionId: String, title: String?, kind: LibraryCollectionKind?)
     case itemDetail(contentId: String, tvSeed: TVItemDetailRouteSeed? = nil)
@@ -35,6 +36,7 @@ enum Route: Hashable {
         case .home: "home"
         case .search: "search"
         case .browse: "browse"
+        case .movieChoice: "movieChoice"
         case .library: "library"
         case .libraryCollection: "libraryCollection"
         case .itemDetail: "itemDetail"

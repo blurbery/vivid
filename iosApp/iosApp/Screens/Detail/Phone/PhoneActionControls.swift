@@ -401,6 +401,7 @@ struct MobileNamedAction: View {
     var isActive = false
     let caption: LocalizedStringKey
     var spokenLabel: LocalizedStringKey? = nil
+    var announcesState = true
     let action: () -> Void
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
@@ -442,7 +443,7 @@ struct MobileNamedAction: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(spokenLabel ?? caption))
-        .accessibilityValue(isActive ? Text("On") : Text("Off"))
+        .accessibilityValue(isActive ? Text("On") : Text("Off"), isEnabled: announcesState)
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: toggleTaps)
     }

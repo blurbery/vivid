@@ -13,7 +13,8 @@ extension PlaybackSessionBridge {
         startPosition: Double?,
         audioTrackIndex: Int?,
         subtitleTrackIndex: Int?,
-        subtitleCombinedIndex: Int? = nil
+        subtitleCombinedIndex: Int? = nil,
+        movieLimit: MoviePlaybackLimit? = nil
     ) async throws -> PreparedPlayback {
         let combinedIndex = subtitleCombinedIndex ?? subtitleTrackIndex.flatMap {
             ApplePlaybackV3PlanAdapter.serverCombinedSubtitleIndex(ffmpegStreamIndex: $0, in: selectedVersion)
@@ -26,7 +27,8 @@ extension PlaybackSessionBridge {
             bandwidthCapKbps: bandwidthCapKbps,
             startPosition: startPosition,
             audioIndex: audioTrackIndex,
-            subtitleCombinedIndex: combinedIndex
+            subtitleCombinedIndex: combinedIndex,
+            movieLimit: movieLimit
         )
 
         holdPendingDecision(candidateSession: accepted.sessionId, candidatePlan: accepted.attempt.plan.planId)
@@ -61,6 +63,7 @@ extension PlaybackSessionBridge {
         startPosition: Double?,
         audioIndex: Int?,
         subtitleCombinedIndex: Int?,
+        movieLimit: MoviePlaybackLimit? = nil,
         airPlayReceiverServerURL: String? = nil
     ) async throws -> AcceptedStart {
         let capability = try await PlaybackV3CapabilityGate.shared.requireNeutralProtocolV3()
@@ -167,6 +170,7 @@ extension PlaybackSessionBridge {
                     startPosition: startPosition,
                     audioIndex: audioIndex,
                     subtitleCombinedIndex: subtitleCombinedIndex,
+                    movieLimit: movieLimit,
                     airPlayReceiverServerURL: airPlayReceiverServerURL
                 )
             }
@@ -223,7 +227,8 @@ extension PlaybackSessionBridge {
             )
             throw error
         }
-        guard let effective = detail.versions.first(where: { $0.fileId == plan.effectiveMediaFileId }) else {
+        guard let effective = detail.versions.first(where: { $0.fileId == plan.effectiveMediaFileId }),
+              movieLimit?.allows(contentId: detail.contentId, version: effective) != false else {
             await retireAbandonedSession(allocated, reason: "start_effective_file_unavailable")
             throw Self.unrecoverable(
                 "effective_file_unavailable",
@@ -261,7 +266,8 @@ extension PlaybackSessionBridge {
                 && response.serverFeatures.contains(PlaybackProtocolV3.authorizedMediaOriginsFeature),
             plan: storedPlan,
             direct: directUse,
-            requestedFileId: fileId
+            requestedFileId: fileId,
+            movieLimit: movieLimit
         )
         let session = ApplePlaybackV3PlanAdapter.playbackSession(
             plan: storedPlan,

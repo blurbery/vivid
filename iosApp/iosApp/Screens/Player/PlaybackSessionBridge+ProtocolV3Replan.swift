@@ -329,7 +329,8 @@ extension PlaybackSessionBridge {
                 message: "The server returned a protocol V3 plan that already failed on this output route."
             )
         }
-        guard let nextVersion = watchDetail.versions.first(where: { $0.fileId == nextPlan.effectiveMediaFileId }) else {
+        guard let nextVersion = watchDetail.versions.first(where: { $0.fileId == nextPlan.effectiveMediaFileId }),
+              attempt.movieLimit?.allows(contentId: watchDetail.contentId, version: nextVersion) != false else {
             throw await endReplan(
                 attempt,
                 sessionId: liveSessionId,

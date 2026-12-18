@@ -19,6 +19,7 @@ extension PlayerViewModel {
         startFromBeginning: Bool,
         resumePositionOverride: Double? = nil,
         prefersLastUsedVersion: Bool = false,
+        movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
     ) {
         var request = LoadRequest(
@@ -31,6 +32,7 @@ extension PlayerViewModel {
             offlineDownloadId: offlineDownloadId
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
+        request.movieLimit = movieLimit
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
@@ -544,6 +546,7 @@ extension PlayerViewModel {
             resumePosition: resumePosition,
             allowNearEndResume: allowNearEndResume,
             prefersLastUsedVersion: request.prefersLastUsedVersion,
+            movieLimit: request.movieLimit,
             preferredQualityOverride: request.preferredQualityOverride,
             carriedBandwidthCap: request.carriedBandwidthCap,
             // Emby and Jellyfin draw a bitmap pick into the video when they transcode.

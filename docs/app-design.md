@@ -228,6 +228,13 @@ Accounts use manual server setup and username/password sign-in, [Quick Connect](
 
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
 The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
+When a movie or mixed library is available, Choose for me sits beside Libraries, moving below the heading when space is tight.
+It opens one movie from the current profile with the usual detail artwork, genre, runtime and Play button.
+Another keeps the filters and skips titles already tried in this search.
+Save for Later adds the movie to Watchlist.
+The filter menu offers Library, Unwatched, Watchlist or Favourites, a server genre and a maximum of 30, 60, 90 or 120 minutes.
+The first pick has no time or genre limit.
+Keep looking checks another batch without changing the filters, while Start Over lets previous matches appear again.
 When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as can happen on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.

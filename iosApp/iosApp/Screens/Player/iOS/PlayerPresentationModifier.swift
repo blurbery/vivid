@@ -43,6 +43,7 @@ struct PlayerPresentationModifier: ViewModifier {
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
+            movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,

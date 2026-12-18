@@ -55,6 +55,13 @@ Credential changes use Vivid’s reload boundary on both platforms.
 
 ## Loads and lifecycle
 
+A time-limited movie from Choose for me carries its content ID, file ID and maximum duration to playback.
+The player checks the file against fresh watch metadata before opening a stream.
+If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.
+On Silo the limit also applies to the file the server selects for the initial plan, a replacement plan or an AirPlay receiver.
+Vivid retires a rejected allocation before it can play.
+Normal detail-page starts keep their existing file fallback.
+
 Final playback teardown releases shared audio only when that controller actually started an engine load.
 Discarded, unused SwiftUI player models and repeated stops cannot deactivate another player’s audio session or reset its display criteria.
 Replacement loads retain that ownership until the real final stop.

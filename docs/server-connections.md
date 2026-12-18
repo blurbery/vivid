@@ -775,6 +775,19 @@ Playback and subtitle preferences, downloaded media and metadata/artwork caches 
 Watched and resume state continues to sync through the selected media server’s own API.
 [Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
 
+### Choose for me
+
+The Library picker uses the active profile's movie catalogue on Silo, Emby and Jellyfin.
+It applies the existing provider filters for genre, watched status, Watchlist and Favourites.
+A reported count lets it start at a random page weighted by the number of titles on that page.
+Without a count it samples nearby pages and can continue through the rest of the catalogue.
+It keeps one search in memory, reuses the current batch for Another and checks at most four more pages and eight movie details per request.
+A time limit requires known catalogue minutes and a matching file duration in seconds.
+Try Again keeps the current page and previously tried titles after a network error.
+A change of profile or PIN proof closes the picker.
+Save for Later uses the same Watchlist write and configured sync as other Library actions.
+The picker makes no requests on Home and uses no external recommendation service.
+
 ### Emby and Jellyfin watchlists
 
 Emby and Jellyfin have no watchlist of their own, so Vivid keeps one per server and user on the device.

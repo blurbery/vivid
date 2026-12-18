@@ -288,6 +288,8 @@ struct MainTabView: View {
     @ViewBuilder
     private func pushedPage(for route: Route) -> some View {
         switch route {
+        case .movieChoice:
+            MovieChoicePage()
         case .library(let libraryId, _):
             if let library = librarySnapshot.availableLibraries(for: currentAuthority).first(where: { $0.id == libraryId }) {
                 PhoneLibraryPage(library: library)

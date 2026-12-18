@@ -84,7 +84,8 @@ extension PlaybackSessionBridge {
                 startPosition: plan.startPosition,
                 audioTrackIndex: plan.audioOrdinal,
                 subtitleTrackIndex: plan.subtitleIndex,
-                subtitleCombinedIndex: plan.subtitleCombinedIndex
+                subtitleCombinedIndex: plan.subtitleCombinedIndex,
+                movieLimit: request.movieLimit
             )
         }
     }
@@ -158,6 +159,11 @@ extension PlaybackSessionBridge {
             prefersLastUsedVersion: prefersLastUsedVersion,
             preferredQuality: quality
         )
+        // A file can disappear between the suggestion and the watch request.
+        // Never substitute a different cut for a time-limited choice.
+        if let limit = request.movieLimit, !limit.allows(contentId: detail.contentId, version: version) {
+            throw APIError.httpError(statusCode: 404)
+        }
 
         // The viewer's pick, else the language chosen earlier in this
         // viewing, else Settings > Playback > Audio Language.

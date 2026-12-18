@@ -285,6 +285,8 @@ struct TVMainTabView: View {
     @ViewBuilder
     private func destination(for route: Route) -> some View {
         switch route {
+        case .movieChoice:
+            MovieChoicePage()
         case .library(let libraryId, _):
             if let library = browsableLibraries.first(where: { $0.id == libraryId }) {
                 LibraryPage(library: library)
@@ -344,6 +346,7 @@ struct TVMainTabView: View {
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
+            movieLimit: presentation.movieLimit,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,
             onPlaybackStarted: {
