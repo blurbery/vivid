@@ -14,8 +14,14 @@ enum VividCloudPreferencePolicy {
         var result = local
         for (name, rhs) in remote {
             guard let lhs = result[name] else { result[name] = rhs; continue }
-            result[name] = name.hasPrefix(ProviderWatchlistStore.vaultPrefix)
-                ? mergedWatchlist(lhs, rhs, now: now) : newer(lhs, rhs)
+            if name.hasPrefix(ProviderWatchlistStore.vaultPrefix) {
+                result[name] = mergedWatchlist(lhs, rhs, now: now)
+            } else if HomeLayoutSync.matches(name) {
+                let latest = newer(lhs, rhs)
+                result[name] = HomeLayoutSync.merge(latest, latest == lhs ? rhs : lhs)
+            } else {
+                result[name] = newer(lhs, rhs)
+            }
         }
         return result
     }
@@ -567,7 +573,10 @@ final class VividCloudPreferences {
     func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount]) throws -> [String: VividCloudPreference] {
         try load()
         let local = entries
-        let candidates = local.filter { key, value in remote[key] == nil || value.modifiedAt != .distantPast }
+        let candidates = local.filter { key, value in
+            remote[key] == nil || value.modifiedAt != .distantPast ||
+                (HomeLayoutSync.matches(key) && remote[key]?.value != nil && value.value != nil)
+        }
         var merged = VividCloudPreferencePolicy.merge(candidates, remote)
         let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
         let credentials = credentialKeys(accounts: accounts)

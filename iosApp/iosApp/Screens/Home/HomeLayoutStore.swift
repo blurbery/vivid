@@ -42,6 +42,7 @@ final class HomeSectionPreferences {
 
     // Smart rows share the layout's profile key and sync transaction. Only
     // definitions persist. Results never enter Spotlight or the server cache.
+    @ObservationIgnored private var sync = HomeLayoutSync()
     private(set) var smartRows: [SmartHomeRow] = []
     private var smartItems: [String: [SectionItem]] = [:]
     private var smartMessages: [String: String] = [:]
@@ -112,6 +113,7 @@ final class HomeSectionPreferences {
             smartRows.append(row)
             seenSectionIds.insert(row.id)
         }
+        sync.edits[row.id] = HomeLayoutSync.Edit(after: sync.edits[row.id])
         smartRowsChanged()
         return nil
     }
@@ -126,6 +128,8 @@ final class HomeSectionPreferences {
         hiddenSectionIds.remove(row.id)
         smartItems[row.id] = nil
         smartMessages[row.id] = nil
+        sync.edits[row.id] = nil
+        sync.removed.insert(row.id)
         smartRowsChanged()
         return true
     }
@@ -289,7 +293,7 @@ final class HomeSectionPreferences {
             hiddenSectionIds.insert(sectionId)
         }
         layoutRevision &+= 1
-        save()
+        save(layoutEdited: true)
         smartFetch?.cancel()
         if !visible {
             TVHomeMetadataCache.shared.clear(sectionId)
@@ -327,7 +331,7 @@ final class HomeSectionPreferences {
         guard !ids.isEmpty else { return }
         hiddenSectionIds.subtract(ids)
         layoutRevision &+= 1
-        save()
+        save(layoutEdited: true)
         TVHomeMetadataCache.shared.reconcilePreferences()
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
@@ -339,7 +343,7 @@ final class HomeSectionPreferences {
         guard order != orderedSectionIds else { return }
         orderedSectionIds = order
         layoutRevision &+= 1
-        save()
+        save(layoutEdited: true)
     }
 
     func setCombineEmbyNextUp(_ enabled: Bool) {
@@ -377,7 +381,7 @@ final class HomeSectionPreferences {
             hiddenSectionIds = hidden
         }
         layoutRevision &+= 1
-        save()
+        save(layoutEdited: true)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
@@ -476,6 +480,7 @@ final class HomeSectionPreferences {
 
     private func apply(_ data: Data?) {
         let decoded = data.flatMap(StoredLayout.decode)
+        sync = decoded?.sync ?? HomeLayoutSync()
         var ids = Set<String>()
         let definitions = (decoded?.smartRows ?? []).filter { $0.id.hasPrefix("smart:") && ids.insert($0.id).inserted }
         if definitions != smartRows {
@@ -514,10 +519,12 @@ final class HomeSectionPreferences {
         layoutRevision &+= 1
     }
 
-    private func save() {
+    private func save(layoutEdited: Bool = false) {
         guard let key = storageKey(), key == loadedKey else { return }
         loadedKey = key
+        if layoutEdited { sync.layout = HomeLayoutSync.Edit(after: sync.layout) }
         let layout = SavedLayout(
+            sync: sync == HomeLayoutSync() ? nil : sync,
             smartRows: smartRows.isEmpty ? nil : smartRows,
             orderedSectionIds: orderedSectionIds,
             hiddenSectionIds: hiddenSectionIds.sorted(),
@@ -548,6 +555,7 @@ private struct LayoutValues: Equatable {
 
 /// The stored layout as read: every key may be missing.
 private struct StoredLayout: Decodable {
+    let sync: HomeLayoutSync?
     let smartRows: [SmartHomeRow]?
     let orderedSectionIds: [String]?
     let hiddenSectionIds: [String]?
@@ -564,12 +572,96 @@ private struct StoredLayout: Decodable {
 
 /// The stored layout as written: older layouts omit smart rows.
 private struct SavedLayout: Encodable {
+    let sync: HomeLayoutSync?
     let smartRows: [SmartHomeRow]?
     let orderedSectionIds: [String]
     let hiddenSectionIds: [String]
     let combineEmbyNextUp: Bool
     let combineJellyfinNextUp: Bool
     let seenSectionIds: [String]
+}
+
+/// Layout edits and row edits advance independently. A removal retains only
+/// the ID, so a stale device cannot restore the definition. IDs aren't reused.
+struct HomeLayoutSync: Codable, Equatable {
+    struct Edit: Codable, Equatable, Comparable {
+        let generation: UInt64
+        let nonce: String
+
+        init(after previous: Edit?) {
+            generation = (previous?.generation ?? 0) &+ 1
+            nonce = UUID().uuidString
+        }
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            (lhs.generation, lhs.nonce) < (rhs.generation, rhs.nonce)
+        }
+    }
+
+    var layout: Edit?
+    var edits: [String: Edit] = [:]
+    var removed: Set<String> = []
+
+    static func matches(_ name: String) -> Bool {
+        name.hasPrefix("defaults|tvos.homeSections.v2.") || name.hasPrefix("defaults|tvos.homeSections.v1.")
+    }
+
+    private struct Envelope: Codable { let value: Data }
+
+    private static func read(_ entry: VividCloudPreference) -> StoredLayout? {
+        guard let data = entry.value,
+              let envelope = try? PropertyListDecoder().decode(Envelope.self, from: data) else { return nil }
+        return StoredLayout.decode(envelope.value)
+    }
+
+    static func merge(_ latest: VividCloudPreference, _ other: VividCloudPreference) -> VividCloudPreference {
+        // Account deletion and undecodable layouts still follow the vault policy.
+        guard latest.value != other.value, let a = read(latest), let b = read(other),
+              a.sync != nil || b.sync != nil else { return latest }
+        let left = a.sync ?? Self()
+        let right = b.sync ?? Self()
+        let useOther = right.layout.map { edit in left.layout.map { $0 < edit } ?? true } ?? false
+        let base = useOther ? b : a
+        let secondary = useOther ? a : b
+        var state = base.sync ?? Self()
+        state.removed.formUnion(secondary.sync?.removed ?? [])
+        var rows = [String: SmartHomeRow]()
+        for row in base.smartRows ?? [] { rows[row.id] = row }
+        for row in secondary.smartRows ?? [] {
+            let incoming = secondary.sync?.edits[row.id]
+            let wins = incoming.map { edit in state.edits[row.id].map { $0 < edit } ?? true } ?? false
+            if rows[row.id] == nil || wins {
+                rows[row.id] = row
+                state.edits[row.id] = incoming
+            }
+        }
+        for id in state.removed {
+            rows[id] = nil
+            state.edits[id] = nil
+        }
+        let original = (base.smartRows ?? []).map(\.id)
+        let added = Set(rows.keys).subtracting(original)
+        let definitions = (original + added.sorted()).compactMap { rows[$0] }
+        if !useOther, state == left, definitions == (a.smartRows ?? []) { return latest }
+
+        // Let Home apply its normal capacity check to newly received rows.
+        // A hidden row stays hidden even if the other device never saw it.
+        let hidden = Set(base.hiddenSectionIds ?? []).union(added.intersection(secondary.hiddenSectionIds ?? []))
+        let order = (base.orderedSectionIds ?? []).filter { !state.removed.contains($0) }
+        let merged = SavedLayout(
+            sync: state, smartRows: definitions.isEmpty ? nil : definitions,
+            orderedSectionIds: order + added.subtracting(order).sorted(),
+            hiddenSectionIds: hidden.subtracting(state.removed).sorted(),
+            combineEmbyNextUp: base.combineEmbyNextUp ?? false,
+            combineJellyfinNextUp: base.combineJellyfinNextUp ?? false,
+            seenSectionIds: Set(base.seenSectionIds ?? []).subtracting(state.removed).sorted()
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(merged),
+              let value = try? PropertyListEncoder().encode(Envelope(value: data)) else { return latest }
+        return VividCloudPreference(value: value, modifiedAt: latest.modifiedAt, writer: latest.writer)
+    }
 }
 
 extension ResolvedSection {

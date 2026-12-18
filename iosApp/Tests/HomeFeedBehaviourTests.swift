@@ -785,6 +785,69 @@ extension HomeFeedBehaviourTests {
     }
 
     @MainActor
+    func testCloudLayoutEditsPreserveIndependentRowChangesAndRemoval() throws {
+        let phone = layoutKey(), tv = layoutKey(), result = layoutKey()
+        let defaults = SharedDefaults.shared
+        defer { for key in [phone, tv, result] { defaults.removeObject(forKey: key) } }
+        let sections = try ["a", "b"].map(oneItemRow)
+        let first = makeLayoutStore(key: phone)
+        let second = makeLayoutStore(key: tv)
+        first.enforceVisibleRowLimit(in: sections)
+        second.enforceVisibleRowLimit(in: sections)
+        var row = SmartHomeRow(id: "smart:test", name: "Films", libraryId: 7,
+                               libraryName: "Films", filters: .none, mediaType: .movie)
+        XCTAssertNil(first.saveSmartRow(row, expectedKey: phone))
+        second.setVisible(false, sectionId: "b")
+        second.setOrder(["b", "a"])
+
+        let name = "defaults|tvos.homeSections.v2.server.profile"
+        func snapshot(_ key: String, _ time: Double) throws -> VividCloudPreference {
+            let value = try XCTUnwrap(defaults.data(forKey: key))
+            let data = try PropertyListSerialization.data(fromPropertyList: ["value": value], format: .binary, options: 0)
+            return VividCloudPreference(value: data, modifiedAt: Date(timeIntervalSince1970: time), writer: key)
+        }
+        func reconcile(_ a: VividCloudPreference, _ b: VividCloudPreference) throws -> Data {
+            let left = [name: a], right = [name: b]
+            let merged = VividCloudPreferencePolicy.merge(left, right)
+            XCTAssertEqual(merged, VividCloudPreferencePolicy.merge(right, left))
+            XCTAssertEqual(merged, VividCloudPreferencePolicy.merge(merged, left))
+            XCTAssertEqual(merged, VividCloudPreferencePolicy.merge(merged, right))
+            let data = try XCTUnwrap(merged[name]?.value)
+            let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+            return try XCTUnwrap((plist as? [String: Data])?["value"])
+        }
+        for time in [1.0, 3.0] {
+            let data = try reconcile(snapshot(phone, time), snapshot(tv, 2))
+            defaults.set(data, forKey: result)
+            let combined = makeLayoutStore(key: result)
+            XCTAssertEqual(combined.smartRows, [row])
+            XCTAssertEqual(combined.orderedSectionIds, ["b", "a", row.id])
+            XCTAssertFalse(combined.isVisible("b"))
+        }
+
+        let shared = try XCTUnwrap(defaults.data(forKey: result))
+        defaults.set(shared, forKey: tv)
+        defaults.set(shared, forKey: phone)
+        first.refresh(force: true)
+        second.refresh(force: true)
+        let original = row
+        row.name = "New name"
+        XCTAssertNil(first.saveSmartRow(row, expectedKey: phone, original: original))
+        second.setOrder(["a", "b", row.id])
+        let stale = try snapshot(tv, 5)
+        defaults.set(try reconcile(snapshot(phone, 4), stale), forKey: result)
+        XCTAssertEqual(makeLayoutStore(key: result).smartRows, [row])
+        XCTAssertTrue(first.removeSmartRow(row, expectedKey: phone))
+        let removed = try snapshot(phone, 4.5)
+        defaults.set(try reconcile(removed, stale), forKey: result)
+        let reopened = makeLayoutStore(key: result)
+        XCTAssertTrue(reopened.smartRows.isEmpty)
+        XCTAssertEqual(reopened.orderedSectionIds, ["a", "b"])
+        let deleted = VividCloudPreference(value: nil, modifiedAt: .distantFuture, writer: tv)
+        XCTAssertEqual(VividCloudPreferencePolicy.merge([name: removed], [name: deleted])[name], deleted)
+    }
+
+    @MainActor
     func testDistinctSmartFiltersKeepOrderAcrossReload() throws {
         let key = layoutKey()
         defer { SharedDefaults.shared.removeObject(forKey: key) }
