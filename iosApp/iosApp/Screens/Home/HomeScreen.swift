@@ -50,7 +50,19 @@ private struct HomeHandoff: ViewModifier {
         }
     }
 
+    private func receive(_ item: Prompt) {
+        guard visibleID == item.id, DeviceHandoff.shared.canReveal(id: item.id) else { return }
+        // A failed claim can leave this same offer available on the next refresh.
+        DeviceHandoff.shared.receive(router)
+    }
+
     func body(content: Content) -> some View {
+        // The system alert clears the binding before running the selected action.
+        let item = prompt
+        let isPresented = Binding(
+            get: { prompt != nil && prompt?.id == visibleID },
+            set: { if !$0 { prompt = nil } }
+        )
         content
             .onChange(of: isInFront, initial: true) { register(isInFront) }
             .onDisappear { register(false) }
@@ -70,23 +82,24 @@ private struct HomeHandoff: ViewModifier {
                 }
                 if prompt?.id == id { prompt = nil }
             }
-            .alert(
-                Text(verbatim: prompt?.title ?? ""),
-                isPresented: Binding(
-                    get: { prompt != nil && prompt?.id == visibleID },
-                    set: { if !$0 { prompt = nil } }
-                ),
-                presenting: prompt
-            ) { item in
-                Button("Continue on this device") {
-                    guard visibleID == item.id, DeviceHandoff.shared.canReveal(id: item.id) else { return }
-                    // A failed claim can leave this same offer available on the next refresh.
-                    DeviceHandoff.shared.receive(router)
-                }
+            #if os(tvOS)
+            .tvSystemAlert(
+                verbatim: item?.title ?? "",
+                isPresented: isPresented,
+                message: item.map { PlayerTimeFormatter.formatHMS($0.position) },
+                buttons: [
+                    .default("Continue on this device") { if let item { receive(item) } },
+                    .cancel("Cancel") { if let item { dismissedID = item.id } },
+                ]
+            )
+            #else
+            .alert(Text(verbatim: item?.title ?? ""), isPresented: isPresented, presenting: item) { item in
+                Button("Continue on this device") { receive(item) }
                 Button("Cancel", role: .cancel) { dismissedID = item.id }
             } message: { item in
                 Text(verbatim: PlayerTimeFormatter.formatHMS(item.position))
             }
+            #endif
     }
 }
 

@@ -355,7 +355,8 @@ Remote Play/Pause remains available without a separate on-screen transport clust
 Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
-My Requests' Cancel Request? confirmation uses `tvSystemAlert` on Apple TV for the same reason.
+My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
+In the player’s Info pane, the handoff action uses a black label on its white focus background.
 Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been checked for this yet.
 
 A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.

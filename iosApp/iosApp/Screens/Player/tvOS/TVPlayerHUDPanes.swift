@@ -49,6 +49,7 @@ extension TVPlayerInfoHUD {
                     }
                 }
                 .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(handoffFocused ? Color.black : Color.white)
                 .buttonStyle(HUDRowButtonStyle())
                 .focused($handoffFocused)
                 .accessibilityIdentifier("player.info.handoff")
