@@ -36,6 +36,8 @@ final class MovieChoiceModel {
         languageCode.map { usesAudioLanguage ? .audio($0) : .original($0) }
     }
     var source = MovieChoiceSource.library
+    private var loadedFacets = false
+    private weak var loadingFacets: MovieChoiceCatalogue?
     private(set) var genres: [String] = []
     private(set) var detail: ItemDetail?
     private(set) var runtimeMinutes: Int?
@@ -147,7 +149,10 @@ final class MovieChoiceModel {
 
     func start() async {
         guard await validateViewer(), !Task.isCancelled else { return }
-        if sameFilters, detail != nil || failed || exhausted || hasMore { return }
+        if sameFilters, detail != nil || failed || exhausted || hasMore {
+            if let catalogue { await loadFacets(for: catalogue) }
+            return
+        }
         await restart()
     }
 
@@ -231,20 +236,25 @@ final class MovieChoiceModel {
         }
         let pages = MovieChoiceCatalogue(auth: current, provider: .active, filters: filters, mediaType: mediaType)
         catalogue = pages
-        async let available = genres.isEmpty ? try? pages.facets() : nil
         await search(turn: turn, pages: pages, auth: current)
-        let values = await available
-        if !Task.isCancelled, let values,
-           await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: current) != nil,
-           catalogue === pages {
-            if !MediaServerProvider.active.usesNativeUser {
-                brands.include(studios: values.studios, networks: values.networks)
-                let codes = (values.originalLanguages ?? []).filter { MovieChoice.Language.base($0) != nil }
-                originalCodes = Set(codes)
-                if let languageCode { originalCodes.insert(languageCode) }
-            }
-            genres = Array(Set(values.genres)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    // A failed filter request must not discard a playable suggestion. Retry
+    // on return, Another or Try Again, but cache a successful empty response.
+    private func loadFacets(for pages: MovieChoiceCatalogue) async {
+        guard !loadedFacets, loadingFacets !== pages, catalogue === pages, !Task.isCancelled else { return }
+        loadingFacets = pages
+        defer { if loadingFacets === pages { loadingFacets = nil } }
+        guard let values = try? await pages.facets(), !Task.isCancelled, catalogue === pages,
+              await validateViewer(), catalogue === pages, !Task.isCancelled else { return }
+        loadedFacets = true
+        if !MediaServerProvider.active.usesNativeUser {
+            brands.include(studios: values.studios, networks: values.networks)
+            let codes = (values.originalLanguages ?? []).filter { MovieChoice.Language.base($0) != nil }
+            originalCodes = Set(codes)
+            if let languageCode { originalCodes.insert(languageCode) }
         }
+        genres = Array(Set(values.genres)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func another() async {
@@ -253,16 +263,22 @@ final class MovieChoiceModel {
         await search(turn: generation, pages: catalogue, auth: auth)
     }
 
+    private func search(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
+        async let facets: Void = loadFacets(for: pages)
+        await findMatch(turn: turn, pages: pages, auth: auth)
+        await facets
+    }
+
     // Limit work per tap even when a time limit rules out a large library.
     // Keep the cursor and untried candidates for the next tap.
-    private func search(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
+    private func findMatch(turn: Int, pages: MovieChoiceCatalogue, auth: CapturedOrdinaryRequestAuth) async {
         isLoading = true
         failed = false
         hasMore = false
         saveFailed = false
         defer { if generation == turn { isLoading = false } }
         do {
-            // Overlap the two optional list samples with catalogue paging.
+            // Overlap the three optional list samples with catalogue paging.
             let cached = interests
             async let sample = cached == nil ? pages.interests() : nil
             var reads = 0

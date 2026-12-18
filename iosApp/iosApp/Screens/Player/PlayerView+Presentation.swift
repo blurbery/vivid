@@ -20,7 +20,7 @@ extension PlayerView {
         // Coming back from Picture in Picture shows this cover again for a
         // session that never stopped. Take over that model as it is, without
         // making a new one or loading anything.
-        if let resumed = PlayerPresentationRestoration.consumeAdoption(matching: contentId) {
+        if let resumed = PlayerPresentationRestoration.consumeAdoption(presentationID: presentationID) {
             player = resumed
             attachMobilePresentation(to: resumed)
             // A server Stop or Terminate that arrived during the restore set

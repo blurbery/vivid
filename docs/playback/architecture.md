@@ -55,7 +55,9 @@ Credential changes use Vivid’s reload boundary on both platforms.
 
 ## Loads and lifecycle
 
-A time-limited movie from Choose for me carries its content ID, file ID and maximum duration to playback.
+A time-limited movie or episode from Choose for me carries its content ID, file ID and maximum duration to playback.
+Prism keeps the limit when it reloads the same title and clears it when the group changes titles.
+Picture in Picture restores the session only into the cover created for that restore, even when a new Play targets the same title.
 The player checks the file against fresh watch metadata before opening a stream.
 If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.
 On Silo the limit also applies to the file the server selects for the initial plan, a replacement plan or an AirPlay receiver.

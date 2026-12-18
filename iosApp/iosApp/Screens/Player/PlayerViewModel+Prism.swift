@@ -135,6 +135,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
             // quality change does.
+            request.movieLimit = lastLoadRequest?.movieLimit
             request.preferredQualityOverride = activeQualityId
             request.carriedBandwidthCap = activeBandwidthCap
             request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice

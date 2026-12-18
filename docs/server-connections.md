@@ -813,6 +813,7 @@ It reuses brand matches already in memory for the current server and profile wit
 Only titles returned by the active profile’s catalogue can become suggestions.
 With a cold cache the menus can grow as further pages supply matching tags.
 Try Again keeps the current page and previously tried titles after a network error.
+If filter options fail to load, returning to the picker, Another or Try Again retries that request independently.
 A change of profile or PIN proof closes the picker.
 Save for Later uses the same Watchlist write and configured sync as other Library actions.
 The picker makes no requests on Home and uses no external recommendation service.
