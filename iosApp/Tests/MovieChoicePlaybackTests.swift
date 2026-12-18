@@ -42,24 +42,24 @@ final class MovieChoicePlaybackTests: XCTestCase {
             sessionID: session, stamp: .init(playback: "play", plan: "plan", key: plan.planAttemptKey),
             limit: MoviePlaybackLimit(contentId: PlayerPolishFixture.contentId, fileId: 42, minutes: 90)
         )
-        let engine = player.vividPlaybackController.engine
-        engine.state = .paused
-        XCTAssertTrue(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
-        engine.errorInfo = PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Decoder stopped")
-        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
-        engine.errorInfo = nil
-        engine.state = .error("Decoder stopped")
-        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
-        engine.state = .playing
-        XCTAssertTrue(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        func canKeep(_ state: PlaybackState, failure: PlaybackErrorInfo? = nil) -> Bool {
+            player.canKeepPickerStream(refusal, epoch: fixture.epoch, state: state, failure: failure)
+        }
+        XCTAssertTrue(canKeep(.paused))
+        let failure = PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Decoder stopped")
+        XCTAssertFalse(canKeep(.paused, failure: failure))
+        XCTAssertFalse(canKeep(.error("Decoder stopped")))
+        XCTAssertFalse(canKeep(.ended))
+        XCTAssertFalse(canKeep(.idle))
+        XCTAssertTrue(canKeep(.playing))
         player.activePlaybackSessionId = "replacement"
-        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        XCTAssertFalse(canKeep(.playing))
         player.activePlaybackSessionId = session
         player.startedVividLoadEpoch = nil
-        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        XCTAssertFalse(canKeep(.playing))
         player.startedVividLoadEpoch = fixture.epoch
         player.hasReachedEndOfFile = true
-        XCTAssertFalse(player.canKeepPickerStream(refusal, epoch: fixture.epoch))
+        XCTAssertFalse(canKeep(.playing))
     }
 
     func testOnlySeparateOptionalReplansCanKeepTheLiveStream() {

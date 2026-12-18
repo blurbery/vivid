@@ -840,8 +840,9 @@ extension PlayerViewModel {
                 }
             } catch let refusal as PlaybackSessionBridge.RefusedPickerChange {
                 guard !Task.isCancelled, !self.isDisposed, self.streamLoadGeneration == generation else { return }
-                guard let epoch = undo.loadEpoch, self.canKeepPickerStream(refusal, epoch: epoch) else {
-                    let engine = self.vividPlaybackController.engine
+                let engine = self.vividPlaybackController.engine
+                guard let epoch = undo.loadEpoch,
+                      self.canKeepPickerStream(refusal, epoch: epoch, state: engine.state, failure: engine.errorInfo) else {
                     if case .error(let reason) = engine.state {
                         self.finalizeTerminalPlaybackError(engine.errorInfo?.message ?? reason)
                     } else {
@@ -908,13 +909,13 @@ extension PlayerViewModel {
     }
 
     func canKeepPickerStream(_ refusal: PlaybackSessionBridge.RefusedPickerChange,
-                             epoch: VividPlaybackController.LoadEpoch) -> Bool {
+                             epoch: VividPlaybackController.LoadEpoch,
+                             state: PlaybackState, failure: PlaybackErrorInfo?) -> Bool {
         guard let plan = activePreparedProtocolV3, let version = currentSelectedVersion,
               let detail = currentWatchDetail else { return false }
         // A failure during the replan can leave the load epoch intact.
-        let engine = vividPlaybackController.engine
-        guard engine.errorInfo == nil else { return false }
-        switch engine.state {
+        guard failure == nil else { return false }
+        switch state {
         case .error, .ended, .idle: return false
         case .playing, .paused, .seeking, .loading: break
         }
