@@ -28,6 +28,9 @@ extension TVPlayerInfoHUD {
                     .disabled(!isAtTop)
                 details
             }
+            // The Info pill can sit left of the centred button. Prefer it
+            // on entry before tvOS picks the full-width overview below.
+            .defaultFocus($handoffFocused, true, priority: .userInitiated)
             .onChange(of: showsHandoff) { _, visible in
                 if !visible && handoffFocused { onMoveToTabs() }
             }

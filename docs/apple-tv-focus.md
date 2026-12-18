@@ -86,11 +86,12 @@ A cascading selector is the main example.
 
 ### Player Info
 
-When a title can transfer, Up at the top of the Info overview goes to **Continue on another device** before the tab bar.
+When a title can transfer, Down from the Info tab focuses **Continue on another device** first.
+Down again enters the overview, and Up at the top returns to the button before the tab bar.
 The same button offers **Cancel handoff** until final confirmation starts.
 If the action disappears while focused, focus returns to the tabs.
 Brief buffering keeps the action mounted.
-With no handoff action, Up goes straight to the tabs.
+With no handoff action, Down enters the overview directly and Up at the top goes straight to the tabs.
 
 ## Do Not Mix Models
 
