@@ -88,6 +88,8 @@ final class DeviceHandoffPlayerTests: XCTestCase {
         model.beginHandoffDrain()
         XCTAssertNil(model.progressTask)
         model.updatePlaybackCompletion(at: 80, endedNaturally: true)
+        model.currentTime = 0
+        XCTAssertEqual(model.completionProgressPositionForCurrentItem(), 80)
         XCTAssertNil(model.completedPlaybackContentId)
         model.endHandoffDrain(transferred: false)
         XCTAssertEqual(model.completedPlaybackContentId, "episode")

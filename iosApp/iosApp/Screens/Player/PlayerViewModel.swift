@@ -1114,6 +1114,7 @@ class PlayerViewModel {
         // A commit already in flight still owns the outgoing position.
         isDisposed = true
         let pendingDecision = DeviceHandoff.shared.pendingProgressDecision(for: self)
+        let senderPosition = handoffDraining ? completionProgressPositionForCurrentItem() : nil
         if pendingDecision != nil, handoffDraining {
             // Capture the threshold before teardown clears the detail. The
             // final report still requires a confirmed cancellation.
@@ -1226,7 +1227,7 @@ class PlayerViewModel {
 
         // The real position is reported. Watched state is sent separately
         // after progress and Stop, with the same rule as offline playback.
-        let finalPosition = completionProgressPositionForCurrentItem()
+        let finalPosition = senderPosition ?? completionProgressPositionForCurrentItem()
         let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh

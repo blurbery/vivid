@@ -8,7 +8,10 @@ import Foundation
 /// straight away; the watched write itself follows progress and Stop.
 extension PlayerViewModel {
     func completionProgressPositionForCurrentItem() -> Double {
-        currentTime.isFinite ? max(0, currentTime) : 0
+        if handoffDraining, let end = handoffDrain?.naturalEndPosition, end.isFinite, end >= 0 {
+            return end
+        }
+        return currentTime.isFinite ? max(0, currentTime) : 0
     }
 
     func updatePlaybackCompletion(at position: Double, endedNaturally: Bool = false) {
