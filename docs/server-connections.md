@@ -753,6 +753,7 @@ Every device applies that tombstone before uploading its local accounts, which p
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
 Removing a server also records a server deletion, so profiles held only on another device are removed when they next sync.
+Vivid resets the saved Home layouts for deleted profiles found only in the vault before dropping their account records.
 Only entering credentials again after the deletion can deliberately restore that same server/user identity.
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.

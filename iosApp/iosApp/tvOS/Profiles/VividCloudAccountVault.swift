@@ -28,6 +28,22 @@ struct VividCloudAccountVault: Codable {
     var tombstones: [String: VividCloudAccountTombstone] = [:]
     var serverTombstones: [String: VividCloudAccountTombstone]? = nil
 
+    /// Resolve sign-ins and tombstones first. The envelope can be the only
+    /// copy of the profile scope on a device removing an entire server.
+    mutating func removeDeletedAccounts(writer: String) -> [String: [String: VividCloudPreference]] {
+        var resets: [String: [String: VividCloudPreference]] = [:]
+        for (identity, tombstone) in tombstones {
+            guard let account = accounts.removeValue(forKey: identity)?.account,
+                  let profile = account.profile?.id ?? account.siloProfileID, !profile.isEmpty else { continue }
+            let deletion = VividCloudPreference.homeDeletion(at: tombstone.deletedAt, writer: writer)
+            for version in ["v1", "v2"] {
+                let name = "defaults|tvos.homeSections.\(version).\(account.serverID).\(profile)"
+                resets[identity, default: [:]][name] = deletion
+            }
+        }
+        return resets
+    }
+
     /// Turns each deleted server into tombstones for its saved profiles, in
     /// the vault or on this device, unless the profile signed in again after
     /// the deletion. A newer tombstone already there is kept.

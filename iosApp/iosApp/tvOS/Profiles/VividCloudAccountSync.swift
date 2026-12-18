@@ -183,13 +183,14 @@ final class VividCloudAccountSync {
                 let resurrections = vault.accounts.compactMapValues(\.authenticatedAt)
                     .merging(loadResurrections(), uniquingKeysWith: max)
                 mergeDeletions(into: &vault, resurrections: resurrections)
-                var homeDeletions: [String: [String: VividCloudPreference]] = [:]
+                var homeDeletions = vault.removeDeletedAccounts(writer: preferences.writer)
                 for account in store.accounts
                 where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
                     && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
                     try preferences.removeAccountPreferences(
                         account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
-                    homeDeletions[VividCloudAccountIdentity.key(for: account)] = preferences.homeDeletions(for: account)
+                    let identity = VividCloudAccountIdentity.key(for: account)
+                    homeDeletions[identity, default: [:]].merge(preferences.homeDeletions(for: account)) { _, local in local }
                 }
 
                 guard store.pendingProfileChoice == nil else { return }
@@ -229,8 +230,7 @@ final class VividCloudAccountSync {
     }
 
     /// Adds this device's server deletions and profile deletions to the
-    /// vault, retires deletions that a later sign-in beat, and drops deleted
-    /// profiles from it.
+    /// vault and retires deletions that a later sign-in beat.
     private func mergeDeletions(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
         for (serverID, deletion) in loadServerTombstones() {
             if vault.serverTombstones?[serverID].map({ $0.deletedAt >= deletion.deletedAt }) == true { continue }
@@ -250,9 +250,6 @@ final class VividCloudAccountSync {
                                                         explicitAuthenticationAt: resurrections[identity]) else { continue }
             if let existing = vault.tombstones[identity], existing.deletedAt >= tombstone.deletedAt { continue }
             vault.tombstones[identity] = tombstone
-        }
-        for identity in vault.tombstones.keys {
-            vault.accounts.removeValue(forKey: identity)
         }
     }
 
