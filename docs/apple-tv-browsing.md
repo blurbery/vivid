@@ -427,6 +427,7 @@ All shows Popular Series and Popular Movies rails of titles that came out in the
 A title the profile's saved library index already has carries the In library ribbon a request card has, under its date badge when it has one.
 Choosing a poster opens the title's full page, as on iPhone and iPad: its library page when the profile has it, or its request page when the account has a request source (Silo's own requests or Seerr).
 With neither, a sheet shows its date and overview, and Menu closes it.
+While a Silo account's request check is still running, the press waits up to five seconds for its answer before falling back to the sheet.
 Its posters are 220 by 330 points in the rails and seven across in a day's releases, with the same 24-point titles and 22-point second lines as other posters.
 The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it marks and shows the coming titles the filter shows for that day, with Show all to go back.
 

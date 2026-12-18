@@ -69,6 +69,14 @@ struct TVCalendarView: View {
             defer { isOpeningTitle = false }
             let actions = TrendingTitleActionModel(title: title)
             await actions.load()
+            // A Silo account whose request check is still running may turn
+            // out to have requests, so the sheet waits for its answer, for
+            // a few seconds at most.
+            var waits = 0
+            while actions.action == nil, MediaRequestsSource.isPending, waits < 25, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                waits += 1
+            }
             guard !Task.isCancelled else { return }
             switch actions.action {
             case .openInLibrary(let contentId):
