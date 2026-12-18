@@ -56,7 +56,9 @@ final class AvailabilityCoordinatorTests: XCTestCase {
                 if let batch = self.batch { return (Data([1]), batch, false) }
                 var target = self.hit
                 if requests, let tmdb = self.requestTarget { target.requestedTMDbID = tmdb }
-                return (Data([1]), previous == nil ? [target] : [], self.retry)
+                let snapshot = RequestAlertSnapshot(source: self.source ?? "")
+                let data = requests ? try? JSONEncoder().encode(snapshot) : Data([1])
+                return (data ?? Data(), previous == nil ? [target] : [], self.retry)
             }
             env.post = { [unowned self] request in
                 if self.fail { throw URLError(.timedOut) }

@@ -212,6 +212,11 @@ enum RequestAlertScanner {
             try Task.checkCancellation()
             do {
                 guard try await library.matches(id, request) else { return .observed(nil) }
+            } catch HTTPError.http(404, _) {
+                // A supplied Silo ID can be hidden from this profile.
+                return .observed(nil)
+            }
+            do {
                 if request.mediaType == .movie {
                     let hit = AvailabilityHit(contentID: id, seriesID: nil, season: nil, episode: nil)
                     return .observed(try await library.check(hit) ? hit : nil)
@@ -224,13 +229,14 @@ enum RequestAlertScanner {
                 }
                 return result
             } catch HTTPError.http(404, _) {
-                // A supplied Silo ID can be hidden from this profile.
+                // The identity matched but the file or season read failed.
+                uncertain = true
                 return .observed(nil)
             }
         }
         if let preferred = progress.series ?? request.libraryContentId {
             let result = try await probe(preferred, cursor: &progress)
-            if case .observed(nil) = result {} else { return result }
+            guard case .observed(nil) = result else { return result }
         }
         try Task.checkCancellation()
         let offset = max(0, progress.searchOffset - 1)

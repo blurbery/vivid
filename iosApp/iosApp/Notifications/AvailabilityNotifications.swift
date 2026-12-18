@@ -148,6 +148,12 @@ final class AvailabilityNotifications {
               let account = accountKey(scope), account == saved.accountKey else { return State(owner: owner) }
         var baselines = saved.otherBaselines ?? [:]
         baselines[saved.owner] = saved.previous
+        let now = Date()
+        baselines = baselines.compactMapValues { data in
+            guard var snapshot = try? JSONDecoder().decode(RequestAlertSnapshot.self, from: data) else { return nil }
+            snapshot.prune(now: now)
+            return try? JSONEncoder().encode(snapshot)
+        }
         let previous = baselines.removeValue(forKey: owner)
         return State(owner: owner, accountKey: account, previous: previous, otherBaselines: baselines)
     }

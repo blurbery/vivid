@@ -199,6 +199,31 @@ final class MyRequestsTests: XCTestCase {
     }
 
     @MainActor
+    func testUnreadableMatchingSeriesDoesNotArmOrHideAnotherMatch() async throws {
+        let request = record(type: .series, libraryID: "a")
+        var progress = RequestAlertSnapshot.Lookup()
+        var library = RequestAlertScanner.Library(search: { _, _ in (["a"], false) },
+            matches: { _, _ in true }, seasons: { id in
+                if id == "a" { throw HTTPError.http(statusCode: 404, body: nil) }
+                return [1]
+            }, episodes: { id, season in
+                [1, 2].map { AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0) }
+            }, check: { hit in
+                if hit.episode == 1 { throw HTTPError.http(statusCode: 404, body: nil) }
+                return true
+            })
+        guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("A failed read is not absence")
+        }
+        library.search = { _, _ in (["a", "b"], false) }
+        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("Expected the later playable match")
+        }
+        XCTAssertEqual(hit?.seriesID, "b")
+        XCTAssertEqual(hit?.episode, 2)
+    }
+
+    @MainActor
     func testChangedSeasonAndEpisodeListsRestartPartialChecks() async throws {
         let request = record(type: .series, libraryID: "series")
         for changeSeason in [false, true] {
