@@ -70,6 +70,9 @@ struct MediaServerItem {
     var overview: String?
     var contentRating: String?
     var genres: [String]?
+    /// Only the title's explicit language. Neither a metadata preference
+    /// nor the language of a default audio track identifies the original.
+    var originalLanguage: String?
     var ratingTmdb: Double?
     var ratingRtCritic: Int?
     var releaseDate: String?
@@ -104,7 +107,7 @@ struct MediaServerItem {
         BrowseItem(
             contentId: contentId, type: type, title: title, year: year, genres: genres, contentRating: contentRating,
             status: Self.status, ratingTmdb: ratingTmdb, ratingRtCritic: ratingRtCritic, ratingRtAudience: nil,
-            runtime: runtime, originalLanguage: nil, studios: studios, networks: nil, showStatus: showStatus,
+            runtime: runtime, originalLanguage: originalLanguage, studios: studios, networks: nil, showStatus: showStatus,
             overview: overview, posterUrl: posterUrl, posterThumbhash: nil, backdropUrl: backdropUrl,
             backdropThumbhash: nil, addedAt: addedAt, releaseDate: releaseDate, lastAirDate: nil, endDate: endDate,
             userState: userState, overlaySummary: nil
@@ -114,7 +117,7 @@ struct MediaServerItem {
     var itemDetail: ItemDetail {
         ItemDetail(
             contentId: contentId, type: type, status: Self.status, title: title, sortTitle: sortTitle,
-            originalTitle: nil, originalLanguage: nil, showStatus: showStatus, year: year, overview: overview,
+            originalTitle: nil, originalLanguage: originalLanguage, showStatus: showStatus, year: year, overview: overview,
             tagline: nil, runtime: runtime, contentRating: contentRating, genres: genres, ratingTmdb: ratingTmdb,
             ratingRtCritic: ratingRtCritic, ratingRtAudience: nil, imdbId: imdbId, tmdbId: tmdbId, tvdbId: tvdbId,
             cast: cast, crew: crew, studios: studios, networks: nil, countries: nil, releaseDate: releaseDate,

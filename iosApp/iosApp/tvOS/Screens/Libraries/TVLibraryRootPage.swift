@@ -165,7 +165,7 @@ extension TVMainTabView {
                     subTabButton(option)
                 }
                 Spacer()
-                if libraries.contains(where: { $0.isMovieLibrary || $0.isMixedLibrary }) {
+                if libraries.contains(where: { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }) {
                     Button { router.navigate(to: .movieChoice) } label: {
                         ViewThatFits(in: .horizontal) {
                             Label("Choose for me", systemImage: "die.face.5").fixedSize()

@@ -128,7 +128,7 @@ struct RecommendationsView: View {
             if !shown.isEmpty {
                 // Titled like a Home row, which VoiceOver reads as a heading.
                 Group {
-                    if shown.contains(where: { $0.isMovieLibrary || $0.isMixedLibrary }) {
+                    if shown.contains(where: { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }) {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 0) {
                                 HomeSectionHeader(title: String(localized: "Libraries"))

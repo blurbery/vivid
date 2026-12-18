@@ -136,8 +136,12 @@ struct StudioNetworkTagMatcher: Sendable {
 
     /// Each brand once, in the order its names were found.
     func brandIDs(for item: BrowseItem) -> [String] {
-        let studioNames = Set((item.studios ?? []).map(Self.key))
-        let networkNames = studioNames.union((item.networks ?? []).map(Self.key))
+        brandIDs(studios: item.studios ?? [], networks: item.networks ?? [])
+    }
+
+    func brandIDs(studios tags: [String], networks channels: [String]) -> [String] {
+        let studioNames = Set(tags.map(Self.key))
+        let networkNames = studioNames.union(channels.map(Self.key))
         let found = Self.ids(for: networkNames, exact: networks, prefixes: networkPrefixes)
             + Self.ids(for: studioNames, exact: studios, prefixes: studioPrefixes)
         var seen = Set<String>()

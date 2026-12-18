@@ -203,6 +203,14 @@ final class StudiosNetworksStore {
     }
 
     /// The Popular rows for a brand page (see `pageRows(for:result:)`).
+    /// Snapshot only IDs already held for this viewer. Never start a library
+    /// read, a refresh or a TMDb request on behalf of the picker.
+    func pickerMatches(serverID: String, profileID: String?) -> [String: [String]] {
+        guard let scope = loadedScope, scope == Scope.current, scope.server == serverID,
+              scope.profile == profileID else { return [:] }
+        return results.mapValues(\.allIDs)
+    }
+
     func pageRows(for id: String) -> [(title: String, items: [BrowseItem])] {
         Self.pageRows(for: brand(id), result: results[id] ?? StudioNetworkResult())
     }

@@ -124,6 +124,13 @@ This is covered by request tests only and hasn't been checked against a live Emb
 </table>
 
 [Saved library rows](../server-connections.md#saved-library-rows) use the catalogue fields and the selected library’s ParentId.
+Choose for me matches the built-in Studios & Networks brands against server tags and library IDs already in memory for the current profile.
+This includes network names stored as studio tags.
+The picker never starts a TMDb lookup or a library index refresh.
+For series, the picker checks playback and audio options on the next episode.
+Choose for me reads `OriginalLanguage` when Emby supplies it.
+Otherwise it offers Audio Language against the selected file's tracks.
+A metadata preference or a dub cannot establish a film's original language.
 On Emby versions before 4.9.0.17, Vivid rejects Date Last Episode Released before saving a Home row and reports the unsupported sort on existing rows.
 Ordinary browsing keeps its fallback to the most recently added episode.
 

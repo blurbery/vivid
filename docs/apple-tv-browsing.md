@@ -11,10 +11,20 @@
 Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
-With a movie or mixed library, Choose for me opens a single movie from Library, with Play, Another and Save for Later.
+With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
+The picker explains the suggestion and favours unwatched titles and genres from this profile’s Watchlist and Favourites.
+Type starts on Both and can narrow the pool to Movies or Series.
+A series suggestion shows the season and episode number.
+Play opens that episode, and the time limit applies to its selected file.
+Studio and Network use the same supported brands and aliases as Studios & Networks.
+The picker remembers recent choices in memory across openings for the same signed-in profile.
+Not interested sits beside Save for Later and hides the movie or series on this device for this profile.
+Reset hidden titles in Filter clears those choices.
 Save for Later uses Watchlist.
-The filter menu narrows the current profile's movies by duration, genre and source.
-Another keeps those choices and skips movies already tried.
+The filter menu narrows the current profile's titles by duration, genre and source.
+Choose Original Language to narrow the picks further.
+When an Emby or Jellyfin catalogue has no original-language data, Audio Language checks for a matching track on the chosen file, including dubs.
+Another keeps those choices and skips titles already tried.
 Keep looking continues a search that paused after a batch, and Start Over repeats an exhausted search.
 
 ## Home and discovery spotlight

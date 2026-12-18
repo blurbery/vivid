@@ -777,12 +777,41 @@ Watched and resume state continues to sync through the selected media server’s
 
 ### Choose for me
 
-The Library picker uses the active profile's movie catalogue on Silo, Emby and Jellyfin.
+The Library picker uses the active profile's movie and series catalogue on Silo, Emby and Jellyfin.
 It applies the existing provider filters for genre, watched status, Watchlist and Favourites.
+Silo handles Original Language through its catalogue rules.
+For Emby and Jellyfin, Vivid checks the original language returned on catalogue rows or details.
+If the titles read so far have no original-language data, the menu offers Audio Language instead and checks the selected file's tracks.
+This can include dubbed films and leaves playback preferences alone.
+An active filter keeps its meaning as more pages load and skips titles with no matching language information.
 A reported count lets it start at a random page weighted by the number of titles on that page.
 Without a count it samples nearby pages and can continue through the rest of the catalogue.
-It keeps one search in memory, reuses the current batch for Another and checks at most four more pages and eight movie details per request.
-A time limit requires known catalogue minutes and a matching file duration in seconds.
+With an exact count, the picker alternates between opposite halves of the catalogue in release date order.
+It draws from several pages, checking up to four batches (five if the pool lacks variety) and eight candidate details per tap, with fewer candidates when a series needs episode lookups.
+Once per picker session it samples up to 16 titles each from the active profile’s Watchlist, Favourites and watched titles.
+Each sample takes one or two catalogue requests and uses the server’s watched flag, without assuming a viewing date.
+These optional requests run alongside catalogue paging.
+Library and Unwatched favour discoveries outside those lists, using shared genres, studios, networks and ratings to rank the available titles.
+Choosing Watchlist or Favourites explicitly keeps the selection within that list.
+A genre combination from one saved title carries more weight than a single genre from watched titles.
+The picker recognises shared studios and networks using Vivid’s existing brand catalogue.
+It groups similar titles so a numbered series gets one chance in each draw and spaces out recent groups when alternatives exist.
+It remembers the last 12 title IDs and five title groups in memory across openings for the same signed-in profile.
+If the lists are empty or unavailable, it can still use movie metadata and any user state on the catalogue rows.
+Not interested stores hashes of title IDs and title groups on this device for the current account and profile.
+It hides the movie or series and favours other groups until Reset hidden titles clears that feedback.
+Neither action changes watched status or saved lists.
+A Silo catalogue row marked `matched` can have a blank status on its detail page.
+The picker checks that the movie has a selectable file before offering it.
+For movies a time limit requires known catalogue minutes and a matching file duration in seconds.
+For a series the picker checks the next regular episode and uses its selected file for the time limit and audio language.
+It reads the seasons, up to two episode pages and the selected episode detail, skipping completed episodes, specials and gaps.
+Save for Later and Not interested act on the series.
+Studio and Network use Vivid’s supported names, aliases and prefixes.
+The picker reads Silo’s filter values and the tags on catalogue pages, including network names in Emby and Jellyfin studio tags.
+It reuses brand matches already in memory for the current server and profile without contacting TMDb or rebuilding the library index.
+Only titles returned by the active profile’s catalogue can become suggestions.
+With a cold cache the menus can grow as further pages supply matching tags.
 Try Again keeps the current page and previously tried titles after a network error.
 A change of profile or PIN proof closes the picker.
 Save for Later uses the same Watchlist write and configured sync as other Library actions.

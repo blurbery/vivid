@@ -17,6 +17,13 @@ This is covered by `ServerTypeDetectionTests` and hasn't been checked against a 
 
 `JellyfinProvider.swift` owns Jellyfin discovery, sign-in and authenticated transport, with its catalogue mapping in `JellyfinProvider+Items.swift` and `JellyfinProvider+Routes.swift`.
 `JellyfinDTO.swift` decodes Jellyfin's item replies into typed values, and `JellyfinProvider+Typed.swift` answers item detail, catalogue pages and episode lists from them directly, without a JSON round trip (see [server connections](../server-connections.md#existing-connection-code)).
+Choose for me matches the built-in Studios & Networks brands against server tags and library IDs already in memory for the current profile.
+This includes network names stored as studio tags.
+The picker never starts a TMDb lookup or a library index refresh.
+For series, the picker checks playback and audio options on the next episode.
+Choose for me reads `OriginalLanguage` when Jellyfin supplies it.
+Otherwise it offers Audio Language against the selected file's tracks.
+A metadata preference or a dub cannot establish a film's original language.
 Season lists, and a season's detail when it may count every version, stay with the JSON route, which recounts them.
 A detail with trailers and extras (`extras=1`) stays with the JSON route too.
 `JellyfinTypedAdapterTests` checks that the typed answers give the same models, and send the same requests, as the JSON routes.

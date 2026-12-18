@@ -13,16 +13,21 @@ struct MovieChoicePage: View {
     @FocusState private var focus: TVDetailHeroFocus?
     #endif
 
-    private enum Action { case another, save, restart, play, retry }
+    private enum Action { case another, save, restart, play, retry, hide, resetHidden }
 
     private struct Criteria: Equatable {
         let source: MovieChoiceSource
         let minutes: Int?
         let genre: String?
+        let language: String?
+        let mediaType: BrowseMediaType
+        let studio: String?
+        let network: String?
     }
 
     private var criteria: Criteria {
-        Criteria(source: model.source, minutes: model.minutes, genre: model.genre)
+        Criteria(source: model.source, minutes: model.minutes, genre: model.genre, language: model.languageCode,
+                 mediaType: model.mediaType, studio: model.studio, network: model.network)
     }
 
     var body: some View {
@@ -64,6 +69,8 @@ struct MovieChoicePage: View {
         .task(id: action) {
             guard let action else { return }
             switch action {
+            case .hide: await model.hide()
+            case .resetHidden: await model.resetHidden()
             case .another: await model.another()
             case .save: await model.save()
             case .retry: await model.retry()
@@ -96,6 +103,12 @@ struct MovieChoicePage: View {
     private var filterMenu: some View {
         @Bindable var model = model
         return Menu {
+            Picker("Type", selection: $model.mediaType) {
+                Text("Both").tag(BrowseMediaType.mixed)
+                Text("Movies").tag(BrowseMediaType.movie)
+                Text("Series").tag(BrowseMediaType.series)
+            }
+            .pickerStyle(.menu)
             Picker("Duration", selection: $model.minutes) {
                 Text("Any").tag(nil as Int?)
                 ForEach([30, 60, 90, 120], id: \.self) { minutes in
@@ -118,10 +131,40 @@ struct MovieChoicePage: View {
                 }
                 .pickerStyle(.menu)
             }
+            if !model.studios.isEmpty {
+                Picker("Studio", selection: $model.studio) {
+                    Text("Any").tag(nil as String?)
+                    ForEach(model.studios, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
+                }
+                .pickerStyle(.menu)
+            }
+            if !model.networks.isEmpty {
+                Picker("Network", selection: $model.network) {
+                    Text("Any").tag(nil as String?)
+                    ForEach(model.networks, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
+                }
+                .pickerStyle(.menu)
+            }
+            Picker(selection: $model.languageCode) {
+                Text("Any").tag(nil as String?)
+                ForEach(model.languageOptions) { option in
+                    Text(verbatim: option.label).tag(Optional(option.code))
+                }
+            } label: {
+                if model.usesAudioLanguage { Text("Audio Language") } else { Text("Original Language") }
+            }
+            .pickerStyle(.menu)
             Button("Clear filters") {
+                model.mediaType = .mixed
+                model.studio = nil
+                model.network = nil
+                model.languageCode = nil
                 model.minutes = nil
                 model.genre = nil
                 model.source = .library
+            }
+            if model.canResetHidden {
+                Button("Reset hidden titles") { action = .resetHidden }
             }
         } label: {
             Label {
@@ -146,10 +189,28 @@ struct MovieChoicePage: View {
         .accessibilityValue(Text(verbatim: criteriaLabel))
     }
 
+    private var reason: String {
+        switch model.reason {
+        case .saved: String(localized: "From your Watchlist")
+        case .favourite: String(localized: "One of your favourites")
+        case .genre(let genre): String(localized: "Based on your saved titles · \(genre)")
+        case .watched(let genre): String(localized: "Based on what you watched · \(genre)")
+        case .brand(let name): String(localized: "More from \(name)")
+        case .rated: String(localized: "Highly rated")
+        case .unwatched: String(localized: "Unwatched")
+        case .library: String(localized: "From your library")
+        }
+    }
+
     private var criteriaLabel: String {
         var parts = [model.source.label]
+        if model.mediaType == .movie { parts.append(String(localized: "Movies")) }
+        if model.mediaType == .series { parts.append(String(localized: "Series")) }
+        if let studio = model.studio { parts.append(studio) }
+        if let network = model.network { parts.append(network) }
         if let minutes = model.minutes { parts.append(String(localized: "Up to \(minutes) minutes")) }
         if let genre = model.genre { parts.append(genre) }
+        if let code = model.languageCode { parts.append(PlaybackLanguageOption.label(forCode: code)) }
         return parts.joined(separator: " · ")
     }
 
@@ -161,6 +222,17 @@ struct MovieChoicePage: View {
     private func another() {
         guard !model.isLoading, action == nil else { return }
         action = .another
+    }
+
+    private func hide() {
+        guard !model.isLoading, !model.isSaving, action == nil else { return }
+        action = .hide
+    }
+
+    private var recommendation: String {
+        guard let season = model.episode?.seasonNumber, let number = model.episode?.episodeNumber else { return reason }
+        let episode = String(localized: "S\(String(season)) E\(String(number))")
+        return episode + " · " + reason
     }
 
     private func save() {
@@ -175,7 +247,7 @@ struct MovieChoicePage: View {
                 layout: .standard(clipsToHeight: false, metadataRows: 1),
                 backdropUrl: detail.backdropUrl ?? detail.posterUrl,
                 backdropThumbhash: detail.backdropUrl == nil ? detail.posterThumbhash : detail.backdropThumbhash,
-                creditLine: nil
+                creditLine: recommendation
             ) {
                 TVDetailStandardPrimary(
                     treatment: .logo(url: detail.logoUrl, title: detail.title),
@@ -208,6 +280,10 @@ struct MovieChoicePage: View {
                         }
                     }
                     .buttonStyle(TVPillButtonStyle(kind: .secondary))
+                    if model.canHide {
+                        Button(action: hide) { Label("Not interested", systemImage: "hand.thumbsdown") }
+                            .buttonStyle(TVPillButtonStyle(kind: .secondary))
+                    }
                     filterMenu
                 }
                 .font(.system(size: 28, weight: .semibold))
@@ -229,12 +305,16 @@ struct MovieChoicePage: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     MobileDetailHero(content: hero(detail)) {
                         VStack(spacing: 14) {
+                            Text(verbatim: recommendation)
+                                .vividFont(size: 15, weight: .medium)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
                             PhoneDetailPrimaryActions {
                                 PhonePrimaryPillButton(
                                     icon: "play.fill", title: String(localized: "Play"), action: play, fullWidth: true
                                 )
                             } actions: {
-                                PhoneLabeledActionRow {
+                                ChoiceActionRow {
                                     MobileNamedAction(icon: "die.face.5", caption: "Another", announcesState: false, action: another)
                                     MobileNamedAction(
                                         icon: model.isSaved ? "checkmark" : "plus",
@@ -247,6 +327,11 @@ struct MovieChoicePage: View {
                                     .opacity(model.isSaving ? 0 : 1)
                                     .overlay {
                                         if model.isSaving { ProgressView().accessibilityLabel(Text("Save for Later")) }
+                                    }
+                                    if model.canHide {
+                                        MobileNamedAction(icon: "hand.thumbsdown", caption: "Not interested",
+                                                          announcesState: false, action: hide)
+                                            .disabled(model.isSaving)
                                     }
                                 }
                             }
@@ -268,6 +353,30 @@ struct MovieChoicePage: View {
         }
     }
 
+    // Equal columns keep the buttons still as Save for Later becomes Saved.
+    // Preserve the normal wide and accessibility layouts, including wrapping.
+    private struct ChoiceActionRow<Content: View>: View {
+        @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
+        @Environment(\.phoneDetailActionsShareRow) private var sharesRow
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @ViewBuilder let content: () -> Content
+
+        var body: some View {
+            if usesTVStyle || sharesRow || VividTextStyle.textIsGrown(dynamicTypeSize) {
+                PhoneLabeledActionRow { content() }
+            } else {
+                VStack(spacing: 14) {
+                    HStack(alignment: .top, spacing: 4) {
+                        ForEach(subviews: content()) { button in
+                            button.frame(minWidth: 0, maxWidth: .infinity)
+                        }
+                    }
+                    MobileActionRule()
+                }
+            }
+        }
+    }
+
     private func hero(_ detail: ItemDetail) -> MobileHeroContent {
         var content = MobileHeroContent(title: detail.title)
         content.logoUrl = detail.logoUrl
@@ -280,7 +389,7 @@ struct MovieChoicePage: View {
         content.overview = detail.overview
         content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: model.runtimeMinutes)
         content.factsTokens = content.releaseFacts
-        content.headingTokens = [String(localized: "Movie")]
+        content.headingTokens = [detail.type == "series" ? String(localized: "Series") : String(localized: "Movie")]
         return content
     }
     #endif

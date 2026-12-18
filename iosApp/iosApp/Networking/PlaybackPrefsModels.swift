@@ -121,7 +121,7 @@ struct PlaybackLanguageOption: Identifiable, Hashable {
 
     /// One spelling per language and region: `eng`, `en` and `EN` match, and
     /// so do `pt_BR` and `por-br`.
-    private static func languageIdentity(_ value: String) -> String {
+    static func languageIdentity(_ value: String) -> String {
         let normalised = value.replacingOccurrences(of: "_", with: "-")
         var components = normalised.split(separator: "-").map(String.init)
         guard let language = components.first else { return normalised.lowercased() }
