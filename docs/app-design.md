@@ -114,7 +114,8 @@ On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchl
 On iPhone movie pages, including the Duo’s outer screen, Favourite, Watchlist, Watched, Download and More sit evenly spaced in one row under Play.
 More opens the playback queue controls.
 On the Duo's inner screen, More stays before Download beside Play.
-When fewer than five actions are available, the row closes the gaps.
+If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
+When fewer than five actions are available, the standard centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
 That applies at the default text size; once the text has grown, the row wraps instead (see [Text size](#text-size)).

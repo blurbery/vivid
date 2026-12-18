@@ -288,7 +288,7 @@ struct MobileActionRowLayout: Layout {
             let height = subviews.map { $0.sizeThatFits(slot).height }.max() ?? 0
             return CGSize(width: available, height: height)
         }
-        if wraps, let available = proposal.width {
+        if wraps || equalColumns, let available = proposal.width {
             let lines = wrappedLines(subviews, available: available)
             let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(lines.count - 1, 0))
             return CGSize(width: available, height: height)
@@ -309,7 +309,7 @@ struct MobileActionRowLayout: Layout {
             }
             return
         }
-        if wraps {
+        if wraps || equalColumns {
             var y = bounds.minY
             for line in wrappedLines(subviews, available: bounds.width) {
                 var x = bounds.minX + line.leading
