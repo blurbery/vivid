@@ -1005,6 +1005,7 @@ MetricKit call stacks are allow-listed rather than redacted, because their binar
 MetricKit nests each caller inside the frame it called, so the app keeps each stack as a flat list of frames in depth-first order, each with its `depth` (0 for a root frame).
 Encoding a deep nested stack overflowed the background thread that reads payloads and crashed the app at launch.
 Reports stored in the nested form by earlier builds are flattened and rewritten the next time they are read.
+Report IDs come from the stored stack, so a payload MetricKit hands over again after the update gets a new ID; it is matched by content against those converted reports only, and isn't added a second time.
 No titles, item IDs, server addresses or account details are recorded.
 
 Server reachability enters the report context only when it changes.
