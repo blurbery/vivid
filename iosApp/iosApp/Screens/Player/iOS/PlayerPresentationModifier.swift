@@ -36,13 +36,17 @@ struct PlayerPresentationModifier: ViewModifier {
 
     private func playerScreen(for presentation: AppRouter.PlayerPresentation) -> some View {
         PlayerView(
+            handoffID: presentation.handoffID,
             contentId: presentation.contentId,
+            presentationID: presentation.id,
+            queueEntryID: presentation.queueEntryID,
             preferredFileId: presentation.fileId,
             preferredAudioTrackIndex: presentation.audioTrackIndex,
             preferredSubtitleTrackIndex: presentation.subtitleTrackIndex,
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
+            movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,

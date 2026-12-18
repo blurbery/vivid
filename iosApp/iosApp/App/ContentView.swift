@@ -7,6 +7,7 @@ import UIKit
 /// observers sit outside them and are never restarted by a rebuild.
 struct ContentView: View {
     @State private var model = AppRootModel()
+    @AppStorage(SharedStorage.profileIdKey, store: SharedDefaults.shared.suite) private var queueProfileID: String?
     @StateObject private var overlayPrefs = OverlayPrefsStore.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,7 +46,16 @@ struct ContentView: View {
             #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: .vividSavedProfileChosen)) { _ in
                 guard model.router.authState == .authenticated else { return }
+                model.episodeAlertsSessionChanged()
                 model.openPendingDeepLink()
+            }
+            .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, shown in
+                if shown { AvailabilityNotifications.shared.pause() }
+            }
+            .onChange(of: RequestAlertScanner.sourceID) { _, _ in
+                guard router.authState == .authenticated, !RequestAlertScanner.sourcePending,
+                      EpisodeAirNotifications.shared.requestsEnabled else { return }
+                AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)
             }
             // A search that waited for the player opens once it closes.
             .onChange(of: router.presentedPlayer == nil) { _, closed in
@@ -82,13 +92,34 @@ struct ContentView: View {
             .task(id: pluginSyncKey(TraktApp.isAvailable ? TraktSyncStore.shared.contextKey : "unavailable")) {
                 await model.syncTrakt(scenePhase: scenePhase)
             }
+            .onChange(of: router.presentedPlayer?.id) { _, _ in
+                PlaybackQueue.shared.presentationChanged()
+            }
+            .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, showing in
+                PlaybackQueue.shared.sessionChanged(locked: showing || router.authState != .authenticated)
+            }
+            .onChange(of: TVLoginPreparation.shared.isPresented) { _, showing in
+                PlaybackQueue.shared.sessionChanged(locked: showing || router.authState != .authenticated)
+            }
+            .onChange(of: TVSavedAccountStore.shared.busy) { _, _ in
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
+            }
+            .onChange(of: TVSavedAccountStore.shared.contentRevision) { _, _ in
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
+            }
+            .onChange(of: TVSavedAccountStore.shared.activeID) { _, _ in
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
+            }
             .task(id: router.authState) {
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
                 await model.authStateChanged()
             }
-            .task(id: ServerRegistry.shared.activeProfileId) {
+            .task(id: queueProfileID) {
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
                 await model.activeProfileChanged()
             }
             .task(id: ServerRegistry.shared.activeServerId) {
+                PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
                 await model.activeServerChanged()
             }
             .task {

@@ -162,6 +162,9 @@ extension AppRootModel {
                 #if os(iOS)
                 HomeScreenSurfaces.viewerMayHaveChanged()
                 #endif
+                #if os(iOS)
+                AvailabilityNotifications.shared.pause()
+                #endif
                 Task { await applyProfileReturnLock() }
                 return
             } else {

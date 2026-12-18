@@ -175,7 +175,7 @@ final class EpisodeAirNotificationTests: XCTestCase {
 
     // MARK: Switching and turning off
 
-    private final class Session {
+    @MainActor private final class Session {
         var scope: EpisodeAirScope?
         var episodes: [EpisodeAirScope: [UpcomingEpisode]] = [:]
         var calendarRefreshes = 0
@@ -199,6 +199,37 @@ final class EpisodeAirNotificationTests: XCTestCase {
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return defaults
+    }
+
+    func testLegacyPreferenceAndIndependentAvailabilityChoices() async {
+        let defaults = freshDefaults()
+        defaults.set(true, forKey: scope.preferenceKey)
+        let session = Session()
+        session.scope = scope
+        let alerts = makeAlerts(center: FakeEpisodeAirCenter(foreign: []), session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertEqual(alerts.mode, .air)
+        XCTAssertFalse(alerts.requestsEnabled)
+        await alerts.setMode(.both)
+        await alerts.setRequests(true)
+        XCTAssertEqual(alerts.mode, .both)
+        await alerts.setMode(.available)
+        XCTAssertFalse(defaults.bool(forKey: scope.preferenceKey))
+        XCTAssertTrue(alerts.requestsEnabled)
+        defaults.set(Data([1]), forKey: scope.episodeStateKey)
+        await alerts.setMode(.off)
+        XCTAssertNil(defaults.data(forKey: scope.episodeStateKey))
+        XCTAssertTrue(alerts.requestsEnabled)
+        session.scope = EpisodeAirScope(serverID: "other", profileID: scope.profileID)
+        await alerts.sessionChanged(isAuthenticated: true)
+        XCTAssertFalse(alerts.requestsEnabled)
+        XCTAssertEqual(alerts.mode, .off)
+    }
+
+    func testSeasonDropUsesOneRouteToTheFirstEpisode() {
+        let first = AvailabilityHit(contentID: "one", seriesID: "series", season: 1, episode: 1)
+        let next = AvailabilityHit(contentID: "two", seriesID: "series", season: 1, episode: 2)
+        XCTAssertEqual(AvailabilityHit.groups([next, first, next]), [[first, next]])
     }
 
     func testEachProfileHasItsOwnSwitchAndAlerts() async {
@@ -280,6 +311,109 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: scope.preferenceKey))
         let titles = await center.ourTitles()
         XCTAssertEqual(titles, [])
+    }
+
+    func testPermissionPromptShowsRequestedChoiceAndDenialDoesNotOptIn() async {
+        for mode in [EpisodeAlertMode.available, .both] {
+            let center = FakeEpisodeAirCenter(status: .notDetermined)
+            let session = Session()
+            session.scope = scope
+            let defaults = freshDefaults()
+            let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+            await alerts.sessionChanged(isAuthenticated: true)
+            await center.onRequest {
+                XCTAssertEqual(alerts.mode, mode)
+                return .denied
+            }
+            await alerts.setMode(mode)
+            XCTAssertEqual(alerts.mode, .off)
+            XCTAssertTrue(alerts.notificationsDenied)
+            XCTAssertFalse(defaults.bool(forKey: scope.preferenceKey))
+            XCTAssertFalse(defaults.bool(forKey: scope.availableKey))
+        }
+        let center = FakeEpisodeAirCenter(status: .notDetermined)
+        let session = Session()
+        session.scope = scope
+        let defaults = freshDefaults()
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        await center.onRequest {
+            XCTAssertTrue(alerts.requestsEnabled)
+            return .denied
+        }
+        await alerts.setRequests(true)
+        XCTAssertFalse(alerts.requestsEnabled)
+        XCTAssertTrue(alerts.notificationsDenied)
+        XCTAssertFalse(defaults.bool(forKey: scope.requestsKey))
+    }
+
+    func testRevocationShowsBothChoicesAndRestoringPermissionKeepsHistory() async {
+        let center = FakeEpisodeAirCenter(foreign: ["download-completed-1"])
+        let session = Session()
+        session.scope = scope
+        session.episodes = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        let defaults = freshDefaults()
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setMode(.both)
+        await alerts.setRequests(true)
+        defaults.set(Data([1]), forKey: scope.episodeStateKey)
+        defaults.set(Data([2]), forKey: scope.requestStateKey)
+
+        await center.setStatus(.denied)
+        await alerts.appBecameActive()
+        XCTAssertEqual(alerts.mode, .both)
+        XCTAssertTrue(alerts.requestsEnabled)
+        let scheduled = await center.ourTitles()
+        XCTAssertTrue(scheduled.isEmpty)
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["download-completed-1"])
+        await alerts.setMode(.available)
+        await alerts.setRequests(true)
+        XCTAssertEqual(alerts.mode, .both)
+        XCTAssertTrue(alerts.requestsEnabled)
+        XCTAssertEqual(defaults.data(forKey: scope.episodeStateKey), Data([1]))
+        XCTAssertEqual(defaults.data(forKey: scope.requestStateKey), Data([2]))
+
+        await center.setStatus(.authorized)
+        await alerts.appBecameActive()
+        XCTAssertEqual(alerts.mode, .both)
+        XCTAssertTrue(alerts.requestsEnabled)
+        let restored = await center.ourTitles()
+        XCTAssertEqual(restored, ["mine"])
+        await center.setStatus(.denied)
+        await alerts.appBecameActive()
+        await alerts.setMode(.off)
+        await alerts.setRequests(false)
+        XCTAssertEqual(alerts.mode, .off)
+        XCTAssertFalse(alerts.requestsEnabled)
+    }
+
+    func testPermissionAnswerCannotEnableAlertsOnAnotherProfile() async {
+        let center = FakeEpisodeAirCenter(status: .notDetermined)
+        let session = Session()
+        session.scope = scope
+        let defaults = freshDefaults()
+        let alerts = makeAlerts(center: center, session: session, defaults: defaults)
+        await alerts.sessionChanged(isAuthenticated: true)
+        let other = EpisodeAirScope(serverID: scope.serverID, profileID: "other")
+        let switchProfile: @MainActor @Sendable () async -> UNAuthorizationStatus = {
+            session.scope = other
+            await alerts.sessionChanged(isAuthenticated: true)
+            return .authorized
+        }
+        await center.onRequest(switchProfile)
+        await alerts.setMode(.both)
+        XCTAssertEqual(alerts.mode, .off)
+        XCTAssertFalse(defaults.bool(forKey: scope.availableKey))
+        XCTAssertFalse(defaults.bool(forKey: other.availableKey))
+        session.scope = scope
+        await alerts.sessionChanged(isAuthenticated: true)
+        await center.onRequest(switchProfile)
+        await alerts.setRequests(true)
+        XCTAssertFalse(alerts.requestsEnabled)
+        XCTAssertFalse(defaults.bool(forKey: scope.requestsKey))
+        XCTAssertFalse(defaults.bool(forKey: other.requestsKey))
     }
 
     func testAListStillFromTheLastProfileSchedulesNothing() async {
@@ -451,7 +585,21 @@ private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
     }
 
     func authorizationStatus() -> UNAuthorizationStatus { status }
-    func requestAuthorization() -> UNAuthorizationStatus { status }
+    private var prompt: (@MainActor @Sendable () async -> UNAuthorizationStatus)?
+
+    func setStatus(_ status: UNAuthorizationStatus) { self.status = status }
+
+    func onRequest(_ prompt: @escaping @MainActor @Sendable () async -> UNAuthorizationStatus) {
+        self.prompt = prompt
+    }
+
+    func requestAuthorization() async -> UNAuthorizationStatus {
+        if let prompt {
+            self.prompt = nil
+            status = await prompt()
+        }
+        return status
+    }
 
     private(set) var deliveredRemovals: [String?] = []
 

@@ -68,6 +68,9 @@ struct SessionExpiryEvent: Equatable, Sendable {
 /// never logged, not even shortened or hashed.
 actor TokenStore {
     static let shared = TokenStore()
+    // Never include credentials in the notification. Consumers recheck
+    // their captured identity after the actor finishes the update.
+    static let profileIdentityChanged = Notification.Name("vivid.profileIdentityChanged")
 
     static let accountCredentialAudience = SharedStorage.accountCredentialAudience
     static let profileCredentialAudience: KeychainAudience = .currentUser
@@ -633,6 +636,7 @@ actor TokenStore {
         guard !activeServerId.isEmpty else { return false }
         ensureLoaded()
         guard storeProfileToken(token) else { return false }
+        NotificationCenter.default.post(name: Self.profileIdentityChanged, object: nil)
         mirrorActiveTokensForExtension()
         return true
     }
@@ -685,6 +689,7 @@ actor TokenStore {
         let profileChanged = defaults.string(forKey: profileIdDefaultsKey) != profileID
         if profileChanged { clearApplePushDisplayToken() }
         defaults.set(profileID, forKey: profileIdDefaultsKey)
+        NotificationCenter.default.post(name: Self.profileIdentityChanged, object: nil)
         mirrorActiveTokensForExtension()
         if profileChanged { requestTopShelfReload() }
         return true
@@ -701,6 +706,7 @@ actor TokenStore {
         defaults.removeObject(forKey: profileIdDefaultsKey)
         cachedProfileToken = nil
         clearApplePushDisplayToken()
+        NotificationCenter.default.post(name: Self.profileIdentityChanged, object: nil)
         mirrorActiveTokensForExtension()
         requestTopShelfReload()
         return true

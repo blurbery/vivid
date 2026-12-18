@@ -101,6 +101,8 @@ class ItemDetailViewModel {
     // and writes them, the model never does.
 
     var preferredVersionFileId: Int? = nil
+    var preferredAudioFileID: Int?
+    var preferredNextUpAudioFileID: Int?
     var preferredAudioTrackIndex: Int? = nil
     var preferredSubtitleTrackIndex: Int? = nil
     var preferredSubtitleTrackWasManuallySelected = false

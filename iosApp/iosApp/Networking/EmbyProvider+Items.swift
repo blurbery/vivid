@@ -139,6 +139,7 @@ struct EmbyAdapter {
             "versions": try Self.versionSources(raw, duration: duration).map { try version($0.source, chapters: $0.usesItemChapters ? chapters : []) },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
+        value["originalLanguage"] = raw["OriginalLanguage"] as? String
         value["cast"] = cast(raw["People"] as? [[String: Any]] ?? [])
         let poster = image(raw, kind: "Primary")
         value["posterUrl"] = poster

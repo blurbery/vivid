@@ -198,7 +198,8 @@ struct MobileSeriesPage: View {
                     fullWidth: true,
                     resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode),
                     startOver: startOverAction,
-                    shuffle: shuffleSeries
+                    shuffle: shuffleSeries,
+                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
             } selectors: {
                 if nextUpEpisode != nil {
@@ -264,6 +265,9 @@ struct MobileSeriesPage: View {
             style: .labeled
         )
         MobileMoreMenu {
+            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
+                MobileQueueActions(makeEntry: makeEntry)
+            }
             MobileShuffleMenuButton(action: shuffleSeries)
             MobileFavoriteMenuButton(isFavorite: model.isFavorite) {
                 Task { await model.toggleFavorite() }

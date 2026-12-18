@@ -139,6 +139,7 @@ final class CalendarStore {
     }
     /// The context the last finished Upcoming load was for.
     @ObservationIgnored private var fetchedContext: String?
+    private(set) var upcomingReadIncomplete = false
     private(set) var upcomingFailed = false
     private(set) var trendingSeriesFailed = false
     private(set) var trendingMoviesFailed = false
@@ -182,6 +183,7 @@ final class CalendarStore {
         upcomingIsKnown = saved.upcomingLoadedAt != nil
         upcoming = Self.upcoming(for: saved.candidates, saved: saved.series, window: Self.upcomingWindow())
         upcomingFailed = false
+        upcomingReadIncomplete = false
         let today = Calendar.current.startOfDay(for: Date())
         trendingSeries = saved.trendingSeries.filter { $0.day >= today }
         trendingMovies = saved.trendingMovies.filter { $0.day >= today }
@@ -225,10 +227,12 @@ final class CalendarStore {
             read = try await Self.candidateSeries()
         } catch {
             guard self.context == context else { return }
+            upcomingReadIncomplete = true
             if upcoming.isEmpty { upcomingFailed = true }
             return
         }
         guard self.context == context, !Task.isCancelled else { return }
+        upcomingReadIncomplete = !read.failed.isEmpty
         let candidates = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
         let window = Self.upcomingWindow()
         saved.candidates = candidates

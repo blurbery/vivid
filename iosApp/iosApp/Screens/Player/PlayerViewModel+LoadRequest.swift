@@ -30,6 +30,7 @@ extension PlayerViewModel {
         /// Continue Watching only: pick the server's last-used file before
         /// applying the profile's automatic quality preference.
         var prefersLastUsedVersion = false
+        var movieLimit: MoviePlaybackLimit? = nil
         /// A reload of the same item whose subtitle indexes carry what Auto
         /// chose, so it stays on screen. The choice stays Auto's: switching
         /// audio afterwards still runs Auto again.
@@ -85,6 +86,7 @@ extension PlayerViewModel {
                 request.preferredProtocolV3SubtitleIndex = preferredProtocolV3SubtitleIndex
             }
             request.prefersLastUsedVersion = prefersLastUsedVersion
+            request.movieLimit = movieLimit
             request.cinemaIntro = cinemaIntro
             return request
         }

@@ -326,6 +326,47 @@ final class EmbyAdapterTests: XCTestCase {
         } catch EmbyError.unsupportedFeature {}
     }
 
+    @MainActor
+    func testHandoffRetiresOnlyStartedEmbySessionsWithoutAResumeWrite() async throws {
+        for method in ["DirectPlay", "Transcode"] {
+            for started in [false, true] {
+                let requests = LoadedRows()
+                let adapter = stubbedAdapter { request in
+                    let url = try XCTUnwrap(request.url)
+                    requests.append("\(request.httpMethod ?? "") \(url.path)")
+                    if url.path.hasSuffix("/Stopped") {
+                        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody))
+                        let fields = try XCTUnwrap(body as? [String: Any])
+                        XCTAssertEqual(Set(fields.keys), ["ItemId", "MediaSourceId", "PlaySessionId", "Failed"])
+                        XCTAssertEqual(fields["ItemId"] as? String, "item")
+                        XCTAssertEqual(fields["MediaSourceId"] as? String, "edition")
+                        XCTAssertEqual(fields["PlaySessionId"] as? String, "sender")
+                        XCTAssertEqual(fields["Failed"] as? Bool, true)
+                    } else if request.httpMethod == "DELETE" {
+                        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                        XCTAssertEqual(query?.first { $0.name == "PlaySessionId" }?.value, "sender")
+                    }
+                    return (204, [:])
+                }
+                let url = try XCTUnwrap(URL(string: "https://media.example.test"))
+                let playback = EmbyPlayback(
+                    connection: adapter.connection, itemID: "item", sourceID: "edition", playSessionID: "sender",
+                    stream: StreamRequest(url: url, headers: [:], serverUrl: url.absoluteString),
+                    method: method, audioIndex: nil, subtitleIndex: nil, position: 42
+                )
+                if started { try await playback.report(position: 43, isPaused: false) }
+                try await playback.stopWithoutProgress()
+                try await playback.stopWithoutProgress()
+                try await playback.report(position: 44, isPaused: true)
+                var expected = started ? ["POST /emby/Sessions/Playing", "POST /emby/Sessions/Playing/Progress",
+                                          "POST /emby/Sessions/Playing/Stopped"] : []
+                if method == "Transcode" { expected.append("DELETE /emby/Videos/ActiveEncodings") }
+                XCTAssertEqual(requests.take(sorted: false), expected)
+                testSession?.invalidateAndCancel()
+            }
+        }
+    }
+
     func testOfflineProgressSyncSendsAStopReportSoEmbyAppliesItsResumeSettings() async throws {
         let requests = LoadedRows()
         let adapter = stubbedAdapter { request in

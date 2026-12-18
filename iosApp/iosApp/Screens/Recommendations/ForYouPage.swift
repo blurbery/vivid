@@ -127,8 +127,25 @@ struct RecommendationsView: View {
         return VStack(spacing: 4) {
             if !shown.isEmpty {
                 // Titled like a Home row, which VoiceOver reads as a heading.
-                HomeSectionHeader(title: String(localized: "Libraries"))
-                    .padding(.top, 8)
+                Group {
+                    if shown.contains(where: { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 0) {
+                                HomeSectionHeader(title: String(localized: "Libraries"))
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Spacer(minLength: 0)
+                                chooseMovieButton.fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                HomeSectionHeader(title: String(localized: "Libraries"))
+                                chooseMovieButton.padding(.leading, HomeFeedMetrics.gutter)
+                            }
+                        }
+                    } else {
+                        HomeSectionHeader(title: String(localized: "Libraries"))
+                    }
+                }
+                .padding(.top, 8)
                 PhoneLibraryCardRow(
                     libraries: shown,
                     isHolding: $isHoldingLibrary,
@@ -143,6 +160,19 @@ struct RecommendationsView: View {
             }
             if !usesDuoSideTabBar { pageTabs }
         }
+    }
+
+    private var chooseMovieButton: some View {
+        Button { router.navigate(to: .movieChoice) } label: {
+            Label("Choose for me", systemImage: "die.face.5")
+                .vividFont(size: 14, weight: .semibold)
+                .foregroundStyle(Color.vividOnSurface)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .vividGlass(in: Capsule())
+        }
+        .padding(.trailing, HomeFeedMetrics.gutter)
     }
 
     // MARK: Page tabs

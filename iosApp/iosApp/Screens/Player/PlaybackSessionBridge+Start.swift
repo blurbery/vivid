@@ -2,6 +2,12 @@ import Foundation
 import OSLog
 
 extension PlaybackSessionBridge {
+    func handoffSourceID(for sessionID: String) -> String? {
+        if let playback = embyPlayback, playback.playSessionID == sessionID { return playback.sourceID }
+        if let playback = jellyfinPlayback, playback.playSessionID == sessionID { return playback.sourceID }
+        return nil
+    }
+
     // MARK: - Starting
 
     func startSession(
@@ -48,7 +54,7 @@ extension PlaybackSessionBridge {
         let attempt = UUID()
         jellyfinStartAttempt = attempt
         let began = ProcessInfo.processInfo.systemUptime
-        let prepared = await takePreparedStart(for: request.contentId)
+        let prepared = request.handoff == nil ? await takePreparedStart(for: request.contentId) : nil
         let resolved = try await resolveStart(request, prepared: prepared, attempt: attempt)
         notePreparedStartUse(resolved.preparedUse, since: began)
 
@@ -84,7 +90,8 @@ extension PlaybackSessionBridge {
                 startPosition: plan.startPosition,
                 audioTrackIndex: plan.audioOrdinal,
                 subtitleTrackIndex: plan.subtitleIndex,
-                subtitleCombinedIndex: plan.subtitleCombinedIndex
+                subtitleCombinedIndex: plan.subtitleCombinedIndex,
+                movieLimit: request.movieLimit
             )
         }
     }
@@ -158,9 +165,35 @@ extension PlaybackSessionBridge {
             prefersLastUsedVersion: prefersLastUsedVersion,
             preferredQuality: quality
         )
+        // A file can disappear between the suggestion and the watch request.
+        // Never substitute a different cut for a time-limited choice.
+        if let limit = request.movieLimit, !limit.allows(contentId: detail.contentId, version: version) {
+            throw APIError.httpError(statusCode: 404)
+        }
+
+        // A handoff must never fall through to another version. Emby and
+        // Jellyfin derive numeric file IDs from source strings, so verify
+        // the original ID as well, before negotiating a stream.
+        if let transfer = request.handoff {
+            guard transfer.permitsEdition(content: detail.contentId, selected: version.fileId,
+                                          available: detail.versions.map(\.fileId), duration: version.duration) else {
+                throw APIError.httpError(statusCode: 404)
+            }
+            switch metadata {
+            case .silo:
+                guard transfer.sourceID == nil else { throw APIError.httpError(statusCode: 404) }
+            case .emby(let item):
+                try validateHandoffSource(transfer, item: item.raw, numberID: EmbyAdapter.numberID)
+            case .jellyfin(let item):
+                try validateHandoffSource(transfer, item: item.raw, numberID: JellyfinAdapter.numberID)
+            }
+        }
 
         // The viewer's pick, else the language chosen earlier in this
         // viewing, else Settings > Playback > Audio Language.
+        // Manual stream indexes belong to the requested file. A fallback
+        // edition can use the same indexes for different tracks.
+        let matchesFile = preferredFileId == nil || preferredFileId == version.fileId
         let audioTracks = version.audioTracks ?? []
         let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
             viewing: request.viewingAudioLanguage ?? detail.seriesId.flatMap { request.seriesAudio[$0] },
@@ -168,7 +201,7 @@ extension PlaybackSessionBridge {
             tracks: audioTracks
         )
         let audioOrdinal = VividInitialAudioPreference.selectedOrdinal(
-            manual: preferredAudioTrackIndex,
+            manual: matchesFile ? preferredAudioTrackIndex : nil,
             tracks: audioTracks,
             preferredLanguage: audioLanguagePreference
         )
@@ -183,8 +216,8 @@ extension PlaybackSessionBridge {
         let subtitlePrefs = initialSubtitlePreferences
         let subtitles = Self.initialProtocolV3SubtitleIntent(
             version: version,
-            explicitFFmpegIndex: request.preferredSubtitleTrackIndex,
-            explicitCombinedIndex: request.preferredProtocolV3SubtitleIndex,
+            explicitFFmpegIndex: matchesFile ? request.preferredSubtitleTrackIndex : nil,
+            explicitCombinedIndex: matchesFile ? request.preferredProtocolV3SubtitleIndex : nil,
             preferredLanguage: subtitlePrefs?.preferredLanguage,
             additionalPreferredLanguages: subtitlePrefs?.additionalPreferredLanguages ?? [],
             mode: subtitlePrefs == nil ? .off : subtitlePrefs?.mode,
@@ -196,12 +229,8 @@ extension PlaybackSessionBridge {
             currentAudioLanguage: startingAudioLanguage
         )
         let startAt = resolvedStartPosition(
-            startFromBeginning: request.startFromBeginning,
-            explicitResumePosition: Self.usableResumePosition(request.resumePosition),
-            storedResumePosition: Self.usableResumePosition(detail.userData?.positionSeconds),
-            watchDetail: detail,
-            selectedVersion: version,
-            allowNearEndResume: request.allowNearEndResume
+            request, storedPosition: detail.userData?.positionSeconds,
+            storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration
         )
         // Not for a preparation, which names neither the item nor its file.
         if attempt != nil {
@@ -229,7 +258,7 @@ extension PlaybackSessionBridge {
         }
         // Emby and Jellyfin only: the server draws a chosen bitmap subtitle
         // into a transcode. Silo's plan and subtitle intent don't use it.
-        let burnIn = ServerSubtitleBurnIn.bitmapStreamIndex(request.serverBurnInSubtitleIndex, in: version)
+        let burnIn = matchesFile ? ServerSubtitleBurnIn.bitmapStreamIndex(request.serverBurnInSubtitleIndex, in: version) : nil
 
         let decision = PlaybackStartPreparation.DecisionKey(
             fileId: version.fileId, startPosition: startAt ?? 0, audioOrdinal: audioOrdinal,
@@ -277,6 +306,16 @@ extension PlaybackSessionBridge {
                 )),
                 preparedUse: preparedUse
             )
+        }
+    }
+
+    private func validateHandoffSource(
+        _ transfer: DeviceHandoffSnapshot, item: [String: Any], numberID: (String) -> Int
+    ) throws {
+        let sources = item["MediaSources"] as? [[String: Any]] ?? []
+        let ids = sources.compactMap { $0["Id"] as? String }
+        guard transfer.permitsNativeSources(ids, numberID: numberID) else {
+            throw APIError.httpError(statusCode: 404)
         }
     }
 
@@ -391,27 +430,26 @@ extension PlaybackSessionBridge {
         #endif
     }
 
-    /// Where playback starts: 0 when starting over, otherwise the explicit or
+    /// Ordinary playback starts at 0 when starting over, otherwise at the explicit or
     /// stored resume point. Measured against the shorter of the two duration
     /// hints, a resume point in the last five seconds starts again from 0,
     /// unless `allowNearEndResume` is set, in which case a point at or past
     /// the end is moved just inside it.
-    private func resolvedStartPosition(
-        startFromBeginning: Bool,
-        explicitResumePosition: Double?,
-        storedResumePosition: Double?,
-        watchDetail: WatchDetail,
-        selectedVersion: FileVersion,
-        allowNearEndResume: Bool
+    func resolvedStartPosition(
+        _ request: StartRequest, storedPosition: Double?, storedDuration: Double?, selectedDuration: Double?
     ) -> Double? {
-        if startFromBeginning { return 0 }
-        guard let wanted = explicitResumePosition ?? storedResumePosition else { return nil }
-        let hints: [Double?] = [watchDetail.userData?.durationSeconds, selectedVersion.duration]
+        // resolveStart already validated the exact edition and its duration.
+        // The stored duration may describe a different, shorter cut.
+        if let transfer = request.handoff { return transfer.position }
+        if request.startFromBeginning { return 0 }
+        guard let wanted = Self.usableResumePosition(request.resumePosition)
+            ?? Self.usableResumePosition(storedPosition) else { return nil }
+        let hints = [storedDuration, selectedDuration]
         guard let length = hints.compactMap({ $0 }).filter({ $0.isFinite && $0 > 0 }).min() else {
             return wanted
         }
 
-        if allowNearEndResume {
+        if request.allowNearEndResume {
             if wanted < length { return wanted }
             let inside = max(0, length - Self.pastEndBackoff)
             logger.warning(

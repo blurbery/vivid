@@ -137,6 +137,7 @@ extension PlayerViewModel {
             rate: prismEffectivePlaybackSpeed
         )
         currentTime = movieTime
+        observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
         autoSkipIntroIfNeeded(at: movieTime)
@@ -326,6 +327,9 @@ extension PlayerViewModel {
     private func handleVividStartupMilestone(epoch: VividPlaybackController.LoadEpoch) {
         guard startedVividLoadEpoch != epoch else { return }
         startedVividLoadEpoch = epoch
+        if incomingHandoff != nil {
+            incomingHandoff?.clock = HandoffPlaybackClock(startedAt: ProcessInfo.processInfo.systemUptime)
+        }
         hasStartedPlayback = true
         // The Song panel's wait message ends here.
         songIdentification.loadDidStart()
@@ -333,6 +337,7 @@ extension PlayerViewModel {
         // connection or the main thread with startup.
         scrubPreviewProvider.playbackStarted()
         handleFileLoaded()
+        if activePreparedProtocolV3 == nil, isVividLoadEstablished { finishQueuedStart(started: true) }
         if isNextUpTransitioning {
             isNextUpTransitioning = false
             showNextUpScreen = false
@@ -399,6 +404,7 @@ extension PlayerViewModel {
               let planId = activePreparedProtocolV3?.plan.planId,
               let sessionId = activePlaybackSessionId else { return }
         pendingProtocolV3FirstFrameEpoch = nil
+        finishQueuedStart(started: true)
         startProgressReporting()
         #if os(iOS)
         // Opened, or moved to the next episode, while already on AirPlay.

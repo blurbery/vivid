@@ -111,8 +111,13 @@ Detail pages keep their credit, playback-readout and action rows at fixed baseli
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
 On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles, 14 points apart and centred, over a hairline.
+On iPhone movie pages, including the Duo’s outer screen, Favourite, Watchlist, Watched, Download and More sit evenly spaced in one row under Play.
+More opens the playback queue controls.
+On the Duo's inner screen, More stays before Download beside Play.
+If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
+When fewer than five actions are available, the standard centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
-A long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
+In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
 That applies at the default text size; once the text has grown, the row wraps instead (see [Text size](#text-size)).
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
@@ -159,6 +164,9 @@ Text sets its size with `vividFont(size:weight:design:)` or a type-scale token s
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
 The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
+The five movie actions under Play are an exception.
+Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
+At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
 In the iPad hero, Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" moves onto its own line with the full width instead of truncating beside the circles.
 Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
@@ -228,6 +236,33 @@ Accounts use manual server setup and username/password sign-in, [Quick Connect](
 
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
 The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
+When a movie, series or mixed library is available, Choose for me sits beside Libraries, moving below the heading when space is tight.
+The picker explains each suggestion using the profile’s Watchlist, Favourites and watch history when available.
+Library and Unwatched favour titles outside Watchlist and Favourites that share genres, studios or networks with those picks.
+Choosing Watchlist or Favourites limits suggestions to that list.
+Type starts on Both and can narrow the pool to Movies or Series.
+Both aims for an even mix by suggesting a movie and a series in random order for each pair.
+If only one type fits, the picker keeps suggesting that type.
+When a title fails the playback checks, another eligible title of the outstanding type gets priority before personal ranking.
+A series suggestion shows the season and episode number.
+Unless you are resuming an episode, Choose for me checks that earlier numbered seasons are complete.
+Play opens that episode, and the time limit applies to its selected file.
+When Both still needs a movie or series to complete a pair, Vivid looks beyond the current batch within the search limit before offering the other type.
+Studio and Network use the same supported brands and aliases as Studios & Networks.
+Vivid checks these filters locally so a spelling it has already seen does not exclude other aliases.
+The picker remembers recent choices in memory across openings for the same signed-in profile.
+Not interested sits beside Save for Later and hides the movie or series on this device for this profile.
+Under Play, the action icons sit in equal columns with stacked captions for Save for Later and Not interested.
+The icons stay in place when Save for Later changes to Saved.
+Reset hidden titles in Filter clears those choices.
+Each suggestion uses the usual detail artwork, genre, runtime and Play button.
+Another keeps the filters and skips titles already tried in this search.
+Save for Later adds the movie or series to Watchlist.
+The filter menu offers Library, Unwatched, Watchlist or Favourites, a server genre and a maximum of 30, 60, 90 or 120 minutes.
+The first pick has no time or genre limit.
+The language filter starts at Any and stays in effect across Another.
+It shows Original Language when available, or Audio Language for Emby and Jellyfin catalogues without original-language data.
+Keep looking checks another batch without changing the filters, while Start Over lets previous matches appear again.
 When every label fits whole in an even share of the row, as on iPad and the iPhone Duo's inner screen, the segments split the row evenly; when they don't, as can happen on iPhone, the segment row scrolls sideways with each label at its full width, keeps the selected segment in view, and the Filter button stays fixed beside it.
 If no libraries load, the row's place shows the error with Retry, and the lists below still work.
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
@@ -319,10 +354,35 @@ The round calendar button opens a month view for the page it's on, with arrows t
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
-Settings > General > Calendar > New Episode Alerts, on iPhone and iPad, turns Upcoming into local notifications on the device.
-It is off by default and belongs to the server and profile it was turned on for, so another profile neither inherits the switch nor gets the last profile's alerts.
-Turning it on asks for notification permission; if notifications are off for Vivid, the switch stays off and its footer says to turn them on in the Settings app.
-While they're off, an Open Settings button under the switch opens Vivid's notification settings in the Settings app, and coming back to Vivid checks the permission again.
+On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
+An existing On setting becomes When It Airs.
+Request Alerts is a separate switch for My Requests.
+Both controls default to off and stay on this device for the selected server and profile.
+Turning on alerts asks for notification permission.
+If iOS blocks notifications, Open Settings takes you to Vivid’s notification settings.
+
+Availability alerts check the active profile’s library when Vivid opens or returns to the foreground, normally at most every 30 minutes.
+There is no push service or background availability check, so an alert can arrive late or a short window of availability can be missed.
+Vivid silently records what is already playable on the first successful check.
+Vivid tracks numbered episodes in Upcoming for the 14 days before and after their scheduled date.
+Each refresh checks up to eight seasons.
+Settings keeps showing saved alert choices when iOS blocks delivery, so you can turn them off.
+A grouped alert covers every episode in the group, while separate requests for the same series can each trigger an alert.
+Episodes arriving together for one series share an alert that opens the first matching episode still playable when tapped.
+[Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
+Availability alerts never show titles, even without a PIN.
+Vivid starts no new availability checks while the saved profile picker or return lock is up.
+When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
+A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
+If several alerts are tapped, the latest tap takes priority.
+If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
+An unverified availability link leaves a queued search alone.
+A Calendar episode and a request for its series can each trigger an alert because one opens the episode and the other opens the series.
+A failed server check can retry the next time Vivid comes to the foreground.
+When iOS blocks notifications, both controls show the saved choices and let you turn them off.
+A stale link, another profile or an unreachable server leaves the item closed.
+
+Broadcast reminders work independently of library availability.
 An episode with a TVmaze time notifies at that moment, even after a time-zone change, and one with only a day, such as a streaming drop or a TMDb date, notifies at 9:00 that morning.
 An episode that has already notified, even if the notification was swiped away, isn't announced again if its time moves by less than 36 hours, such as when TVmaze adds a time to a day-only date or after a time-zone change; a postponed episode is announced on its new day.
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
@@ -337,7 +397,7 @@ Signing out and switching server or profile also clear notifications already sho
 While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
 It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
-Notification content is built on the device from the saved Calendar, and nothing new is sent anywhere.
+Vivid builds broadcast reminders on the device from the saved Calendar.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
@@ -421,7 +481,11 @@ The wobble honours Reduce Motion.
 
 Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.
 More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then Watch with Prism and Stats; a row opens its choices in the same popover with a back button, and the choices are ticked rows like Quality's.
-Watch with Prism is an action row with the `shareplay` symbol that reads Leave Prism during a session, when a Version row also appears above it if the title has more than one version, and a "Prism · N watching" chip in the sleep timer chip's style sits beside it in the time row; on Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.
+Watch with Prism uses the `shareplay` symbol and reads Leave Prism during a session.
+During an active Prism session, a Version row appears above it when the current title has multiple switchable versions.
+Prism hides this row for a time-limited movie or episode from Choose for me to keep the selected file.
+The "Prism · N watching" chip uses the sleep timer chip's style and sits beside it in the time row.
+On Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.
 blurbery approved this placement on 16 December 2026; see [Prism](playback/README.md#prism).
 Subtitle Delay is a native stepper at the top of the Subtitles popover while a subtitle is on.
 The half-folded iPhone Duo deck shows More as a sixth tile.
@@ -515,7 +579,7 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and iPhone Search (iPad Search on iPad).
+General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
@@ -694,7 +758,9 @@ Nested actor pages use Back, with pull-to-dismiss disabled.
 Reduce Motion disables parallax and Reduce Transparency disables the blurred artwork surface; on iPad the blur below the hero becomes a solid dark fill.
 Home retains its separate parallax.
 Playback readouts remain compact equal-width glass pills.
-Long descriptions open separately; mobile movie and series pages have no extra More button.
+Long descriptions open separately.
+On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
+On series and season pages, the queue actions apply to the episode on Play.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 

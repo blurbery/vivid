@@ -112,11 +112,18 @@ struct MobileEpisodeWatchedMenu: ViewModifier {
     let episode: EpisodeListItem
 
     @Environment(\.mobileEpisodeWatchedAction) private var setWatched
+    @Environment(MobileDetailSession.self) private var session: MobileDetailSession?
 
     func body(content: Content) -> some View {
         if let setWatched {
             let isPlayed = episode.userData?.played == true
             content.contextMenu {
+                if let session, let detail = session.model.detail,
+                   EpisodeShuffleQueue.canQueue(episode) {
+                    MobileQueueActions {
+                        session.queueEntry(for: episode, in: detail)
+                    }
+                }
                 Button {
                     let episodeId = episode.contentId
                     Task { _ = await setWatched(episodeId, !isPlayed) }

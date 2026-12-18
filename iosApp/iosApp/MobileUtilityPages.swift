@@ -55,6 +55,9 @@ struct MobileSearchPage: View {
         // A result from another saved profile switches the whole app, so
         // this page's own router needs a way back to the app's.
         .onAppear { searchRouter.appRouter = appRouter }
+        .onChange(of: searchRouter.presentedPlayer?.id) { _, _ in
+            PlaybackQueue.shared.presentationChanged()
+        }
     }
 
     private func dismissPage() {

@@ -160,7 +160,7 @@ extension PlayerViewModel {
         }
         let openedHeaders = opened.options.httpHeaders
         do {
-            let position = progressIsEligible && currentTime.isFinite ? max(0, currentTime) : 0
+            guard let position = recoveryReportPosition(currentTime) else { return nil }
             try await sessionBridge.refreshPlaybackAuthentication(
                 sessionId: sessionId,
                 position: position,
@@ -438,13 +438,25 @@ extension PlayerViewModel {
         Self.logger.info("Stream recovery outcome=session_reconstruction")
     }
 
+    /// Silo refreshes credentials through the progress endpoint. Even a
+    /// zero-position request must wait until this player owns reporting.
+    func recoveryReportPosition(_ position: Double) -> Double? {
+        guard !suppressHandoffProgress else { return nil }
+        return progressIsEligible && position.isFinite ? max(0, position) : 0
+    }
+
     /// The body of a same-route reload, run inside its task. Throws
     /// `CancellationError` once a newer load or the session's replacement
     /// has made it pointless.
     private func reopenCommittedPlan(_ attempt: SameRouteReload, generation: UInt64) async throws -> SameRouteReloadResult {
         let controller: VividPlaybackController = vividPlaybackController
-        let reportedPosition = progressIsEligible ? attempt.startPosition : 0
-        if attempt.prematureEnd {
+        // A transient reopen needs no progress write. A credential refresh
+        // must never publish a position while the other device may own it.
+        let reportedPosition = recoveryReportPosition(attempt.startPosition)
+        if attempt.renewsCredential && reportedPosition == nil && !attempt.prematureEnd {
+            throw URLError(.userAuthenticationRequired)
+        }
+        if attempt.prematureEnd, let reportedPosition {
             // Renew an expired bearer first. If that fails, reopen with
             // whatever credential is current anyway.
             try? await sessionBridge.refreshPlaybackAuthentication(
@@ -452,7 +464,7 @@ extension PlayerViewModel {
                 position: reportedPosition,
                 isPaused: !controller.shouldPlayWhenReady
             )
-        } else if attempt.renewsCredential {
+        } else if attempt.renewsCredential, let reportedPosition {
             // This goes through the normal API transport, which refreshes
             // TokenStore on a 401 and tries again. Its own answer doesn't
             // matter much: comparing the headers below decides.
@@ -837,6 +849,39 @@ extension PlayerViewModel {
                 }
                 if generation == self.streamLoadGeneration {
                     undo.apply(to: self)
+                    // An initial route handed off to recovery has no
+                    // working source to resume if its replacement is lost.
+                    if self.pendingQueueEntry != nil, !self.isDisposed {
+                        self.finalizeTerminalPlaybackError(message)
+                    }
+                }
+            } catch let refusal as PlaybackSessionBridge.RefusedPickerChange {
+                guard !Task.isCancelled, !self.isDisposed, self.streamLoadGeneration == generation else { return }
+                let engine = self.vividPlaybackController.engine
+                guard let epoch = undo.loadEpoch,
+                      self.canKeepPickerStream(refusal, epoch: epoch, state: engine.state, failure: engine.errorInfo) else {
+                    if case .error(let reason) = engine.state {
+                        self.finalizeTerminalPlaybackError(engine.errorInfo?.message ?? reason)
+                    } else {
+                        self.finalizeTerminalPlaybackError(engine.errorInfo?.message ?? message)
+                    }
+                    return
+                }
+                // No candidate reached the engine. Keep the live position,
+                // rather than restoring the snapshot from before the request.
+                self.isLoading = false
+                self.startProgressReporting()
+                if completesQualitySwitch {
+                    self.qualitySwitchError = String(localized: "Couldn't change quality right now. Try again.")
+                } else {
+                    self.adoptVividInventory()
+                    self.viewingAudioLanguage = self.audioTracks.first {
+                        $0.trackId == self.selectedAudioId
+                    }.flatMap { self.viewingAudioLanguage(for: $0) }
+                    self.reapplyAutomaticSubtitlePolicy()
+                    self.showNotice(title: String(localized: "Couldn't change audio"),
+                                    message: String(localized: "The audio track couldn't be switched. Try again."),
+                                    tone: .warning, duration: 5)
                 }
             } catch {
                 let recovery = Self.protocolV3LoadFailureRecovery(error)
@@ -878,6 +923,26 @@ extension PlayerViewModel {
             }
         }
         return true
+    }
+
+    func canKeepPickerStream(_ refusal: PlaybackSessionBridge.RefusedPickerChange,
+                             epoch: VividPlaybackController.LoadEpoch,
+                             state: PlaybackState, failure: PlaybackErrorInfo?) -> Bool {
+        guard let plan = activePreparedProtocolV3, let version = currentSelectedVersion,
+              let detail = currentWatchDetail else { return false }
+        // A failure during the replan can leave the load epoch intact.
+        guard failure == nil else { return false }
+        switch state {
+        case .error, .ended, .idle: return false
+        case .playing, .paused, .seeking, .loading: break
+        }
+        return activePlaybackSessionId == refusal.sessionID && plan.plan.sessionId == refusal.sessionID &&
+            plan.plan.effectiveMediaFileId == refusal.limit.fileId &&
+            plan.playbackAttemptId == refusal.stamp.playback && plan.planAttemptId == refusal.stamp.plan &&
+            plan.planAttemptKey == refusal.stamp.key && refusal.limit.allows(contentId: detail.contentId, version: version) &&
+            activeVividLoadEpoch == epoch && startedVividLoadEpoch == epoch &&
+            vividPlaybackController.activeLoadEpoch == epoch && error == nil &&
+            !hasReachedEndOfFile && pendingUnexpectedEndEpoch == nil
     }
 
     /// Adopts the plan a replan answered with and loads it. `onCommit` runs

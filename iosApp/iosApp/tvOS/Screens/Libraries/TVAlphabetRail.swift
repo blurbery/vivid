@@ -5,6 +5,7 @@ import SwiftUI
 /// All, # and A to Z. `nil` means All.
 struct TVAlphabetMenu: View {
     let selected: String?
+    var scalesOnFocus = true
     let onSelect: (String?) -> Void
 
     private static let letters = ["All", "#"] + (65...90).compactMap { UnicodeScalar($0).map(String.init) }
@@ -24,7 +25,7 @@ struct TVAlphabetMenu: View {
             selected.map { Text("A–Z · \($0)") } ?? Text("A–Z")
         }
         .menuStyle(.button)
-        .buttonStyle(TVBrowseControlPillStyle(active: selected != nil))
+        .buttonStyle(TVBrowseControlPillStyle(active: selected != nil, scalesOnFocus: scalesOnFocus))
         .accessibilityLabel(selected.map { Text("Jump to title, \($0)") } ?? Text("Jump to title, All"))
     }
 }

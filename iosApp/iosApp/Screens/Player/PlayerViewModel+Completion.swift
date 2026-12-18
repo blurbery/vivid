@@ -8,10 +8,17 @@ import Foundation
 /// straight away; the watched write itself follows progress and Stop.
 extension PlayerViewModel {
     func completionProgressPositionForCurrentItem() -> Double {
-        currentTime.isFinite ? max(0, currentTime) : 0
+        if handoffDraining, let end = handoffDrain?.naturalEndPosition, end.isFinite, end >= 0 {
+            return end
+        }
+        return currentTime.isFinite ? max(0, currentTime) : 0
     }
 
     func updatePlaybackCompletion(at position: Double, endedNaturally: Bool = false) {
+        guard !suppressHandoffProgress else {
+            if endedNaturally, handoffDraining { handoffDrain?.naturalEndPosition = position }
+            return
+        }
         let newlyCompleted = latchPlaybackCompletionIfReached(at: position, endedNaturally: endedNaturally)
         // An item marked watched earlier still needs its final end position.
         guard newlyCompleted || endedNaturally, position.isFinite, position >= 0 else { return }
@@ -41,7 +48,7 @@ extension PlayerViewModel {
 
     /// Latches completion for the current item the first time it qualifies.
     /// Returns true only on that first time.
-    private func latchPlaybackCompletionIfReached(at position: Double, endedNaturally: Bool) -> Bool {
+    func latchPlaybackCompletionIfReached(at position: Double, endedNaturally: Bool) -> Bool {
         guard completedPlaybackContentId == nil,
               !isPlayingCinemaIntro,
               let detail = currentWatchDetail,
@@ -65,8 +72,8 @@ extension PlayerViewModel {
     /// replacement load or teardown clears `currentWatchDetail`. The series
     /// and its season page are included because Apple TV keeps the combined
     /// series page loaded while its episode plays.
-    func recordCurrentPlaybackMutation(markedCompleted: Bool) {
-        guard progressIsEligible else { return }
+    func recordCurrentPlaybackMutation(markedCompleted: Bool, pendingSender: Bool = false) {
+        guard progressIsEligible || pendingSender else { return }
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)

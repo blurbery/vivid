@@ -20,6 +20,13 @@ final class AppRootModel {
 
     /// One link waits at a time; the latest wins.
     @ObservationIgnored var pendingDeepLink: URL?
+    #if os(iOS)
+    @ObservationIgnored var availabilityTap: Task<Void, Never>?
+    @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> String? = { await AvailabilityNotifications.shared.resolve($0) }
+    @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
+    @ObservationIgnored var selectingAccount = { TVSavedAccountStore.shared.showsSelector }
+    @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
+    #endif
     /// The saved profile that was active when a link was queued behind the
     /// saved-profile picker. The link opens only if that profile is chosen.
     @ObservationIgnored var pendingDeepLinkAccountID: String?

@@ -8,6 +8,7 @@ enum TVDetailHeroFocus: Hashable {
     case subtitles
     case watchlist
     case more
+    case another, notInterested, filter
     case synopsis
 
     var isActionRow: Bool { self != .synopsis }
@@ -48,34 +49,10 @@ struct TVDetailActionRow<MoreMenu: View>: View {
     let claimKey: TVDetailFocusClaimKey
     @ViewBuilder let moreMenu: () -> MoreMenu
 
-    @Environment(\.resetFocus) private var resetFocus
-    @State private var claim = FocusClaim()
-    @State private var playSize: CGSize = .zero
     @State private var watchlistPressed = false
 
-    private struct FocusClaim {
-        var pageKey: String?
-        var firstSeasonKey: String?
-        var isMade = false
-        var isAbandoned = false
-    }
-
-    /// The control last focused in the row stays wide while focus is away
-    /// (in an open menu, the synopsis or the shelves), so opening a menu or
-    /// coming back from one never swaps it for Play.
-    @State private var expanded: TVDetailHeroFocus = .play
-
     var body: some View {
-        HStack(spacing: 18) {
-            TVDetailPlayButton(action: play, focus: focus, scope: scope)
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    proxy.size
-                } action: { size in
-                    let wasEmpty = playSize == .zero
-                    playSize = size
-                    if wasEmpty, size != .zero { attemptClaim() }
-                }
-
+        TVDetailActionStrip(play: play, focus: focus, scope: scope, claimKey: claimKey) { expanded in
             TVDetailSelectorCircles(inputs: selectors, focus: focus)
 
             TVDetailCircleButton(
@@ -113,6 +90,46 @@ struct TVDetailActionRow<MoreMenu: View>: View {
                 .focused(focus, equals: .more)
                 .accessibilityLabel(Text("More options"))
             }
+        }
+    }
+}
+
+/// One focus claim and one expanding control for both detail and picker actions.
+struct TVDetailActionStrip<Actions: View>: View {
+    let play: TVDetailPlayAction
+    var focus: FocusState<TVDetailHeroFocus?>.Binding
+    let scope: Namespace.ID
+    let claimKey: TVDetailFocusClaimKey
+    @ViewBuilder let actions: (TVDetailHeroFocus) -> Actions
+
+    @Environment(\.resetFocus) private var resetFocus
+    @State private var claim = FocusClaim()
+    @State private var playSize: CGSize = .zero
+
+    private struct FocusClaim {
+        var pageKey: String?
+        var firstSeasonKey: String?
+        var isMade = false
+        var isAbandoned = false
+    }
+
+    /// The control last focused in the row stays wide while focus is away
+    /// (in an open menu, the synopsis or the shelves), so opening a menu or
+    /// coming back from one never swaps it for Play.
+    @State private var expanded: TVDetailHeroFocus = .play
+
+    var body: some View {
+        HStack(spacing: 18) {
+            TVDetailPlayButton(action: play, focus: focus, scope: scope)
+                .onGeometryChange(for: CGSize.self) { proxy in
+                    proxy.size
+                } action: { size in
+                    let wasEmpty = playSize == .zero
+                    playSize = size
+                    if wasEmpty, size != .zero { attemptClaim() }
+                }
+
+            actions(expanded)
         }
         .environment(\.tvDetailExpandedAction, expanded)
         .frame(maxWidth: .infinity, alignment: .leading)

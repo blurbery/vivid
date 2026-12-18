@@ -9,7 +9,10 @@ import UIKit
 /// focus-driven transport bar with the floating HUD for routes, tracks,
 /// chapters and playback settings.
 struct PlayerView: View {
+    let handoffID: UUID?
     let contentId: String
+    let presentationID: UUID?
+    let queueEntryID: UUID?
     let preferredFileId: Int?
     let preferredAudioTrackIndex: Int?
     let preferredSubtitleTrackIndex: Int?
@@ -19,6 +22,7 @@ struct PlayerView: View {
     let startFromBeginning: Bool
     let resumePositionOverride: Double?
     let prefersLastUsedVersion: Bool
+    let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
     /// `OfflinePlaybackBuilder` (the saved manifest and the local file, no
     /// server session), so it works without a network and progress waits for
@@ -52,26 +56,34 @@ struct PlayerView: View {
     #endif
 
     init(
+        handoffID: UUID? = nil,
         contentId: String,
+        presentationID: UUID? = nil,
+        queueEntryID: UUID? = nil,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
         preferredSubtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
         prefersLastUsedVersion: Bool = false,
+        movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
         posterURLHint: String? = nil,
         backdropURLHint: String? = nil,
         onPlaybackStarted: (() -> Void)? = nil,
         onDismissRequested: (() -> Void)? = nil
     ) {
+        self.handoffID = handoffID
         self.contentId = contentId
+        self.presentationID = presentationID
+        self.queueEntryID = queueEntryID
         self.preferredFileId = preferredFileId
         self.preferredAudioTrackIndex = preferredAudioTrackIndex
         self.preferredSubtitleTrackIndex = preferredSubtitleTrackIndex
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
         self.prefersLastUsedVersion = prefersLastUsedVersion
+        self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
         self.posterURLHint = posterURLHint
         self.backdropURLHint = backdropURLHint

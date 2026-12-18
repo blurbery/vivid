@@ -21,6 +21,7 @@ final class EmbyPlayback {
     private var lastPosition: Double
     private var started = false
     private var stopped = false
+    private var retryEncoderRelease = false
 
     init(connection: EmbyConnection, itemID: String, sourceID: String, playSessionID: String,
          stream: StreamRequest, method: String, audioIndex: Int?, subtitleIndex: Int?, position: Double,
@@ -287,15 +288,44 @@ final class EmbyPlayback {
         _ = try await connection.request("POST", "/Sessions/Playing/Ping", query: ["PlaySessionId": playSessionID])
     }
 
-    /// Ends a load that never reached its first frame without a watch
-    /// progress session: nothing is reported, and a transcode is cleared.
+    /// An abandoned preparation never started a watch session. After a
+    /// handoff, close the started session without moving the receiver's resume
+    /// point. Emby's Failed flag suppresses the watch update.
     func stopWithoutProgress() async throws {
-        guard !stopped else { return }
-        if method == "Transcode" {
-            _ = try await connection.request("DELETE", "/Videos/ActiveEncodings",
-                                             query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID])
-        }
+        guard !stopped || retryEncoderRelease else { return }
+        let reportStop = started && !stopped
         stopped = true
+        retryEncoderRelease = false
+        var stopError: Error?
+        if reportStop {
+            do {
+                _ = try await connection.data("POST", "/Sessions/Playing/Stopped", body: [
+                    "ItemId": itemID, "MediaSourceId": sourceID,
+                    "PlaySessionId": playSessionID, "Failed": true,
+                ], expireOnUnauthorized: false)
+            } catch {
+                stopError = error
+            }
+        }
+        // Release the encoder even if the stop report failed.
+        if method == "Transcode" {
+            // The bridge detaches this playback before stopping it. Retry
+            // the session-specific DELETE here, without replaying Stopped.
+            for attempt in 0...1 {
+                do {
+                    _ = try await connection.data("DELETE", "/Videos/ActiveEncodings",
+                        query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID], expireOnUnauthorized: false)
+                    break
+                } catch {
+                    guard attempt == 0, !Task.isCancelled else {
+                        retryEncoderRelease = true
+                        throw error
+                    }
+                    try await Task.sleep(for: .milliseconds(300))
+                }
+            }
+        }
+        if let stopError { throw stopError }
     }
 
     /// Reports the position, starting the play session on the first report.

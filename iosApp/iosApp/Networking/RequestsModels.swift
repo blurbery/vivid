@@ -227,6 +227,8 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     let createdAt: Date
     let updatedAt: Date
     let completedAt: Date?
+    /// The regular seasons covered by a series request, when the source supplies them.
+    var seasons: [Int]? = nil
 }
 
 /// What the app sends to create a request.
@@ -271,7 +273,8 @@ struct SiloMyRequestsPage: Decodable {
             requests: items.map { request in
                 MyMediaRequest(
                     request: request,
-                    canCancel: MyMediaRequest.canCancel(status: request.status, outcome: request.outcome, isOwn: true)
+                    canCancel: MyMediaRequest.canCancel(status: request.status, outcome: request.outcome, isOwn: true),
+                    isOwn: true
                 )
             },
             nextCursor: page?.hasMore == true ? page?.nextCursor : nil
@@ -284,6 +287,10 @@ struct SiloMyRequestsPage: Decodable {
 struct MyMediaRequest: Identifiable, Hashable {
     let request: MediaRequest
     let canCancel: Bool
+    /// Ownership is independent of whether approval still allows cancellation.
+    var isOwn: Bool = false
+    var hasTitle: Bool = true
+    var requires4K: Bool = false
 
     var id: String { request.id }
 
@@ -310,7 +317,7 @@ extension MediaRequest {
             id: id, mediaType: mediaType, tmdbId: tmdbId, title: title, year: year, overview: overview,
             posterPath: posterPath, backdropPath: backdropPath, status: status, outcome: .cancelled,
             targets: targets, libraryContentId: libraryContentId, lastError: lastError,
-            createdAt: createdAt, updatedAt: date, completedAt: completedAt
+            createdAt: createdAt, updatedAt: date, completedAt: completedAt, seasons: seasons
         )
     }
 }

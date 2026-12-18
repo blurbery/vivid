@@ -124,6 +124,13 @@ This is covered by request tests only and hasn't been checked against a live Emb
 </table>
 
 [Saved library rows](../server-connections.md#saved-library-rows) use the catalogue fields and the selected library’s ParentId.
+Choose for me matches the built-in Studios & Networks brands against server tags and library IDs already in memory for the current profile.
+This includes network names stored as studio tags.
+The picker never starts a TMDb lookup or a library index refresh.
+For series, the picker checks playback and audio options on the next episode.
+Choose for me reads `OriginalLanguage` when Emby supplies it.
+Otherwise it offers Audio Language against the selected file's tracks.
+A metadata preference or a dub cannot establish a film's original language.
 On Emby versions before 4.9.0.17, Vivid rejects Date Last Episode Released before saving a Home row and reports the unsupported sort on existing rows.
 Ordinary browsing keeps its fallback to the most recently added episode.
 
@@ -158,6 +165,11 @@ The year arrives in the existing list response, without additional per-poster me
 Items without a server-provided year have no year caption.
 
 ## Playback and settings
+
+For [availability alerts](../server-connections.md#availability-alerts) on iPhone and iPad, the Emby adapter passes playback restrictions and item availability from the signed-in user’s watch details to the alert check.
+Vivid requires a matching file and skips offline, missing, virtual and placeholder items or an explicit playback denial.
+The simulator tests cover these rules with sample data.
+Live Emby delivery and playback from an alert remain unverified.
 
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
 A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Emby for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
@@ -197,6 +209,9 @@ These transcodes are covered by request tests only and haven't been checked agai
 Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
+When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.
+It releases a transcode even if the stop report fails.
+A request test covers direct play and transcoding, but the resulting resume point hasn't been verified on a live Emby server.
 Vivid adds no viewing threshold of its own to progress: Emby's own per-library resume settings decide which positions it keeps as resume points (Emby's server is closed source, so Vivid hasn't checked their exact behaviour).
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
 Transcoded-session cleanup uses Emby's active-encoding endpoint.

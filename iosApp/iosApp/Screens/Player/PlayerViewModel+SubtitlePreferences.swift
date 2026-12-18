@@ -78,7 +78,7 @@ extension PlayerViewModel {
     func handleSystemCaptionRequest(epoch: VividPlaybackController.LoadEpoch, request: SystemCaptionRequest) {
         // Track lists and Silo plans belong to one load, so a request from an
         // earlier load names a language against tracks that are gone.
-        guard epoch == vividPlaybackController.activeLoadEpoch,
+        guard incomingHandoff == nil, epoch == vividPlaybackController.activeLoadEpoch,
               let language = request.language, !language.isEmpty,
               !subtitleTracks.isEmpty else { return }
 

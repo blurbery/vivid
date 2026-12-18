@@ -385,7 +385,7 @@ struct TVPlayerControls: View {
             if viewModel.sleepTimer.isActive {
                 // End of Episode has no clock to show.
                 let remaining = viewModel.sleepTimer.stopsAtEndOfItem
-                    ? SleepTimerText.label(.endOfEpisode)
+                    ? viewModel.sleepTimerLabel(.endOfEpisode)
                     : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds)
                 Label(remaining, systemImage: "moon.zzz.fill")
                     .font(.vividSmall.weight(.medium))
@@ -563,7 +563,7 @@ struct TVPlayerControls: View {
 
     /// When the title will end at the current speed, counting from `now`.
     private func finishDate(from now: Date) -> Date {
-        let playbackRate = max(viewModel.settings.playbackSpeed, 0.1)
+        let playbackRate = max(viewModel.prismEffectivePlaybackSpeed, 0.1)
         return now.addingTimeInterval(timeLeft / playbackRate)
     }
 

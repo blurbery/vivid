@@ -12,6 +12,7 @@ extension PlayerViewModel {
     /// report gives a changed bearer to the engine.
     func startProgressReporting() {
         progressTask?.cancel()
+        guard !suppressHandoffProgress else { return }
         progressTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -25,6 +26,7 @@ extension PlayerViewModel {
                     self.recordOfflineProgress(context: offline)
                     continue
                 }
+                guard !self.suppressHandoffProgress else { continue }
                 let reportedSessionId = self.activePlaybackSessionId
                 let result = await self.sessionBridge.reportProgress(
                     position: self.currentTime,
@@ -54,7 +56,7 @@ extension PlayerViewModel {
     /// the next tick may never run. Doesn't stop the session: Picture in
     /// Picture and background audio carry on.
     func flushPlaybackProgressNow(reason: String) {
-        guard !isDisposed else { return }
+        guard !isDisposed, !suppressHandoffProgress else { return }
         if let offline = offlinePlaybackContext {
             recordOfflineProgress(context: offline)
             return

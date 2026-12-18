@@ -56,12 +56,21 @@ enum PersonalListSync {
         return true
     }
 
-    static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool) async -> Bool {
+    static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool,
+                             expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
+        let scope = VividCacheScope.current
         do {
-            try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist)
+            try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist,
+                                                      expectedAuth: expectedAuth)
+            if let expectedAuth,
+               await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
+                return false
+            }
         } catch {
             return false
         }
+        // Recheck synchronously on the main actor immediately before storing.
+        if expectedAuth != nil, scope == nil || scope != VividCacheScope.current { return false }
         let cached = cachedState(contentId)
         store(UserItemState(isFavorite: cached?.isFavorite ?? isFavorite, inWatchlist: inWatchlist), for: contentId)
         return true

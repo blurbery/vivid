@@ -9,7 +9,7 @@ player = root / 'iosApp/iosApp/Screens/Player'
 source = ''.join((player / f'PlaybackSessionBridge{part}.swift').read_text()
                  for part in ['', '+Start', '+PreparedStart', '+Progress', '+Stop'])
 
-def method(marker):
+def method(marker, source=source):
     start = source.index(marker)
     brace = source.index('{', start)
     end, depth = brace + 1, 1
@@ -21,6 +21,7 @@ def method(marker):
 state = source[source.index('    var embyPlayback:'):source.index('    func reportNativePlaybackStarted(')]
 methods = '\n'.join(method(marker) for marker in [
     '    func startSession(', '    func startSession(_ request:', '    func resolveStart(',
+    '    private func validateHandoffSource(', '    func resolvedStartPosition(',
     '    func stopSession(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
@@ -31,7 +32,8 @@ methods = '\n'.join(method(marker) for marker in [
 start_types = source[source.index('    struct StartRequest:'):source.index('    struct StartPreparationTask {')]
 policy = (player / 'PlaybackStartPreparation.swift').read_text()
 
-swift = r'''
+movie_choice = (player.parent / 'Recommendations/MovieChoice.swift').read_text()
+swift = method('struct MoviePlaybackLimit:', movie_choice) + r'''
 import Foundation
 actor Gate {
     var entered = false
@@ -53,12 +55,13 @@ enum MediaServerProvider { case jellyfin, emby, silo; static var active: Self { 
 struct AudioTrack { var language: String? = nil }
 struct FileVersion {
     let fileId = 1
+    let duration: Double? = nil
     let audioTracks: [AudioTrack]? = nil
     let resolution: String? = nil
     let codecVideo: String? = nil
     let bitrate: Int? = nil
 }
-struct UserData { let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
+struct UserData { let durationSeconds: Double? = nil; let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
 struct WatchDetail {
     let seriesId: String? = nil
     let contentId: String
@@ -139,7 +142,7 @@ struct Connection {
     }
 }
 @MainActor final class JellyfinPlayback {
-    struct Metadata { let detail: WatchDetail; let connection: Connection }
+    struct Metadata { var raw: [String: Any] { [:] }; let detail: WatchDetail; let connection: Connection }
     let playSessionID: String
     let probe: Probe
     var stopped = false
@@ -174,6 +177,8 @@ struct Connection {
     func ping() async throws {}
 }
 typealias EmbyPlayback = JellyfinPlayback
+enum JellyfinAdapter { static func numberID(_ raw: String) -> Int { Int(raw) ?? 0 } }
+typealias EmbyAdapter = JellyfinAdapter
 actor Bridge {
     var progressWriteTail: Task<PlaybackProgressReportResult, Never>?
     let logger = Logger()
@@ -196,9 +201,10 @@ actor Bridge {
     func normalizedQualityPreference(_ quality: String?) -> String? { quality }
     static func selectVersion(from versions: [FileVersion], lastFileId: Int?, preferredQuality: String?) -> FileVersion { versions[0] }
     static func initialProtocolV3SubtitleIntent(version: FileVersion, explicitFFmpegIndex: Int?, explicitCombinedIndex: Int?, preferredLanguage: String?, additionalPreferredLanguages: [String], mode: SubtitleMode?, showForced: Bool, forcedOnly: Bool, preferAccessibilityTracks: Bool, disableWhenNoLanguageMatch: Bool, trackSignature: SubtitleTrackSignature?, currentAudioLanguage: String?) -> SubtitleIntent { SubtitleIntent() }
-    func resolvedStartPosition(startFromBeginning: Bool, explicitResumePosition: Double?, storedResumePosition: Double?, watchDetail: WatchDetail, selectedVersion: FileVersion, allowNearEndResume: Bool) -> Double? { explicitResumePosition }
+    static let nearEndRestartWindow: Double = 5
+    static let pastEndBackoff: Double = 0.25
     func requestedQualityPreference(preferredQuality: String?, selectedVersion: FileVersion, hasManualSelection: Bool) -> String? { preferredQuality }
-    func startProtocolV3(watchDetail: WatchDetail, selectedVersion: FileVersion, profileId: String, qualityPreference: String?, bandwidthCapKbps: Int?, startPosition: Double?, audioTrackIndex: Int?, subtitleTrackIndex: Int?, subtitleCombinedIndex: Int?) async throws -> PreparedPlayback { throw Failure.expected }
+    func startProtocolV3(watchDetail: WatchDetail, selectedVersion: FileVersion, profileId: String, qualityPreference: String?, bandwidthCapKbps: Int?, startPosition: Double?, audioTrackIndex: Int?, subtitleTrackIndex: Int?, subtitleCombinedIndex: Int?, movieLimit: MoviePlaybackLimit?) async throws -> PreparedPlayback { throw Failure.expected }
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
@@ -363,7 +369,7 @@ actor Bridge {
 }
 '''
 
-swift = ((policy + swift)
+swift = (((player / 'DeviceHandoffRecord.swift').read_text() + '\n' + policy + swift)
          .replace('PRODUCTION_START_TYPES', start_types)
          .replace('PRODUCTION_STATE', state)
          .replace('PRODUCTION_METHODS', methods))

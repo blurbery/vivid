@@ -53,7 +53,35 @@ The iOS bridge retains its media-time presentation path; the tvOS host-clock pre
 
 Credential changes use Vivid’s reload boundary on both platforms.
 
+## Playback queue
+
+Each selection has its own ID, even if the same title and edition appear twice.
+The detail sheet hands a reservation to the matching player presentation.
+During playback, Play Now and the Next Up countdown share the same reservation check and fresh load path.
+The player removes the selection only after playback starts and any pending Silo transition commits.
+A failure releases the reservation so Retry can use the same selection.
+An account, server or profile change invalidates pending selections before the next viewer can use them.
+The queue uses the server user and viewing profile, so saving the same account locally after sign-in leaves its queue intact.
+Search checks the root router’s sign-in state and presents the player through its own router.
+A SharePlay load releases any pending local selection, even when the group starts the same title.
+A failed Silo route replacement releases the reservation on terminal failure, and Retry uses the queued title’s own resume point.
+
 ## Loads and lifecycle
+
+A time-limited movie or episode from Choose for me carries its content ID, file ID and maximum duration to playback.
+Prism keeps the limit when it reloads the same title and clears it when the group changes titles.
+Prism leaves the current stream playing and declines version switches for a time-limited pick because the limit pins one file.
+If a group pins another cut of that title, Prism leaves the group before replacing the local stream.
+Picture in Picture restores the session only into the cover created for that restore, even when a new Play targets the same title.
+A newer Play ends the superseded session and completes the pending restore request.
+The player checks the file against fresh watch metadata before opening a stream.
+If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.
+On Silo the limit also applies to the file the server selects for the initial plan, a replacement plan or an AirPlay receiver.
+Vivid retires a rejected allocation before it can play.
+If a quality or audio change returns a different file in a separate session, Vivid refuses the change and keeps playing only while the original session, plan and engine load are still active.
+A paused stream can continue, but an engine failure during the request goes through terminal playback handling so the viewer can retry.
+A failed recovery or a replacement that reuses the same session cannot rely on the old stream.
+Normal detail-page starts keep their existing file fallback.
 
 Final playback teardown releases shared audio only when that controller actually started an engine load.
 Discarded, unused SwiftUI player models and repeated stops cannot deactivate another player’s audio session or reset its display criteria.
@@ -125,6 +153,34 @@ A reopen that fails still takes the replan, up to 12 seconds later than before, 
 
 Automated tests cover these decisions with a stand-in for the engine (`DirectStreamReopenTests`, `StreamRecoveryOptionsTests` and the playback-end tests), and `LucidReconnectTests` plays a file through Lucid from a loopback server that drops the connection three times, which Lucid resumes each time.
 The reconnect for server HLS, the 30-second timeout for stored files, a real Wi-Fi drop, a cellular hand-over and a server restart haven't been checked on a device or against a live Emby or Jellyfin server.
+
+### Playback handoff
+
+Both platforms use the same foreground exchange.
+Home checks for offers every eight seconds while visible.
+A receiver claims the offer with a private CloudKit change tag and a random identifier.
+The sender checks the load epoch and refreshes the source position before authorising a start.
+The receiver requests fresh playback metadata with its own credentials and requires a unique file match, including the original Emby or Jellyfin source identifier.
+Prism title matching and ordinary version fallback are unsuitable for an exact edition.
+
+The receiver waits for advancing source time near the requested position on the established load, including Silo first-frame commit.
+It holds progress reports until it accepts the transfer, including Silo credential renewals that call the progress endpoint.
+Before publishing the commit, the sender blocks new progress reports and waits for both completion tasks and pending server writes.
+A lost response triggers a read of the same request and receiver IDs.
+While the result is unknown, the original load can keep playing but cannot report progress.
+Vivid retries the read with increasing delays of up to ten seconds while that load remains open.
+Only a confirmed cancellation permits the original load to resume reporting.
+The sender proposes the transfer after the receiver reports advancing playback.
+Only the receiver can accept that proposal by clearing its snapshot with the matching change tag.
+The sender waits for that acceptance before retiring without a final position.
+If acceptance never arrives, the sender tries to cancel the proposal after the ten-second collection window.
+A cancellation and an acceptance cannot both win the same change tag.
+If the record still shows the pending acknowledgement, the sender tries to cancel it with the same change tag.
+A new offer carries up to 32 previous outcomes with random request and receiver IDs so a delayed reply can still be resolved.
+The receiving device can offer playback back immediately.
+An Emby session that already started sends a stop with the failed flag and no position, and releases its encoder if it was transcoding.
+A failed receiver releases its own session without writing a competing position.
+CloudKit and the media server do not share a transaction, so connectivity loss during final confirmation needs live testing.
 
 ## Apple TV presentation
 
@@ -650,7 +706,8 @@ The order, gaps, specials and edge cases are described in [Playback](README.md).
 
 ### Preparing the next episode
 
-While Next Up shows a streamed next episode, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+For a streamed episode in series order or Shuffle, the player asks its `PlaybackSessionBridge` to work that episode's start out ahead of time (`prepareStart`), so Play Now and the end of the countdown don't wait for it.
+Queued selections skip preparation so Play Now and autoplay use the edition and tracks saved on each entry.
 [PlaybackStartPreparation](../../iosApp/iosApp/Screens/Player/PlaybackStartPreparation.swift) holds the rules.
 Only work that starts nothing on the server is prepared.
 For Emby and Jellyfin that is the item's metadata and the PlaybackInfo answer, the same request the start itself sends: Vivid sends it with `AutoOpenLiveStream` false, builds the stream or transcode address from the answer without opening it, and reports no play session until the episode starts.

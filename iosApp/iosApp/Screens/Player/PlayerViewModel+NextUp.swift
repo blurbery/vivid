@@ -10,14 +10,17 @@ import Foundation
 extension PlayerViewModel {
     // MARK: - Lookups
 
-    func loadNextUpCandidate(for detail: WatchDetail) {
+    func loadNextUpCandidate(for detail: WatchDetail, refreshingQueue: Bool = false) {
         nextUpLookupTask?.cancel()
         nextUpLookupTask = nil
         nextUpEpisode = nil
         nextUpLookupError = nil
         isLoadingNextUpEpisode = false
-        nextUpAutoplayCancelled = false
-        nextUpPromptDismissed = false
+        queuedNextUpEntry = nil
+        if !refreshingQueue {
+            nextUpAutoplayCancelled = false
+            nextUpPromptDismissed = false
+        }
         cancelNextUpCountdown()
 
         // A download plays on to the next downloaded episode, found on the
@@ -36,6 +39,17 @@ extension PlayerViewModel {
             return
         }
 
+        if let queued = queuedSuccessor {
+            queuedNextUpEntry = queued
+            nextUpEpisode = PlayerNextUpEpisode(queued: queued)
+            loadNextUpTitleArtwork(for: detail, queued: queued)
+            if showNextUpScreen {
+                startNextUpCountdownIfNeeded()
+            } else {
+                updateNextUpPresentation(for: currentTime)
+            }
+            return
+        }
         loadNextUpTitleArtwork(for: detail)
 
         // Shuffle already knows what plays next, so there's nothing to look
@@ -96,8 +110,12 @@ extension PlayerViewModel {
     /// movie. The next episode of the same series keeps what is already
     /// loaded. A failure (offline playback, for one) leaves the title as text
     /// over the fallback artwork.
-    func loadNextUpTitleArtwork(for detail: WatchDetail) {
-        let titleId = Self.nonEmpty(detail.type == "episode" ? detail.seriesId : detail.contentId)
+    func loadNextUpTitleArtwork(for detail: WatchDetail, queued: PlaybackQueueEntry? = nil) {
+        #if DEBUG
+        if testRecorder != nil { return }
+        #endif
+        let currentId = detail.type == "episode" ? detail.seriesId : detail.contentId
+        let titleId = Self.nonEmpty(queued?.seriesId ?? queued?.contentId ?? currentId)
         guard nextUpTitleArtwork == nil || nextUpTitleArtwork?.titleId != titleId else { return }
         nextUpArtworkTask?.cancel()
         nextUpArtworkTask = nil
@@ -289,6 +307,7 @@ extension PlayerViewModel {
     /// on entering the prompt window, and drives the countdown while it
     /// shows.
     func updateNextUpPresentation(for movieTime: Double) {
+        guard !suppressHandoffProgress else { return }
         // A kept native host must not reopen the outgoing episode's postroll
         // before the next episode has shown its own first frame.
         guard !hasReachedEndOfFile, error == nil, !isLoading, !isBuffering,
@@ -587,6 +606,14 @@ extension PlayerViewModel {
     }
 
     func playNextEpisodeNow() {
+        if let entry = queuedNextUpEntry {
+            guard queuedSuccessor?.id == entry.id else {
+                cancelNextUpAutoPlay()
+                return
+            }
+            playQueuedItem(entry)
+            return
+        }
         revalidateOfflineNextUp()
         let contentId: String
         switch PlayerNextUpPlaybackAction.resolve(
@@ -651,20 +678,24 @@ extension PlayerViewModel {
         )
         // A download plays its own file, so no quality carries over to it.
         if offlineDownloadId == nil {
-            // A transcode a hot device asked for isn't the viewer's choice,
-            // so what played before it is what carries.
-            let carried = PlaybackHeatPolicy.qualityCarriedToNextItem(
-                asked: heatTranscode, contentId: currentWatchDetail?.contentId,
-                activeQualityId: activeQualityId, activeBandwidthCap: activeBandwidthCap
-            )
-            request.preferredQualityOverride = ApplePlaybackQuality.nextEpisodeQualityOverride(
-                activeQualityId: carried.qualityId
-            )
-            // Keep the cap this episode actually ran with instead of reading
-            // one from the tier table. Ignored when nothing carries over.
-            request.carriedBandwidthCap = carried.bandwidthCap
+            carryQualityToNextItem(&request)
         }
         return request
+    }
+
+    func carryQualityToNextItem(_ request: inout LoadRequest) {
+        // A transcode a hot device asked for isn't the viewer's choice,
+        // so what played before it is what carries.
+        let carried = PlaybackHeatPolicy.qualityCarriedToNextItem(
+            asked: heatTranscode, contentId: currentWatchDetail?.contentId,
+            activeQualityId: activeQualityId, activeBandwidthCap: activeBandwidthCap
+        )
+        request.preferredQualityOverride = ApplePlaybackQuality.nextEpisodeQualityOverride(
+            activeQualityId: carried.qualityId
+        )
+        // Keep the cap this episode actually ran with instead of reading
+        // one from the tier table. Ignored when nothing carries over.
+        request.carriedBandwidthCap = carried.bandwidthCap
     }
 
     // MARK: - Preparing the next start
@@ -678,7 +709,8 @@ extension PlayerViewModel {
     /// Nothing is started on the server (see `PlaybackStartPreparation`). A
     /// download plays from the device and has nothing to prepare.
     func prepareNextEpisodeStart() {
-        guard showNextUpScreen, !isNextUpTransitioning, offlinePlaybackContext == nil,
+        // A queued title can carry its own edition and track selections.
+        guard queuedNextUpEntry == nil, showNextUpScreen, !isNextUpTransitioning, offlinePlaybackContext == nil,
               case .load(let contentId) = PlayerNextUpPlaybackAction.resolve(
                   candidateId: nextUpEpisode?.contentId,
                   currentId: lastLoadRequest?.contentId
