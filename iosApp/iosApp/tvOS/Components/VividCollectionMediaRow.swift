@@ -121,7 +121,9 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     }
 
     private var currentActions: CollectionRowActions? {
-        guard let bound = focus.actions else { return actions }
+        // A surviving row can switch back to CollectionHStack after a refresh.
+        // Only native cells use the coordinator's rebound actions.
+        guard usesNativeRail, let bound = focus.actions else { return actions }
         return bound.sectionID == section.id ? bound : nil
     }
 

@@ -270,6 +270,32 @@ final class HomeFeedBehaviourTests: XCTestCase {
     }
 
     @MainActor
+    func testSixRowRefreshCannotHideSeventhRowAfterLayoutUpgrade() throws {
+        let server = "test-server-\(UUID().uuidString)"
+        let oldKey = "tvos.homeSections.v1.\(server).profile"
+        let key = "tvos.homeSections.v2.\(server).profile"
+        let defaults = SharedDefaults.shared
+        defer {
+            defaults.removeObject(forKey: oldKey)
+            defaults.removeObject(forKey: key)
+        }
+        let legacy = #"{"orderedSectionIds":["b","a"],"hiddenSectionIds":["x"],"seenSectionIds":["a","b","c","d","e","f","x"]}"#
+        defaults.set(Data(legacy.utf8), forKey: oldKey)
+        let store = makeLayoutStore(key: key)
+        let rows = try ["a", "b", "c", "d", "e", "f", "x"].map(oneItemRow)
+        store.enforceVisibleRowLimit(in: rows)
+        XCTAssertNotNil(defaults.data(forKey: key))
+        XCTAssertEqual(defaults.data(forKey: oldKey), Data(legacy.utf8))
+        let overflow = #"{"orderedSectionIds":["b","a"],"hiddenSectionIds":["x","g"],"seenSectionIds":["a","b","c","d","e","f","x","g"]}"#
+        defaults.set(Data(overflow.utf8), forKey: oldKey)
+        let reopened = makeLayoutStore(key: key)
+        let updated = rows + [try oneItemRow("g")]
+        reopened.enforceVisibleRowLimit(in: updated)
+        XCTAssertEqual(reopened.arrangedSections(updated).map(\.id), ["b", "a", "c", "d", "e", "f", "g"])
+        XCTAssertEqual(HomeSectionPreferences.hiddenSections(server: server, profile: "profile"), ["x"])
+    }
+
+    @MainActor
     func testLayoutSavedBeforeSeenRowsResetsItsHiddenRowsOnce() throws {
         let server = "test-server-\(UUID().uuidString)"
         let key = "tvos.homeSections.v1.\(server).profile"

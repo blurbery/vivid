@@ -305,7 +305,8 @@ Signed URL queries remain part of the key.
 A cancelled consumer does not cancel consumers still using the transfer; cancelling the last consumer or explicitly clearing its account cancels the transfer.
 Completed bytes use the existing HTTP cache, and retry budgets, download limits and file-URL handling are unchanged.
 
-Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails backed by CollectionHStack, with the full metadata cache, expanded artwork cache and nearby-row warming.
+Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails with the full metadata cache, expanded artwork cache and nearby-row warming.
+Feeds with six or fewer media rows use CollectionHStack, and longer feeds use native horizontal collections.
 Row dimensions follow Home Sections visibility and the caption setting; Home posters are always Large.
 A Home poster is 220 by 330 points, and a landscape card (Continue Watching, Next Up, episode rows and library cards) is 400 by 222 points.
 The episode rail on season pages and the older movie layout uses 400 by 225 point stills, the size of the series page's episode shelf.

@@ -302,7 +302,7 @@ final class VividCloudPreferences {
         for account in accounts {
             guard let profile = account.profile?.id else { continue }
             let suffix = "\(account.serverID).\(profile)"
-            keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
+            keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
             keys.insert(LibraryRowOrderStore.defaultsKey(serverId: account.serverID, profileId: profile))
             for key in storedKeys {
                 for prefix in ["ios.browsePrefs.", "tv.browsePrefs."] where key.hasPrefix(prefix + suffix + ".") {

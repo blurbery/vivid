@@ -231,7 +231,8 @@ Poster and landscape rows retain different artwork heights; missing metadata sti
 The reserved caption height follows the card type: poster and landscape rows both reserve 24-point and 22-point caption lines, each from the sizes its own cards draw with.
 Cards align at their top edge and row headings reserve one fixed line.
 Current Home uses a VStack with row heights reserved from the existing card and caption geometry, with up to 12 enabled media rails plus Spotlight.
-All normal Home rails use VividCollectionMediaRow with the same CollectionHStack revision as Swiftfin, UIKit cell reuse and plain continuous scrolling.
+VividCollectionMediaRow uses CollectionHStack for up to six media rows and native horizontal collections for longer feeds.
+Both paths use UIKit cell reuse and continuous scrolling.
 The focus engine picks each resting offset, so the last card of a row comes fully on screen with its focus lift; this was checked on the Apple TV 4K simulator for Continue Watching and a poster row with Large posters.
 Where the row then rests against the right gutter was not measured.
 Do not go back to the package's leading-edge snapping: it re-aligns every scroll to a card's left edge and only reaches the end of a row on an exact match, which left the last card of a row running off the right edge (88 points short for Large landscape cards, 160 for Large posters).
@@ -621,7 +622,9 @@ In a physical Apple TV 4K test of local build 53, the remote runner reached all 
 The trial repeated populated media sections, each with its own focus memory.
 The test still measured vertical stutter, including 11 of 22 changes between media rows that took over 50 ms to the next display callback on the complete sweep.
 The Collections row pinned below the last row is also outside the limit: up to 20 posters in one focus section, gated by the same nearby-row artwork window as the server rows.
-Existing order and hidden choices are retained.
+The first layout update on a 12-row client imports the earlier order and hidden choices when no newer layout exists.
+Updated clients sync the new layout separately so older clients cannot overwrite it when they hide rows beyond six.
+Earlier automatic hides are indistinguishable from manual ones and can be reversed in Home Sections.
 Each server/profile layout remembers which rows it has already shown; refresh only hides newly appearing rows that would exceed the free slots, and never switches off a row that was already showing.
 Layouts saved before this tracking had their hidden rows reset once, returning to the first six rows enabled, because the earlier refresh could hide rows the user never switched off.
 Layout saves are written in a stable order and skipped when nothing changed, so iCloud preference sync does not see unchanged layouts as new values.
@@ -646,7 +649,7 @@ These are configured budgets and task limits, not measured total memory use:
 | Persistent Home snapshot | Enabled rows, up to 10 Spotlight slides from up to three sources, navigation library summaries and crop/tint records. Writes and reads reject snapshots over 8 MiB; this does not cap live memory. |
 | Full Home artwork download | All unique enabled-row artwork URLs plus Spotlight artwork can queue for disk caching, including off-screen rows. This worker allows two requests at once. |
 | Startup decoded artwork | Up to 28 Home images are queued through a shared worker with two active requests. |
-| Nearby decoded artwork | A screenful from the current row, three following rows and one preceding row. A separate worker allows two active requests after a 120 ms row-change pause. |
+| Nearby decoded artwork | A screenful from the current row, three following rows and one preceding row. A separate worker allows two active requests. With a focused row it waits 120 ms for up to six rows or 350 ms for longer feeds. Without a focused row it starts immediately. |
 | Shared decoded-image cache | While Home warms artwork, a 192 MiB target on devices with at most 3.5 GB physical memory, otherwise 320 MiB, and a 600-image count target. These NSCache targets exclude images retained directly by views. |
 | Shared artwork disk cache | Up to 256 MiB per account/profile artwork scope. |
 | Image decoding | Two decode operations at once. Visible image loads and Spotlight crop/tint preparation also use the pipeline, so prefetch-worker limits are not a global request limit. |

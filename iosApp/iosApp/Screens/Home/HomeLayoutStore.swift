@@ -32,7 +32,7 @@ final class HomeSectionPreferences {
         storageKey: @escaping @MainActor () -> String? = {
             guard let profile = AuthService.shared.profileId, !profile.isEmpty else { return nil }
             let server = ServerRegistry.shared.activeServerId ?? "default"
-            return "tvos.homeSections.v1.\(server).\(profile)"
+            return "tvos.homeSections.v2.\(server).\(profile)"
         }
     ) {
         self.defaults = defaults
@@ -57,7 +57,16 @@ final class HomeSectionPreferences {
         guard force || key != loadedKey else { return }
         loadedKey = key
         rememberedRows = []
-        apply(key.flatMap { defaults.data(forKey: $0) })
+        let saved = key.flatMap { defaults.data(forKey: $0) }
+        if saved == nil, let key, let legacy = Self.legacyLayout(for: key, defaults: defaults) {
+            // Six-row clients persist overflow as hidden. Import once, then
+            // write only the new key so their refreshes cannot hide our rows.
+            apply(legacy)
+            knownBytes = nil
+            owesSave = true
+        } else {
+            apply(saved)
+        }
     }
 
     func arrangedSections(_ sections: [ResolvedSection], includingHidden: Bool = false) -> [ResolvedSection] {
@@ -247,7 +256,15 @@ final class HomeSectionPreferences {
     }
 
     private static func storedLayout(server: String, profile: String) -> StoredLayout? {
-        SharedDefaults.shared.data(forKey: "tvos.homeSections.v1.\(server).\(profile)").flatMap(StoredLayout.decode)
+        let key = "tvos.homeSections.v2.\(server).\(profile)"
+        let data = SharedDefaults.shared.data(forKey: key) ?? legacyLayout(for: key, defaults: .shared)
+        return data.flatMap(StoredLayout.decode)
+    }
+
+    private static func legacyLayout(for key: String, defaults: SharedDefaults) -> Data? {
+        let prefix = "tvos.homeSections.v2."
+        guard key.hasPrefix(prefix) else { return nil }
+        return defaults.data(forKey: "tvos.homeSections.v1." + key.dropFirst(prefix.count))
     }
 
     // MARK: Merging Continue Watching and Next Up
