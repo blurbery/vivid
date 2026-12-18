@@ -124,7 +124,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
 
     /// A group join can pin a cut without going through the version menu.
     func acceptsPrismFile(contentId: String, fileId: Int?) -> Bool {
-        guard let limit = lastLoadRequest?.movieLimit, limit.contentId == contentId else { return true }
+        guard let limit = cinemaIntroQueue?.feature.movieLimit ?? lastLoadRequest?.movieLimit, limit.contentId == contentId else { return true }
         return fileId == nil || fileId == limit.fileId
     }
 
@@ -138,9 +138,11 @@ extension PlayerViewModel: PrismPlaybackTarget {
         failedQueueEntry = nil
         startedFromQueue = false
         let sameItem = lastLoadRequest?.contentId == contentId
+        let limit = cinemaIntroQueue?.feature.movieLimit ?? lastLoadRequest?.movieLimit
+        let featureLimit = limit?.contentId == contentId ? limit : nil
         var request = LoadRequest(
             contentId: contentId,
-            preferredFileId: fileId ?? (sameItem ? lastLoadRequest?.movieLimit?.fileId : nil),
+            preferredFileId: fileId ?? featureLimit?.fileId,
             preferredAudioTrackIndex: sameItem ? resolvedAudioTrackIndexForResume() : nil,
             preferredSubtitleTrackIndex: sameItem ? resolvedSubtitleTrackIndexForResume() : nil,
             preferredSidecarSubtitleTrackId: sameItem ? resolvedSidecarSubtitleTrackIdForResume() : nil,
@@ -148,11 +150,11 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // beginning, never from this viewer's own resume point.
             startFromBeginning: position == nil && !sameItem
         )
+        request.movieLimit = featureLimit
         if sameItem {
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
             // quality change does.
-            request.movieLimit = lastLoadRequest?.movieLimit
             request.preferredQualityOverride = activeQualityId
             request.carriedBandwidthCap = activeBandwidthCap
             request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice

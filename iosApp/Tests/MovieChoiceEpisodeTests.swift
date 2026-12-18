@@ -21,6 +21,8 @@ final class MovieChoiceEpisodeTests: XCTestCase {
         let finished = try row(1, played: true, started: true)
         XCTAssertFalse(MovieChoiceEpisode.isComplete([special], season: 1))
         XCTAssertTrue(MovieChoiceEpisode.isComplete([special, finished], season: 1))
+        let third = try row(3, played: true)
+        XCTAssertFalse(MovieChoiceEpisode.isComplete([finished, third], season: 1))
         let rows = [special, finished, try row(2)]
         XCTAssertFalse(MovieChoiceEpisode.isComplete(rows, season: 1))
         XCTAssertEqual(MovieChoiceEpisode.candidate(in: rows, season: 1)?.episodeNumber, 2)

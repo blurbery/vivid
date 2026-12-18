@@ -17,7 +17,14 @@ enum MovieChoiceEpisode {
         // know is finished, and never scan an entire long-running show.
         for current in regular.drop(while: { $0.seasonNumber != season.seasonNumber }).prefix(2) {
             let number = current.seasonNumber
-            guard number - season.seasonNumber <= 1 else { return nil }
+            if number > season.seasonNumber {
+                let completed = Set(response.seasons.compactMap { row -> Int? in
+                    guard row.seasonNumber > season.seasonNumber, row.seasonNumber < number,
+                          row.isSpecials != true, row.userData?.played == true else { return nil }
+                    return row.seasonNumber
+                })
+                guard completed.count == number - season.seasonNumber - 1 else { return nil }
+            }
             try Task.checkCancellation()
             let page = try await VividAPI.shared.episodes(
                 seriesId: series.contentId, seasonNumber: number, expectedAuth: auth
@@ -50,7 +57,8 @@ enum MovieChoiceEpisode {
 
     static func isComplete(_ episodes: [EpisodeListItem], season: Int) -> Bool {
         let rows = regularRows(episodes, season: season)
-        return !rows.isEmpty && rows.allSatisfy { $0.userData?.played == true }
+        let numbers = Set(rows.map(\.episodeNumber))
+        return !numbers.isEmpty && numbers.max() == numbers.count && rows.allSatisfy { $0.userData?.played == true }
     }
 
     static func candidate(in episodes: [EpisodeListItem], season: Int) -> EpisodeListItem? {

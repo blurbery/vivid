@@ -459,7 +459,7 @@ struct MovieChoicePage: View {
         content.overview = detail.overview
         content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: model.runtimeMinutes)
         content.factsTokens = content.releaseFacts
-        content.headingTokens = [detail.type == "series" ? String(localized: "Series") : String(localized: "Movie")]
+        content.headingTokens = [detail.type == "series" ? String(localized: "series.typeLabel", defaultValue: "Series") : String(localized: "Movie")]
         return content
     }
     #endif

@@ -70,6 +70,22 @@ final class MovieChoiceRankingTests: XCTestCase {
         XCTAssertNotNil(choice.take(from: [saved, favourite]))
     }
 
+    func testMixedPairSurvivesListPreferenceAndRejectedCandidate() throws {
+        var choice = MovieChoice()
+        choice.didShow(try item("First"))
+        let movie = try item("Another")
+        let shows = try [item("Orbit", networks: ["HBO"]), item("Moon", networks: ["HBO"])]
+        choice.interests = .init(saved: shows)
+        let batch = [movie] + shows
+        let rejected = try XCTUnwrap(choice.take(from: batch))
+        XCTAssertEqual(rejected.type, "series")
+        let accepted = try XCTUnwrap(choice.take(from: batch))
+        XCTAssertEqual(accepted.type, "series")
+        XCTAssertNotEqual(accepted.contentId, rejected.contentId)
+        choice.didShow(accepted)
+        XCTAssertEqual(choice.take(from: batch)?.contentId, movie.contentId)
+    }
+
     func testColdStartUsesRatingsOnlyWhenAvailableAndValid() throws {
         let interests = MovieChoice.Interests()
         let rated = try item("Arrival", rating: 8)

@@ -372,7 +372,8 @@ final class MovieChoiceModel {
                 }
                 // Silo can omit per-user flags on a catalogue row.
                 let state: MediaItemUserState
-                if let userState = item.userState {
+                // A prefetched row can outlive a list edit on another device.
+                if source != .watchlist, source != .favourites, let userState = item.userState {
                     state = userState
                 } else {
                     async let saved = VividAPI.shared.isInWatchlist(contentId: item.contentId, expectedAuth: auth)
