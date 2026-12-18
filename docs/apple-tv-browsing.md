@@ -20,6 +20,8 @@ The picker explains each suggestion using the profile’s Watchlist, Favourites 
 Library and Unwatched favour titles outside Watchlist and Favourites that share genres, studios or networks with those picks.
 Choosing Watchlist or Favourites limits suggestions to that list.
 Type starts on Both and can narrow the pool to Movies or Series.
+Both aims for an even mix by suggesting a movie and a series in random order for each pair.
+If only one type fits, the picker keeps suggesting that type.
 A series suggestion shows the season and episode number.
 Play opens that episode, and the time limit applies to its selected file.
 Studio and Network use the same supported brands and aliases as Studios & Networks.

@@ -222,14 +222,16 @@ struct MovieChoice {
 
     var interests = Interests()
     var prefersDiscovery = true
-    // Retain only identifiers and grouping keys for the last few results.
+    // Keep recent identifiers, grouping keys and the next mixed pick in memory.
     // The model shares this value across pushes for the same signed-in viewer.
     struct History {
         fileprivate var ids: [String] = []
         fileprivate var families: [String] = []
+        fileprivate var nextMixedType: BrowseMediaType?
     }
     var history = History()
     private var tried = Set<String>()
+    private var retryType: BrowseMediaType?
 
     init(maxMinutes: Int? = nil, genre: String? = nil, unwatched: Bool = false, language: Language? = nil,
          mediaType: BrowseMediaType = .mixed, studio: String? = nil, network: String? = nil) {
@@ -308,6 +310,12 @@ struct MovieChoice {
     mutating func didShow(_ movie: BrowseItem) {
         history.ids = Array((history.ids + [movie.contentId]).suffix(12))
         history.families = Array((history.families + [Self.family(movie)]).suffix(5))
+        guard mediaType == .mixed else { return }
+        retryType = nil
+        // Randomise the first pick of each pair. Only a displayed suggestion
+        // counts, and a run of one type never builds up a backlog.
+        let shown: BrowseMediaType = movie.type == "movie" ? .movie : .series
+        history.nextMixedType = history.nextMixedType == shown ? nil : (shown == .movie ? .series : .movie)
     }
 
     func eligible(_ movie: BrowseItem) -> Bool {
@@ -333,7 +341,13 @@ struct MovieChoice {
         // Only an exact dismissal excludes a movie. Related titles remain
         // available when the current filters leave no other choices.
         let preferred = candidates.filter { feedback?.isRelated($0) != true }
-        let groups = Dictionary(grouping: preferred.isEmpty ? candidates : preferred, by: Self.family)
+        var titles = preferred.isEmpty ? candidates : preferred
+        if mediaType == .mixed {
+            let wanted = retryType ?? history.nextMixedType ?? (Bool.random() ? .movie : .series)
+            let matches = titles.filter { ($0.type == "movie") == (wanted == .movie) }
+            if !matches.isEmpty { titles = matches }
+        }
+        let groups = Dictionary(grouping: titles, by: Self.family)
         // When every family has already appeared, revisit the least recent
         // one first. A pool with only two series can still alternate.
         let oldest = groups.keys.map { history.families.lastIndex(of: $0) ?? -1 }.min()
@@ -346,6 +360,9 @@ struct MovieChoice {
             Self.draw(movies.map { ($0, interests.score($0)) })
         }
         guard let candidate = Self.draw(ranked)?.0 else { return nil }
+        // If detail or episode validation fails, give the other type a turn
+        // before the per-tap request budget runs out.
+        if mediaType == .mixed { retryType = candidate.type == "movie" ? .series : .movie }
         tried.insert(candidate.contentId)
         return candidate
     }
