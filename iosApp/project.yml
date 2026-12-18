@@ -155,6 +155,9 @@ targets:
       - path: Tests/PINEntryTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/MovieChoiceTests.swift
+      - path: Tests/MovieChoiceEpisodeTests.swift
+      - path: Tests/MovieChoicePlaybackTests.swift
+      - path: Tests/MovieChoiceRankingTests.swift
       # Per-series audio and subtitle choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
       # Preparing the next episode's start during Next Up, and what playback

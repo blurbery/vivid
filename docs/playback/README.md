@@ -260,6 +260,8 @@ A server whose metadata language gives a title another name can only match it by
 When the title has several versions that are different cuts (running times more than 20 seconds apart), Vivid plays the one whose running time is closest to the sharer's; versions of one cut, such as a 4K and a 1080p file, are left to the viewer's quality choice.
 If it still differs by more than 20 seconds (a Theatrical cut against an Extended one, say), a notice says so, and while the session runs a Version row in More (Video on Apple TV) lists the versions with their running times to switch to another, which reloads at the group's position, keeps this viewing's quality and automatic subtitles, and then takes up the group's play or pause and speed again.
 The row lists only the versions of the title the player is showing, so it is hidden while the group's next title loads.
+For a time-limited movie or episode from Choose for me, Prism hides the Version row to keep the selected file.
+If a group pins a different cut of the same title, Prism leaves the group and keeps the local stream playing.
 When the server lists no version durations, only the title's runtime in whole minutes, the warning allows a minute more.
 
 A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.

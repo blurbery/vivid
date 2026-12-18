@@ -12,7 +12,9 @@ Vivid's Apple TV Home uses a discovery spotlight above collection-based media ro
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
-The picker explains the suggestion and favours unwatched titles and genres from this profile’s Watchlist and Favourites.
+The picker explains each suggestion using the profile’s Watchlist, Favourites and watch history when available.
+Library and Unwatched favour titles outside Watchlist and Favourites that share genres, studios or networks with those picks.
+Choosing Watchlist or Favourites limits suggestions to that list.
 Type starts on Both and can narrow the pool to Movies or Series.
 A series suggestion shows the season and episode number.
 Play opens that episode, and the time limit applies to its selected file.
@@ -21,7 +23,8 @@ The picker remembers recent choices in memory across openings for the same signe
 Not interested sits beside Save for Later and hides the movie or series on this device for this profile.
 Reset hidden titles in Filter clears those choices.
 Save for Later uses Watchlist.
-The filter menu narrows the current profile's titles by duration, genre and source.
+Filter offers Type, Duration, Source and Language, plus Genre, Studio and Network when available.
+Clear filters restores the defaults without resetting hidden titles.
 Choose Original Language to narrow the picks further.
 When an Emby or Jellyfin catalogue has no original-language data, Audio Language checks for a matching track on the chosen file, including dubs.
 Another keeps those choices and skips titles already tried.

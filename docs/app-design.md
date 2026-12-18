@@ -229,7 +229,9 @@ Accounts use manual server setup and username/password sign-in, [Quick Connect](
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
 The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
 When a movie, series or mixed library is available, Choose for me sits beside Libraries, moving below the heading when space is tight.
-The picker explains the suggestion and favours unwatched titles and genres from this profile’s Watchlist and Favourites.
+The picker explains each suggestion using the profile’s Watchlist, Favourites and watch history when available.
+Library and Unwatched favour titles outside Watchlist and Favourites that share genres, studios or networks with those picks.
+Choosing Watchlist or Favourites limits suggestions to that list.
 Type starts on Both and can narrow the pool to Movies or Series.
 A series suggestion shows the season and episode number.
 Play opens that episode, and the time limit applies to its selected file.
