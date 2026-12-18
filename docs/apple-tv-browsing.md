@@ -12,6 +12,7 @@ Vivid's Apple TV Home uses a discovery spotlight above collection-based media ro
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
+While loading the first suggestion or finding another, it shows the same full-size loading dots as Home.
 It uses the movie detail page’s full-screen backdrop, pinned logo, poster, synopsis and expanding controls.
 The reason for the suggestion sits above the year, runtime and available file badges.
 Active filters appear above the details, and Filter opens the menu at the end of the action row.

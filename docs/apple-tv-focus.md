@@ -107,6 +107,7 @@ Decide which focus model the control should use, then remove the other one.
 Home, Library and Calendar are direct root tabs.
 Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
 Choose for me is a native button beside the Library filters, leaving the path from the library cards up to the top menu clear.
+On the Library root page, Choose for me, Filter and A–Z show the same focus outline as the sub-tabs without growing or moving.
 The picker uses the movie detail page’s action row and requests Play as its initial focus.
 The last focused control stays wide while the others collapse to circles, including while the Filter menu is open.
 Another replaces the suggestion in place without moving focus back to Play.

@@ -28,6 +28,7 @@ struct TVBrowsePillBackground: View {
 /// from the environment so it styles menu labels as well as buttons.
 struct TVBrowseControlPillStyle: ButtonStyle {
     var active: Bool = false
+    var scalesOnFocus = true
 
     /// The sub-tabs' text size and weight, so pills beside them match.
     static let font = Font.system(size: 26, weight: .semibold)
@@ -35,12 +36,13 @@ struct TVBrowseControlPillStyle: ButtonStyle {
     static let height = UIFont.systemFont(ofSize: 26, weight: .semibold).lineHeight.rounded(.up) + 20
 
     func makeBody(configuration: Configuration) -> some View {
-        Pill(label: configuration.label, active: active)
+        Pill(label: configuration.label, active: active, scalesOnFocus: scalesOnFocus)
     }
 
     private struct Pill<Content: View>: View {
         let label: Content
         let active: Bool
+        let scalesOnFocus: Bool
 
         @Environment(\.isFocused) private var isFocused
 
@@ -52,8 +54,8 @@ struct TVBrowseControlPillStyle: ButtonStyle {
                 .padding(.horizontal, 22)
                 .frame(height: TVBrowseControlPillStyle.height)
                 .background(TVBrowsePillBackground(isFocused: isFocused, isSelected: active))
-                .scaleEffect(isFocused ? 1.04 : 1)
-                .animation(.easeOut(duration: VividTheme.fastDuration), value: isFocused)
+                .scaleEffect(scalesOnFocus && isFocused ? 1.04 : 1)
+                .animation(scalesOnFocus ? .easeOut(duration: VividTheme.fastDuration) : nil, value: isFocused)
         }
     }
 }

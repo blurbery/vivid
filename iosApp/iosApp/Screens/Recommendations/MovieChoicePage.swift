@@ -38,10 +38,10 @@ struct MovieChoicePage: View {
             if let detail = model.detail {
                 result(detail)
                     .overlay {
-                        if model.isLoading { ProgressView().allowsHitTesting(false) }
+                        if model.isLoading { loadingIndicator.allowsHitTesting(false) }
                     }
             } else if !started || model.isLoading {
-                ProgressView()
+                loadingIndicator
             } else {
                 empty
             }
@@ -83,6 +83,14 @@ struct MovieChoicePage: View {
             }
             if !Task.isCancelled { self.action = nil }
         }
+    }
+
+    private var loadingIndicator: some View {
+        #if os(tvOS)
+        VividLoadingDots()
+        #else
+        ProgressView()
+        #endif
     }
 
     private var empty: some View {

@@ -174,13 +174,14 @@ extension TVMainTabView {
                     }
                     .focused($choiceFocused)
                     .accessibilityLabel("Choose for me")
-                    .buttonStyle(TVBrowseControlPillStyle())
+                    .buttonStyle(TVBrowseControlPillStyle(scalesOnFocus: false))
                     .focusEffectDisabled()
                 }
                 if !choices.isEmpty {
                     filterMenu
                 }
-                TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
+                TVAlphabetMenu(selected: letter, scalesOnFocus: false) { letters[tab] = $0 }
+                    .focusEffectDisabled()
                     .focused($alphabetFocused)
             }
             .padding(.horizontal, 80)
@@ -230,7 +231,8 @@ extension TVMainTabView {
                 }
             }
             .menuStyle(.button)
-            .buttonStyle(TVBrowseControlPillStyle(active: filter.isActive))
+            .buttonStyle(TVBrowseControlPillStyle(active: filter.isActive, scalesOnFocus: false))
+            .focusEffectDisabled()
             .focused($filterFocused)
             .accessibilityHint(Text("Choose filters"))
         }
