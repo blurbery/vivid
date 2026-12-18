@@ -144,7 +144,7 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| shunpike (`github.com/darthShadow/shunpike`) | v0.2.1 | BSD-3-Clause |
+| shunpike (`github.com/darthShadow/shunpike`) | v0.2.0 | BSD-3-Clause |
 | quic-go, the fork `github.com/darthShadow/quic-go` | v0.66.0-shunpike.1 | MIT |
 | Tailscale, the fork `github.com/darthShadow/tailscale` | v1.106.1-shunpike.1 | BSD-3-Clause |
 | Go standard library and runtime | 1.27.4 | BSD-3-Clause |
@@ -156,6 +156,7 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 | `github.com/golang/groupcache`, `go4.org/mem` | 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
 | `gvisor.dev/gvisor` | 2026-11-17 snapshot | Apache-2.0, with MIT and BSD-3-Clause for some files |
 
-The shunpike version and the two forks are exactly the ones the Silo server pins.
+The two forks are exactly the ones the Silo server pins, and so was shunpike `v0.2.0` when release `0.3.0` was built.
+The source in `engine/silodirect` now pins shunpike `v0.2.1`, the Silo server's current version; it ships from the next Lucid Engine release, and this table and the in-app notice move to it when the app's pin does.
 The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.
 shunpike's own `NOTICE`, which the in-app notice reproduces unchanged, also lists nine modules of shunpike's Linux build (godbus, rtnetlink, netlink, socket, go-ps, intmap, hyperloglog, go-metro and hashtriemap) that are not compiled into `VDC`.
