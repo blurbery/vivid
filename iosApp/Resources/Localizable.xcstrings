@@ -46999,7 +46999,7 @@
       }
     },
     "Not interested stores hashes of title IDs and title groups on this device only, per server account and profile, until you reset them in Choose for me, without changing your Watchlist or watched status." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
