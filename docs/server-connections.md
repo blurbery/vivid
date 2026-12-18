@@ -543,6 +543,7 @@ The profile’s existing Home layout stores the row ID, name, library, filters a
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
 If credential cleanup or saving the preference deletion fails, Vivid keeps the signed-out profile available for retry and does not start a new layout lifetime.
+If you delete a profile during an iCloud sync, Vivid checks the deletion again before restoring saved sessions so an older copy cannot bring the profile back.
 When removing a server, Vivid removes each profile card as its deletion is saved.
 If a later profile fails, the server stays in Settings so you can retry the remaining profiles.
 Deleting a profile starts a new Home layout lifetime, identified by the deletion time.

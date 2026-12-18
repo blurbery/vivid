@@ -69,6 +69,14 @@ final class VividCloudAccountSync {
         return !VividCloudDeletionPolicy.tombstoneWins(deletedAt: deletedAt, explicitAuthenticationAt: signedInAt)
     }
 
+    func pendingProfileDeletions() -> [String: VividCloudAccountTombstone] {
+        let signIns = loadResurrections()
+        return loadTombstones().filter { identity, deletion in
+            VividCloudDeletionPolicy.tombstoneWins(
+                deletedAt: deletion.deletedAt, explicitAuthenticationAt: signIns[identity])
+        }
+    }
+
     /// Sign-ins still to upload after a sync: anything recorded or updated
     /// while it ran. Unchanged entries were carried by the uploaded vault.
     static func resurrections(_ current: [String: Date], afterUploading synced: [String: Date]) -> [String: Date] {

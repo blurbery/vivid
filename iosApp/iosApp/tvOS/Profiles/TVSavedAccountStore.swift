@@ -89,6 +89,7 @@ final class TVSavedAccountStore {
         var restoreSession: @MainActor @Sendable (TVSavedAccountSession, _ serverID: String, _ accountID: String) async throws -> Void
         var resetLaunchBehavior: @MainActor @Sendable () -> Void
         var signedInAfterDeletion: @MainActor @Sendable (_ identity: String, VividCloudAccountVault) -> Bool
+        var pendingProfileDeletions: @MainActor @Sendable () -> [String: VividCloudAccountTombstone]
         var noteExplicitAuthentication: @MainActor @Sendable (TVSavedAccount) -> Void
         var synchronize: @MainActor @Sendable () async -> Void
         /// Clears what this device keeps for a deleted profile. Only the
@@ -112,6 +113,7 @@ final class TVSavedAccountStore {
             },
             resetLaunchBehavior: { ProfileLaunchPreferences.shared.behavior = .automatic },
             signedInAfterDeletion: { VividCloudAccountSync.shared.signedInAfterDeletion($0, in: $1) },
+            pendingProfileDeletions: { VividCloudAccountSync.shared.pendingProfileDeletions() },
             noteExplicitAuthentication: { VividCloudAccountSync.shared.noteExplicitAuthentication($0) },
             synchronize: { await VividCloudAccountSync.shared.synchronize() },
             deleteLocalData: { account in
@@ -1174,8 +1176,15 @@ final class TVSavedAccountStore {
         for identity in vault.tombstones.keys {
             await applyTombstone(identity, in: vault, previousActiveID: previousActiveID, result: &result)
         }
+        // Cache cleanup above can suspend while this device deletes another
+        // profile. Recheck before importing any saved sessions, without yielding.
+        let localDeletions = collaborators.pendingProfileDeletions()
         for identity in vault.accounts.keys.sorted() where vault.tombstones[identity] == nil {
             guard let envelope = vault.accounts[identity] else { continue }
+            if let deletion = localDeletions[identity],
+               VividCloudDeletionPolicy.tombstoneWins(
+                   deletedAt: deletion.deletedAt, explicitAuthenticationAt: envelope.authenticatedAt
+               ) { continue }
             importEnvelope(envelope, identity: identity, previousActiveID: previousActiveID, result: &result)
         }
         restoreMissingServers()

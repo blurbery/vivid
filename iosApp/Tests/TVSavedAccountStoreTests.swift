@@ -906,6 +906,31 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(rig).accounts, [kept])
     }
 
+    func testLocalDeletionDuringCloudCleanupBlocksStaleSessionUntilNewSignIn() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let cleanup = account("cleanup", serverID: server)
+        let deleted = account("deleted", serverID: server, userID: "2")
+        let kept = account("kept", serverID: server, userID: "3")
+        try seed([cleanup], activeID: nil, in: rig)
+        let store = makeStore(rig)
+        let identity = Self.identity(deleted)
+        rig.fakes.duringCleanup = { [weak fakes = rig.fakes] in
+            fakes?.pendingDeletions[identity] = VividCloudAccountTombstone(deletedAt: Self.later)
+        }
+        var stale = Self.envelope(deleted, session: Self.session("old"), changedAt: Self.later)
+        stale.authenticatedAt = Self.later
+        let other = Self.envelope(kept, session: Self.session("kept"), changedAt: Self.later)
+        _ = await store.applyCloudVault(Self.vault([stale, other], deleting: [cleanup]))
+
+        XCTAssertEqual(makeStore(rig).accounts, [kept])
+        XCTAssertNil(rig.keychain.get(Self.sessionAccount(deleted.id)))
+        var fresh = Self.envelope(deleted, session: Self.session("new"), changedAt: Self.later.addingTimeInterval(1))
+        fresh.authenticatedAt = fresh.updatedAt
+        _ = await store.applyCloudVault(Self.vault([fresh]))
+        XCTAssertEqual(store.savedSession(for: deleted)?.accessToken, "access-new")
+    }
+
     func testASignInAfterTheDeletionKeepsTheProfile() async throws {
         let rig = try makeRig()
         let profile = account("viewer", serverID: Self.siloServerID())
@@ -1402,6 +1427,8 @@ private final class SavedAccountStoreFakes {
     var synchronizeCount = 0
     var localDataDeletions: [String] = []
     var localDataDeletionFails = false
+    var duringCleanup: (() -> Void)?
+    var pendingDeletions: [String: VividCloudAccountTombstone] = [:]
     var savedProfileChangeNotices = 0
 
     var collaborators: TVSavedAccountStore.Collaborators {
@@ -1435,10 +1462,12 @@ private final class SavedAccountStoreFakes {
             },
             resetLaunchBehavior: { self.launchBehaviorResets += 1 },
             signedInAfterDeletion: { identity, _ in self.signedInAfterDeletion.contains(identity) },
+            pendingProfileDeletions: { self.pendingDeletions },
             noteExplicitAuthentication: { self.explicitAuthentications.append($0) },
             synchronize: { self.synchronizeCount += 1 },
             deleteLocalData: { account in
                 self.localDataDeletions.append(account.id)
+                self.duringCleanup?()
                 if self.localDataDeletionFails { throw SavedAccountStoreTestFailure() }
             },
             savedProfilesDidChange: { self.savedProfileChangeNotices += 1 }
