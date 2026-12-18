@@ -313,10 +313,8 @@ Trending leads with Popular Series and Popular Movies, TMDb's most popular title
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
 A title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
 With neither, a sheet shows its poster, date and overview.
-Apple TV still shows the sheet first, and the next three sentences are about its sheet.
-When the profile's saved library index already has the title, the sheet adds Open in Library, which closes the sheet and opens the title's page.
-Otherwise, when the account has a request source (Silo's own requests or Seerr), it adds Request Movie or Request Series, which closes the sheet and opens the title's request page over Calendar.
-With neither, the sheet is as before.
+On iPhone and iPad the sheet looks the title up again while it's open: if the saved library index then has it, the sheet adds Open in Library, and otherwise, if the account then has a request source (Silo's own requests or Seerr), Request Movie or Request Series; either closes the sheet and opens that page over Calendar.
+On Apple TV the sheet has no buttons, and Menu closes it (see [Apple TV browsing](apple-tv-browsing.md)).
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
