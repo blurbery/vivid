@@ -400,7 +400,7 @@ The Audio menu saves the current language when known.
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
-A remembered full-dialogue subtitle never falls back to a forced (signs-only) track unless Show Forced Subtitles is on.
+A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
 Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
