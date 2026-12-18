@@ -653,7 +653,12 @@ struct HomeLayoutSync: Codable, Equatable {
     }
 
     static func merge(_ latest: VividCloudPreference, _ other: VividCloudPreference) -> VividCloudPreference {
-        // Account deletion and undecodable layouts still follow the vault policy.
+        // A device that missed deletion must neither restore old definitions
+        // nor apply its counters to the new profile, even after an offline edit.
+        if latest.homeLifetime != other.homeLifetime {
+            return latest.homeLifetime > other.homeLifetime ? latest : other
+        }
+        // Within one lifetime, empty and undecodable values follow vault policy.
         guard latest.value != other.value, let a = read(latest), let b = read(other),
               a.sync != nil || b.sync != nil else { return latest }
         let left = a.sync ?? Self()

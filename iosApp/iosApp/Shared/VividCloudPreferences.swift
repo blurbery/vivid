@@ -6,9 +6,69 @@ struct VividCloudPreference: Codable, Equatable {
     var value: Data?
     var modifiedAt: Date
     var writer: String
+
+    // Older vault codecs preserve the writer string but drop unknown fields.
+    // Only Home entries qualify the installation ID with the last deletion.
+    var homeLifetime: Int64 {
+        guard writer.hasPrefix("home:") else { return 0 }
+        return Int64(writer.dropFirst(5).prefix { $0 != ":" }) ?? 0
+    }
+
+    static func homeWriter(_ writer: String, lifetime: Int64) -> String {
+        lifetime == 0 ? writer : "home:\(lifetime):\(writer)"
+    }
+
+    static func homeDeletion(at date: Date, writer: String) -> Self {
+        let lifetime = Int64((date.timeIntervalSince1970 * 1_000_000).rounded())
+        return Self(value: nil, modifiedAt: date, writer: homeWriter(writer, lifetime: lifetime))
+    }
+
+    func replacingHomeValue(_ value: Data?, writer: String) -> Self {
+        Self(value: value, modifiedAt: Date(), writer: Self.homeWriter(writer, lifetime: homeLifetime))
+    }
 }
 
 enum VividCloudPreferencePolicy {
+    /// Budget the encoded layouts together, including hidden definitions and
+    /// history. Only trim the upload projection, never the local ledger. Retain
+    /// the last cloud snapshot until its replacement fits. Never reuse a
+    /// snapshot from a deleted lifetime, even if its replacement is too large.
+    static func homeUpload(
+        _ proposed: [String: VividCloudPreference], previous: [String: VividCloudPreference],
+        budget: Int = 384 * 1024
+    ) throws -> [String: VividCloudPreference] {
+        let encoder = JSONEncoder()
+        var result = proposed
+        var remaining = budget
+        var pending: [(String, VividCloudPreference, Int)] = []
+        for name in proposed.keys.sorted() where HomeLayoutSync.matches(name) {
+            guard let entry = proposed[name], entry.value != nil else { continue }
+            let prior = previous[name]
+            let fallback: VividCloudPreference?
+            if prior?.homeLifetime == entry.homeLifetime {
+                fallback = prior
+            } else if entry.homeLifetime > 0 {
+                fallback = VividCloudPreference(value: nil, modifiedAt: .distantPast, writer: entry.writer)
+            } else {
+                fallback = nil
+            }
+            let oldSize = try fallback.map { try encoder.encode($0).count } ?? 0
+            let newSize = try encoder.encode(entry).count
+            if newSize <= oldSize {
+                remaining -= newSize
+            } else {
+                remaining -= oldSize
+                result[name] = fallback
+                pending.append((name, entry, newSize - oldSize))
+            }
+        }
+        for (name, entry, growth) in pending where growth <= remaining {
+            result[name] = entry
+            remaining -= growth
+        }
+        return result
+    }
+
     /// Account cleanup can suspend after capture. Include Home writes made
     /// during that gap before the remote snapshot can replace local defaults.
     static func refreshingHomeLayouts(
@@ -22,7 +82,8 @@ enum VividCloudPreferencePolicy {
             let name = "defaults|" + key
             guard deletedLayouts[name] == nil, HomeLayoutSync.matches(name), let value = try read(key),
                   value != entries[name]?.value else { continue }
-            local[name] = VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
+            local[name] = entries[name]?.replacingHomeValue(value, writer: writer)
+                ?? VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
         }
         return local
     }
@@ -373,7 +434,8 @@ final class VividCloudPreferences {
     /// `deletedAt` is when another device removed the profile, when this
     /// runs for a deletion that arrived through the vault. A watchlist
     /// changed on this device after that time is kept and still sent.
-    func removeAccountPreferences(_ account: TVSavedAccount, deletedAt: Date? = nil) throws {
+    @discardableResult
+    func removeAccountPreferences(_ account: TVSavedAccount, deletedAt: Date? = nil) throws -> Date {
         try load()
         let defaults = defaultsKeys(accounts: [account])
         let credentials = credentialKeys(accounts: [account])
@@ -381,8 +443,10 @@ final class VividCloudPreferences {
         let scope = Data("\(account.serverID)|\(profile)".utf8).base64EncodedString() + "|"
         let eligible = Set(defaults.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 })
             .union(entries.keys.filter { $0.hasPrefix("setting|" + scope) || $0.hasPrefix("vivid-setting|" + scope) })
+        let deletion = VividCloudPreference.homeDeletion(at: deletedAt ?? Date(), writer: writer)
         for key in eligible {
-            entries[key] = VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
+            entries[key] = HomeLayoutSync.matches(key) ? deletion
+                : VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
         }
         // The watchlist goes with the profile, here and on the person's other devices.
         for (name, prefix) in Self.watchlistPrefixes(accounts: [account])
@@ -408,6 +472,7 @@ final class VividCloudPreferences {
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
         try persist()
+        return deletion.modifiedAt
     }
 
     private func migrateCredential(_ key: String, aliases: [String]) {
@@ -551,7 +616,8 @@ final class VividCloudPreferences {
             }
             if let old = entries[key] {
                 guard old.value != value else { continue }
-                entries[key] = VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
+                entries[key] = HomeLayoutSync.matches(key) ? old.replacingHomeValue(value, writer: writer)
+                    : VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
                 changed = true
             } else if let value {
                 entries[key] = VividCloudPreference(value: value, modifiedAt: capturedOnce ? Date() : .distantPast, writer: writer)

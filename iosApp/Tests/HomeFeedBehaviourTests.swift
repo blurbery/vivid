@@ -875,6 +875,62 @@ extension HomeFeedBehaviourTests {
     }
 
     @MainActor
+    func testProfileResetSeparatesReusedCreationSequencesFromOfflineRows() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let name = "defaults|tvos.homeSections.v2.server.profile"
+        func snapshot(_ ids: [Int]) throws -> Data {
+            SharedDefaults.shared.removeObject(forKey: key)
+            let store = makeLayoutStore(key: key)
+            store.enforceVisibleRowLimit(in: [])
+            for id in ids {
+                let row = SmartHomeRow(id: "smart:\(id)", name: "Row \(id)", libraryId: id,
+                                       libraryName: "Films", filters: .none, mediaType: .movie)
+                XCTAssertNil(store.saveSmartRow(row, expectedKey: key))
+            }
+            let raw = try XCTUnwrap(SharedDefaults.shared.data(forKey: key))
+            return try PropertyListSerialization.data(fromPropertyList: ["value": raw], format: .binary, options: 0)
+        }
+        let stale = VividCloudPreference(value: try snapshot([1, 2]), modifiedAt: .distantFuture, writer: "tv")
+        let deletion = VividCloudPreference.homeDeletion(at: Date(), writer: "phone")
+        let fresh = deletion.replacingHomeValue(try snapshot([3]), writer: "phone")
+        let restored = try JSONDecoder().decode(VividCloudPreference.self, from: JSONEncoder().encode(fresh))
+        XCTAssertEqual(restored.homeLifetime, deletion.homeLifetime)
+        XCTAssertGreaterThan(restored.homeLifetime, stale.homeLifetime)
+        for current in [deletion, restored] {
+            XCTAssertEqual(VividCloudPreferencePolicy.merge([name: stale], [name: current])[name], current)
+            XCTAssertEqual(VividCloudPreferencePolicy.merge([name: current], [name: stale])[name], current)
+        }
+        let late = VividCloudPreferencePolicy.refreshingHomeLayouts(
+            [name: deletion], keys: [String(name.dropFirst(9))], writer: "other"
+        ) { _ in fresh.value }
+        XCTAssertEqual(late[name]?.homeLifetime, deletion.homeLifetime)
+        XCTAssertEqual(VividCloudPreferencePolicy.merge([name: stale], late), late)
+    }
+
+    func testHomeBudgetDefersGrowthWithoutBlockingDeletionsOrRevivingOldRows() throws {
+        let name = "defaults|tvos.homeSections.v2.server.profile"
+        let old = VividCloudPreference(value: Data([1]), modifiedAt: Date(), writer: "tv")
+        let large = old.replacingHomeValue(Data(repeating: 1, count: 4096), writer: "phone")
+        let deletion = VividCloudPreference.homeDeletion(at: Date(), writer: "phone")
+        let proposed = [name: large, name + "2": deletion, "setting|other": large]
+        let previous = [name: old, name + "2": old]
+        let upload = try VividCloudPreferencePolicy.homeUpload(proposed, previous: previous, budget: 512)
+        XCTAssertEqual(upload[name], old)
+        XCTAssertEqual(upload[name + "2"], deletion)
+        XCTAssertEqual(upload["setting|other"], large)
+        XCTAssertEqual(try VividCloudPreferencePolicy.homeUpload(proposed, previous: upload), proposed)
+        let fresh = deletion.replacingHomeValue(large.value, writer: "phone")
+        let deferred = try VividCloudPreferencePolicy.homeUpload([name: fresh], previous: previous, budget: 512)
+        XCTAssertNil(deferred[name]?.value)
+        XCTAssertEqual(deferred[name]?.homeLifetime, deletion.homeLifetime)
+        let replay = VividCloudPreferencePolicy.merge(deferred, previous)
+        XCTAssertEqual(replay[name], deferred[name])
+        XCTAssertEqual(replay[name + "2"], old)
+        XCTAssertEqual(VividCloudPreferencePolicy.merge(deferred, [name: fresh])[name], fresh)
+    }
+
+    @MainActor
     func testCloudLayoutEditsPreserveIndependentRowChangesAndRemoval() throws {
         let phone = layoutKey(), tv = layoutKey(), result = layoutKey()
         let defaults = SharedDefaults.shared

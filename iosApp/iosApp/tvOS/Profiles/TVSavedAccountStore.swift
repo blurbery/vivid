@@ -1047,11 +1047,18 @@ final class TVSavedAccountStore {
                 return false
             }
         }
+        // Keep the signed-out card available for retry until its preference
+        // deletion has reached the durable ledger.
+        do {
+            for account in selected { try VividCloudAccountSync.shared.noteDeletion(of: account) }
+        } catch {
+            self.error = String(localized: "Couldn’t delete the saved profile. Try again.")
+            return false
+        }
         accounts.removeAll { ids.contains($0.id) }
         for id in ids { modificationDates.removeValue(forKey: id) }
         if let unlockedID, ids.contains(unlockedID) { self.unlockedID = nil }
         persist()
-        for account in selected { VividCloudAccountSync.shared.noteDeletion(of: account) }
         if let removedServerID { VividCloudAccountSync.shared.noteServerDeletion(removedServerID) }
         contentRevision = UUID()
         if activeID == nil {

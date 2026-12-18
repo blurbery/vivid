@@ -42,11 +42,11 @@ final class VividCloudAccountSync {
 
     // MARK: Local deletion and sign-in records
 
-    func noteDeletion(of account: TVSavedAccount) {
-        try? preferences.removeAccountPreferences(account)
+    func noteDeletion(of account: TVSavedAccount) throws {
+        let deletedAt = try preferences.removeAccountPreferences(account)
         let identity = VividCloudAccountIdentity.key(for: account)
         var tombstones = loadTombstones()
-        tombstones[identity] = VividCloudAccountTombstone(deletedAt: Date())
+        tombstones[identity] = VividCloudAccountTombstone(deletedAt: deletedAt)
         save(tombstones, key: Self.tombstoneDefaultsKey)
 
         var resurrections = loadResurrections()
@@ -202,9 +202,11 @@ final class VividCloudAccountSync {
                 for (identity, layouts) in homeDeletions where !signedInAfterDeletion(identity, in: vault) {
                     deletedLayouts.merge(layouts) { current, _ in current }
                 }
-                vault.preferences = try preferences.reconcile(
-                    vault.preferences ?? [:], accounts: store.accounts, deletedLayouts: deletedLayouts
+                let previous = vault.preferences ?? [:]
+                let reconciled = try preferences.reconcile(
+                    previous, accounts: store.accounts, deletedLayouts: deletedLayouts
                 )
+                vault.preferences = try VividCloudPreferencePolicy.homeUpload(reconciled, previous: previous)
                 applyOrder(from: vault.preferences)
                 if try await upload(vault, record: record, existingPayload: existingPayload, profileState: profileState) {
                     savedSuccessfully = true
