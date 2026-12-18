@@ -293,7 +293,7 @@ final class MovieChoiceModel {
                 // an empty search. The first catalogue page is already cached.
                 let needsVariety = !batch.isEmpty && batch.count < 160 && !choice.hasVariety(in: batch)
                 if pending == nil, !reachedEnd, reads < (needsVariety ? 5 : 4),
-                   batch.count < 40 || needsVariety || choice.needsOtherType(in: batch) {
+                   batch.count < 40 || needsVariety || (batch.count < 160 && choice.needsOtherType(in: batch)) {
                     let next = try await pages.nextPage()
                     guard generation == turn else { return }
                     guard let next else {

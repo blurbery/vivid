@@ -38,6 +38,7 @@ final class MovieChoiceEpisodeTests: XCTestCase {
 
     @MainActor
     func testDoesNotRestartSkipGapsOrSelectSpecials() throws {
+        XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(2, played: true), try row(3)], season: 1))
         XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(1, played: true)], season: 1))
         XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(1, played: true), try row(3)], season: 1))
         XCTAssertNil(MovieChoiceEpisode.candidate(in: [try row(1, season: 0)], season: 0))
