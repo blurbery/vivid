@@ -660,7 +660,8 @@ Where the page is wide enough the places keep Apple TV's spacing and the arc sho
 On a narrow page, such as an iPhone in portrait or either iPhone Duo screen in portrait, the first profile to each side is drawn in to the screen's edge and the rest wait off screen until the arc turns.
 The title and the “© 2026 Vivid™” footer keep Apple TV's places, and move closer to the edges on a short page, such as an iPhone in landscape, so they never meet the arc.
 The poster wall keeps its tiles near the size of a poster card, so it has four columns on an iPhone in portrait and up to nine on a wide screen, with more posters in each column on a tall screen.
-When the screen turns or folds the wall is laid out again and starts drifting afresh.
+When the screen turns or folds the wall is laid out again and keeps drifting.
+The drift follows the clock, so it carries on through a change of profile, a sheet over the page and a return from the background.
 Each account keeps separate local metadata caches and playback/subtitle preferences.
 Saved account cards, login sessions and optional Vivid PIN records share a private iCloud vault across the three platforms.
 Sign Out clears the saved session while retaining its card.
