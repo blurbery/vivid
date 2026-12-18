@@ -155,9 +155,14 @@ final class DeviceHandoff {
                         var delay = 400
                         while outcome == .unresolved {
                             try? await Task.sleep(for: .milliseconds(delay))
-                            guard ContinuousClock.now < deadline else { return false }
-                            delay = min(delay * 2, 2_000)
                             guard DeviceHandoffStore.scope() == key else { return false }
+                            if ContinuousClock.now >= deadline {
+                                // Compete with acceptance on the same change tag.
+                                // Only a confirmed cancellation can resume writes.
+                                let final = await next.reconcileCommit(in: store, cancelPending: true)
+                                return final == .cancelled
+                            }
+                            delay = min(delay * 2, 2_000)
                             guard self.foreground else { continue }
                             outcome = await next.reconcileCommit(in: store)
                         }

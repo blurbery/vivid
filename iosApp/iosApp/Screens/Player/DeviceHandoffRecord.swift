@@ -157,13 +157,13 @@ extension DeviceHandoffRecord {
     /// Sender and receiver compete on the same change tag at expiry.
     /// Only the winning write establishes who can report progress.
     @MainActor
-    func reconcileCommit(in store: any DeviceHandoffStorage, now: Date = Date()) async -> CommitOutcome {
+    func reconcileCommit(in store: any DeviceHandoffStorage, now: Date = Date(), cancelPending: Bool = false) async -> CommitOutcome {
         do {
             guard let latest = try await store.read() else { return .unresolved }
             let outcome = decision(in: latest)
             guard outcome == .unresolved, latest.id == id, latest.receiver == receiver,
                   latest.expires == expires, latest.snapshot == snapshot else { return outcome }
-            if latest.phase == .committed && latest.live(at: now, collectingCommit: true) {
+            if !cancelPending && latest.phase == .committed && latest.live(at: now, collectingCommit: true) {
                 return .unresolved
             }
             guard latest == self || latest.phase == .committed,
