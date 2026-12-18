@@ -222,6 +222,7 @@ extension PlayerViewModel {
     /// so it ends them.
     @discardableResult
     func commitSeek(to target: Double, source: String = "unspecified", keepsReplaySubtitles: Bool = false) -> Bool {
+        DeviceHandoff.shared.cancelSender(self)
         if !keepsReplaySubtitles {
             endReplaySubtitles(restoringSelection: true, reason: "seek")
         }

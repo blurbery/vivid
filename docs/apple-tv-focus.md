@@ -84,6 +84,13 @@ A cascading selector is the main example.
   Do not use `onKeyPress` for the Siri Remote; Apple documents it as hardware-keyboard input only.
 - Add useful accessibility labels and button/selected traits to the composite or its rendered labels so VoiceOver still describes the action.
 
+### Player Info
+
+When a title can transfer, Up at the top of the Info overview goes to **Continue on another device** before the tab bar.
+The same button offers **Cancel handoff** while waiting.
+Brief buffering keeps the action mounted.
+With no handoff action, Up goes straight to the tabs.
+
 ## Do Not Mix Models
 
 The broken pattern is a hybrid control:

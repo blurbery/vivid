@@ -1,0 +1,173 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+final class DeviceHandoffTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1000)
+
+    private func item(_ position: Double = 30, source: String = "edition") -> DeviceHandoffSnapshot {
+        .init(contentId: "movie", fileId: 42, sourceID: source, position: position,
+              speed: 1.5, audioTrackIndex: 1, subtitleTrackIndex: -1)
+    }
+
+    private func offer() -> DeviceHandoffRecord {
+        .init(id: UUID(), expires: now.addingTimeInterval(60), snapshot: item())
+    }
+
+    func testTransferRefreshesPositionOnlyAfterClaim() throws {
+        var record = offer()
+        for phase in [DeviceHandoffRecord.Phase.claimed, .ready, .playing, .committed] {
+            var next = record
+            next.phase = phase
+            if phase == .claimed { next.receiver = UUID() }
+            if phase == .ready { next.snapshot = item(55) }
+            XCTAssertTrue(record.accepts(next, at: now))
+            XCTAssertFalse(next.accepts(record, at: now))
+            XCTAssertFalse(next.accepts(next, at: now))
+            record = try JSONDecoder().decode(DeviceHandoffRecord.self, from: JSONEncoder().encode(next))
+            XCTAssertEqual(record, next)
+        }
+    }
+
+    func testRejectsLateWrongOrChangedAcknowledgements() {
+        var ready = offer()
+        ready.phase = .ready
+        ready.receiver = UUID()
+        var ack = ready
+        ack.phase = .playing
+        XCTAssertFalse(ready.accepts(ack, at: ready.expires))
+        XCTAssertFalse(ready.accepts(ack, at: now.addingTimeInterval(-120)))
+        XCTAssertFalse(offer().accepts(ack, at: now))
+        ack.receiver = UUID()
+        XCTAssertFalse(ready.accepts(ack, at: now))
+        ack.receiver = ready.receiver
+        ack.snapshot = item(source: "other")
+        XCTAssertFalse(ready.accepts(ack, at: now))
+        ack.snapshot = item(600)
+        XCTAssertFalse(ready.accepts(ack, at: now))
+        ack.snapshot = ready.snapshot
+        ready.phase = .cancelled
+        XCTAssertFalse(ready.accepts(ack, at: now))
+    }
+
+    func testOnlyReceiverCanCollectExistingCommitAfterExpiry() {
+        var ready = offer()
+        ready.receiver = UUID()
+        ready.phase = .ready
+        var playing = ready
+        playing.phase = .playing
+        var commit = playing
+        commit.phase = .committed
+        let late = ready.expires.addingTimeInterval(1)
+        XCTAssertFalse(ready.accepts(playing, at: late))
+        XCTAssertFalse(playing.live(at: late))
+        XCTAssertTrue(playing.accepts(commit, at: late))
+        XCTAssertFalse(playing.accepts(commit, at: late.addingTimeInterval(10)))
+    }
+
+    func testEditionNeverFallsBackOrAcceptsAmbiguousSourceHashes() {
+        XCTAssertTrue(item().permitsEdition(content: "movie", selected: 42, available: [41, 42], duration: 60))
+        XCTAssertFalse(item().permitsEdition(content: "episode", selected: 42, available: [42], duration: 60))
+        XCTAssertFalse(item().permitsEdition(content: "movie", selected: 41, available: [41], duration: 60))
+        XCTAssertFalse(item().permitsEdition(content: "movie", selected: 42, available: [42, 42], duration: 60))
+        XCTAssertFalse(item().permitsEdition(content: "movie", selected: 42, available: [42], duration: 30))
+        XCTAssertTrue(item().permitsNativeSources(["edition"]) { _ in 42 })
+        XCTAssertFalse(item().permitsNativeSources(["other"]) { _ in 42 })
+        XCTAssertFalse(item().permitsNativeSources(["edition", "collision"]) { _ in 42 })
+        XCTAssertFalse(item().permitsNativeSources([]) { _ in 42 })
+    }
+
+    func testFailedStartCannotSkipConfirmation() {
+        var request = offer()
+        var claim = request
+        claim.phase = .claimed
+        claim.receiver = UUID()
+        var fake = claim
+        fake.phase = .committed
+        XCTAssertFalse(claim.accepts(fake, at: now))
+        fake.phase = .playing
+        XCTAssertFalse(request.accepts(fake, at: now))
+        for invalid in [Double.nan, .infinity, -1] {
+            request.snapshot = item(invalid)
+            XCTAssertFalse(request.live(at: now))
+        }
+    }
+}
+
+extension DeviceHandoffTests {
+    @MainActor private final class Storage: DeviceHandoffStorage {
+        var value: DeviceHandoffRecord
+        var persistBeforeError = false
+        var clearAfterCommit = false
+        var failReads = 0
+        init(_ value: DeviceHandoffRecord) { self.value = value }
+        func read() async throws -> DeviceHandoffRecord? {
+            if failReads > 0 {
+                failReads -= 1
+                throw URLError(.timedOut)
+            }
+            return value
+        }
+        func save(_ record: DeviceHandoffRecord) async throws {
+            if record.phase == .committed {
+                if persistBeforeError {
+                    value = record
+                    if clearAfterCommit { value.snapshot = nil }
+                }
+                throw URLError(.networkConnectionLost)
+            }
+            value = record
+        }
+    }
+
+    @MainActor func testLostCommitReplySurvivesReceiverCleanup() async {
+        var playing = offer()
+        playing.phase = .playing
+        playing.receiver = UUID()
+        let store = Storage(playing)
+        store.persistBeforeError = true
+        store.clearAfterCommit = true
+        store.failReads = 1
+        let committed = await playing.publishCommit(to: store)
+        XCTAssertTrue(committed)
+        XCTAssertEqual(store.value.phase, .committed)
+        XCTAssertNil(store.value.cleaned(by: playing, consumed: false))
+    }
+
+    @MainActor func testFailedCommitFencesPendingWrite() async {
+        var playing = offer()
+        playing.phase = .playing
+        playing.receiver = UUID()
+        let store = Storage(playing)
+        let committed = await playing.publishCommit(to: store)
+        XCTAssertFalse(committed)
+        XCTAssertEqual(store.value.phase, .cancelled)
+        XCTAssertNil(store.value.snapshot)
+    }
+
+    func testImmediateRetryAndReverseDoNotDisplaceAnotherReceiver() {
+        let original = offer()
+        XCTAssertTrue(original.replaceable(after: original.id, at: now))
+        XCTAssertFalse(original.replaceable(after: UUID(), at: now))
+        var commit = original
+        commit.receiver = UUID()
+        commit.phase = .committed
+        XCTAssertFalse(commit.replaceable(after: nil, at: now))
+        XCTAssertTrue(commit.replaceable(after: commit.id, at: now))
+        XCTAssertNil(commit.cleaned(by: original, consumed: false))
+        var other = commit
+        other.receiver = UUID()
+        XCTAssertNil(commit.cleaned(by: other, consumed: true))
+        let consumed = commit.cleaned(by: commit, consumed: true)
+        XCTAssertEqual(consumed?.phase, .committed)
+        XCTAssertNil(consumed?.snapshot)
+    }
+
+    func testModerateReceiverClockSkewDoesNotHideOffer() {
+        XCTAssertTrue(offer().live(at: now.addingTimeInterval(-15)))
+        XCTAssertFalse(offer().live(at: now.addingTimeInterval(-120)))
+    }
+}

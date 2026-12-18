@@ -2,6 +2,12 @@ import Foundation
 import OSLog
 
 extension PlaybackSessionBridge {
+    func handoffSourceID(for sessionID: String) -> String? {
+        if let playback = embyPlayback, playback.playSessionID == sessionID { return playback.sourceID }
+        if let playback = jellyfinPlayback, playback.playSessionID == sessionID { return playback.sourceID }
+        return nil
+    }
+
     // MARK: - Starting
 
     func startSession(
@@ -48,7 +54,7 @@ extension PlaybackSessionBridge {
         let attempt = UUID()
         jellyfinStartAttempt = attempt
         let began = ProcessInfo.processInfo.systemUptime
-        let prepared = await takePreparedStart(for: request.contentId)
+        let prepared = request.handoff == nil ? await takePreparedStart(for: request.contentId) : nil
         let resolved = try await resolveStart(request, prepared: prepared, attempt: attempt)
         notePreparedStartUse(resolved.preparedUse, since: began)
 
@@ -158,6 +164,24 @@ extension PlaybackSessionBridge {
             prefersLastUsedVersion: prefersLastUsedVersion,
             preferredQuality: quality
         )
+
+        // A handoff must never fall through to another version. Emby and
+        // Jellyfin derive numeric file IDs from source strings, so verify
+        // the original ID as well, before negotiating a stream.
+        if let transfer = request.handoff {
+            guard transfer.permitsEdition(content: detail.contentId, selected: version.fileId,
+                                          available: detail.versions.map(\.fileId), duration: version.duration) else {
+                throw APIError.httpError(statusCode: 404)
+            }
+            switch metadata {
+            case .silo:
+                guard transfer.sourceID == nil else { throw APIError.httpError(statusCode: 404) }
+            case .emby(let item):
+                try validateHandoffSource(transfer, item: item.raw, numberID: EmbyAdapter.numberID)
+            case .jellyfin(let item):
+                try validateHandoffSource(transfer, item: item.raw, numberID: JellyfinAdapter.numberID)
+            }
+        }
 
         // The viewer's pick, else the language chosen earlier in this
         // viewing, else Settings > Playback > Audio Language.
@@ -277,6 +301,16 @@ extension PlaybackSessionBridge {
                 )),
                 preparedUse: preparedUse
             )
+        }
+    }
+
+    private func validateHandoffSource(
+        _ transfer: DeviceHandoffSnapshot, item: [String: Any], numberID: (String) -> Int
+    ) throws {
+        let sources = item["MediaSources"] as? [[String: Any]] ?? []
+        let ids = sources.compactMap { $0["Id"] as? String }
+        guard transfer.permitsNativeSources(ids, numberID: numberID) else {
+            throw APIError.httpError(statusCode: 404)
         }
     }
 

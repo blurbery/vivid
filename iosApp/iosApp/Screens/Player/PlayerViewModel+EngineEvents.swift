@@ -137,6 +137,7 @@ extension PlayerViewModel {
             rate: prismEffectivePlaybackSpeed
         )
         currentTime = movieTime
+        observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
         autoSkipIntroIfNeeded(at: movieTime)
@@ -326,6 +327,9 @@ extension PlayerViewModel {
     private func handleVividStartupMilestone(epoch: VividPlaybackController.LoadEpoch) {
         guard startedVividLoadEpoch != epoch else { return }
         startedVividLoadEpoch = epoch
+        if incomingHandoff != nil {
+            incomingHandoff?.clock = HandoffPlaybackClock(startedAt: ProcessInfo.processInfo.systemUptime)
+        }
         hasStartedPlayback = true
         // The Song panel's wait message ends here.
         songIdentification.loadDidStart()

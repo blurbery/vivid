@@ -287,15 +287,29 @@ final class EmbyPlayback {
         _ = try await connection.request("POST", "/Sessions/Playing/Ping", query: ["PlaySessionId": playSessionID])
     }
 
-    /// Ends a load that never reached its first frame without a watch
-    /// progress session: nothing is reported, and a transcode is cleared.
+    /// An abandoned preparation never started a watch session. After a
+    /// handoff, close the started session without moving the receiver's resume
+    /// point. Emby's Failed flag suppresses the watch update.
     func stopWithoutProgress() async throws {
         guard !stopped else { return }
+        stopped = true
+        var stopError: Error?
+        if started {
+            do {
+                _ = try await connection.request("POST", "/Sessions/Playing/Stopped", body: [
+                    "ItemId": itemID, "MediaSourceId": sourceID,
+                    "PlaySessionId": playSessionID, "Failed": true,
+                ])
+            } catch {
+                stopError = error
+            }
+        }
+        // Release the encoder even if the stop report failed.
         if method == "Transcode" {
             _ = try await connection.request("DELETE", "/Videos/ActiveEncodings",
                                              query: ["DeviceId": EmbyConnection.deviceID, "PlaySessionId": playSessionID])
         }
-        stopped = true
+        if let stopError { throw stopError }
     }
 
     /// Reports the position, starting the play session on the first report.

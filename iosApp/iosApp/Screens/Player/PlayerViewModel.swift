@@ -174,6 +174,11 @@ class PlayerViewModel {
     }
     #endif
     var activeNotice: PlayerNotice?
+    var incomingHandoff: IncomingHandoff?
+    @ObservationIgnored var handoffSourceID: String?
+    @ObservationIgnored var handoffDraining = false
+    @ObservationIgnored var handoffRetired = false
+    var handoffSpeed: Double?
     var remoteDismissToken: UUID?
 
     // MARK: Tracks, chapters and markers
@@ -814,7 +819,7 @@ class PlayerViewModel {
     var completedPlaybackContentId: String?
     /// A cinema intro is never eligible: nothing about it is reported.
     var progressIsEligible: Bool {
-        !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+        !suppressHandoffProgress && !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
     }
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
@@ -1107,7 +1112,9 @@ class PlayerViewModel {
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
+        let skipsFinalProgress = suppressHandoffProgress
         isDisposed = true
+        DeviceHandoff.shared.closed(self)
         // Closing the player leaves a Prism session; everyone else watches on.
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
@@ -1219,7 +1226,14 @@ class PlayerViewModel {
 
         cleanupCompletionTask = Task {
             await pendingNaturalEndProgressTask?.value
-            if stopsServerSession {
+            if stopsServerSession && skipsFinalProgress {
+                // Drain the bridge's pending writes and release the stream without
+                // replacing the other device's progress with our last position.
+                await sessionBridge.stopSession(
+                    position: finalPosition, isPaused: true, eligible: false,
+                    finalProgressAlreadyReported: true
+                )
+            } else if stopsServerSession {
                 // The resume point goes first. Session bookkeeping and the
                 // DELETE can finish afterwards; neither changes Continue
                 // Watching, so making Home wait for them would only leave old

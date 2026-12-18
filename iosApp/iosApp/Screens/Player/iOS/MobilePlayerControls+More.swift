@@ -92,8 +92,37 @@ struct MobilePlayerMorePopover: View {
             settingRow("Version", value: prism.resolution?.version?.name,
                        identifier: "player.more.prismVersion") { page = .prismVersion }
         }
+        handoffRow
         prismRow
         settingRow("Stats", value: nil, identifier: "player.more.stats") { page = .stats }
+    }
+
+    @ViewBuilder
+    private var handoffRow: some View {
+        let handoff = DeviceHandoff.shared
+        let sending = handoff.isSending
+        if sending || viewModel.canOfferHandoff {
+            Button {
+                if sending { handoff.cancel() } else { handoff.send(viewModel) }
+            } label: {
+                HStack(spacing: 12) {
+                    if sending {
+                        Text("Cancel handoff")
+                    } else {
+                        Text("Continue on another device")
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "rectangle.on.rectangle")
+                        .foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 44)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("player.more.handoff")
+        }
     }
 
     private var prism: PrismCenter { PrismCenter.shared }

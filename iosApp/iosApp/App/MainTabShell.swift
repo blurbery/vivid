@@ -68,6 +68,7 @@ struct MainTabView: View {
 
     var body: some View {
         layeredShell
+            .onAppear { router.handoffOverlayPresented = isPageShown }
             .task(id: LibraryRefreshKey(authority: currentAuthority, activation: libraryRefreshes)) {
                 await refreshLibraries(for: currentAuthority)
             }
@@ -323,6 +324,7 @@ struct MainTabView: View {
     }
 
     private func presentSearch() {
+        router.handoffOverlayPresented = true
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(!orientation.rotatesBrowsing)
         showsSettingsPage = false
@@ -331,6 +333,7 @@ struct MainTabView: View {
     }
 
     private func presentSettings() {
+        router.handoffOverlayPresented = true
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(!orientation.rotatesBrowsing)
         showsSearchPage = false
@@ -355,6 +358,7 @@ struct MainTabView: View {
     }
 
     private func pageDismissalDidFinish() {
+        router.handoffOverlayPresented = isPageShown
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(isPageShown && !orientation.rotatesBrowsing)
     }

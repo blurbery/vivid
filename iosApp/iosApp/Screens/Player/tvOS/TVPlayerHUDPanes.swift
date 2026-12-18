@@ -12,17 +12,55 @@ extension TVPlayerInfoHUD {
         @Binding var isAtTop: Bool
         let onMoveToTabs: () -> Void
 
+        @FocusState private var handoffFocused: Bool
+
+        private var showsHandoff: Bool {
+            DeviceHandoff.shared.isSending || viewModel.canOfferHandoff
+        }
+
         private static let topAnchor = "info.top"
         private static let bottomAnchor = "info.bottom"
 
         var body: some View {
+            VStack(spacing: 16) {
+                handoffButton
+                    .disabled(!isAtTop)
+                details
+            }
+        }
+
+        // Keep this native action outside the overview’s composite focus owner.
+        @ViewBuilder
+        private var handoffButton: some View {
+            let handoff = DeviceHandoff.shared
+            let sending = handoff.isSending
+            if showsHandoff {
+                Button {
+                    if sending { handoff.cancel() } else { handoff.send(viewModel) }
+                } label: {
+                    if sending {
+                        Text("Cancel handoff")
+                    } else {
+                        Text("Continue on another device")
+                    }
+                }
+                .font(.system(size: 22, weight: .semibold))
+                .buttonStyle(HUDRowButtonStyle())
+                .focused($handoffFocused)
+                .accessibilityIdentifier("player.info.handoff")
+            }
+        }
+
+        private var details: some View {
             HUDScrollablePane(
                 accessibilityLabel: "Info details",
                 // Down pages a long overview to its end and Up comes back to
-                // the top, then to the tabs.
+                // the top, then to the handoff action or tabs.
                 scrollTargetIDs: [Self.topAnchor, Self.bottomAnchor],
                 isAtTop: $isAtTop,
-                onMoveToTabs: onMoveToTabs
+                onMoveToTabs: {
+                    if showsHandoff { handoffFocused = true } else { onMoveToTabs() }
+                }
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id(Self.topAnchor)

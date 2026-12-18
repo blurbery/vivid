@@ -36,6 +36,7 @@ struct PlayerPresentationModifier: ViewModifier {
 
     private func playerScreen(for presentation: AppRouter.PlayerPresentation) -> some View {
         PlayerView(
+            handoffID: presentation.handoffID,
             contentId: presentation.contentId,
             preferredFileId: presentation.fileId,
             preferredAudioTrackIndex: presentation.audioTrackIndex,

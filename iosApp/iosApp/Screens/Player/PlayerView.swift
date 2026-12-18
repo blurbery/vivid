@@ -9,6 +9,7 @@ import UIKit
 /// focus-driven transport bar with the floating HUD for routes, tracks,
 /// chapters and playback settings.
 struct PlayerView: View {
+    let handoffID: UUID?
     let contentId: String
     let preferredFileId: Int?
     let preferredAudioTrackIndex: Int?
@@ -52,6 +53,7 @@ struct PlayerView: View {
     #endif
 
     init(
+        handoffID: UUID? = nil,
         contentId: String,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
@@ -65,6 +67,7 @@ struct PlayerView: View {
         onPlaybackStarted: (() -> Void)? = nil,
         onDismissRequested: (() -> Void)? = nil
     ) {
+        self.handoffID = handoffID
         self.contentId = contentId
         self.preferredFileId = preferredFileId
         self.preferredAudioTrackIndex = preferredAudioTrackIndex
