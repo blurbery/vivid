@@ -56,6 +56,7 @@ actor PlaybackSessionBridge {
         /// The file this viewing asked for, which names the title for
         /// `regularOnlyFileIds`.
         var requestedFileId: Int?
+        var movieLimit: MoviePlaybackLimit? = nil
 
         /// Enough to tell whether a replan that suspended has since been
         /// overtaken by a newer load or a stop.

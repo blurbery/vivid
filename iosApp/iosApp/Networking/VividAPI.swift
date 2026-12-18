@@ -166,17 +166,19 @@ actor VividAPI {
     /// trailers and extras with its detail, which costs it up to two more
     /// requests. Only a page that shows them asks. Silo sends its extras
     /// without being asked, so its request is unchanged.
-    func itemDetail(contentId: String, extras: Bool = false) async throws -> ItemDetail {
+    func itemDetail(contentId: String, extras: Bool = false,
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> ItemDetail {
         try await http.get("/api/v1/catalog/items/\(contentId)", query: extras && MediaServerProvider.active.usesNativeUser
-                           ? ["extras": "1"] : await imageSizeQuery)
+                           ? ["extras": "1"] : await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
-    func catalogFilters(libraryId: Int?, includeTechnical: Bool = true) async throws -> CatalogFilters {
+    func catalogFilters(libraryId: Int?, includeTechnical: Bool = true,
+                        expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> CatalogFilters {
         var query: [String: String] = [:]
         if let libraryId { query["library_id"] = String(libraryId) }
         // Adds the resolution, audio and subtitle filters.
         if includeTechnical { query["include_technical"] = "true" }
-        return try await http.get("/api/v1/catalog/filters", query: query)
+        return try await http.get("/api/v1/catalog/filters", query: query, expectedAuth: expectedAuth)
     }
 
     /// `expectedAuth` pins the request to that sign-in and profile, as
@@ -207,8 +209,8 @@ actor VividAPI {
         return response.files
     }
 
-    func watchDetail(contentId: String) async throws -> WatchDetail {
-        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery)
+    func watchDetail(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> WatchDetail {
+        try await http.get("/api/v1/watch/\(contentId)", query: await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
     /// Subtitles Silo stores for a file (downloaded, uploaded or made by its
@@ -347,12 +349,12 @@ actor VividAPI {
     }
 
     /// The server answers 204 for a favourite and 404 otherwise.
-    func isFavorite(contentId: String) async throws -> Bool {
-        try await http.exists("/api/v1/favorites/\(contentId)")
+    func isFavorite(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> Bool {
+        try await http.exists("/api/v1/favorites/\(contentId)", expectedAuth: expectedAuth)
     }
 
-    func isInWatchlist(contentId: String) async throws -> Bool {
-        try await http.exists("/api/v1/watchlist/\(contentId)")
+    func isInWatchlist(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> Bool {
+        try await http.exists("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
     }
 
     func toggleFavorite(contentId: String, isFavorite: Bool) async throws {
@@ -364,14 +366,21 @@ actor VividAPI {
     }
 
     /// Also tells MDBList, Simkl and Trakt sync, for the account that made the change.
-    func toggleWatchlist(contentId: String, isInWatchlist: Bool) async throws {
+    func toggleWatchlist(contentId: String, isInWatchlist: Bool,
+                         expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         #if os(iOS) || os(tvOS)
-        let auth = await tokenStore.captureOrdinaryRequestAuth()
+        let auth: CapturedOrdinaryRequestAuth?
+        if let expectedAuth {
+            auth = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth)
+            guard auth != nil else { throw HTTPError.requestIdentityChanged }
+        } else {
+            auth = await tokenStore.captureOrdinaryRequestAuth()
+        }
         #endif
         if isInWatchlist {
-            try await http.putVoid("/api/v1/watchlist/\(contentId)")
+            try await http.putVoid("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
         } else {
-            try await http.delete("/api/v1/watchlist/\(contentId)")
+            try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
         }
         #if os(iOS) || os(tvOS)
         await MDBListSyncStore.shared.watchlistChanged(expected: auth)

@@ -50,6 +50,10 @@ Arrows and Menu continue through the native responder chain.
 The player panel's Song tab keeps one button in the same place through every state (Identify song, Stop, then Save to Shazam or Try again), changing only its label and action, so focus stays put when a result arrives.
 When the item can't be identified the buttons go, and focus moves to the Song tab pill so Menu still has a handler to reach.
 
+The playback queue uses native menus in More and on episode cards.
+In the queue sheet and the player’s Info panel, each title owns one menu with Play Now, Move Up, Move Down and Remove where available.
+The remote moves focus between titles, and selecting a command changes the order.
+
 Next Up has four focus targets: Play Now, the round X, the auto-play toggle and the mini player.
 The mini player sits above and to the right of the actions, outside the focus engine's straight-line search, so the action row sends Up to it and it sends Down or Left back to the row.
 With a next episode, the row also sends Down to the auto-play toggle and the toggle sends Up back to the row.
@@ -84,6 +88,15 @@ A cascading selector is the main example.
   Do not use `onKeyPress` for the Siri Remote; Apple documents it as hardware-keyboard input only.
 - Add useful accessibility labels and button/selected traits to the composite or its rendered labels so VoiceOver still describes the action.
 
+### Player Info
+
+When a title can transfer, Down from the Info tab focuses **Continue on another device** first.
+Down again enters the overview, and Up at the top returns to the button before the tab bar.
+The same button offers **Cancel handoff** until final confirmation starts.
+If the action disappears while focused, focus returns to the tabs.
+Brief buffering keeps the action mounted.
+With no handoff action, Down enters the overview directly and Up at the top goes straight to the tabs.
+
 ## Do Not Mix Models
 
 The broken pattern is a hybrid control:
@@ -102,6 +115,12 @@ Decide which focus model the control should use, then remove the other one.
 
 Home, Library and Calendar are direct root tabs.
 Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
+Choose for me is a native button beside the Library filters, leaving the path from the library cards up to the top menu clear.
+On the Library root page, Choose for me, Filter and A–Z show the same focus outline as the sub-tabs without growing or moving.
+The picker uses the movie detail page’s action row and requests Play as its initial focus.
+The last focused control stays wide while the others collapse to circles, including while the Filter menu is open.
+Another replaces the suggestion in place without moving focus back to Play.
+The system handles movement between buttons, closing the filter menu and going back to Library.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
 Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
@@ -347,7 +366,8 @@ Remote Play/Pause remains available without a separate on-screen transport clust
 Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
-My Requests' Cancel Request? confirmation uses `tvSystemAlert` on Apple TV for the same reason.
+My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
+In the player’s Info pane, the handoff action uses a black label on its white focus background.
 Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been checked for this yet.
 
 A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.

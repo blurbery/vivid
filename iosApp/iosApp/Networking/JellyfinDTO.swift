@@ -32,6 +32,7 @@ struct JellyfinItemDTO: Decodable {
     let chapters: [JellyfinChapterDTO]
     let mediaSources: [JellyfinMediaSourceDTO]
     let productionYear: Int?
+    let originalLanguage: String?
     let overview: String?
     let officialRating: String?
     let genres: [String]?
@@ -62,6 +63,7 @@ struct JellyfinItemDTO: Decodable {
     private enum CodingKeys: String, CodingKey {
         case id = "Id", name = "Name", type = "Type", userData = "UserData", runTimeTicks = "RunTimeTicks"
         case chapters = "Chapters", mediaSources = "MediaSources", productionYear = "ProductionYear"
+        case originalLanguage = "OriginalLanguage"
         case overview = "Overview", officialRating = "OfficialRating", genres = "Genres"
         case communityRating = "CommunityRating", criticRating = "CriticRating", premiereDate = "PremiereDate"
         case dateCreated = "DateCreated", seriesId = "SeriesId", seriesName = "SeriesName"
@@ -84,6 +86,7 @@ struct JellyfinItemDTO: Decodable {
         chapters = c.lenient([JellyfinChapterDTO].self, .chapters) ?? []
         mediaSources = c.lenient([JellyfinMediaSourceDTO].self, .mediaSources) ?? []
         productionYear = c.lenient(Int.self, .productionYear)
+        originalLanguage = c.lenient(String.self, .originalLanguage)
         overview = c.lenient(String.self, .overview)
         officialRating = c.lenient(String.self, .officialRating)
         genres = c.lenient([String].self, .genres)

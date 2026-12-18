@@ -16,6 +16,8 @@ struct TVItemDetailView: View {
 
     @State private var viewModel: ItemDetailViewModel
     @State private var nextUp = TVDetailNextUp()
+    @State private var showsQueue = false
+    @State private var queueSelection: PlaybackQueueEntry?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
@@ -48,6 +50,22 @@ struct TVItemDetailView: View {
             // Episodes, cast and trailers ring in the colour the page was
             // opened in.
             .tvTitleFocusRing()
+            .environment(\.tvQueueActions, TVQueueActions(add: enqueue, show: { showsQueue = true }))
+            .sheet(isPresented: $showsQueue, onDismiss: {
+                guard let selection = queueSelection else { return }
+                queueSelection = nil
+                PlaybackQueue.shared.present(selection, router: router)
+            }) {
+                VStack(spacing: 24) {
+                    Text("Queue").font(.title)
+                    TVPlaybackQueueList { entry in
+                        queueSelection = entry
+                        showsQueue = false
+                    }
+                    Button("Done") { showsQueue = false }
+                }
+                .padding(60)
+            }
             .environment(\.seasonWatchedAction, { [viewModel] id, played in
                 await viewModel.setSeasonWatched(contentId: id, played: played)
             })
@@ -444,6 +462,54 @@ struct TVItemDetailView: View {
 // MARK: - Playback actions
 
 extension TVItemDetailView {
+    // Only the episode whose selectors are on screen owns their picks.
+    private func enqueue(_ episode: EpisodeListItem?, next: Bool) {
+        guard let detail = viewModel.detail else { return }
+        let isSeries = detail.type == "series"
+        let id = episode?.contentId ?? detail.contentId
+        let current = id == detail.contentId
+        let matching = current ? detail : nextUp.detail
+        var file: Int?
+        var audio: Int?
+        var subtitle: Int?
+        var version: FileVersion?
+        if matching?.contentId == id {
+            file = current ? viewModel.preferredVersionFileId : viewModel.preferredNextUpFileId
+            version = TVDetailPlaybackRules.effectiveVersion(of: matching, filePick: file)
+            audio = TVDetailPlaybackRules.sanitisedAudio(
+                current ? viewModel.preferredAudioTrackIndex : viewModel.preferredNextUpAudioTrackIndex, version: version
+            )
+            let audioFile = current ? viewModel.preferredAudioFileID : viewModel.preferredNextUpAudioFileID
+            if audioFile != version?.fileId { audio = nil }
+            subtitle = TVDetailPlaybackRules.sanitisedSubtitle(
+                current ? viewModel.preferredSubtitleTrackIndex : viewModel.preferredNextUpSubtitleTrackIndex, version: version
+            )
+            let pick = QueueEditionSelection(selected: file, displayed: version?.fileId, audio: audio, subtitle: subtitle)
+            file = pick.fileID
+            audio = pick.audio
+            subtitle = pick.subtitle
+        }
+        let choice = LucidSubtitleInventory.shared.queueChoice(contentID: id, fileID: version?.fileId)
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: id, fileID: file ?? version?.fileId
+        ) : nil
+        if file == nil, audio != nil || subtitle != nil || choice != nil || download != nil { file = version?.fileId }
+        let entry = PlaybackQueueEntry(
+            contentId: id,
+            title: episode.map { EpisodeCardCaption.ownTitle($0.title) ?? String(localized: "Episode \(String($0.episodeNumber))") } ?? detail.title,
+            seriesId: isSeries ? detail.contentId : detail.seriesId,
+            seriesTitle: isSeries ? detail.title : detail.seriesTitle,
+            seasonNumber: episode?.seasonNumber ?? detail.seasonNumber,
+            episodeNumber: episode?.episodeNumber ?? detail.episodeNumber,
+            preferredFileId: file,
+            audioTrackIndex: audio,
+            subtitleTrackIndex: subtitle,
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: file == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+        )
+        PlaybackQueue.shared.add(entry, next: next)
+    }
+
     // MARK: Movie page
 
     private func playMovie(fromBeginning: Bool) {
@@ -474,6 +540,7 @@ extension TVItemDetailView {
 
     private func pickMovieAudio(_ index: Int?) {
         let version = TVDetailPlaybackRules.effectiveVersion(of: viewModel.detail, filePick: viewModel.preferredVersionFileId)
+        viewModel.preferredAudioFileID = version?.fileId
         viewModel.preferredAudioTrackIndex = TVDetailPlaybackRules.sanitisedAudio(index, version: version)
     }
 
@@ -508,6 +575,7 @@ extension TVItemDetailView {
     }
 
     private func pickNextUpAudio(_ index: Int?) {
+        viewModel.preferredNextUpAudioFileID = nextUpVersion?.fileId
         viewModel.preferredNextUpAudioTrackIndex = sanitisedNextUpAudio(index, version: nextUpVersion)
     }
 

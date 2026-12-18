@@ -29,10 +29,12 @@ final class MobileDetailSession {
     /// The movie or episode page's choices. Nil follows the defaults.
     var movieVersionId: Int?
     var movieAudioIndex: Int?
+    private(set) var movieAudioFileID: Int?
 
     /// The series and season pages' choices for the next episode.
     var nextUpVersionId: Int?
     var nextUpAudioIndex: Int?
+    private(set) var nextUpAudioFileID: Int?
     var nextUpDetail: WatchDetail?
     var isLoadingNextUp = false
 
@@ -101,6 +103,7 @@ final class MobileDetailSession {
     }
 
     func chooseMovieAudio(_ index: Int?, detail: ItemDetail) {
+        movieAudioFileID = effectiveMovieVersion(detail)?.fileId
         movieAudioIndex = Self.checkedAudioIndex(index, in: effectiveMovieVersion(detail))
     }
 
@@ -111,6 +114,7 @@ final class MobileDetailSession {
     }
 
     func chooseNextUpAudio(_ index: Int?) {
+        nextUpAudioFileID = effectiveNextUpVersion?.fileId
         nextUpAudioIndex = Self.checkedAudioIndex(index, in: effectiveNextUpVersion)
         nextUpChoiceCount += 1
     }
@@ -283,6 +287,57 @@ final class MobileDetailSession {
         guard !Task.isCancelled, generation == nextUpGeneration else { return false }
         guard await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != nil else { return false }
         return !Task.isCancelled && generation == nextUpGeneration
+    }
+
+    /// The More and Play menus queue exactly the episode named by Play.
+    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail) -> (() -> PlaybackQueueEntry)? {
+        guard let episode, EpisodeShuffleQueue.canQueue(episode) else { return nil }
+        return { self.queueEntry(for: episode, in: detail) }
+    }
+
+    /// A card inherits selectors only if they belong to this exact episode.
+    func queueEntry(for episode: EpisodeListItem, in detail: ItemDetail) -> PlaybackQueueEntry {
+        let isSeries = detail.type == "series"
+        var fileId: Int?
+        var audio: Int?
+        var version: FileVersion?
+        if detail.type == "episode", episode.contentId == detail.contentId {
+            version = effectiveMovieVersion(detail)
+            let pick = QueueEditionSelection(selected: movieVersionId, displayed: version?.fileId,
+                                             audio: movieAudioFileID == version?.fileId ? movieAudioIndex : nil)
+            fileId = pick.fileID
+            audio = pick.audio
+        } else if (isSeries || detail.type == "season"),
+                  episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
+                  nextUpDetail?.contentId == episode.contentId {
+            version = effectiveNextUpVersion
+            if let chosen = nextUpVersionId,
+               version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
+                fileId = chosen
+                audio = nextUpAudioFileID == chosen ? nextUpAudioIndex : nil
+            } else {
+                let pick = QueueEditionSelection(selected: nextUpVersionId, displayed: version?.fileId,
+                                                 audio: nextUpAudioFileID == version?.fileId ? nextUpAudioIndex : nil)
+                fileId = pick.fileID
+                audio = pick.audio
+            }
+        }
+        let choice = LucidSubtitleInventory.shared.queueChoice(
+            contentID: episode.contentId, fileID: fileId ?? version?.fileId
+        )
+        let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
+            contentID: episode.contentId, fileID: fileId ?? version?.fileId
+        ) : nil
+        if choice != nil || download != nil, fileId == nil { fileId = version?.fileId }
+        return PlaybackQueueEntry(
+            contentId: episode.contentId, title: MobileEpisodeText.title(episode),
+            seriesId: isSeries ? detail.contentId : detail.seriesId,
+            seriesTitle: isSeries ? detail.title : detail.seriesTitle,
+            seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
+            preferredFileId: fileId, audioTrackIndex: fileId == nil ? nil : audio,
+            subtitleChoice: choice, downloadedSubtitle: download,
+            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+        )
     }
 
     // MARK: Playing

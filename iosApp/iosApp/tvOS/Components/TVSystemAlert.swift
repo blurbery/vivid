@@ -33,6 +33,21 @@ extension View {
         message: LocalizedStringResource? = nil,
         buttons: [TVSystemAlertButton]
     ) -> some View {
+        tvSystemAlert(
+            verbatim: String(localized: title),
+            isPresented: isPresented,
+            message: message.map { String(localized: $0) },
+            buttons: buttons
+        )
+    }
+
+    /// Media titles and formatted playback positions are already display text.
+    func tvSystemAlert(
+        verbatim title: String,
+        isPresented: Binding<Bool>,
+        message: String? = nil,
+        buttons: [TVSystemAlertButton]
+    ) -> some View {
         background {
             TVSystemAlertPresenter(title: title, message: message, buttons: buttons, isPresented: isPresented)
                 .frame(width: 0, height: 0)
@@ -45,8 +60,8 @@ extension View {
 /// while `isPresented` is true and dismisses it when it turns false or the
 /// view goes away.
 private struct TVSystemAlertPresenter: UIViewControllerRepresentable {
-    let title: LocalizedStringResource
-    let message: LocalizedStringResource?
+    let title: String
+    let message: String?
     let buttons: [TVSystemAlertButton]
     @Binding var isPresented: Bool
 
@@ -62,8 +77,8 @@ private struct TVSystemAlertPresenter: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         if isPresented, coordinator.alert == nil {
             let alert = UIAlertController(
-                title: String(localized: title),
-                message: message.map { String(localized: $0) },
+                title: title,
+                message: message,
                 preferredStyle: .alert
             )
             let isPresented = $isPresented

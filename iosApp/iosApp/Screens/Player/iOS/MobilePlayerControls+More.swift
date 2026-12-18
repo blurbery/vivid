@@ -13,6 +13,8 @@ struct MobilePlayerMorePopover: View {
     let onDismiss: () -> Void
 
     @State private var page: Page = .root
+    @State private var openQueueOnDismiss = false
+    @Environment(\.showMobileQueue) private var showQueue
 
     enum Page { case root, speed, sleepTimer, prismVersion, stats }
 
@@ -32,6 +34,11 @@ struct MobilePlayerMorePopover: View {
                 }
             }
             .scrollIndicators(PhoneDuo.isDuo ? .hidden : .visible)
+        }
+        // The controls outlive this popover when the Duo changes layout.
+        // Let the popover go before presenting the queue from those controls.
+        .onDisappear {
+            if openQueueOnDismiss { showQueue?.wrappedValue = true }
         }
     }
 
@@ -82,9 +89,15 @@ struct MobilePlayerMorePopover: View {
     private var rootRows: some View {
         settingRow("Speed", value: PlaybackSpeedOptions.label(viewModel.prismEffectivePlaybackSpeed),
                    identifier: "player.more.speed") { page = .speed }
+        if showQueue != nil, viewModel.canPlayQueuedItem {
+            settingRow("Queue", value: nil, identifier: "player.more.queue") {
+                openQueueOnDismiss = true
+                onDismiss()
+            }
+        }
         // The row shows the choice, not the time left: the chip in the time
         // row counts down.
-        settingRow("Sleep Timer", value: SleepTimerText.label(viewModel.sleepTimer.choice),
+        settingRow("Sleep Timer", value: viewModel.sleepTimerLabel(viewModel.sleepTimer.choice),
                    identifier: "player.more.sleepTimer") { page = .sleepTimer }
         // During Prism, when the title has more than one version, so a
         // different cut can be swapped for the group's.
@@ -92,8 +105,37 @@ struct MobilePlayerMorePopover: View {
             settingRow("Version", value: prism.resolution?.version?.name,
                        identifier: "player.more.prismVersion") { page = .prismVersion }
         }
+        handoffRow
         prismRow
         settingRow("Stats", value: nil, identifier: "player.more.stats") { page = .stats }
+    }
+
+    @ViewBuilder
+    private var handoffRow: some View {
+        let handoff = DeviceHandoff.shared
+        let sending = handoff.isSending
+        if sending ? handoff.canCancel : viewModel.canOfferHandoff {
+            Button {
+                if sending { handoff.cancel() } else { handoff.send(viewModel) }
+            } label: {
+                HStack(spacing: 12) {
+                    if sending {
+                        Text("Cancel handoff")
+                    } else {
+                        Text("Continue on another device")
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "rectangle.on.rectangle")
+                        .foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 44)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("player.more.handoff")
+        }
     }
 
     private var prism: PrismCenter { PrismCenter.shared }
@@ -179,7 +221,7 @@ struct MobilePlayerMorePopover: View {
     private var sleepTimerRows: some View {
         ForEach(viewModel.sleepTimerChoices, id: \.self) { choice in
             choiceRow(
-                SleepTimerText.label(choice),
+                viewModel.sleepTimerLabel(choice),
                 isSelected: choice == viewModel.sleepTimer.choice,
                 identifier: "player.more.sleepTimer." + SleepTimerText.id(choice)
             ) {

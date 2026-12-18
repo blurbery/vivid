@@ -12,17 +12,63 @@ extension TVPlayerInfoHUD {
         @Binding var isAtTop: Bool
         let onMoveToTabs: () -> Void
 
+        @FocusState private var handoffFocused: Bool
+
+        private var showsHandoff: Bool {
+            let handoff = DeviceHandoff.shared
+            return handoff.isSending ? handoff.canCancel : viewModel.canOfferHandoff
+        }
+
         private static let topAnchor = "info.top"
         private static let bottomAnchor = "info.bottom"
 
         var body: some View {
+            VStack(spacing: 16) {
+                handoffButton
+                    .disabled(!isAtTop)
+                details
+            }
+            // The Info pill can sit left of the centred button. Prefer it
+            // on entry before tvOS picks the full-width overview below.
+            .defaultFocus($handoffFocused, true, priority: .userInitiated)
+            .onChange(of: showsHandoff) { _, visible in
+                if !visible && handoffFocused { onMoveToTabs() }
+            }
+        }
+
+        // Keep this native action outside the overview’s composite focus owner.
+        @ViewBuilder
+        private var handoffButton: some View {
+            let handoff = DeviceHandoff.shared
+            let sending = handoff.isSending
+            if showsHandoff {
+                Button {
+                    if sending { handoff.cancel() } else { handoff.send(viewModel) }
+                } label: {
+                    if sending {
+                        Text("Cancel handoff")
+                    } else {
+                        Text("Continue on another device")
+                    }
+                }
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(handoffFocused ? Color.black : Color.white)
+                .buttonStyle(HUDRowButtonStyle())
+                .focused($handoffFocused)
+                .accessibilityIdentifier("player.info.handoff")
+            }
+        }
+
+        private var details: some View {
             HUDScrollablePane(
                 accessibilityLabel: "Info details",
                 // Down pages a long overview to its end and Up comes back to
-                // the top, then to the tabs.
+                // the top, then to the handoff action or tabs.
                 scrollTargetIDs: [Self.topAnchor, Self.bottomAnchor],
                 isAtTop: $isAtTop,
-                onMoveToTabs: onMoveToTabs
+                onMoveToTabs: {
+                    if showsHandoff { handoffFocused = true } else { onMoveToTabs() }
+                }
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id(Self.topAnchor)
@@ -328,12 +374,12 @@ extension TVPlayerInfoHUD {
         /// transport counts down, and a ticking value here would redraw the
         /// pane every second.
         private var sleepTimerRow: some View {
-            HUDSettingRow(label: "Sleep timer", value: SleepTimerText.label(viewModel.sleepTimer.choice)) {
+            HUDSettingRow(label: "Sleep timer", value: viewModel.sleepTimerLabel(viewModel.sleepTimer.choice)) {
                 picker.present(
                     HUDPickerPresentation(
                         title: "Sleep Timer",
                         options: viewModel.sleepTimerChoices.map {
-                            .init(id: SleepTimerText.id($0), label: SleepTimerText.label($0))
+                            .init(id: SleepTimerText.id($0), label: viewModel.sleepTimerLabel($0))
                         },
                         selection: SleepTimerText.id(viewModel.sleepTimer.choice),
                         onSelect: { value in

@@ -11,15 +11,262 @@ import XCTest
 /// decide what is offered, and what is dropped after an account switch.
 final class MyRequestsTests: XCTestCase {
     private func record(
-        _ id: String = "r-1", status: RequestStatus = .pending, outcome: RequestOutcome = .active
+        _ id: String = "r-1", status: RequestStatus = .pending, outcome: RequestOutcome = .active,
+        type: RequestMediaType = .movie, libraryID: String? = nil
     ) -> MediaRequest {
         MediaRequest(
-            id: id, mediaType: .movie, tmdbId: 949, title: "Heat", year: 1995, overview: nil,
+            id: id, mediaType: type, tmdbId: 949, title: "Heat", year: 1995, overview: nil,
             posterPath: "/heat.jpg", backdropPath: nil, status: status, outcome: outcome, targets: nil,
-            libraryContentId: nil, lastError: nil,
+            libraryContentId: libraryID, lastError: nil,
             createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 2), completedAt: nil
         )
     }
+
+    #if os(iOS)
+    func testRequestAlertDoesNotAnnounceExistingItemsOrReannounceAfterRelaunch() throws {
+        var state = RequestAlertSnapshot(source: "one")
+        XCTAssertFalse(state.observe("present", playable: true))
+        XCTAssertFalse(state.observe("missing", playable: false))
+        // No observation on a failed lookup. The previous baseline survives.
+        let saved = try JSONEncoder().encode(state)
+        var restored = try JSONDecoder().decode(RequestAlertSnapshot.self, from: saved)
+        XCTAssertTrue(restored.observe("missing", playable: true))
+        XCTAssertFalse(restored.observe("missing", playable: true))
+        XCTAssertFalse(restored.observe("present", playable: false))
+        XCTAssertFalse(restored.observe("present", playable: true))
+    }
+
+    func testUnknownSourceAndOldTrackingRecords() {
+        for status in [RequestsFeatureStore.Availability.failed, .unknown] {
+            XCTAssertTrue(RequestAlertScanner.pending(provider: .silo, status: status))
+            XCTAssertFalse(RequestAlertScanner.pending(provider: .emby, status: status))
+            XCTAssertFalse(RequestAlertScanner.pending(provider: .jellyfin, status: status))
+        }
+        var state = RequestAlertSnapshot(source: "one")
+        state.seen = ["old": .distantPast, "new": Date()]
+        state.finished = ["old"]
+        state.waiting = ["new"]
+        state.progress["old"] = .init()
+        state.prune(now: Date())
+        XCTAssertTrue(state.finished.isEmpty)
+        XCTAssertTrue(state.progress.isEmpty)
+        XCTAssertEqual(state.waiting, ["new"])
+    }
+
+    @MainActor
+    func testRequestScanResumesAfterInsertionsAndExpiredCursor() async throws {
+        var rows = (1...6).map { MyMediaRequest(request: record(String($0)), canCancel: false, isOwn: true) }
+        var visited: [String] = []
+        var snapshot: Data?
+        var playable = false
+        func step() async throws -> RequestAlertScanner.Result {
+            let result = await RequestAlertScanner.scan(previous: snapshot, source: "one", page: { cursor in
+                if let cursor {
+                    XCTAssertEqual(cursor, "next")
+                    throw HTTPError.http(statusCode: 400, body: nil)
+                }
+                return MyMediaRequestsPage(requests: rows, nextCursor: "next")
+            }, lookup: { request, _ in
+                visited.append(request.id)
+                return .observed(playable ? AvailabilityHit(contentID: request.id, seriesID: nil, season: nil, episode: nil) : nil)
+            })
+            let value = try XCTUnwrap(result)
+            snapshot = value.0
+            return value
+        }
+        _ = try await step()
+        XCTAssertEqual(visited, ["1", "2", "3", "4"])
+        rows.insert(MyMediaRequest(request: record("new"), canCancel: false, isOwn: true), at: 0)
+        _ = try await step()
+        XCTAssertEqual(visited, ["1", "2", "3", "4", "5", "6"])
+        let expired = try await step()
+        XCTAssertTrue(expired.2)
+        playable = true
+        let result = try await step()
+        // The newly inserted row is already playable. Only observed transitions count.
+        XCTAssertEqual(result.1.map(\.contentID), ["1", "2", "3"])
+        XCTAssertEqual(result.1.first?.requestedTMDbID, 949)
+    }
+
+    @MainActor
+    func testHiddenSiloIDFallsBackToVerifiedSearchAndSkipsPlaceholders() async throws {
+        let request = record(libraryID: "hidden")
+        var progress = RequestAlertSnapshot.Lookup()
+        var library = RequestAlertScanner.Library(search: { _, offset in
+            offset == 0 ? (["a", "b", "c", "d", "e"], true) : (["e", "movie.1"], false)
+        }, matches: { id, _ in
+            if id == "hidden" { throw HTTPError.http(statusCode: 404, body: nil) }
+            return id == "movie.1"
+        }, seasons: { _ in [] }, episodes: { _, _ in [] }, check: { _ in false })
+        guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("A partial search is not evidence of absence")
+        }
+        XCTAssertEqual(progress.searchOffset, 5)
+        guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("A resumed negative must not arm the alert")
+        }
+        guard case .observed(nil) = try await RequestAlertScanner.resolve(
+            request, progress: &progress, library: library, passes: 3
+        ) else { return XCTFail("A complete fresh search should arm the alert") }
+        library.check = { _ in true }
+        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library, passes: 3) else {
+            return XCTFail("Expected a match")
+        }
+        XCTAssertEqual(hit?.contentID, "movie.1")
+    }
+
+    @MainActor
+    func testSeriesRequestContinuesPastFirstTwoSeasonsAndPlaceholderEpisodes() async throws {
+        var request = record(type: .series, libraryID: "series")
+        request.seasons = [2, 3, 4]
+        var progress = RequestAlertSnapshot.Lookup()
+        var visited: [Int] = []
+        let library = RequestAlertScanner.Library(search: { _, _ in
+            XCTFail("Direct match should skip search")
+            return ([], false)
+        }, matches: { id, _ in id == "series" }, seasons: { _ in [4, 2, 3, 1] }, episodes: { id, number in
+            visited.append(number)
+            guard number == 4 else { return [] }
+            return (1...5).map { AvailabilityHit(contentID: String($0), seriesID: id, season: number, episode: $0) }
+        }, check: { $0.episode == 5 })
+        for _ in 0..<2 {
+            guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected a partial check")
+            }
+        }
+        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("Expected a verified episode")
+        }
+        XCTAssertEqual(visited, [2, 3, 4, 4])
+        XCTAssertEqual(hit?.episode, 5)
+    }
+
+    @MainActor
+    func testSuccessivePagesReturnToHeadAndSourceSwitchStartsSilently() async throws {
+        let first = MyMediaRequest(request: record("first"), canCancel: false, isOwn: true)
+        let second = MyMediaRequest(request: record("second"), canCancel: false, isOwn: true)
+        var previous: Data?
+        var cursors: [String?] = []
+        for pass in 0...4 {
+            let result = await RequestAlertScanner.scan(previous: previous, source: pass == 4 ? "other" : "one",
+                page: { cursor in
+                    cursors.append(cursor)
+                    return MyMediaRequestsPage(requests: [cursor == nil ? first : second], nextCursor: cursor == nil ? "b" : nil)
+                }, lookup: { request, _ in
+                    .observed(pass < 2 ? nil : AvailabilityHit(contentID: request.id, seriesID: nil, season: nil, episode: nil))
+                })
+            let (snapshot, hits, _) = try XCTUnwrap(result)
+            previous = snapshot
+            XCTAssertEqual(hits.map(\.contentID), pass == 2 ? ["first"] : pass == 3 ? ["second"] : [])
+        }
+        XCTAssertEqual(cursors, [nil, "b", nil, "b", nil])
+    }
+
+    @MainActor
+    func testWholeSeriesWithNoSeasonSelectionStartsAtEarliestRegularSeason() async throws {
+        for selection in [nil, []] as [[Int]?] {
+            var request = record(type: .series, libraryID: "series")
+            request.seasons = selection
+            var progress = RequestAlertSnapshot.Lookup()
+            let library = RequestAlertScanner.Library(search: { _, _ in ([], false) },
+                matches: { _, _ in true }, seasons: { _ in [5, 0, 1] },
+                episodes: { id, season in
+                    [AvailabilityHit(contentID: "first", seriesID: id, season: season, episode: 1)]
+                }, check: { _ in true })
+            guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected a verified episode")
+            }
+            XCTAssertEqual(hit?.season, 1)
+        }
+    }
+
+    @MainActor
+    func testShiftedSearchAndResumedEpisodeNegativesCannotArm() async throws {
+        var progress = RequestAlertSnapshot.Lookup(searchOffset: 8, boundary: "old")
+        let library = RequestAlertScanner.Library(search: { _, offset in
+            XCTAssertTrue(offset == 7 || offset == 0)
+            return (offset == 7 ? ["different"] : [], false)
+        }, matches: { _, request in request.mediaType == .series }, seasons: { _ in [1] },
+           episodes: { id, season in
+               (1...5).map { AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0) }
+           }, check: { _ in false })
+        let series = record(type: .series, libraryID: "series")
+        for request in [record(libraryID: "hidden"), series, series] {
+            guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("A stale observation cannot arm a request")
+            }
+            XCTAssertEqual(progress.searchOffset, 0)
+        }
+        XCTAssertEqual(progress.episodeIndex, 0)
+    }
+
+    @MainActor
+    func testUnreadableMatchingSeriesDoesNotArmOrHideAnotherMatch() async throws {
+        let request = record(type: .series, libraryID: "a")
+        var progress = RequestAlertSnapshot.Lookup()
+        var library = RequestAlertScanner.Library(search: { _, _ in (["a"], false) },
+            matches: { _, _ in true }, seasons: { id in
+                if id == "a" { throw HTTPError.http(statusCode: 404, body: nil) }
+                return [1]
+            }, episodes: { id, season in
+                [1, 2].map { AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0) }
+            }, check: { hit in
+                if hit.episode == 1 { throw HTTPError.http(statusCode: 404, body: nil) }
+                return true
+            })
+        guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("A failed read is not absence")
+        }
+        library.search = { _, _ in (["a", "b"], false) }
+        guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+            return XCTFail("Expected the later playable match")
+        }
+        XCTAssertEqual(hit?.seriesID, "b")
+        XCTAssertEqual(hit?.episode, 2)
+    }
+
+    @MainActor
+    func testChangedSeasonAndEpisodeListsRestartPartialChecks() async throws {
+        let request = record(type: .series, libraryID: "series")
+        for changeSeason in [false, true] {
+            var changed = false
+            var progress = RequestAlertSnapshot.Lookup()
+            let library = RequestAlertScanner.Library(search: { _, _ in ([], false) },
+                matches: { _, _ in true }, seasons: { _ in
+                    changeSeason ? (changed ? [1, 2, 3, 4] : [2, 3, 4]) : [1]
+                }, episodes: { id, season in
+                    guard season == 1 else { return [] }
+                    return (1...6).filter { !changed || $0 != 1 }.map {
+                        AvailabilityHit(contentID: String($0), seriesID: id, season: season, episode: $0)
+                    }
+                }, check: { $0.episode == 5 })
+            guard case .more = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected a partial pass")
+            }
+            changed = true
+            guard case .observed(let hit) = try await RequestAlertScanner.resolve(request, progress: &progress, library: library) else {
+                return XCTFail("Expected the newly visible candidate")
+            }
+            XCTAssertEqual(hit?.episode, 5)
+        }
+    }
+
+    func testRequestAlertsRequireOwnershipAndActiveOutcomeEvenAfterCompletion() {
+        let completed = record(status: .completed)
+        XCTAssertFalse(RequestAlertScanner.eligible(MyMediaRequest(
+            request: completed, canCancel: false, isOwn: true, requires4K: true
+        )))
+        XCTAssertTrue(RequestAlertScanner.eligible(MyMediaRequest(request: completed, canCancel: false, isOwn: true)))
+        XCTAssertFalse(RequestAlertScanner.eligible(MyMediaRequest(request: completed, canCancel: false, isOwn: false)))
+        XCTAssertFalse(RequestAlertScanner.eligible(MyMediaRequest(
+            request: completed, canCancel: false, isOwn: true, hasTitle: false
+        )))
+        for outcome in [RequestOutcome.cancelled, .declined, .failed, .unknown] {
+            let request = record(status: .completed, outcome: outcome)
+            XCTAssertFalse(RequestAlertScanner.eligible(MyMediaRequest(request: request, canCancel: false, isOwn: true)))
+        }
+    }
+    #endif
 
     // MARK: - Rules
 
@@ -140,6 +387,8 @@ final class MyRequestsTests: XCTestCase {
         let mine = page.myRequests
         XCTAssertEqual(mine.requests.map(\.id), ["r-2", "r-1", "r-0"])
         XCTAssertEqual(mine.requests.map(\.canCancel), [true, false, false])
+        XCTAssertTrue(mine.requests.allSatisfy(\.isOwn))
+        XCTAssertEqual(mine.requests[1].request.seasons, [1])
         XCTAssertEqual(mine.requests[1].request.mediaType, .series)
         XCTAssertEqual(mine.requests[1].request.targets?.first?.status, .downloading)
         XCTAssertEqual(mine.requests[2].request.outcome, .declined)
@@ -397,8 +646,8 @@ final class MyRequestsTests: XCTestCase {
                 {"id":91,"status":1,"is4k":false,"type":"movie","createdAt":"2026-01-02T03:04:05.000Z",
                  "updatedAt":"2026-01-03T03:04:05.000Z","media":{"tmdbId":603,"mediaType":"movie","status":2},
                  "requestedBy":{"id":7}},
-                {"id":90,"status":2,"type":"tv","media":{"tmdbId":8,"mediaType":"tv","status":5},"requestedBy":{"id":7}},
-                {"id":89,"status":1,"type":"movie","media":{"tmdbId":603,"mediaType":"movie","status":2},
+                {"id":90,"status":2,"type":"tv","seasons":[{"seasonNumber":2}],"media":{"tmdbId":8,"mediaType":"tv","status":5},"requestedBy":{"id":7}},
+                {"id":89,"status":1,"is4k":true,"type":"movie","media":{"tmdbId":603,"mediaType":"movie","status":2},
                  "requestedBy":{"id":9}}]}
                 """)
             case ("GET", "/base/api/v1/movie/603"):
@@ -420,6 +669,9 @@ final class MyRequestsTests: XCTestCase {
                        [.pending, .available, .pending])
         // Own and pending; own but approved; pending but someone else's.
         XCTAssertEqual(page.requests.map(\.canCancel), [true, false, false])
+        XCTAssertEqual(page.requests.map(\.isOwn), [true, true, false])
+        XCTAssertEqual(page.requests.map(\.requires4K), [false, false, true])
+        XCTAssertEqual(page.requests[1].request.seasons, [2])
 
         _ = try await client.myRequests()
         let requests = RequestsStub.requests()

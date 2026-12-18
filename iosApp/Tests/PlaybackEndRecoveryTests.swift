@@ -296,6 +296,27 @@ final class PlaybackEndRecoveryTests: XCTestCase {
 
     // MARK: 9. An end deferred while a load owns failure handling
 
+    func testQueuedSiloFirstFrameWaitsForCommitAndConsumesOnlyOnce() throws {
+        let fixture = try makeFixture(.silo, committed: false)
+        let model = fixture.model
+        let queue = PlaybackQueue { .init(server: "s", profile: "p", account: "a") }
+        model.playbackQueue = queue
+        model.attachPlaybackQueue(to: contentId, offline: false)
+        let item = PlaybackQueueEntry(contentId: contentId, title: "Pilot")
+        queue.add(item, next: false)
+        queue.add(item, next: false)
+        XCTAssertTrue(queue.reserve(item.id))
+        model.pendingQueueEntry = item
+        model.pendingProtocolV3FirstFrameEpoch = fixture.epoch
+        XCTAssertEqual(queue.entries.count, 2)
+        XCTAssertEqual(queue.reservedID, item.id)
+        model.markProtocolV3VividLoadCommitted()
+        model.markProtocolV3VividLoadCommitted()
+        XCTAssertNil(queue.reservedID)
+        XCTAssertEqual(queue.entries.count, 1)
+        XCTAssertNotEqual(queue.entries.first?.id, item.id)
+    }
+
     func testEndDeferredWhileALoadOwnsFailureHandlingRecoversOnce() async throws {
         for owner in ["fresh load", "uncommitted plan"] {
             let fixture = try makeFixture(.silo, reopen: .refused, committed: owner == "fresh load")

@@ -158,6 +158,7 @@ struct JellyfinAdapter {
             "versions": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0, chapters: chapters) },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
+        value["originalLanguage"] = raw["OriginalLanguage"] as? String
         let people = raw["People"] as? [[String: Any]] ?? []
         value["cast"] = cast(people)
         value["crew"] = crew(people)

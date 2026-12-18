@@ -346,6 +346,7 @@ extension JellyfinAdapter {
     /// settings. An audio language picks the first track in that language.
     func watch(_ raw: [String: Any], preferences: [String: Any], subtitle: [String: Any] = [:], audio: [String: Any] = [:]) throws -> [String: Any] {
         var value = try item(raw)
+        value["nativePlaybackAllowed"] = WatchDetail.permitsNativePlayback(raw)
         value["effectiveSubtitleLanguage"] = subtitle["subtitle_language"] ?? preferences["playback.subtitle_language"]
         value["effectiveSubtitleMode"] = subtitle["subtitle_mode"] ?? preferences["playback.subtitle_mode"]
         value["effectiveShowForcedSubtitles"] = subtitle["show_forced_subtitles"] ?? preferences["playback.show_forced_subtitles"]

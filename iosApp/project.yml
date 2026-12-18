@@ -154,8 +154,15 @@ targets:
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
       - path: Tests/EpisodeShuffleTests.swift
+      - path: Tests/MovieChoiceTests.swift
+      - path: Tests/MovieChoiceEpisodeTests.swift
+      - path: Tests/MovieChoicePlaybackTests.swift
+      - path: Tests/MovieChoiceRankingTests.swift
       # Per-series audio and subtitle choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
+      - path: Tests/DeviceHandoffTests.swift
+      - path: Tests/DeviceHandoffStoreTests.swift
+      - path: Tests/DeviceHandoffPlayerTests.swift
       # Preparing the next episode's start during Next Up, and what playback
       # does about a hot device, are shared with iPhone and iPad.
       - path: Tests/PlaybackStartPreparationTests.swift
@@ -207,6 +214,9 @@ targets:
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
+      - path: Tests/PlaybackQueueTests.swift
+      - path: Tests/PlayerPlaybackQueueTests.swift
+      - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's
       # side, which Apple TV shares with iPhone and iPad.

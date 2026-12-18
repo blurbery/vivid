@@ -70,6 +70,9 @@ struct MobilePlayerControls: View {
                 cinemaIntroPill(prompt)
             }
         }
+        .mobileQueueSheet(player: viewModel) { entry in
+            viewModel.playQueuedItem(entry)
+        }
         .environment(\.mobilePlayerControlPressChanged) { pressed in
             viewModel.touchControlPressChanged(pressed)
         }
@@ -440,7 +443,7 @@ struct MobilePlayerControls: View {
                 .vividFont(size: 10, weight: .semibold)
             // End of Episode has no clock to show.
             Text(viewModel.sleepTimer.stopsAtEndOfItem
-                ? SleepTimerText.label(.endOfEpisode)
+                ? viewModel.sleepTimerLabel(.endOfEpisode)
                 : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
                 .vividFont(size: 11, weight: .bold)
                 .monospacedDigit()

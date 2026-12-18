@@ -251,6 +251,7 @@ extension PlaybackSessionBridge {
                 startPosition: position,
                 audioIndex: audioOrdinal,
                 subtitleCombinedIndex: subtitle,
+                movieLimit: live.movieLimit,
                 airPlayReceiverServerURL: serverURL
             )
         }

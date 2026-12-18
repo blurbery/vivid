@@ -31,6 +31,13 @@ struct MobileDetailPage: View {
             .environment(\.mobileEpisodeWatchedAction, { episodeId, played in
                 await model.setEpisodeWatched(contentId: episodeId, played: played)
             })
+            .environment(session)
+            .mobileQueueSheet { entry in
+                PlaybackQueue.shared.present(entry, router: router)
+                if router.presentedPlayer?.contentId == entry.contentId {
+                    session.refreshesWhenPlayerCloses = true
+                }
+            }
             .background(Color.vividBackground.ignoresSafeArea())
             .tint(.white)
             .vividNavigationTitleDisplayMode(.inline)

@@ -20,7 +20,7 @@ extension PlayerView {
         // Coming back from Picture in Picture shows this cover again for a
         // session that never stopped. Take over that model as it is, without
         // making a new one or loading anything.
-        if let resumed = PlayerPresentationRestoration.consumeAdoption(matching: contentId) {
+        if let resumed = PlayerPresentationRestoration.consumeAdoption(presentationID: presentationID) {
             player = resumed
             attachMobilePresentation(to: resumed)
             // A server Stop or Terminate that arrived during the restore set
@@ -33,15 +33,24 @@ extension PlayerView {
         #if os(iOS)
         attachMobilePresentation(to: model)
         #endif
+        if let handoffID, !DeviceHandoff.shared.attach(model, id: handoffID) {
+            DeviceHandoff.shared.cancel(id: handoffID)
+            closePlayer()
+            return
+        }
         model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
         model.loadAndPlay(
             contentId: contentId,
+            presentationID: presentationID,
+            queueEntryID: queueEntryID,
+            onQueueStartRejected: { closePlayer() },
             preferredFileId: preferredFileId,
             preferredAudioTrackIndex: preferredAudioTrackIndex,
             preferredSubtitleTrackIndex: preferredSubtitleTrackIndex,
             startFromBeginning: startFromBeginning,
             resumePositionOverride: resumePositionOverride,
             prefersLastUsedVersion: prefersLastUsedVersion,
+            movieLimit: movieLimit,
             offlineDownloadId: offlineDownloadId
         )
     }

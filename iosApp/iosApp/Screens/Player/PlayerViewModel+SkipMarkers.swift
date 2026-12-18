@@ -198,7 +198,7 @@ extension PlayerViewModel {
     /// Starts the intro (or recap) countdown on entering its range, and
     /// cancels it on leaving.
     func autoSkipIntroIfNeeded(at time: Double) {
-        guard settings.autoSkipIntro,
+        guard !suppressHandoffProgress, settings.autoSkipIntro,
               !isLoading,
               !hasReachedEndOfFile,
               let introRange = activeIntroSkipRange,
@@ -248,7 +248,7 @@ extension PlayerViewModel {
 
             guard let self,
                   !Task.isCancelled,
-                  self.settings.autoSkipIntro,
+                  !self.suppressHandoffProgress, self.settings.autoSkipIntro,
                   !self.isLoading,
                   !self.hasReachedEndOfFile,
                   self.pendingAutoSkipIntroKey == key,
@@ -283,7 +283,7 @@ extension PlayerViewModel {
     func autoSkipCreditsIfNeeded(at time: Double) {
         // Next Up opens over these credits and counts down to the next
         // episode, which is the skip.
-        guard creditsNextUpRange == nil else { return }
+        guard !suppressHandoffProgress, creditsNextUpRange == nil else { return }
         // Until the next episode is known, these may be such credits (a
         // resume inside them gets here first). This runs again on the next
         // time report.

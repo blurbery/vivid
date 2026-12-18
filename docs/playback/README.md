@@ -40,7 +40,9 @@ Picture readiness comes from the active sample-buffer display layer.
 When an episode with another one after it has a credits marker that runs to the end of the file (ending within 10 seconds of it, and starting in the second half), Next Up opens as the credits begin instead of a Skip Credits prompt, whatever the Show Next Up setting says: the credits play on in the preview, a short countdown starts the next episode when Auto-play is on, and Play Now is the skip.
 Returning to the episode from the preview during the credits keeps Next Up away until the episode ends or the viewer seeks back before the credits; Menu on the Apple TV remote brings it back (and closes the player from there), and on iPhone and iPad the Skip Credits button does.
 Automatic credit skipping doesn't act on these credits.
-Everything else is unchanged: credits that stop earlier, and the credits of movies and last episodes, keep Skip Credits and automatic skipping, and an episode with no marker has no Skip Credits and shows Next Up before the end as the Show Next Up setting says.
+A movie or last episode with a queued successor also opens Next Up when these credits begin.
+Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
+An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -48,7 +50,8 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
-While Next Up shows a streamed next episode, Vivid works out that episode's start ahead of time, so Play Now and the end of the countdown don't wait for it.
+Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
+Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
 A change of episode or sign-in, a change between network kinds, or going offline and back drops what was prepared, and a change of version, audio, subtitle or quality negotiates the stream again; see [Preparing the next episode](architecture.md#preparing-the-next-episode).
 
@@ -69,6 +72,38 @@ Loading and next-episode transitions use four staggered white bouncing dots at s
 While a video plays, Apple TV publishes it to Now Playing, so it shows on a connected iPhone and in Control Centre.
 When the video ends, the player withdraws it from Now Playing instead of leaving a paused, finished item, because tvOS 27.2 has been seen showing a Now Playing badge in the top-right corner when playback stops.
 It comes back as soon as playback starts again: the next episode, or Keep Watching.
+
+## Playback queue
+
+Open More on a movie or episode, or press and hold an episode card.
+On a series or season page, the queue actions in More apply to the episode shown on Play.
+On iPhone and iPad you can also press and hold Play.
+Play Next puts the title first and Add to Queue puts it last.
+You can mix movies and episodes and add the same title more than once.
+Queued audio choices apply only to the file on which you chose them.
+The queue numbers repeats and shows the selected edition when available.
+Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
+Changing the OpenSubtitles key or profile invalidates queued downloads.
+If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
+If an edition disappears during playback preparation, Vivid drops its audio and subtitle indexes before asking the server to start the replacement file.
+The player carries your quality setting across queued titles.
+
+Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
+On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
+On Apple TV, select a title and choose Move Up, Move Down or Remove.
+Play Now starts that selection and leaves the others in order.
+Starting a title with ordinary Play leaves the queue intact.
+
+Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
+When the queue is empty, the normal Next Up rules apply to the current title.
+If SharePlay starts joining before the player opens, the queued title stays in the queue without starting locally.
+A failed or cancelled start leaves the title in place.
+Retry it or remove it from the queue.
+Downloads, Shuffle and SharePlay keep their own playback order.
+
+The queue lives in memory on this device for the active server and profile.
+Returning to the profile picker, changing accounts or servers, signing out or quitting the app clears it.
+It works with Silo, Emby and Jellyfin and leaves saved playlists unchanged.
 
 ## Shuffle
 
@@ -185,6 +220,26 @@ Tapping the preview returns to the episode full screen, replaying the last ten s
 Preview sizing reserves room for the actions.
 On iPhone the preview keeps a fixed size, while on iPad and the iPhone Duo it grows with the screen; [Playback architecture](architecture.md#mobile-presentation) has the sizes.
 
+## Continue on another device
+
+While a movie or episode is playing, choose **Continue on another device** in More on iPhone or iPad, or Info on Apple TV.
+Keep Vivid open and go to Home on the other device within 60 seconds.
+Unlock the same profile on the same server and iCloud account, check the title and choose **Continue on this device**.
+The first device to accept claims the offer.
+You can withdraw the offer with **Cancel handoff** in the original player until Vivid starts confirming the switch in iCloud.
+Once confirmation starts, the cancel option disappears and the sending player temporarily blocks seeks.
+If iCloud cannot confirm the outcome, Vivid stops retrying after 20 seconds or a profile change and skips the uncertain final progress write.
+Playback may need to restart from the last saved position.
+The receiving device has ten extra seconds to collect a confirmation that iCloud saved before the offer expired.
+
+Vivid takes a fresh position when you accept and requests the same edition, speed, audio and primary subtitle selection.
+The original player waits for playback to advance on the other device before closing.
+If either player closes during acceptance, its final progress report waits for confirmation of which device owns playback.
+If a request expires or the edition is unavailable, keep watching on the original device.
+The devices need a connection to iCloud and the server, which must allow both streams during the switch.
+Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
+After a successful transfer, Next Up uses the receiving device’s own queue.
+
 ## Cinema intros
 
 Cinema Intros plays an Emby or Jellyfin server's trailers and pre-rolls before a movie, as those servers' own apps do.
@@ -222,9 +277,10 @@ A timed choice pauses playback when it runs out, stops a Next Up countdown that 
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
-While a timer runs, a moon chip shows the time left, or "End of Episode", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
-End of Episode isn't offered for a movie, which stops at its end anyway.
+When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
+Without another queued title, a movie stops on its own.
 A downloaded episode offers it too, since it plays on to the next downloaded episode, and it holds that next download in the same way.
 
 ## Prism
@@ -260,6 +316,8 @@ A server whose metadata language gives a title another name can only match it by
 When the title has several versions that are different cuts (running times more than 20 seconds apart), Vivid plays the one whose running time is closest to the sharer's; versions of one cut, such as a 4K and a 1080p file, are left to the viewer's quality choice.
 If it still differs by more than 20 seconds (a Theatrical cut against an Extended one, say), a notice says so, and while the session runs a Version row in More (Video on Apple TV) lists the versions with their running times to switch to another, which reloads at the group's position, keeps this viewing's quality and automatic subtitles, and then takes up the group's play or pause and speed again.
 The row lists only the versions of the title the player is showing, so it is hidden while the group's next title loads.
+For a time-limited movie or episode from Choose for me, Prism hides the Version row to keep the selected file.
+If a group pins a different cut of the same title, Prism leaves the group and keeps the local stream playing.
 When the server lists no version durations, only the title's runtime in whole minutes, the warning allows a minute more.
 
 A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.
@@ -299,7 +357,9 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
 - Closing the player, or Leave Prism, leaves the session; the others keep watching.
   On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when the window or the player is closed.
 
-While a session runs the group's speed applies without replacing the viewer's saved speed, which comes back when it ends; choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
+While a session runs the group's speed applies without replacing the viewer's saved speed.
+When the session ends, Vivid restores the speed from handoff if present, otherwise the saved speed.
+During the session, choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
 When the Sleep Timer stops playback, timed or at the end of the episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
 Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.

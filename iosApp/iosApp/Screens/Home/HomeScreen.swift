@@ -3,6 +3,108 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Keep the offer and its metadata outside the feed and its caches.
+private struct HomeHandoff: ViewModifier {
+    private struct Prompt {
+        let id: UUID
+        let title: String
+        let position: Double
+    }
+
+    let isInFront: Bool
+    @Environment(AppRouter.self) private var router
+    @State private var homeID = UUID()
+    @State private var prompt: Prompt?
+    @State private var dismissedID: UUID?
+
+    private var canReceive: Bool {
+        isInFront && router.handoffHomeID == homeID && router.canReceiveHandoff
+            && !TVSavedAccountStore.shared.showsSelector && !TVSavedAccountStore.shared.busy
+    }
+
+    private var visibleID: UUID? {
+        guard canReceive, let id = DeviceHandoff.shared.offerID, id != dismissedID else { return nil }
+        return id
+    }
+
+    private func register(_ visible: Bool) {
+        if visible { router.handoffHomeID = homeID }
+        else if router.handoffHomeID == homeID { router.handoffHomeID = nil }
+    }
+
+    private func loadPrompt() async {
+        prompt = nil
+        let handoff = DeviceHandoff.shared
+        guard let id = visibleID, let offer = handoff.offer else { return }
+        while !Task.isCancelled, visibleID == id, handoff.canReveal(id: id) {
+            do {
+                guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+                      !Task.isCancelled, visibleID == id, handoff.canReveal(id: id) else { return }
+                let detail = try await VividAPI.shared.watchDetail(contentId: offer.contentId, expectedAuth: auth)
+                guard !Task.isCancelled, visibleID == id, handoff.canReveal(id: id),
+                      detail.contentId == offer.contentId,
+                      detail.versions.filter({ $0.fileId == offer.fileId }).count == 1 else { return }
+                prompt = Prompt(id: id, title: detail.title, position: offer.position)
+                return
+            } catch {
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            }
+        }
+    }
+
+    private func receive(_ item: Prompt) {
+        guard visibleID == item.id, DeviceHandoff.shared.canReveal(id: item.id) else { return }
+        // A failed claim can leave this same offer available on the next refresh.
+        DeviceHandoff.shared.receive(router)
+    }
+
+    func body(content: Content) -> some View {
+        // The system alert clears the binding before running the selected action.
+        let item = prompt
+        let isPresented = Binding(
+            get: { prompt != nil && prompt?.id == visibleID },
+            set: { if !$0 { prompt = nil } }
+        )
+        content
+            .onChange(of: isInFront, initial: true) { register(isInFront) }
+            .onDisappear { register(false) }
+            .task(id: canReceive) {
+                guard canReceive else { return }
+                while !Task.isCancelled {
+                    await DeviceHandoff.shared.refresh()
+                    do { try await Task.sleep(for: .seconds(8)) } catch { break }
+                }
+            }
+            .task(id: visibleID) { await loadPrompt() }
+            .task(id: prompt?.id) {
+                // Expire even when the next CloudKit read stalls.
+                guard let id = prompt?.id else { return }
+                while visibleID == id {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+                if prompt?.id == id { prompt = nil }
+            }
+            #if os(tvOS)
+            .tvSystemAlert(
+                verbatim: item?.title ?? "",
+                isPresented: isPresented,
+                message: item.map { PlayerTimeFormatter.formatHMS($0.position) },
+                buttons: [
+                    .default("Continue on this device") { if let item { receive(item) } },
+                    .cancel("Cancel") { if let item { dismissedID = item.id } },
+                ]
+            )
+            #else
+            .alert(Text(verbatim: item?.title ?? ""), isPresented: isPresented, presenting: item) { item in
+                Button("Continue on this device") { receive(item) }
+                Button("Cancel", role: .cancel) { dismissedID = item.id }
+            } message: { item in
+                Text(verbatim: PlayerTimeFormatter.formatHMS(item.position))
+            }
+            #endif
+    }
+}
+
 /// The Home tab: the server's rows in the profile's chosen order, with the
 /// spotlight, Studios and Networks and Collections around them.
 struct HomeView: View {
@@ -62,6 +164,7 @@ struct HomeView: View {
 
     var body: some View {
         platformBody
+            .modifier(HomeHandoff(isInFront: isInFront && !model.isShowingActionError))
             .onAppear { isOnScreen = true }
             .task(id: isInFront) {
                 guard isInFront else { return }

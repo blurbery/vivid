@@ -1,7 +1,7 @@
 import Foundation
 
 /// One subtitle file from a search. `id` is OpenSubtitles' file ID.
-struct OpenSubtitleResult: Identifiable, Sendable {
+struct OpenSubtitleResult: Identifiable, Equatable, Sendable {
     let id: Int
     let name: String
     let language: String

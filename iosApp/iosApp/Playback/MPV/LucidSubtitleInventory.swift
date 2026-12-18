@@ -17,7 +17,7 @@ final class LucidSubtitleInventory {
     /// file, which the embedded reader never lists. `storedSubtitleID` names
     /// a subtitle Silo stores, which the player finds by that ID because its
     /// index can change.
-    struct Choice {
+    struct Choice: Equatable, Sendable {
         let trackID: Int64?
         var label: String? = nil
         var storedSubtitleID: Int? = nil
@@ -169,7 +169,13 @@ final class LucidSubtitleInventory {
     }
 
     func choice(context: OpenSubtitlePlaybackContext) -> Choice? {
-        guard let key = key(context.contentID, context.fileID) else { return nil }
+        queueChoice(contentID: context.contentID, fileID: context.fileID)
+    }
+
+    /// A queue entry keeps its own copy. Reading it must not consume the
+    /// choice for ordinary Play, or change a previous copy of this title.
+    func queueChoice(contentID: String, fileID: Int?) -> Choice? {
+        guard let key = key(contentID, fileID) else { return nil }
         return choices[key]
     }
 

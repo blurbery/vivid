@@ -192,8 +192,7 @@ private struct TVEpisodeRailCard: View {
         .accessibilityLabel(Text(verbatim: accessibilityLabel))
         .modifier(TVEpisodeCardMenu(
             isEnabled: hasMenu,
-            seasonNumber: episode.seasonNumber,
-            episodeNumber: episode.episodeNumber,
+            episode: episode,
             isWatched: isWatched,
             isFavorite: isFavoriteShown,
             onPlay: onPlay,
@@ -313,8 +312,7 @@ private struct TVEpisodeRailCard: View {
 /// The long-press menu of an episode card, attached only when it has rows.
 struct TVEpisodeCardMenu: ViewModifier {
     let isEnabled: Bool
-    let seasonNumber: Int
-    let episodeNumber: Int
+    let episode: EpisodeListItem
     let isWatched: Bool
     let isFavorite: Bool
     let onPlay: (() -> Void)?
@@ -326,9 +324,10 @@ struct TVEpisodeCardMenu: ViewModifier {
             content.contextMenu {
                 if let onPlay {
                     Button(action: onPlay) {
-                        Label("Play S\(String(seasonNumber)):E\(String(episodeNumber))", systemImage: "play.fill")
+                        Label("Play S\(String(episode.seasonNumber)):E\(String(episode.episodeNumber))", systemImage: "play.fill")
                     }
                 }
+                TVQueueMenuRows(episode: episode)
                 if let onToggleWatched {
                     Button(action: onToggleWatched) {
                         if isWatched {

@@ -178,7 +178,8 @@ struct EmbyConnection: Sendable {
     /// The raw reply. A 401 retires this sign-in's token (posting the
     /// session expiry once) and throws `signInRequired`; any other non-2xx
     /// throws `HTTPError.http` without a body.
-    func data(_ method: String = "GET", _ path: String, query: [String: String] = [:], body: Any? = nil) async throws -> Data {
+    func data(_ method: String = "GET", _ path: String, query: [String: String] = [:], body: Any? = nil,
+              expireOnUnauthorized: Bool = true) async throws -> Data {
         try await validate()
         var request = URLRequest(url: try Self.url(serverURL: serverURL, path: path, query: query))
         request.httpMethod = method
@@ -196,7 +197,7 @@ struct EmbyConnection: Sendable {
         case 200..<300:
             return data
         case 401:
-            await expireSession()
+            if expireOnUnauthorized { await expireSession() }
             throw EmbyError.signInRequired
         default:
             throw HTTPError.http(statusCode: response.statusCode, body: nil)

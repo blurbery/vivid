@@ -21,7 +21,6 @@ enum PlayerPresentationRestoration {
     /// the presentation written to bring that view up.
     private struct StagedAdoption {
         let viewModel: PlayerViewModel
-        let contentId: String
         weak var router: AppRouter?
         let presentationID: UUID
     }
@@ -97,7 +96,6 @@ enum PlayerPresentationRestoration {
         var presentation = payload.reopened()
         staged = StagedAdoption(
             viewModel: viewModel,
-            contentId: payload.contentId,
             router: router,
             presentationID: presentation.id
         )
@@ -117,10 +115,16 @@ enum PlayerPresentationRestoration {
         return true
     }
 
-    /// Taken by `PlayerView.onAppear`. Matching the title stops a staged view
-    /// model from being handed to some other player started in the meantime.
-    static func consumeAdoption(matching contentId: String) -> PlayerViewModel? {
-        guard let adoption = staged, adoption.contentId == contentId else { return nil }
+    /// A newer Play may select the same title with a different file or
+    /// duration limit. Only the cover created by reopen owns this session.
+    static func consumeAdoption(presentationID: UUID?) -> PlayerViewModel? {
+        guard let adoption = staged else { return nil }
+        guard adoption.router?.presentedPlayer?.id == adoption.presentationID else {
+            staged = nil
+            adoption.viewModel.cleanup()
+            return nil
+        }
+        guard presentationID == adoption.presentationID else { return nil }
         staged = nil
         return adoption.viewModel
     }
@@ -149,6 +153,7 @@ extension AppRouter.PlayerPresentation {
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
+            movieLimit: movieLimit,
             returnToContentId: returnToContentId,
             offlineDownloadId: offlineDownloadId,
             detailPresentationID: detailPresentationID,

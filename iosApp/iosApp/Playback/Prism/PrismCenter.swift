@@ -304,12 +304,18 @@ final class PrismCenter {
     /// Prism never closes the viewer's player to open another, otherwise
     /// in a new one.
     private func open(_ resolution: PrismResolution, as title: PrismTitle, at position: Double?) {
-        expectedContentId = resolution.item.itemID
-        expectedTitle = title
-        pendingMismatchNotice = resolution.hasRuntimeMismatch
         // A file is asked for only when the versions are different cuts;
         // otherwise the viewer's quality choice picks among them as usual.
         let fileId = resolution.pinsVersion ? resolution.version.flatMap { Int($0.id) } : nil
+        if let player, !player.isDisposed,
+           !player.acceptsPrismFile(contentId: resolution.item.itemID, fileId: fileId) {
+            // Leave the incompatible group without replacing the local stream.
+            leave()
+            return
+        }
+        expectedContentId = resolution.item.itemID
+        expectedTitle = title
+        pendingMismatchNotice = resolution.hasRuntimeMismatch
         if let player, !player.isDisposed, player.currentWatchDetail?.contentId == resolution.item.itemID,
            fileId == nil || player.currentSelectedVersion?.fileId == fileId,
            // An intro can't be synchronised, so the group's title loads over it.
@@ -749,7 +755,8 @@ final class PrismCenter {
         // Only for the title the player shows: while another loads, the
         // versions listed would belong to a different item.
         guard isActive, let resolution, resolution.versions.count > 1,
-              let playing = player?.currentWatchDetail?.contentId, playing == resolution.item.itemID
+              let player, player.canSwitchPrismVersion(for: resolution.item.itemID),
+              player.currentWatchDetail?.contentId == resolution.item.itemID
         else { return [] }
         return resolution.versions
     }
@@ -758,6 +765,7 @@ final class PrismCenter {
     @discardableResult
     func switchVersion(to version: PrismVersion) -> Bool {
         guard let player, var resolution, let fileId = Int(version.id),
+              player.canSwitchPrismVersion(for: resolution.item.itemID),
               resolution.versions.contains(version),
               player.currentWatchDetail?.contentId == resolution.item.itemID else { return false }
         let contentId = resolution.item.itemID

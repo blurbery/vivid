@@ -116,14 +116,33 @@ extension PlayerViewModel: PrismPlaybackTarget {
         PrismCenter.shared.localIntent(intent, from: self)
     }
 
+    /// The picker pins a specific cut. Decline a version change before
+    /// Prism publishes the choice or tears down the current stream.
+    func canSwitchPrismVersion(for id: String) -> Bool {
+        !isDisposed && lastLoadRequest?.movieLimit?.contentId != id
+    }
+
+    /// A group join can pin a cut without going through the version menu.
+    func acceptsPrismFile(contentId: String, fileId: Int?) -> Bool {
+        guard let limit = cinemaIntroQueue?.feature.movieLimit ?? lastLoadRequest?.movieLimit, limit.contentId == contentId else { return true }
+        return fileId == nil || fileId == limit.fileId
+    }
+
     /// Loads an item for the group: the group's title found on this server,
     /// or another version of it. `position` nil resumes as Play would.
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {
-        guard !isDisposed else { return }
+        guard !isDisposed, acceptsPrismFile(contentId: contentId, fileId: fileId) else { return }
+        // The group owns this start even if it chose the same title as
+        // a local queue entry that has yet to reach its first picture.
+        finishQueuedStart(started: false)
+        failedQueueEntry = nil
+        startedFromQueue = false
         let sameItem = lastLoadRequest?.contentId == contentId
+        let limit = cinemaIntroQueue?.feature.movieLimit ?? lastLoadRequest?.movieLimit
+        let featureLimit = limit?.contentId == contentId ? limit : nil
         var request = LoadRequest(
             contentId: contentId,
-            preferredFileId: fileId,
+            preferredFileId: fileId ?? featureLimit?.fileId,
             preferredAudioTrackIndex: sameItem ? resolvedAudioTrackIndexForResume() : nil,
             preferredSubtitleTrackIndex: sameItem ? resolvedSubtitleTrackIndexForResume() : nil,
             preferredSidecarSubtitleTrackId: sameItem ? resolvedSidecarSubtitleTrackIdForResume() : nil,
@@ -131,6 +150,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // beginning, never from this viewer's own resume point.
             startFromBeginning: position == nil && !sameItem
         )
+        request.movieLimit = featureLimit
         if sameItem {
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
@@ -166,12 +186,12 @@ extension PlayerViewModel: PrismPlaybackTarget {
         guard prismGroupRate != nil else { return }
         prismGroupRate = nil
         guard !isDisposed, !isHoldFastForwarding else { return }
-        vividPlaybackController.setSpeed(settings.playbackSpeed)
+        vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
     }
 
     /// The speed playback runs at: the group's during a session, otherwise
-    /// the viewer's saved speed.
+    /// the transferred speed if present, then the viewer's saved speed.
     var prismEffectivePlaybackSpeed: Double {
-        prismGroupRate ?? settings.playbackSpeed
+        prismGroupRate ?? handoffSpeed ?? settings.playbackSpeed
     }
 }

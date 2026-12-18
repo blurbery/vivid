@@ -4,11 +4,17 @@ import Foundation
 /// timer ends. A timed choice pauses playback; End of Episode lets the
 /// episode finish and then holds Next Up's autoplay.
 extension PlayerViewModel {
-    /// End of Episode is offered for an episode, streamed or downloaded (a
-    /// download plays on to the next downloaded episode). A movie stops at
-    /// its end anyway.
+    /// Movies normally stop on their own. A queue gives them a successor.
     var canSleepAtEndOfEpisode: Bool {
         currentWatchDetail?.type == "episode"
+            || (currentWatchDetail?.type == "movie" && queuedSuccessor != nil)
+    }
+
+    func sleepTimerLabel(_ choice: SleepTimer.Choice) -> String {
+        if choice == .endOfEpisode, currentWatchDetail?.type == "movie" {
+            return String(localized: "End of Movie")
+        }
+        return SleepTimerText.label(choice)
     }
 
     /// Off, the timed choices, then End of Episode when it applies. A running

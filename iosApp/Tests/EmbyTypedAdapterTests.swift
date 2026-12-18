@@ -188,6 +188,46 @@ final class EmbyTypedAdapterTests: XCTestCase {
 
     // MARK: - Parity
 
+    func testMixedCatalogueUsesOnlyServerStudioNames() async throws {
+        let series = #"{"Id":"4001","Name":"Show","Type":"Series","Studios":[{"Name":"Studio B"},{"Id":"9"}]}"#
+        let unnamed = #"{"Id":"4002","Name":"Other","Type":"Series"}"#
+        let adapter = adapter { request in
+            let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(fields.first { $0.name == "IncludeItemTypes" }?.value, "Movie,Series")
+            XCTAssertTrue(fields.first { $0.name == "Fields" }?.value?.split(separator: ",").contains("Studios") == true)
+            return (200, Self.page([Self.movie, series, unnamed], total: 3))
+        }
+        let query = CatalogQueryBuilder.build(.none, libraryId: nil, mediaType: .mixed, offset: 0, limit: 32, provider: .emby)
+        let path = "/api/v1/catalog"
+        try await assertSameModel(adapter, path, query: query, as: CatalogResponse.self)
+        let page = try await legacy(adapter, path, query, as: CatalogResponse.self)
+        XCTAssertEqual(page.items.map(\.type), ["movie", "series", "series"])
+        XCTAssertEqual(page.items.map(\.studios), [["Studio A"], ["Studio B"], nil])
+        XCTAssertTrue(page.items.allSatisfy { $0.networks == nil })
+    }
+
+    func testOnlyExplicitOriginalLanguageReachesCatalogueAndDetail() async throws {
+        // The movie has English audio and a Spanish metadata preference.
+        let unknown = Self.movie.replacingOccurrences(of: #""ProductionYear": 2024"#, with: #""PreferredMetadataLanguage": "es""#)
+        let explicit = unknown.replacingOccurrences(of: #""Id": "1001""#, with: #""Id": "1002", "OriginalLanguage": "fr""#)
+        let adapter = adapter { request in
+            let path = request.url!.path
+            if path.hasSuffix("/Items/1001") { return (200, unknown) }
+            if path.hasSuffix("/Items/1002") { return (200, explicit) }
+            return (200, Self.page([unknown, explicit], total: 2))
+        }
+        let catalogue = "/api/v1/catalog"
+        try await assertSameModel(adapter, catalogue, as: CatalogResponse.self)
+        let page = try await legacy(adapter, catalogue, [:], as: CatalogResponse.self)
+        XCTAssertEqual(page.items.map(\.originalLanguage), [nil, "fr"])
+        for row in page.items {
+            let path = catalogue + "/items/" + row.contentId
+            try await assertSameModel(adapter, path, as: ItemDetail.self)
+            let detail = try await legacy(adapter, path, [:], as: ItemDetail.self)
+            XCTAssertEqual(detail.originalLanguage, row.originalLanguage)
+        }
+    }
+
     func testItemDetailMatchesTheJSONRoute() async throws {
         let adapter = standardAdapter()
         UserDefaults.standard.set(["1001"], forKey: ProviderWatchlistStore.listKey(adapter.storagePrefix))

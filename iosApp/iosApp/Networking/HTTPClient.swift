@@ -384,8 +384,9 @@ actor HTTPClient {
         }
     }
 
-    func putVoid(_ path: String, body: (any Encodable)? = nil, query: [String: String] = [:]) async throws {
-        _ = try await sendRaw(method: "PUT", path: path, query: query, body: body)
+    func putVoid(_ path: String, body: (any Encodable)? = nil, query: [String: String] = [:],
+                 expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+        _ = try await sendRaw(method: "PUT", path: path, query: query, body: body, expectedAuth: expectedAuth)
     }
 
     func delete(_ path: String, query: [String: String] = [:], expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
@@ -420,9 +421,11 @@ actor HTTPClient {
     /// True for any 2xx and false for 404, for endpoints that answer by
     /// status alone (`/favorites/{id}` answers 204 or 404). Anything else
     /// throws. The 404 is quiet, so it isn't logged as a failure.
-    func exists(_ path: String, query: [String: String] = [:]) async throws -> Bool {
+    func exists(_ path: String, query: [String: String] = [:],
+                expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> Bool {
         do {
-            _ = try await sendRaw(method: "GET", path: path, query: query, body: Optional<String>.none, quietStatuses: [404])
+            _ = try await sendRaw(method: "GET", path: path, query: query, body: Optional<String>.none,
+                                  quietStatuses: [404], expectedAuth: expectedAuth)
             return true
         } catch HTTPError.http(let code, _) where code == 404 {
             return false

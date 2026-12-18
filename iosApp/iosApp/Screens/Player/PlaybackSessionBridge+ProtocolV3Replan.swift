@@ -3,6 +3,17 @@ import Foundation
 extension PlaybackSessionBridge {
     // MARK: - Protocol V3 replan
 
+    struct RefusedPickerChange: Error {
+        let sessionID: String
+        let stamp: AttemptStamp
+        let limit: MoviePlaybackLimit
+    }
+
+    nonisolated static func canRefusePickerChange(operation: String, live: String, replacement: String) -> Bool {
+        live != replacement && (operation == PlaybackProtocolV3.ReplanOperation.qualityChange ||
+                                operation == PlaybackProtocolV3.ReplanOperation.trackChange)
+    }
+
     /// Asks Silo for the next plan after a failure, or for the same route
     /// with a different track, quality, output or seek position. Returns nil
     /// with no Silo session, or for a seek re-anchor the server doesn't
@@ -329,7 +340,17 @@ extension PlaybackSessionBridge {
                 message: "The server returned a protocol V3 plan that already failed on this output route."
             )
         }
-        guard let nextVersion = watchDetail.versions.first(where: { $0.fileId == nextPlan.effectiveMediaFileId }) else {
+        // A separately allocated change has not replaced the live session.
+        // Retire only the candidate, then recheck ownership after the await.
+        if let limit = attempt.movieLimit, limit.contentId == watchDetail.contentId,
+           nextPlan.effectiveMediaFileId != limit.fileId,
+           Self.canRefusePickerChange(operation: operation, live: liveSessionId, replacement: nextSessionId) {
+            await retireAbandonedSession(nextSessionId, reason: "replan_effective_file_unavailable")
+            guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
+            throw RefusedPickerChange(sessionID: liveSessionId, stamp: stamp, limit: limit)
+        }
+        guard let nextVersion = watchDetail.versions.first(where: { $0.fileId == nextPlan.effectiveMediaFileId }),
+              attempt.movieLimit?.allows(contentId: watchDetail.contentId, version: nextVersion) != false else {
             throw await endReplan(
                 attempt,
                 sessionId: liveSessionId,

@@ -73,6 +73,7 @@ extension TVMainTabView {
         @FocusState private var focusedTab: ForYouTab?
         @FocusState private var alphabetFocused: Bool
         @FocusState private var filterFocused: Bool
+        @FocusState private var choiceFocused: Bool
         @Environment(AppRouter.self) private var router
 
         private static let pageSize = 70
@@ -164,10 +165,23 @@ extension TVMainTabView {
                     subTabButton(option)
                 }
                 Spacer()
+                if libraries.contains(where: { $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary }) {
+                    Button { router.navigate(to: .movieChoice) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Choose for me", systemImage: "die.face.5").fixedSize()
+                            Image(systemName: "die.face.5")
+                        }
+                    }
+                    .focused($choiceFocused)
+                    .accessibilityLabel("Choose for me")
+                    .buttonStyle(TVBrowseControlPillStyle(scalesOnFocus: false))
+                    .focusEffectDisabled()
+                }
                 if !choices.isEmpty {
                     filterMenu
                 }
-                TVAlphabetMenu(selected: letter) { letters[tab] = $0 }
+                TVAlphabetMenu(selected: letter, scalesOnFocus: false) { letters[tab] = $0 }
+                    .focusEffectDisabled()
                     .focused($alphabetFocused)
             }
             .padding(.horizontal, 80)
@@ -217,7 +231,8 @@ extension TVMainTabView {
                 }
             }
             .menuStyle(.button)
-            .buttonStyle(TVBrowseControlPillStyle(active: filter.isActive))
+            .buttonStyle(TVBrowseControlPillStyle(active: filter.isActive, scalesOnFocus: false))
+            .focusEffectDisabled()
             .focused($filterFocused)
             .accessibilityHint(Text("Choose filters"))
         }
@@ -232,7 +247,7 @@ extension TVMainTabView {
                     filter: selectedFilter,
                     letter: letter,
                     isFocusUp: isTopMenuFocused || focusedLibraryId != nil || focusedTab != nil
-                        || alphabetFocused || filterFocused,
+                        || alphabetFocused || filterFocused || choiceFocused,
                     showsPlaylists: tab == .playlists
                 )
                 // Collections and Playlists don't share loaded cards.
@@ -286,6 +301,7 @@ extension TVMainTabView {
             focusedTab = nil
             alphabetFocused = false
             filterFocused = false
+            choiceFocused = false
             onTopMenuFocusRequest()
         }
 

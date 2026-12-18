@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreGraphics
 import Foundation
 import OSLog
@@ -174,6 +175,11 @@ class PlayerViewModel {
     }
     #endif
     var activeNotice: PlayerNotice?
+    var incomingHandoff: IncomingHandoff?
+    @ObservationIgnored var handoffSourceID: String?
+    @ObservationIgnored var handoffDrain: HandoffDrain?
+    @ObservationIgnored var handoffRetired = false
+    var handoffSpeed: Double?
     var remoteDismissToken: UUID?
 
     // MARK: Tracks, chapters and markers
@@ -319,6 +325,16 @@ class PlayerViewModel {
     /// isn't ready.
     var isNextUpTransitioning = false
     var nextUpEpisode: PlayerNextUpEpisode?
+    @ObservationIgnored var playbackQueue = PlaybackQueue.shared
+    @ObservationIgnored var playbackQueueChanges: AnyCancellable?
+    @ObservationIgnored var observingQueueAvailability = false
+    var playbackQueueScope: UUID?
+    var queuedNextUpEntry: PlaybackQueueEntry?
+    /// Keep a queued start's selection independent of later detail picks,
+    /// including recovery and quality reloads after its reservation is gone.
+    @ObservationIgnored var startedFromQueue = false
+    var pendingQueueEntry: PlaybackQueueEntry?
+    @ObservationIgnored var failedQueueEntry: PlaybackQueueEntry?
     /// The shuffle order this viewing plays through, when it started from
     /// Shuffle. Next Up follows it instead of the series order, and every
     /// episode in it starts from the beginning.
@@ -814,7 +830,7 @@ class PlayerViewModel {
     var completedPlaybackContentId: String?
     /// A cinema intro is never eligible: nothing about it is reported.
     var progressIsEligible: Bool {
-        !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+        !suppressHandoffProgress && !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
     }
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
@@ -1086,6 +1102,7 @@ class PlayerViewModel {
     /// stops no server session.
     func cleanup() {
         guard !isDisposed else { return }
+        detachPlaybackQueue()
         shuffleQueue = nil
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = nil
@@ -1104,10 +1121,25 @@ class PlayerViewModel {
         siloTranslationStatusTask = nil
         SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))
         Self.logger.info("PlayerViewModel.cleanup()")
-        recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil)
+        // Closing before publication cancels the drain synchronously and
+        // may restore a missed completion. Capture the final write afterwards.
+        // A commit already in flight still owns the outgoing position.
+        isDisposed = true
+        let pendingDecision = DeviceHandoff.shared.pendingProgressDecision(for: self)
+        let senderPosition = handoffDraining ? completionProgressPositionForCurrentItem() : nil
+        if pendingDecision != nil, handoffDraining {
+            // Capture the threshold before teardown clears the detail. The
+            // final report still requires a confirmed cancellation.
+            _ = latchPlaybackCompletionIfReached(
+                at: handoffDrain?.naturalEndPosition ?? currentTime,
+                endedNaturally: handoffDrain?.naturalEndPosition != nil || hasReachedEndOfFile)
+        }
+        let pendingSender = pendingDecision != nil && handoffDraining && hasStartedPlayback
+        DeviceHandoff.shared.closed(self)
+        recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
-        isDisposed = true
+        let skipsFinalProgress = suppressHandoffProgress
         // Closing the player leaves a Prism session; everyone else watches on.
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
@@ -1207,8 +1239,8 @@ class PlayerViewModel {
 
         // The real position is reported. Watched state is sent separately
         // after progress and Stop, with the same rule as offline playback.
-        let finalPosition = completionProgressPositionForCurrentItem()
-        let finalProgressEligible = progressIsEligible
+        let finalPosition = senderPosition ?? completionProgressPositionForCurrentItem()
+        let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
         let completedPlaybackContentIds = completedContentIdsNeedingDetailAdvance
@@ -1219,7 +1251,15 @@ class PlayerViewModel {
 
         cleanupCompletionTask = Task {
             await pendingNaturalEndProgressTask?.value
-            if stopsServerSession {
+            let ownsProgress = await pendingDecision?.value ?? !skipsFinalProgress
+            if stopsServerSession && !ownsProgress {
+                // Drain the bridge's pending writes and release the stream without
+                // replacing the other device's progress with our last position.
+                await sessionBridge.stopSession(
+                    position: finalPosition, isPaused: true, eligible: false,
+                    finalProgressAlreadyReported: true
+                )
+            } else if stopsServerSession {
                 // The resume point goes first. Session bookkeeping and the
                 // DELETE can finish afterwards; neither changes Continue
                 // Watching, so making Home wait for them would only leave old
@@ -1301,6 +1341,7 @@ class PlayerViewModel {
         MainActor.assumeIsolated {
             Self.logger.info("PlayerViewModel.deinit")
             isDisposed = true
+            detachPlaybackQueue()
             // A player that missed cleanup() mustn't keep the direct
             // connection's engine alive; closing twice is harmless.
             SiloDirectConnection.shared.playerClosed(ObjectIdentifier(self))

@@ -49,6 +49,7 @@ final class AppRouter {
 
     struct PlayerPresentation: Identifiable, Equatable {
         let id = UUID()
+        var queueEntryID: UUID? = nil
         let contentId: String
         let fileId: Int?
         let audioTrackIndex: Int?
@@ -56,7 +57,9 @@ final class AppRouter {
         let startFromBeginning: Bool
         let resumePosition: Double?
         let prefersLastUsedVersion: Bool
+        var movieLimit: MoviePlaybackLimit? = nil
         let returnToContentId: String?
+        var handoffID: UUID? = nil
         var offlineDownloadId: String? = nil
         /// The detail sheet that opened the player; nil for the root.
         var detailPresentationID: UUID? = nil
@@ -86,7 +89,22 @@ final class AppRouter {
     var presentedPlayer: PlayerPresentation?
     var requestedTab: AppTab?
 
+    /// Only the mounted, foreground Home can claim an offer. A disappearing
+    /// tab must never clear a replacement Home’s registration.
+    var handoffHomeID: UUID?
+    @MainActor var canReceiveHandoff: Bool {
+        guard handoffHomeID != nil, authState == .authenticated, path.isEmpty,
+              requestedTab == nil, requestedSearch == nil, presentedPlayer == nil else { return false }
+        #if os(iOS)
+        return !handoffOverlayPresented && !isItemDetailPresentationActive
+            && !PictureInPictureCoordinator.shared.isEngaged
+        #else
+        return true
+        #endif
+    }
+
     #if os(iOS)
+    var handoffOverlayPresented = false
     var presentedItemDetail: ItemDetailPresentation? {
         didSet { if presentedItemDetail != nil { isItemDetailPresentationActive = true } }
     }
@@ -391,12 +409,15 @@ final class AppRouter {
     @MainActor
     func presentPlayer(
         contentId: String,
+        queueEntryID: UUID? = nil,
         fileId: Int? = nil,
         audioTrackIndex: Int? = nil,
         subtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
+        handoffID: UUID? = nil,
         prefersLastUsedVersion: Bool = false,
+        movieLimit: MoviePlaybackLimit? = nil,
         returnToContentId: String? = nil,
         posterURL: String? = nil,
         backdropURL: String? = nil
@@ -406,6 +427,7 @@ final class AppRouter {
             attrs: ["target": .string("player"), "action": .string("present")]
         )
         presentedPlayer = PlayerPresentation(
+            queueEntryID: queueEntryID,
             contentId: contentId,
             fileId: fileId,
             audioTrackIndex: audioTrackIndex,
@@ -413,7 +435,9 @@ final class AppRouter {
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
+            movieLimit: movieLimit,
             returnToContentId: returnToContentId,
+            handoffID: handoffID,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,
             backdropURL: backdropURL

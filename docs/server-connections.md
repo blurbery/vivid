@@ -712,6 +712,12 @@ Deleting a saved profile removes its searches, and a profile deleted on another 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
 
+## Temporary playback queue
+
+Silo, Emby and Jellyfin use the same [local playback queue](playback/README.md#playback-queue).
+It holds selections in memory for the current viewer and sends each start through the provider’s existing playback path.
+Adding or rearranging titles makes no changes to server playlists.
+
 ## Playlists
 
 On iPhone, iPad and Apple TV, Library has Playlists after Collections on Emby and Jellyfin, with the Collections cards and poster grids (see [App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
@@ -775,6 +781,52 @@ Playback and subtitle preferences, downloaded media and metadata/artwork caches 
 Watched and resume state continues to sync through the selected media server’s own API.
 [Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
 
+### Choose for me
+
+The Library picker uses the active profile's movie and series catalogue on Silo, Emby and Jellyfin.
+It applies the existing provider filters for genre, watched status, Watchlist and Favourites.
+Silo handles Original Language through its catalogue rules.
+For Emby and Jellyfin, Vivid checks the original language returned on catalogue rows or details.
+If the titles read so far have no original-language data, the menu offers Audio Language instead and checks the selected file's tracks.
+This can include dubbed films and leaves playback preferences alone.
+An active filter keeps its meaning as more pages load and skips titles with no matching language information.
+A reported count lets it start at a random page weighted by the number of titles on that page.
+Without a count it samples nearby pages and can continue through the rest of the catalogue.
+With an exact count, the picker alternates between opposite halves of the catalogue in release date order.
+It draws from several pages, checking up to four batches (five if the pool lacks variety) and eight candidate details per tap, with fewer candidates when a series needs episode lookups.
+Once per picker session it samples up to 16 titles each from the active profile’s Watchlist, Favourites and watched titles.
+Each sample takes one or two catalogue requests and uses the server’s watched flag, without assuming a viewing date.
+These optional requests run alongside catalogue paging.
+Library and Unwatched favour discoveries outside those lists, using shared genres, studios, networks and ratings to rank the available titles.
+Choosing Watchlist or Favourites explicitly keeps the selection within that list.
+A genre combination from one saved title carries more weight than a single genre from watched titles.
+The picker recognises shared studios and networks using Vivid’s existing brand catalogue.
+It groups similar titles so a numbered series gets one chance in each draw and spaces out recent groups when alternatives exist.
+It remembers the last 12 title IDs and five title groups in memory across openings for the same signed-in profile.
+If the lists are empty or unavailable, it can still use movie metadata and any user state on the catalogue rows.
+Not interested stores hashes of title IDs and title groups on this device for the current account and profile.
+It hides the movie or series and favours other groups until Reset hidden titles clears that feedback.
+Neither action changes watched status or saved lists.
+A Silo catalogue row marked `matched` can have a blank status on its detail page.
+The picker checks that the movie has a selectable file before offering it.
+For movies a time limit requires known catalogue minutes and a matching file duration in seconds.
+For a series the picker checks the next regular episode and uses its selected file for the time limit and audio language.
+It reads the seasons, up to two episode pages and the selected episode detail, skipping completed episodes, specials and gaps.
+A resume position on a completed episode does not make it eligible again.
+Only regular episodes count towards season completion, and a page of specials alone cannot establish completion.
+Save for Later and Not interested act on the series.
+Studio and Network use Vivid’s supported names, aliases and prefixes.
+The picker reads Silo’s filter values and the tags on catalogue pages, including network names in Emby and Jellyfin studio tags.
+It reuses brand matches already in memory for the current server and profile without contacting TMDb or rebuilding the library index.
+Only titles returned by the active profile’s catalogue can become suggestions.
+With a cold cache the menus can grow as further pages supply matching tags.
+Try Again keeps the current page and previously tried titles after a network error.
+If filter options fail to load, returning to the picker, Another or Try Again retries that request independently.
+The suggestion stays usable while those options load.
+A change of profile or PIN proof closes the picker.
+Save for Later uses the same Watchlist write and configured sync as other Library actions.
+The picker makes no requests on Home and uses no external recommendation service.
+
 ### Emby and Jellyfin watchlists
 
 Emby and Jellyfin have no watchlist of their own, so Vivid keeps one per server and user on the device.
@@ -814,6 +866,17 @@ Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
 Saved-account storage alone does not establish provider compatibility.
+
+### Private playback handoff
+
+[Continue on another device](playback/README.md#continue-on-another-device) uses a separate profile-scoped record with the existing encrypted CloudKit payload field.
+It never changes either saved-account record.
+The payload carries temporary request and receiver IDs, expiry, transfer state, content and edition IDs, position, speed and track indices.
+Neither client shares a media URL, credential or PIN.
+Both need the same current iCloud user and CloudKit environment.
+Acceptance clears the snapshot and cancellation tries to clear it as well.
+An expired record can be replaced by a later offer.
+The record retains random request and receiver IDs and the outcomes of up to 32 previous transfers, without media details, so delayed replies can be resolved.
 
 ### Restore and troubleshooting
 
@@ -1018,6 +1081,37 @@ On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revi
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
 It applies to that revision and does not establish every live account, quota, subtitle or cross-device scenario.
+
+## Availability alerts
+
+On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Calendar.
+Apple TV has no availability alerts.
+A broadcast date or a completed request alone cannot trigger an availability alert.
+Vivid asks Silo for watch details or reads the signed-in user’s item and media sources through the Emby or Jellyfin adapter.
+It checks the item ID, type and file list, and for episodes the series, season and episode number.
+The native adapters reject explicit playback restrictions, offline or virtual items and placeholders.
+These checks do not start playback or test whether a file will stream.
+
+Request Alerts follows the same source as My Requests, including Silo’s account-wide list or the configured Seerr user’s own requests.
+Vivid reads one page at a time and checks up to four requests per refresh.
+It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
+Each refresh checks up to three overlapping pages of eight search results per request, six seasons and twelve episodes, starting with the earliest requested season.
+Longer searches continue on later visits.
+Vivid checks the previous page’s last result before continuing a title search.
+A title search or series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
+This can prevent an alert for a series with many placeholder episodes or seasons.
+If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
+A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
+A series alert opens the series page after checking that a matching episode is still playable.
+Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
+An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
+Missing metadata or different title translations can prevent a match.
+While Silo’s status is unknown, Vivid waits for confirmation.
+If the status check fails, Vivid follows My Requests to the configured Seerr connection when available.
+Each source keeps its own baseline for the profile until Request Alerts is turned off.
+Vivid drops tracking records for requests it has not seen for 90 days.
+Vivid keeps the last observation on this device so a failed read does not count as a missing title.
+Turning the corresponding availability option off clears its saved observations and links.
 
 ## Silo's own requests on Apple TV, iPhone and iPad
 

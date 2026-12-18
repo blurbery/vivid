@@ -112,7 +112,11 @@ extension VividAppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        if notification.request.identifier.hasPrefix(AvailabilityNotifications.prefix),
+           TVSavedAccountStore.shared.showsSelector || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
+            return []
+        }
+        return [.banner, .list, .sound]
     }
 
     func userNotificationCenter(
