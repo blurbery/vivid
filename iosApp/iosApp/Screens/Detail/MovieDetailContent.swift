@@ -319,13 +319,14 @@ struct MobileMoviePage: View {
         let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
             contentID: contentId, fileID: version?.fileId
         ) : nil
-        let pinFile = session.movieAudioIndex != nil || choice != nil || download != nil
-        let fileId = session.movieVersionId ?? (pinFile ? version?.fileId : nil)
+        let pick = QueueEditionSelection(selected: session.movieVersionId, displayed: version?.fileId,
+                                         audio: session.movieAudioIndex)
+        let fileId = pick.fileID ?? (choice != nil || download != nil ? version?.fileId : nil)
         return PlaybackQueueEntry(
             contentId: contentId, title: detail.title, seriesId: detail.seriesId,
             seriesTitle: detail.seriesTitle, seasonNumber: detail.seasonNumber,
             episodeNumber: detail.episodeNumber, preferredFileId: fileId,
-            audioTrackIndex: fileId == nil ? nil : session.movieAudioIndex,
+            audioTrackIndex: fileId == nil ? nil : pick.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
         )

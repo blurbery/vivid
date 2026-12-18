@@ -14,6 +14,8 @@ extension PlayerViewModel {
     func loadAndPlay(
         contentId: String,
         presentationID: UUID? = nil,
+        queueEntryID: UUID? = nil,
+        onQueueStartRejected: (() -> Void)? = nil,
         preferredFileId: Int? = nil,
         preferredAudioTrackIndex: Int? = nil,
         preferredSubtitleTrackIndex: Int? = nil,
@@ -33,6 +35,13 @@ extension PlayerViewModel {
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
+        // The presentation retains its origin even after a profile change
+        // or a SharePlay join invalidates the reservation.
+        if let queueEntryID, pendingQueueEntry?.id != queueEntryID {
+            detachPlaybackQueue()
+            onQueueStartRejected?()
+            return
+        }
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)

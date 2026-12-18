@@ -38,6 +38,7 @@ struct PlayerPresentationModifier: ViewModifier {
         PlayerView(
             contentId: presentation.contentId,
             presentationID: presentation.id,
+            queueEntryID: presentation.queueEntryID,
             preferredFileId: presentation.fileId,
             preferredAudioTrackIndex: presentation.audioTrackIndex,
             preferredSubtitleTrackIndex: presentation.subtitleTrackIndex,

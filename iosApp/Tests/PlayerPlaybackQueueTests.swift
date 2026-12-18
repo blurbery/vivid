@@ -14,6 +14,32 @@ final class PlayerPlaybackQueueTests: XCTestCase {
         return model
     }
 
+    func testWithdrawnPresentationCannotFallThroughToOrdinaryPlay() throws {
+        let model = try player()
+        defer { model.cleanup() }
+        var available = true
+        let queue = PlaybackQueue(canStart: { available }) {
+            .init(server: "s", profile: "p", account: nil)
+        }
+        model.playbackQueue = queue
+        let router = AppRouter()
+        router.authState = .authenticated
+        let item = PlaybackQueueEntry(contentId: "queued", title: "Film")
+        queue.add(item, next: false)
+        queue.present(item, router: router)
+        let presentation = try XCTUnwrap(router.presentedPlayer)
+        XCTAssertEqual(presentation.queueEntryID, item.id)
+        available = false
+        var rejected = false
+        model.loadAndPlay(contentId: item.contentId, presentationID: presentation.id,
+                          queueEntryID: presentation.queueEntryID, onQueueStartRejected: { rejected = true },
+                          startFromBeginning: false)
+        XCTAssertTrue(rejected)
+        XCTAssertNotEqual(model.lastLoadRequest?.contentId, item.contentId)
+        XCTAssertNil(queue.reservedID)
+        XCTAssertEqual(queue.entries, [item])
+    }
+
     func testQueueOverridesEpisodeAndKeepsEditionUntilConfirmedStart() throws {
         let model = try player()
         defer { model.cleanup() }

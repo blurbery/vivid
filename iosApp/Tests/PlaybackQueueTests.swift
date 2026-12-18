@@ -6,6 +6,19 @@ import XCTest
 #endif
 
 final class PlaybackQueueTests: XCTestCase {
+    func testQueuePinsDisplayedReplacementWithoutReusingOldIndexes() {
+        let replacement = QueueEditionSelection(selected: 10, displayed: 20, audio: 1, subtitle: 3)
+        XCTAssertEqual(replacement.fileID, 20)
+        XCTAssertNil(replacement.audio)
+        XCTAssertNil(replacement.subtitle)
+        let unchanged = QueueEditionSelection(selected: 10, displayed: 10, audio: 1, subtitle: 3)
+        XCTAssertEqual(unchanged.fileID, 10)
+        XCTAssertEqual(unchanged.audio, 1)
+        XCTAssertEqual(unchanged.subtitle, 3)
+        XCTAssertNil(QueueEditionSelection(selected: nil, displayed: 20, audio: nil).fileID)
+        XCTAssertNil(QueueEditionSelection(selected: 10, displayed: nil, audio: 1).fileID)
+    }
+
     @MainActor
     func testRepeatsKeepIdentityAcrossMovesAndFailedStarts() {
         let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }

@@ -482,6 +482,10 @@ extension TVItemDetailView {
             subtitle = TVDetailPlaybackRules.sanitisedSubtitle(
                 current ? viewModel.preferredSubtitleTrackIndex : viewModel.preferredNextUpSubtitleTrackIndex, version: version
             )
+            let pick = QueueEditionSelection(selected: file, displayed: version?.fileId, audio: audio, subtitle: subtitle)
+            file = pick.fileID
+            audio = pick.audio
+            subtitle = pick.subtitle
         }
         let choice = LucidSubtitleInventory.shared.queueChoice(contentID: id, fileID: version?.fileId)
         let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
