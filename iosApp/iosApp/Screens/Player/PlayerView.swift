@@ -21,7 +21,6 @@ struct PlayerView: View {
     let startFromBeginning: Bool
     let resumePositionOverride: Double?
     let prefersLastUsedVersion: Bool
-    let presentationID: UUID?
     let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
     /// `OfflinePlaybackBuilder` (the saved manifest and the local file, no
@@ -65,7 +64,6 @@ struct PlayerView: View {
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
         prefersLastUsedVersion: Bool = false,
-        presentationID: UUID? = nil,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
         posterURLHint: String? = nil,
@@ -82,7 +80,6 @@ struct PlayerView: View {
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
         self.prefersLastUsedVersion = prefersLastUsedVersion
-        self.presentationID = presentationID
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
         self.posterURLHint = posterURLHint

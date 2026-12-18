@@ -45,7 +45,6 @@ struct PlayerPresentationModifier: ViewModifier {
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
-            presentationID: presentation.id,
             movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,
             posterURLHint: presentation.posterURL,
