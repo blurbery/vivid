@@ -157,7 +157,7 @@ class PinTests(unittest.TestCase):
         self.assertIn("go_sum_sha256", self.problems())
 
     def test_another_shunpike_or_fork_is_refused(self):
-        self.edit("go.mod", "github.com/darthShadow/shunpike v0.2.0", "github.com/darthShadow/shunpike v0.2.1")
+        self.edit("go.mod", "github.com/darthShadow/shunpike v0.2.1", "github.com/darthShadow/shunpike v0.2.2")
         self.assertIn("does not match pins.ini [silodirect]", self.problems())
 
     def test_a_local_replacement_is_refused(self):

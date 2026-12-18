@@ -144,7 +144,7 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| shunpike (`github.com/darthShadow/shunpike`) | v0.2.0 | BSD-3-Clause |
+| shunpike (`github.com/darthShadow/shunpike`) | v0.2.1 | BSD-3-Clause |
 | quic-go, the fork `github.com/darthShadow/quic-go` | v0.66.0-shunpike.1 | MIT |
 | Tailscale, the fork `github.com/darthShadow/tailscale` | v1.106.1-shunpike.1 | BSD-3-Clause |
 | Go standard library and runtime | 1.27.4 | BSD-3-Clause |

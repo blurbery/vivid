@@ -362,7 +362,9 @@ A test runs the module's real client against a service that answers 401, 429 and
   `lucid.py` unpacks it itself and uses no other Go.
   Go compiles its standard library and runtime from the source in that archive.
 - The modules are pinned by the committed `go.mod` and `go.sum`.
-  `go.mod` requires shunpike `v0.2.0` and replaces `github.com/quic-go/quic-go` with `github.com/darthShadow/quic-go v0.66.0-shunpike.1` and `tailscale.com` with `github.com/darthShadow/tailscale v1.106.1-shunpike.1`, exactly what the Silo server pins.
+  `go.mod` requires shunpike `v0.2.1` and replaces `github.com/quic-go/quic-go` with `github.com/darthShadow/quic-go v0.66.0-shunpike.1` and `tailscale.com` with `github.com/darthShadow/tailscale v1.106.1-shunpike.1`, exactly what the Silo server pins.
+  Releases `0.2.0` and `0.3.0` (the one the app pins) were built with shunpike `v0.2.0`; `v0.2.1` applies from the next release.
+  `v0.2.1` keeps the protocol revision at `1` and adds hooks that VDC doesn't use: HTTP statuses from coordination and signalling, a network-change call and a way to change the QUIC policy of a running transport.
 - `lucid.py fetch` downloads every module file `go.sum` lists (201 files: zips and `go.mod` files) from Go's module mirror, `proxy.golang.org`, through its single download function, and checks each against `go.sum`'s `h1:` hash.
   That hash is a SHA-256 over the SHA-256 of every file in the module, and `lucid.py` computes it itself.
 - The build then runs offline: `GOPROXY` is the folder of verified files, `GOFLAGS` is `-mod=readonly -trimpath -buildvcs=false`, `GOSUMDB` is off, `GOTOOLCHAIN` is `local` and `GOENV` is off, so the go command resolves nothing, changes neither `go.mod` nor `go.sum`, and reads no setting of the machine.

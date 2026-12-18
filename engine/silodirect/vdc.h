@@ -293,7 +293,7 @@ char *vdc_public_key(const uint8_t *private_key);
 
 // vdc_version returns what this build is and speaks, as JSON:
 //   {"vdc":"1.0.0","api":1,"status_schema":1,"protocol_revisions":["1"],
-//    "shunpike":"v0.2.0","quic_go":"v0.66.0-shunpike.1","tailscale":"v1.106.1-shunpike.1",
+//    "shunpike":"v0.2.1","quic_go":"v0.66.0-shunpike.1","tailscale":"v1.106.1-shunpike.1",
 //    "go":"go1.27.4","build":"release"}
 // Use direct only when the server's protocol_revision equals one entry of
 // protocol_revisions exactly (contract: Protocol Revision). "api" counts
