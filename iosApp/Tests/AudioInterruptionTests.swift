@@ -19,6 +19,8 @@ final class AudioInterruptionTests: XCTestCase {
         /// The engine's state each time the session was asked for, to show
         /// that it was asked for before the engine played.
         var engineStates: [PlaybackState] = []
+        /// How many of the next requests the session refuses.
+        var refusals = 0
     }
 
     private func interruption(
@@ -68,6 +70,11 @@ final class AudioInterruptionTests: XCTestCase {
         controller.activateAudioSession = { [weak controller] in
             activations.value += 1
             if let state = controller?.engine.state { activations.engineStates.append(state) }
+            guard activations.refusals == 0 else {
+                activations.refusals -= 1
+                return false
+            }
+            return true
         }
         controller.setMuted(true)
         defer { controller.stop() }
@@ -188,6 +195,28 @@ final class AudioInterruptionTests: XCTestCase {
             controller.play()
             try await self.wait("An ordinary Play") { controller.engine.state == .playing }
             XCTAssertEqual(activations.value, 2)
+        }
+    }
+
+    func testARefusedSessionIsAskedForAgainOnTheNextPlay() async throws {
+        try await withLoadedController { controller, activations in
+            controller.audioSessionChanged(.interruptionBegan)
+            try await self.wait("The interruption pauses") { controller.engine.state == .paused }
+            // Play before the call has let the session go.
+            activations.refusals = 1
+            controller.play()
+            try await self.wait("Play starts it anyway") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 1)
+
+            controller.pause()
+            controller.play()
+            try await self.wait("The next Play") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 2, "The refused request is made again")
+
+            controller.pause()
+            controller.play()
+            try await self.wait("A Play after the session was granted") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 2, "Once granted, it isn't asked for again")
         }
     }
 

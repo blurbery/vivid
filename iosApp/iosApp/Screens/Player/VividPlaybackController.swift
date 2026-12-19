@@ -143,10 +143,14 @@ final class VividPlaybackController {
     /// An interruption began or headphones went away, so the next Play asks
     /// for the audio session before the engine starts.
     private var reactivatesAudioSessionOnPlay = false
-    /// Best effort, as a refusal leaves Play exactly as it was before.
-    var activateAudioSession: () -> Void = {
+    /// Best effort, as a refusal leaves Play exactly as it was before. A
+    /// refusal (the call still has the session, say) keeps the request for
+    /// the next Play.
+    var activateAudioSession: () -> Bool = {
         #if os(iOS) || os(tvOS)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        return (try? AVAudioSession.sharedInstance().setActive(true)) != nil
+        #else
+        return true
         #endif
     }
 
@@ -380,9 +384,8 @@ final class VividPlaybackController {
                 && self.activeSpec != nil
                 && self.engine.videoRoute != .none
             guard stillWanted else { return }
-            if self.reactivatesAudioSessionOnPlay {
+            if self.reactivatesAudioSessionOnPlay, self.activateAudioSession() {
                 self.reactivatesAudioSessionOnPlay = false
-                self.activateAudioSession()
             }
             self.engine.play()
             self.engine.setRate(self.transport.rate)
@@ -947,9 +950,8 @@ final class VividPlaybackController {
         playingFromWindow = playing
         guard playing else { return }
         clearHolds()
-        if reactivatesAudioSessionOnPlay {
+        if reactivatesAudioSessionOnPlay, activateAudioSession() {
             reactivatesAudioSessionOnPlay = false
-            activateAudioSession()
         }
     }
 

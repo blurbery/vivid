@@ -346,10 +346,12 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   It still takes the group's speed and follows a group pause.
   Drift correction leaves a held device alone.
   A pause or a speed change the viewer makes there while it is held is sent at the group's position, so the stale position of the held player doesn't rewind everyone.
+  The viewer's next Play there resumes a paused group from the group's position too, until the group's state next reaches the device or the viewer seeks there.
+  That Play also moves the device to the group's position, and so does a Play after a hold the group played on through, so a pause straight after it can't send the old position.
   The group's new title still loads there through an ordinary fresh load, which starts playing and ends the hold, like autoplay and Next Up; a later change will hold those back.
   The same goes for a reload that a group seek or pause can cause on a Silo stream outside its seek window.
   A device whose hold ended with the call stays paused until the viewer presses Play or the group next changes its state, as with a viewer paused on their own device.
-  When the viewer presses Play, nothing is sent to a group that is already playing, and drift correction brings the device into step.
+  When the viewer presses Play, nothing is sent to a group that is already playing, and drift correction keeps the device in step after it joins.
   See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
 - Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.

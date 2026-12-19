@@ -326,7 +326,8 @@ A call, Siri or an alarm is the likely cause, so `VividPlaybackController` now p
 - When headphones, a Bluetooth or USB output or a car goes away (a route change of `oldDeviceUnavailable` whose previous outputs included one), the controller pauses the same way, following Apple's guidance, and the player is held until Play.
   AirPlay, HDMI and the built-in speaker don't count.
   An output that goes away during an interruption holds the player until Play even when it was already paused.
-- The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`, a refusal is ignored) before the engine starts.
+- The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`) before the engine starts.
+  A refusal doesn't stop the Play, and the next Play asks again.
 - Play and Pause in the Picture in Picture window go straight to the engine, which tells the controller first.
   The window's Play ends the hold and asks for the audio session again, like a Play in the player.
   The controller remembers that the window is playing until its Pause, or a Play or Pause of the controller's own, so a later interruption or lost headphones still pause, during a seek as well.
@@ -337,6 +338,7 @@ A call, Siri or an alarm is the likely cause, so `VividPlaybackController` now p
 - None of this is sent to a Prism group.
   While the group is playing, its Play and position aren't applied to a held device on the same title, and drift correction leaves the device alone; see [Keeping in step](../playback/README.md#keeping-in-step).
   A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
+  The viewer's next Play there resumes a paused group from the group's position too, and moves the device itself to the group's position, as it does when the group played on during the hold.
   The group's new title still loads through an ordinary fresh load, which starts playing and ends the hold.
   So does a reload that a group seek or pause can cause on a Silo stream outside its seek window.
 - An engaged AirPlay video hand-off is left alone, as the receiver plays its own stream.
