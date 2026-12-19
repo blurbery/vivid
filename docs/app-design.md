@@ -998,17 +998,20 @@ Reports leave the device only when someone chooses to send them.
 | App errors | iPhone, iPad, Apple TV | Essential-tier error log lines that point at the app, such as unreadable server responses. |
 | Download failures | iPhone, iPad | A download that failed for good: the stage (registration, preparing, transfer, saving or the server's own preparation), server type, HTTP status or `URLError` code, an error token, the quality preset, whether it was part of a season or series download, and how many retries it used. No titles, item or download IDs, file names or error text. |
 
-Each report keeps what the app was doing (opening, browsing or playback, the play method, how many minutes playback had run, memory warnings, and the app's memory use, peak and remaining headroom, sampled every 30 seconds and at each memory warning) and about the last 40 essential app events.
+Standalone MetricKit reports contain the system's diagnostic details and any available call stacks, without Vivid's activity or recent events.
+Reports Vivid captures itself can include what the app was doing (opening, browsing or playback, the play method, how many minutes playback had run, memory warnings, and the app's memory use, peak and remaining headroom, sampled every 30 seconds and at each memory warning) and about the last 40 essential app events.
 Those events come from the existing `DiagTrace` lines, which use fixed messages and state tokens; they go through the diagnostics redactor, and playback session IDs and the per-launch run ID are removed.
 The redactor replaces each server host with a `[host:…]` token, a short SHA-256 of the host mixed with random bytes made at launch and kept only in memory, so one host keeps the same token across a launch's events but tokens can't be matched between launches or checked against a guessed domain.
 MetricKit call stacks are allow-listed rather than redacted, because their binary UUIDs and offsets are needed for symbolication.
-MetricKit nests each caller inside the frame it called, so the app keeps each stack as a flat list of frames in depth-first order, each with its `depth` (0 for a root frame).
-Encoding a deep nested stack overflowed the background thread that reads payloads and crashed the app at launch.
-Reports stored in the nested form by earlier builds are flattened and rewritten the next time they are read.
-Report IDs come from the stored stack, so a payload MetricKit hands over again after the update gets a new ID.
-While a converted report is kept, the app works out the ID the earlier build would have given the payload, from its end time to the fraction of a second, its details and every frame, and doesn't add a payload whose earlier ID a converted report has.
-At the 3,000-frame limit the app keeps track of whether the last frame had children, so it can reproduce the earlier ID even when those children were cut off.
-Separate MetricKit reports keep distinct IDs even when their payloads end within the same second.
+Vivid walks MetricKit's nested frames iteratively and saves each stack as a flat list in depth-first order, with a `depth` on each frame (0 for a root).
+It keeps up to eight stacks, 256 levels deep, with a limit of 3,000 frames across the report.
+In earlier builds, encoding deeply nested frames could overflow the stack of the background thread reading the payload and crash Vivid at launch.
+Vivid flattens older reports on first read and keeps their original IDs.
+If the rewrite fails, the original file stays in place for the next read.
+A new report's ID depends on the stored form of the stack, so flattening the same payload can give it a different ID.
+While Vivid holds converted MetricKit reports, it checks for a replay by reconstructing the earlier ID from the incoming diagnostic, including its build, exact end time, details and retained frames.
+It encodes the old nested form on a separate thread with a larger stack.
+At the frame or depth limit, Vivid records whether it cut off any children so it can reproduce the earlier ID.
 A stored report that names the nested form and can't be read without recursion is removed, never decoded.
 No titles, item IDs, server addresses or account details are recorded.
 
@@ -1023,7 +1026,9 @@ This is the likely cause of an iPad report of six freezes in 22 seconds during p
 A capture that takes 250 ms or longer now adds `preference capture slow` to the recent events, with its duration only, so a freeze report can confirm or rule it out.
 The line times only the capture's own reads on the main thread, not the server settings request or iCloud sync that may follow.
 
-To avoid false reports, nothing is recorded while a debugger or the test runner is attached, after an app update or after a device restart.
+The health monitor skips setup under the test runner.
+With a debugger attached at launch it skips signal capture and the freeze watchdog, but still starts MetricKit on iPhone and iPad.
+When there’s no crash signal, Vivid ignores an exit marker from a debug session, an earlier build or before a device restart.
 Network errors only count when they point at the app; connectivity, timeouts, TLS, server 5xx, and 401, 403, 404, 408 and 429 responses do not.
 Cancelled playback, and network failures while the device is offline or the server is unreachable, are not playback failures.
 When a Silo start the viewer chose, or a later re-plan, ends with a terminal failure, the playback failure records that failure's reason code.
@@ -1037,9 +1042,11 @@ On a Silo server where the direct connection has come up in any way, a playback 
 Likewise, cancelled or paused downloads, revoked downloads, an account or profile switch, a season with nothing left to download, connectivity, timeout and TLS failures (a background transfer can't tell whether the server was down), and other network failures while offline are not download failures, and at most 10 are recorded per launch.
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.
-On iPhone and iPad, a MetricKit crash from the same process is merged into the existing crash report rather than listed twice.
-The report keeps its original ID and sent state, and stores the MetricKit ID locally to recognise a replay.
-Earlier merges kept only the exit marker's ID and recording time, so the app checks the process ID, build, stack and crash details when MetricKit delivers the crash again.
+On iPhone and iPad, Vivid looks for a crash or unexpected exit with the same process ID and no call stack.
+It adds the MetricKit crash details and stack to that report, marks it as a crash and keeps its original ID, sent state, context and recent events.
+The extra MetricKit ID used to recognise a replay and the flag marking a converted stack stay on the device.
+Earlier builds kept the exit marker's ID and recording time without the extra MetricKit ID or payload end time.
+For those converted crashes, Vivid matches the process ID, build, stack and crash details to recognise a replay.
 Freeze tracking stops in the background. tvOS has no `sigaltstack`, so a main-thread stack overflow there appears as an unexpected exit.
 
 Reports have plain-English titles such as “Crashed during playback: invalid memory access”, “Froze while browsing”, “Server rejected a settings change” or “Couldn't start a download”, with the technical code (for example `SIGSEGV`, `HTTP 422 · PUT /api/v2/settings/values/{id}` or `transfer · URLError -3003`) underneath.
@@ -1051,12 +1058,13 @@ App errors, playback failures, download failures and watchdog freezes often repe
 A repeat of the same issue from the same source within 24 hours of the first report is counted on that report rather than added as a new one, so the list shows “happened 12 times” instead of 12 rows.
 Each report keeps the details and recent events from its first occurrence, plus how many times it happened and when it last happened.
 A repeat after 24 hours starts a new report.
-Crashes, unexpected exits and MetricKit reports are always kept separately, since each one carries its own details.
+The 24-hour repeat count doesn't apply to crashes, unexpected exits or MetricKit reports.
 On Apple TV the QR summary's count includes these repeats.
 
 The store keeps at most 20 reports for 14 days, with a 2 MB cap on iPhone and iPad and 1 MB on Apple TV, where the files live in Caches.
 When space runs out, app errors go first, then performance reports, so a burst of errors cannot push out a crash.
-App errors also have their own cap of five, with per-session limits on every source.
+The store keeps at most five app errors.
+App errors, watchdog freezes, playback failures and download failures each have a limit of ten reports per launch.
 On iOS the folder is excluded from backups.
 
 On iPhone and iPad, Settings → Diagnostics sits between Metadata and About.
