@@ -52,16 +52,17 @@ index 0000000000..0000000000 100644
          .owner = cfg->owner,
      };
      avfao_startup_cfg_init(&cx->cfg, cfg->lead, cfg->grace, cfg->first_grace,
-@@ -359,14 +361,43 @@
+@@ -360,6 +362,9 @@
      v->waiting_reason = v->time_control == AVFAO_TIME_CONTROL_WAITING &&
                          ops->waiting_reason ? ops->waiting_reason(cx->ctx)
                                              : AVFAO_WAITING_NO_REASON;
 +    // The stall line has no number for the reasons named after it was added.
 +    if (v->waiting_reason > AVFAO_WAITING_OTHER)
 +        v->waiting_reason = AVFAO_WAITING_OTHER;
+     v->read_ns = avfao_now(cx->host);
      v->delivered_ns = avfao_cx_delivered(cx);
      v->delivered_bytes = cx->delivered;
-     v->eof = cx->eof;
+@@ -367,8 +372,34 @@
      v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
      v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
      v->hold = ops->hold && ops->hold(cx->ctx);
@@ -96,7 +97,7 @@ index 0000000000..0000000000 100644
  static void diagnostics(struct avfao_cx *cx)
  {
      const struct avfao_cx_ops *ops = cx->ops;
-@@ -383,6 +414,26 @@
+@@ -385,6 +416,26 @@
          cx->last_time_control = time_control;
      }
  
@@ -123,7 +124,7 @@ index 0000000000..0000000000 100644
      bool detail = avfao_in_detail_window(cx->host, cx->trace);
      if (cx->heartbeat % AVFAO_HEARTBEAT_EVERY == 0 ||
          (detail && cx->heartbeat % AVFAO_HEARTBEAT_DETAIL_EVERY == 0))
-@@ -527,6 +578,8 @@
+@@ -529,6 +580,8 @@
              cx->item = true;
              cx->last_status = -1;
              cx->last_time_control = -1;
@@ -179,7 +180,7 @@ diff --git a/audio/out/ao_avfoundation_startup.h b/audio/out/ao_avfoundation_sta
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_startup.h
 +++ b/audio/out/ao_avfoundation_startup.h
-@@ -149,17 +149,23 @@
+@@ -152,17 +152,23 @@
      void (*refresh)(void *ctx, struct avfao_startup_view *view);
  };
  
