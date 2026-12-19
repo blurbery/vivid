@@ -4822,6 +4822,415 @@ static void test_block(void)
     vector_end();
 }
 
+// ----------------------------------------------------------- 9.3.12
+
+#define TC_LINE "time control: "
+
+static int tc_reason_reads;
+
+static int tcx_reason(void *ctx)
+{
+    tc_reason_reads++;
+    return W.reason;
+}
+
+// The stall watch's fake player, counting how often the reason is asked for.
+static const struct avfao_cx_ops tcx_ops = {
+    .item_create = cx_item_create,
+    .item_teardown = cx_item_teardown,
+    .set_rate = cx_set_rate,
+    .seek_to_start = cx_seek,
+    .timebase_time = cx_timebase,
+    .current_time = cx_current,
+    .item_status = cx_status,
+    .time_control = cx_time_control,
+    .failure = cx_failure,
+    .serve = wx_serve,
+    .reader_gap = cx_gap,
+    .timer = cx_timer,
+    .hold = wx_hold,
+    .waiting_reason = tcx_reason,
+    .pending_events = wx_pending_events,
+};
+
+// The preamble of 9.3.12: a started item whose first reading (paused, no
+// reason) has been taken, mpv giving nothing to read and the host clock at
+// 0, so that supervision has nothing to do.
+static void tc_begin(void)
+{
+    struct cx_setup s = default_setup();
+    wx_begin(&s);
+    CX.ops = &tcx_ops;
+    F.read_limit = 0;
+    tc_reason_reads = 0;
+}
+
+// One feed step with the player reporting this status and this reason.
+static void tc_step(int time_control, int reason)
+{
+    P.time_control = time_control;
+    W.reason = reason;
+    avfao_cx_step(&CX);
+}
+
+// The step logged exactly this time-control line, as a warning; the lines
+// are cleared for the next step.
+static bool tc_logged(const char *text)
+{
+    bool ok = count_prefix(TC_LINE) == 1 && has_line(AVFAO_WARN, text);
+    if (!ok)
+        dump_lines();
+    clear_lines();
+    return ok;
+}
+
+static bool tc_silent(void)
+{
+    bool ok = count_prefix(TC_LINE) == 0;
+    if (!ok)
+        dump_lines();
+    clear_lines();
+    return ok;
+}
+
+// ^time control: (paused|waiting|playing) reason=([a-z_]+) pos=, and then a
+// %.3f: the pattern Vivid reads the line with (2.9).
+static bool tc_matches_pattern(const char *text)
+{
+    static const char *const states[] = {"paused", "waiting", "playing"};
+    if (strncmp(text, TC_LINE, strlen(TC_LINE)) != 0)
+        return false;
+    const char *p = text + strlen(TC_LINE);
+    size_t state = 0;
+    for (int i = 0; i < 3 && !state; i++) {
+        if (strncmp(p, states[i], strlen(states[i])) == 0)
+            state = strlen(states[i]);
+    }
+    if (!state || strncmp(p + state, " reason=", 8) != 0)
+        return false;
+    p += state + 8;
+    size_t reason = strspn(p, "abcdefghijklmnopqrstuvwxyz_");
+    if (!reason || strncmp(p + reason, " pos=", 5) != 0)
+        return false;
+    p += reason + 5;
+    size_t whole = strspn(p, "0123456789");
+    return whole && p[whole] == '.' && strspn(p + whole + 1, "0123456789") == 3 &&
+           p[whole + 4] == '\0';
+}
+
+// The fault substrings of 2.9, in its order.
+static const char *const fault_substrings[] = {
+    "elementary stream window overflow", "discarding burst with odd payload length",
+    "discarding burst without syncframe", "skipping unexpected IEC 61937 data type",
+    "skipping burst with invalid payload length", "no IEC 61937 sync found",
+    "loader requested offset", "playback did not engage",
+    "native compressed playback did not start", "player rejected the compressed stream",
+    "falling back to PCM",
+};
+
+static bool has_fault_substring(const char *text)
+{
+    for (size_t i = 0; i < sizeof(fault_substrings) / sizeof(fault_substrings[0]); i++) {
+        if (strstr(text, fault_substrings[i]))
+            return true;
+    }
+    return false;
+}
+
+static void test_time_control(void)
+{
+    struct cx_setup s = default_setup();
+
+    vector_begin("9.3.12 T1 an item's first reading is logged once, as a warning, after the status line");
+    wx_begin(&s);
+    CX.ops = &tcx_ops;
+    F.read_limit = 0;
+    avfao_cx_reset(&CX);
+    clear_lines();
+    avfao_cx_start(&CX);
+    CHECK(count_prefix(TC_LINE) == 1 &&
+          has_line(AVFAO_WARN, "time control: paused reason=none pos=0.000"), "first reading");
+    CHECK(find_prefix("item status -1 -> 1, time control -1 -> 0") >= 0 &&
+          find_prefix("item status ") < find_prefix(TC_LINE), "order");
+    int tc_index = find_prefix(TC_LINE);
+    CHECK(tc_index >= 0 && tc_matches_pattern(F.lines[tc_index].text), "pattern");
+    if (checks_failed_in_vector)
+        dump_lines();
+    clear_lines();
+    // The same state for 300 more steps, heartbeats among them: nothing.
+    for (int i = 0; i < 300; i++)
+        avfao_cx_step(&CX);
+    CHECK(count_prefix("heartbeat: ") > 0 && count_prefix(TC_LINE) == 0, "lines %d",
+          count_prefix(TC_LINE));
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T2 each status, on change only, with the compressed clock");
+    tc_begin();
+    CX.fed_ns = SEC(20);
+    P.timebase_ns = MS(1500);
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: waiting reason=none pos=1.500"), "waiting");
+    P.timebase_ns = SEC(12) + 345600000;
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=12.346"), "playing");
+    for (int i = 0; i < 40; i++) {
+        P.timebase_ns += MS(50);
+        tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    }
+    CHECK(tc_silent(), "a moving clock alone is no change");
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: paused reason=none pos=14.346"), "paused");
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=14.346"), "playing again");
+    // The clock is the compressed clock: never past the fed duration, 0
+    // when neither clock can be read or the reading is negative.
+    P.timebase_ns = SEC(25);
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: paused reason=none pos=20.000"), "clamped to fed");
+    P.timebase_valid = false;
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "no clock");
+    P.timebase_valid = true;
+    P.timebase_ns = -5;
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: paused reason=none pos=0.000"), "negative clock");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T3 each reason for waiting, on change only");
+    tc_begin();
+    static const struct { int reason; const char *line; } reasons[] = {
+        {AVFAO_WAITING_TO_MINIMIZE_STALLS,
+         "time control: waiting reason=minimize_stalls pos=0.000"},
+        {AVFAO_WAITING_EVALUATING_BUFFERING_RATE,
+         "time control: waiting reason=evaluating_buffering_rate pos=0.000"},
+        {AVFAO_WAITING_NO_ITEM, "time control: waiting reason=no_item_to_play pos=0.000"},
+        {AVFAO_WAITING_INTERSTITIAL, "time control: waiting reason=interstitial pos=0.000"},
+        {AVFAO_WAITING_COORDINATED_PLAYBACK,
+         "time control: waiting reason=coordinated_playback pos=0.000"},
+        {AVFAO_WAITING_OTHER, "time control: waiting reason=other pos=0.000"},
+        {AVFAO_WAITING_NO_REASON, "time control: waiting reason=none pos=0.000"},
+    };
+    for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); i++) {
+        tc_step(AVFAO_TIME_CONTROL_WAITING, reasons[i].reason);
+        CHECK(tc_logged(reasons[i].line), "reason %d", reasons[i].reason);
+        for (int n = 0; n < 5; n++)
+            tc_step(AVFAO_TIME_CONTROL_WAITING, reasons[i].reason);
+        CHECK(tc_silent(), "reason %d repeated", reasons[i].reason);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T4 a reason without a word of its own is other, and a change between two of them is none");
+    tc_begin();
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_COORDINATED_PLAYBACK + 1);
+    CHECK(tc_logged("time control: waiting reason=other pos=0.000"), "one past the last");
+    tc_step(AVFAO_TIME_CONTROL_WAITING, 99);
+    CHECK(tc_silent(), "99 after 7");
+    tc_step(AVFAO_TIME_CONTROL_WAITING, -1);
+    CHECK(tc_silent(), "-1 after 99");
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_OTHER);
+    CHECK(tc_silent(), "other after -1");
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_NO_ITEM);
+    CHECK(tc_logged("time control: waiting reason=no_item_to_play pos=0.000"), "a named one");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T5 the reason is asked for only while the player waits");
+    tc_begin();
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_TO_MINIMIZE_STALLS);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "playing");
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_ITEM);
+    CHECK(tc_logged("time control: paused reason=none pos=0.000"), "paused");
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_OTHER);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "playing again");
+    CHECK(tc_reason_reads == 0, "reason reads %d", tc_reason_reads);
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_TO_MINIMIZE_STALLS);
+    CHECK(tc_logged("time control: waiting reason=minimize_stalls pos=0.000"), "waiting");
+    CHECK(tc_reason_reads > 0, "reason not read");
+    cx_finish();
+    // A player binding without the reason: none.
+    cx_begin(&s);
+    F.read_limit = 0;
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
+    avfao_cx_step(&CX);
+    CHECK(tc_logged("time control: waiting reason=none pos=0.000"), "no binding");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T6 a status without a word is unknown, once, and fails Vivid's pattern");
+    tc_begin();
+    tc_step(3, AVFAO_WAITING_TO_MINIMIZE_STALLS);
+    CHECK(F.nlines > 0 && !tc_matches_pattern(F.lines[F.nlines - 1].text) &&
+          !has_fault_substring(F.lines[F.nlines - 1].text), "pattern or fault");
+    CHECK(tc_logged("time control: unknown reason=none pos=0.000"), "unknown");
+    tc_step(7, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_silent(), "7 after 3");
+    tc_step(-1, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_silent(), "-1 after 7");
+    CHECK(tc_reason_reads == 0, "reason reads %d", tc_reason_reads);
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "playing");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T7 every line matches Vivid's pattern and carries no fault substring");
+    tc_begin();
+    int seen = 0;
+    static const int states[] = {AVFAO_TIME_CONTROL_PLAYING, AVFAO_TIME_CONTROL_PAUSED,
+                                 AVFAO_TIME_CONTROL_WAITING};
+    CX.fed_ns = SEC(4000);
+    for (int st = 0; st < 3; st++) {
+        for (int reason = -1; reason <= AVFAO_WAITING_COORDINATED_PLAYBACK + 1; reason++) {
+            P.timebase_ns += SEC(1) + 1234567;
+            tc_step(states[st], reason);
+            for (int i = 0; i < F.nlines; i++) {
+                const char *text = F.lines[i].text;
+                if (strncmp(text, TC_LINE, strlen(TC_LINE)) != 0)
+                    continue;
+                seen++;
+                CHECK(F.lines[i].level == AVFAO_WARN, "level of: %s", text);
+                CHECK(tc_matches_pattern(text), "pattern: %s", text);
+                CHECK(!has_fault_substring(text), "fault substring: %s", text);
+            }
+            clear_lines();
+        }
+    }
+    // Playing, paused, and nine changes of words among the waiting player's
+    // nine values: other, none, the three first named, other, the two newer
+    // ones, other.
+    CHECK(seen == 11, "lines %d", seen);
+    CHECK(has_fault_substring("compressed clock stayed stalled; falling back to PCM") &&
+          !tc_matches_pattern("time control: playing reason=none pos=nan") &&
+          !tc_matches_pattern("time control: Playing reason=none pos=1.000") &&
+          !tc_matches_pattern("item status 0 -> 1, time control 0 -> 1, pos 0.000s, fed 0.000s"),
+          "the checks themselves");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T8 pause and resume: read at feed steps only");
+    tc_begin();
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "playing");
+    // mpv pauses: the feed timer idles and no step runs, so the player's
+    // pause is not read. It plays again by the step that ends the unpause.
+    avfao_cx_pause(&CX, true);
+    P.time_control = AVFAO_TIME_CONTROL_PAUSED;
+    CHECK(tc_silent(), "pause logged a line");
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    avfao_cx_pause(&CX, false);
+    CHECK(tc_silent(), "an unchanged status after the unpause");
+    // A loader request runs a step during the pause: the pause is read.
+    avfao_cx_pause(&CX, true);
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: paused reason=none pos=0.000"), "paused");
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
+    W.reason = AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
+    avfao_cx_pause(&CX, false);
+    CHECK(tc_logged("time control: waiting reason=evaluating_buffering_rate pos=0.000"),
+          "waiting after the unpause");
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"), "playing after the unpause");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T9 reset and a new item: the first reading again; a start without a reset: nothing");
+    tc_begin();
+    CX.fed_ns = SEC(20);
+    P.timebase_ns = SEC(7);
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_logged("time control: playing reason=none pos=7.000"), "playing");
+    // A seek: reset, with no item and no step, then start with a new item
+    // whose player still says playing.
+    avfao_cx_reset(&CX);
+    avfao_cx_step(&CX);
+    CHECK(tc_silent(), "a line with no item");
+    P.timebase_ns = 0;
+    avfao_cx_start(&CX);
+    CHECK(tc_logged("time control: playing reason=none pos=0.000"),
+          "the new item's first reading");
+    // The end of the stream, then audio again with no reset: the same item.
+    CX.eof = true;
+    avfao_cx_start(&CX);
+    CHECK(has_line(AVFAO_V, "resuming compressed feed after audio EOF"), "the same item");
+    CHECK(tc_silent(), "a start with the item kept");
+    // Two resets and starts with a waiting player: one line for each item.
+    for (int i = 0; i < 2; i++) {
+        P.time_control = AVFAO_TIME_CONTROL_WAITING;
+        W.reason = AVFAO_WAITING_TO_MINIMIZE_STALLS;
+        avfao_cx_reset(&CX);
+        avfao_cx_start(&CX);
+        CHECK(tc_logged("time control: waiting reason=minimize_stalls pos=0.000"), "item %d", i);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T10 no line once a fallback is requested; a rejected item's line comes first");
+    tc_begin();
+    P.failed = true;
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_NO_ITEM);
+    int at = find_prefix(TC_LINE), rejected_at = find_prefix("player rejected the compressed stream");
+    CHECK(at >= 0 && rejected_at > at && CX.fallback, "order %d %d", at, rejected_at);
+    CHECK(tc_logged("time control: waiting reason=no_item_to_play pos=0.000"), "line");
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);
+    CHECK(tc_silent() && tc_reason_reads == 1, "after the fallback: reads %d", tc_reason_reads);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.12 T11 the stall line keeps its numbers: the two newer reasons print as 4");
+    static const int newer[] = {AVFAO_WAITING_INTERSTITIAL, AVFAO_WAITING_COORDINATED_PLAYBACK,
+                                AVFAO_WAITING_OTHER};
+    for (int i = 0; i < 3; i++) {
+        stall_begin(&s);
+        P.time_control = AVFAO_TIME_CONTROL_WAITING;
+        W.reason = newer[i];
+        stall_expect(SEC(2), -1, SEC(8));
+        CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 9.000s, "
+                       "fed 9.000s, time control 1, waiting reason 4; requesting rate 1 again"),
+              "reason %d", newer[i]);
+        // Supervision alone runs no diagnostics: the line belongs to the
+        // feed step.
+        CHECK(count_prefix(TC_LINE) == 0, "a time-control line from supervision");
+        if (checks_failed_in_vector)
+            dump_lines();
+        cx_finish();
+    }
+    vector_end();
+
+    vector_begin("9.3.12 T12 a title: start, play, pause, resume, seek, end");
+    tc_begin();  // start: the first reading, paused
+    int lines = 1;
+    tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_EVALUATING_BUFFERING_RATE);
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    for (int i = 0; i < 1200; i++)  // a minute of play
+        avfao_cx_step(&CX);
+    lines += count_prefix(TC_LINE);
+    CHECK(lines == 3, "start and play: %d", lines);
+    clear_lines();
+    avfao_cx_pause(&CX, true);
+    P.time_control = AVFAO_TIME_CONTROL_PAUSED;
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    avfao_cx_pause(&CX, false);
+    for (int i = 0; i < 200; i++)
+        avfao_cx_step(&CX);
+    CHECK(count_prefix(TC_LINE) == 0, "pause and resume: %d", count_prefix(TC_LINE));
+    avfao_cx_reset(&CX);  // seek
+    P.time_control = AVFAO_TIME_CONTROL_PAUSED;
+    avfao_cx_start(&CX);
+    tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
+    for (int i = 0; i < 200; i++)
+        avfao_cx_step(&CX);
+    CHECK(count_prefix(TC_LINE) == 2, "seek: %d", count_prefix(TC_LINE));
+    clear_lines();
+    tc_step(AVFAO_TIME_CONTROL_PAUSED, AVFAO_WAITING_NO_REASON);  // the stream played out
+    avfao_cx_reset(&CX);
+    CHECK(count_prefix(TC_LINE) == 1, "end: %d", count_prefix(TC_LINE));
+    cx_finish();
+    vector_end();
+}
+
 // ------------------------------------------- frames to ns against CoreMedia
 
 static void test_rounding(void)
@@ -4870,6 +5279,7 @@ int main(void)
     test_review();
     test_stall();
     test_block();
+    test_time_control();
     test_rounding();
 
     printf("audio output vectors: %d run, %d failed\n", vectors_run, vectors_failed);

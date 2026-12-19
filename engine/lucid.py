@@ -218,6 +218,8 @@ AO_LOG_FORMATS = (
     ("compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, "
      "waiting reason %d; requesting rate 1 again"),
     "compressed clock stayed stalled; falling back to PCM",
+    # The passthrough player's time control (3.4.15, mpv patch 0018).
+    "time control: %s reason=%s pos=%.3f",
 )
 AO_STANDALONE_FALLBACK = b"\0falling back to PCM\n"
 # Option-name and Vivid markers (2.10). The option table stores short names.

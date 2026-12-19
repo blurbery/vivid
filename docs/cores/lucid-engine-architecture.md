@@ -197,6 +197,7 @@ The patches add the pure C decisions first and the Objective-C bindings last, an
     <tr><td>AirPlay start-up</td><td>mpv <code>0014</code></td><td><code>ao_avfoundation_startup.c</code></td><td>Passthrough start-up supervision: rate 1 once primed, engagement, one recovery seek with the first-start grace, slow-source extensions, fallback, and the start and resume anchoring that keeps video waiting for AirPlay audio.</td></tr>
     <tr><td>Compressed passthrough</td><td>mpv <code>0015</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code></td><td>IEC 61937 unwrapping, the stream window and serving, filling, clocks, diagnostics, the end-of-file resume and the fallback to PCM.</td></tr>
     <tr><td>Stall supervision</td><td>mpv <code>0017</code></td><td><code>ao_avfoundation_startup.c</code>, <code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code>, <code>ao_avfoundation_core.c</code> and the bindings</td><td>After engagement: a passthrough clock parked for 2 s with a second of audio delivered to the player gets rate 1 again, once. The fallback to PCM follows 2 s later only on evidence that nothing is playing: no motion of either clock since the request, a clock seen standing, and a player that does not report playing. System pauses, route changes, a slow source and the end of a stream are not stalls; at the end of a stream the sink reads the rest of it for mpv in place of a fallback. Adds the <code>compressed-hold</code> option, the audio session and time-jumped observers, the stream window's burst index, the delivery stretches, the passthrough block's binding to one mpv instance and its reload, and <code>mp_async_queue_ends_with_eof()</code> in <code>filters/f_async_queue.c</code>.</td></tr>
+    <tr><td>Time-control line</td><td>mpv <code>0018</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_compressed_av.m</code> and two headers</td><td>Diagnostics only: the passthrough sink logs <code>AVPlayer</code>'s own state as a warning, <code>time control: &lt;state&gt; reason=&lt;reason&gt; pos=&lt;clock&gt;</code>, on an item's first reading and whenever the state or the reason for waiting changes. It changes no player call.</td></tr>
     <tr><td>Objective-C bindings</td><td>mpv <code>0016</code></td><td><code>ao_avfoundation.m</code>, <code>ao_avfoundation_av.h</code>, <code>ao_avfoundation_pcm_av.m</code>, <code>ao_avfoundation_compressed_av.m</code></td><td>The driver and its options (<code>max-lookahead</code> on tvOS only), the AO queue, <code>AVAudioSession</code>, the renderer and synchroniser, and <code>AVPlayer</code> with its resource loader.</td></tr>
   </tbody>
 </table>
@@ -322,6 +323,12 @@ flowchart LR
   The hold does not stop mpv's own unpause or start, which still ask the player for rate 1, so for an interruption the app must pause mpv as well as set the hold.
   It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and today's adapter does not set it yet (engine 2.2, 3.4.16).
   mpv `0017` adds all of this; no released engine carries it yet, and it has not been checked on a device.
+- **The player's own state.**
+  At the start of each feed step the passthrough sink reads `AVPlayer`'s `timeControlStatus` and, while the player is waiting, its `reasonForWaitingToPlay`.
+  On an item's first reading and on every change it logs the warning `time control: <paused|waiting|playing> reason=<reason> pos=<compressed clock>`, so that a release build, which asks for warnings only, can see whether the player itself was playing, paused or waiting, and why.
+  It is read at feed steps only: a change that comes and goes between two steps is not seen, and nothing is read while mpv has the output paused unless a loader request runs a step.
+  A title with a pause, a seek and its end logged six lines through a host libmpv and the real `AVPlayer` on macOS.
+  mpv `0018` adds the line and changes nothing else; no released engine carries it yet, it has not been checked on a device, and the adapter does not read it yet (engine 3.4.15).
 - **Fallback.**
   If passthrough cannot go on (it never engages, its clock stays parked after start-up, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the reload and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
   The block belongs to the mpv instance whose output fell back and is armed only once mpv has taken that reload: that instance's next passthrough `init` is then refused once, its PCM `init` clears the block, and another instance neither honours nor clears it.
@@ -456,7 +463,8 @@ Which lines the app consumes (engine 2.8, 2.9):
 5. Every other prefix, including `vo/avfoundation` and `vd`, is ignored.
 
 The wording, number formats and level of every consumed line are part of the interface: moving a line to another level changes which builds receive it, and so both fault recording and log volume.
-`lucid.py check` requires all 27 audio output formats in `Libmpv` (25 up to release `0.3.0`, and the two stall lines of mpv `0017`), and that no message added by the decoder patches contains a fault substring.
+`lucid.py check` requires all 28 audio output formats in `Libmpv` (25 up to release `0.3.0`, the two stall lines of mpv `0017` and the time-control line of mpv `0018`), and that no message added by the decoder patches contains a fault substring.
+The time-control line is a warning that the adapter does not match yet: it fits none of the seven patterns and holds no fault substring, so it is ignored until the app reads it (engine 2.9, 3.4.15).
 
 Events the bridge delivers (bridge 4.6):
 

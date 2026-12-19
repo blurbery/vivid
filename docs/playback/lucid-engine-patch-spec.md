@@ -456,7 +456,7 @@ Every `%.3f` must print digits, a point and digits, whatever the locale, and no 
 Lowercase `nan` is accepted only in the flush-time line.
 That line's flush time is also the one value allowed to print `inf` or `-inf`, for an infinite flush time, as today; the line then fails its pattern and is dropped (12.1).
 Negative values such as `-0.000` and `-1.000` occur and are accepted.
-The heartbeat's `status` and `tc`, and `anchors` in the engaged and resumed lines, must be non-negative.
+The heartbeat's `status` and `tc`, `anchors` in the engaged and resumed lines, and `pos` in the time-control line must be non-negative.
 `seeked` and `current` print exactly 0 or 1. A line that fails its pattern is then checked against the fault substrings.
 
 | Exact format | Level | Consumer |
@@ -488,10 +488,12 @@ The heartbeat's `status` and `tc`, and `anchors` in the engaged and resumed line
 | `falling back to PCM` | error | Substring `falling back to PCM`; fault. A separate line logged straight after the rejection line, so that a rejection records two faults. |
 | `compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting rate 1 again` | warn | Not consumed today (3.4.16). It matches no anchored pattern and no exact string and contains no fault substring. It can appear without its rate-1 request (below). |
 | `compressed clock stayed stalled; falling back to PCM` | error | Substring `falling back to PCM`; fault (3.4.16). It contains no earlier fault substring, so it is recorded under `falling back to PCM`. It can appear without its fallback (below). |
+| `time control: %s reason=%s pos=%.3f` | warn | Not consumed today (3.4.15, mpv patch `0018`). It is written for the anchored pattern `^time control: (paused\|waiting\|playing) reason=([a-z_]+) pos=`, with which Vivid's playback record is to read it. It matches none of today's patterns and no exact string and contains no fault substring, so it is never a fault. The two `%s` are words from the fixed lists of 3.4.15. |
 
 The fault substrings are checked in this order and the first match wins: `elementary stream window overflow`, `discarding burst with odd payload length`, `discarding burst without syncframe`, `skipping unexpected IEC 61937 data type`, `skipping burst with invalid payload length`, `no IEC 61937 sync found`, `loader requested offset`, `playback did not engage`, `native compressed playback did not start`, `player rejected the compressed stream`, `falling back to PCM`.
 Because of that order, the three other lines containing `falling back to PCM` that carry an earlier substring (window overflow, lost sync and playback that did not start) are recorded only under their own fault.
 The stall line of 3.4.16 carries none, so it is recorded under `falling back to PCM`.
+None of the time-control line's words (3.4.15) holds a fault substring, whatever the state and the reason.
 
 The two stall lines can each appear without their action.
 The stall watch asks for pending audio session notifications before it logs the line and again after it, straight before the rate-1 request or the fallback (3.4.16).
@@ -523,7 +525,7 @@ Every other marker below is checked only in standalone Libmpv binaries: most of 
 | `scripts/release/use-patched-libmpv.sh verify` | one candidate binary (the app executable, its Debug `.debug.dylib`, or a Libmpv framework) | `first start recovery after`, `trace edge %s`, `LGPL version 2.1 or later` and `-Dgpl=false` all present, and `GPL version 3 or later` absent |
 | The old audio-driver workflow | on `main` and `fix/lgpl-media-engine`, every rebuilt Libmpv; on `fix/lgpl-media-engine` only, all eight rebuilt frameworks (Libmpv and the seven FFmpeg libraries) | on both branches, the five driver markers: `resuming compressed feed after audio EOF`, `manage-audio-session` followed by a NUL byte, `trace edge %s: clock`, `compressed-anchor-start` followed by a NUL byte and `first start recovery after`. On `fix/lgpl-media-engine` only: no OpenSSL symbol prefixes and no `_SecIdentityCreate` in any of the eight, `-Dgpl=false` in Libmpv, the LGPL licence string (and no GPL one) in each FFmpeg library, no `delogo` in Libavfilter and `--enable-securetransport` in Libavformat |
 | `.github/workflows/mpv-experiment.yml` | the Libmpv SwiftPM resolves | `elementary stream window overflow`, `compressed-lead` |
-| Vivid's pipeline (`engine/lucid.py check`) | every slice | see 8.5; 8.6 adds the strings of 2.9 (27 with the two of 3.4.16), the markers above and `compressed-hold` followed by a NUL byte |
+| Vivid's pipeline (`engine/lucid.py check`) | every slice | see 8.5; 8.6 adds the strings of 2.9 (28 with the two of 3.4.16 and the time-control line of 3.4.15), the markers above and `compressed-hold` followed by a NUL byte |
 
 Notes:
 
@@ -977,7 +979,7 @@ With a fallback already requested, or with no item, it does nothing.
 
 Its parts:
 
-- **Diagnostics:** the status-change line and the heartbeat (3.4.15).
+- **Diagnostics:** the status-change line, the time-control line and the heartbeat (3.4.15).
 - **Failure detection:** when the item's status is failed or the player has an error, log the error `player rejected the compressed stream: %s (%s:%ld)` (the error's localised description, domain and code, from the item's error when present, otherwise the player's; `unknown`, `-` and 0 when there is none), then the error `falling back to PCM` as a separate line, fall back, and end the step there: nothing else in it runs (no read, anchoring, resume detection, serving or supervision).
 - **Filling:** read (3.4.5) until the fed duration is at least the target ahead of the feed position (3.4.8).
   The target is the steady lead while the feed position is above 0 and twice the steady lead while it is 0. Filling also stops at end of file, when the window's free space is below the carry-over buffer's size, after a read that was not successful, or after 64 reads in one step.
@@ -1155,6 +1157,49 @@ In the PCM sink, `ao-volume` and `ao-mute` set the renderer's `volume` and `mute
 - **Status changes.**
   At the start of each feed step, when the item status (`AVPlayerItemStatus` as an integer) or the player's `timeControlStatus` differs from the last logged pair, log the verbose line `item status %d -> %d, time control %d -> %d, pos %.3fs, fed %.3fs` (old and new values, compressed clock, fed duration) and remember the new pair.
   The first step after item creation logs from −1.
+- **Time control** (mpv patch `0018`).
+  Straight after the status-change check, in the same feed step and on the AO queue, the sink logs the warning `time control: %s reason=%s pos=%.3f`: the player's state, why it waits, and the compressed clock.
+  It is a warning so that it reaches Vivid in every build (2.8): the status-change line and the heartbeat carry `timeControlStatus` at verbose level only, and otherwise only the stall warning of 3.4.16 carries the state and the reason, as numbers, when the watch acts.
+  It is diagnostics only.
+  Nothing in the sink reads what the line remembers, and with the line taken out of the trace the sink's player calls and log lines are the same as without the patch.
+  - **State.**
+    The `timeControlStatus` reading that the status-change check has just taken: `paused` (0), `waiting` (1, waiting to play at the specified rate) or `playing` (2).
+    Any other value prints as `unknown`; AVFoundation defines none today, and such a line fails the pattern of 2.9.
+  - **Reason.**
+    `reasonForWaitingToPlay`, through the binding of 3.4.16, asked for only while the state is waiting; in any other state the reason is `none` without asking, as AVFoundation documents the property to be nil then.
+
+    | `reasonForWaitingToPlay` | Word |
+    | --- | --- |
+    | nil, or the state is not waiting | `none` |
+    | `AVPlayerWaitingToMinimizeStallsReason` | `minimize_stalls` |
+    | `AVPlayerWaitingWhileEvaluatingBufferingRateReason` | `evaluating_buffering_rate` |
+    | `AVPlayerWaitingWithNoItemToPlayReason` | `no_item_to_play` |
+    | `AVPlayerWaitingDuringInterstitialEventReason` | `interstitial` |
+    | `AVPlayerWaitingForCoordinatedPlaybackReason` | `coordinated_playback` |
+    | any other string | `other` |
+
+    The first three constants exist from iOS and tvOS 10.
+    The last two exist from iOS and tvOS 15, above the engine's minimum of 14.0, so the binding compares with them only behind an availability check, and on iOS and tvOS 14 those two reasons print as `other`.
+    These five are every reason the iOS and tvOS SDK headers of Xcode 27.3 declare; a reason a later system adds prints as `other` until the sink names it.
+    The stall line of 3.4.16 keeps its numbers: it prints the two newer reasons as 4.
+  - **When.**
+    On the first feed step after an item is created, whatever the state, and after that whenever the state's word or the reason's word differs from the last line logged for that item.
+    A moving clock alone logs nothing, and two values that print as the same word (two unknown reasons, two unknown states) are not a change.
+    Every `start` that creates an item begins again with a first reading, so each seek logs one; a `start` that keeps its item (3.4.12) does not.
+  - **What it does not see.**
+    The state is sampled at feed steps, not observed.
+    A change that comes and goes between two steps (50 ms apart while the timer runs) is not logged.
+    While mpv has the output paused the feed timer is idle, so the player's own pause is logged only if a loader request runs a step during it; when the player is playing again by the step that ends the unpause, a pause and resume log nothing.
+    A step that does nothing (a fallback already requested, or no item, 3.4.7) logs nothing, and supervision evaluations alone log nothing.
+    In the step that finds a rejected item the line comes before the rejection line.
+  - **Volume.**
+    At most one line for each feed step that runs.
+    Measured on the build host, not on a device: a title played through a host libmpv and the real `AVPlayer` on macOS (start, a pause and resume, a seek, the end of the stream) logged six lines, two at the start (`paused`, `playing`), none for the pause and resume, three for the seek (`paused`, `waiting reason=no_item_to_play`, `playing`) and one at the end (`paused`); at warning level they were the only lines the output sent.
+    The same title against the fake player of the trace comparison logged six lines when that player reports paused before its clock moves and nine when it reports waiting.
+    Across the 1,500 generated scenarios of the trace comparison, which start a new item about every 15 s, pause, and stop the clock often, the sink logged 26,082 lines for 7,609 items in 112,130 simulated seconds: 3.4 lines for each item and 14 a minute on average, and 58 in the busiest scenario, which lasts 100 simulated seconds and stops the clock again and again.
+  - **Consumer.**
+    None yet (2.9).
+    The line is written for the pattern `^time control: (paused|waiting|playing) reason=([a-z_]+) pos=` and holds no fault substring in any state or reason, so Vivid's fault detection ignores it before and after the app reads it.
 - **Heartbeat.**
   The AO's heartbeat counter goes up on every feed step that runs, of any kind (timer ticks, loader-triggered steps, the steps at the end of `start` and unpause), and is never reset.
   A step that does nothing because a fallback was already requested or there is no item (3.4.7) does not count.
@@ -1174,7 +1219,7 @@ A harness built from the shipped sink reproduced it: 74 s parked with no read, n
 The stall watch is supervision's row 3 (3.4.10): it runs at the end of a feed step once the item's deadline is cleared, and so only while the desired state is playing, an item exists and no fallback has been requested.
 It never seeks.
 It reads audio from mpv in one case only: the end of a stream that has ended behind a parked player (row 12 below).
-Without a stall, and with `compressed-hold` never set, the sink makes the same player calls and logs the same lines as releases up to `0.3.0`; it only reads more of the player's properties.
+Without a stall, and with `compressed-hold` never set, the sink makes the same player calls and logs the same lines as releases up to `0.3.0`, apart from the time-control line that mpv patch `0018` adds (3.4.15); it only reads more of the player's properties.
 
 The shipped sink never falls back after engagement, so every fallback the watch makes is new behaviour.
 The rate-1 request is therefore easy to come by and the fallback is not: it needs positive evidence, gathered since the request, that nothing is playing ("The evidence a fallback needs" below).
@@ -1279,7 +1324,7 @@ Then each evaluation applies the first row that matches:
 | 6 | Less than the stall time has passed since the park began, or since the watch's request | Nothing. |
 | 7 | No request made since the park was timed; the stream is ending (end of file, or end of file queued) and a request was already made since the clock last made progress | No second request. The park is judged from here as if the request had just been made: its time becomes now and the evidence starts afresh, so rows 10 to 12 can follow one stall time later. |
 | 8 | No request made since the park was timed; the route wait is on and this window's request has been made | Nothing. |
-| 9 | No request made since the park was timed | Subject to the deferral (a gain on either clock at this evaluation, or a status of playing). Ask for pending notifications (below). Log the warning `compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting rate 1 again` (last valid pacing clock, delivered duration, fed duration, `timeControlStatus`, and the reason as 0 none, 1 to minimise stalls, 2 evaluating the buffering rate, 3 no item, 4 any other). Ask again. Then mark the request made and count it; the park's time becomes now; the evidence starts afresh; with the route wait on, mark the window's request made; request rate 1 on the player. |
+| 9 | No request made since the park was timed | Subject to the deferral (a gain on either clock at this evaluation, or a status of playing). Ask for pending notifications (below). Log the warning `compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting rate 1 again` (last valid pacing clock, delivered duration, fed duration, `timeControlStatus`, and the reason as 0 none, 1 to minimise stalls, 2 evaluating the buffering rate, 3 no item, 4 any other, which includes the two reasons that only the time-control line of 3.4.15 names). Ask again. Then mark the request made and count it; the park's time becomes now; the evidence starts afresh; with the route wait on, mark the window's request made; request rate 1 on the player. |
 | 10 | (request made) A clock has shown motion since the request | Not a dead player: time the park from now and forget the request, so a new request comes first. |
 | 11 | The route wait is on; or the player reports playing; or no clock has been seen standing since the request | Nothing. |
 | 12 | The stream is ending (end of file, or end of file queued) | Never a fallback. If the end of file is queued in mpv, the sink has not read it, and the read has not been made since the last engagement, unpause or `start`: ask for pending notifications (a pending pause or route change stops it), log the verbose line `the stream has ended behind a parked player; reading the rest of it for mpv` and read what mpv still holds, up to its end of file ("The end of a title" below). Otherwise nothing. |
@@ -2810,14 +2855,14 @@ Retiring the old workflows and scripts that embed or extract the old engine's so
 Each library's `engine/patches/<library>/series` lists its patches in order, one line per patch with the patch's SHA-256 and file name.
 The pipeline applies them in order with `patch -p1` and zero fuzz, refuses a patch whose hash differs, and fails if the files a series changes differ from the files its patches name.
 Each new patch is written against the tree that the patches before it in the series produce, and is listed with its hash.
-A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017` sits after `0016` and before `0020`.
+A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017` and `0018` sit after `0016` and before `0020`.
 Every prefix of a series must apply with no offsets and no fuzz.
 
 The series as they stand once the integration, the libass work and the library work are merged into the pipeline branch (13):
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
@@ -2892,7 +2937,7 @@ Each check that looks at a binary first finds it (the framework-set check fails 
 
 All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as test steps and jobs of the pipeline (the video output tests once per run, in the `ios-arm64-simulator` job; the libdovi corpus in its own host job), all passing (13.3).
 
-1. **All 27 frozen log formats** (25 up to release `0.3.0`; 3.4.16 adds two).
+1. **All 28 frozen log formats** (25 up to release `0.3.0`; 3.4.16 adds two and the time-control line of 3.4.15 one).
    Every exact format string in the 2.9 table appears verbatim in every slice's Libmpv, searched together with its trailing newline (each format ends in one in the source, as mpv's log calls expect).
    For the standalone `falling back to PCM`, also require a NUL byte straight before it: four other frozen formats end with the same text, so without that anchor the check would still pass if the separate line were dropped or merged into the rejection line.
    Validate the check once against a slice that contains the AO, and once against a binary that lacks the standalone line, which it must reject.
@@ -3564,6 +3609,27 @@ A and B stand for two mpv instances.
 | B6 | A and B both fall back on E-AC-3, each reload taken; each opens E-AC-3 twice | each is refused once |
 | B7 | A falls back on AC-3 and the reload is taken; A opens E-AC-3; A falls back on AC-3 again and the first output's close arrives late, its reload pending | the E-AC-3 open succeeds and leaves the AC-3 block; the late close leaves the newer block |
 | B8 | nine instances fall back on E-AC-3 and each reload is taken | the first one's block has given way; the other eight stand |
+
+#### 9.3.12 Time-control line
+
+Unless a case says otherwise: the preamble of 9.3 with the stall watch's fake player, started, so that the item's first reading (paused, no reason) has been logged; mpv gives nothing to read; the host clock stays at 0, so supervision does nothing.
+A step is one feed step with the player reporting the given status and reason.
+"Logs" means exactly one time-control line in that step, at warning level, with the given text; "nothing" means no time-control line.
+
+| Case | Set-up | Expected |
+| --- | --- | --- |
+| T1 | reset, then `start` with a new item and a paused player; then 300 more steps | `start` logs `time control: paused reason=none pos=0.000`, after the status-change line, and the line matches the pattern of 2.9; the 300 steps log heartbeats and nothing else |
+| T2 | fed 20 s; a step waiting with the clock at 1.5 s; playing at 12.3456 s; 40 playing steps, the clock moving 50 ms in each; paused; playing; paused with the clock at 25 s; playing with no readable clock; paused with the clock at −5 ns | `waiting reason=none pos=1.500`; `playing reason=none pos=12.346`; nothing for the 40; `paused reason=none pos=14.346`; `playing reason=none pos=14.346`; `paused reason=none pos=20.000`; `playing reason=none pos=0.000`; `paused reason=none pos=0.000` |
+| T3 | a waiting player whose reason goes through to minimise stalls, evaluating the buffering rate, no item, interstitial, coordinated playback, any other and none, with five more steps on each | one line for each, with `reason=minimize_stalls`, `evaluating_buffering_rate`, `no_item_to_play`, `interstitial`, `coordinated_playback`, `other` and `none`; nothing for the repeats |
+| T4 | a waiting player whose reason is a value one past the last named; then 99; then −1; then any other; then no item | `waiting reason=other` once; nothing for the next three; `waiting reason=no_item_to_play` |
+| T5 | playing, the player's reason set to minimise stalls; paused, reason no item; playing, reason other; waiting, reason to minimise stalls. And: the preamble's player without a reason binding, waiting | `playing reason=none`, `paused reason=none`, `playing reason=none` with the reason never asked for; then `waiting reason=minimize_stalls` and the reason asked for. And: `waiting reason=none` |
+| T6 | a status of 3, the player's reason set; then 7; then −1; then playing | `time control: unknown reason=none pos=0.000` once, which fails the pattern of 2.9 and holds no fault substring, the reason never asked for; nothing for 7 and −1; `playing reason=none` |
+| T7 | fed 4000 s; playing, paused and waiting, each with the reason going from −1 to one past the last named, the clock moving on by 1.001234567 s at each step | 11 lines: playing, paused, and nine for the waiting player; every one at warning level, matching the pattern of 2.9 and followed by a `%.3f`, with no fault substring. The checks themselves reject `pos=nan`, a capital letter and the status-change line, and find the substring in the stall error |
+| T8 | playing; mpv pauses, the player pauses and plays again, mpv unpauses. And: mpv pauses, a step during the pause with the player paused, mpv unpauses with the player waiting (evaluating the buffering rate), a playing step | `playing`; nothing for the pause or the unpause. And: `paused reason=none`; `waiting reason=evaluating_buffering_rate` from the unpause's step; `playing reason=none` |
+| T9 | fed 20 s, clock 7 s, playing; reset; a step with no item; `start` with a new item, the player still playing; the end of the stream and `start` again with no reset; two more resets and starts with a player waiting to minimise stalls | `playing reason=none pos=7.000`; nothing at the reset or the step; `playing reason=none pos=0.000` for the new item; nothing for the `start` that keeps the item, which logs `resuming compressed feed after audio EOF`; `waiting reason=minimize_stalls pos=0.000` for each of the two items |
+| T10 | a rejected item, in a step with the player waiting with no item; then a playing step and a paused step | `waiting reason=no_item_to_play`, before the rejection line, and a fallback; nothing after it, and the reason asked for once in all |
+| T11 | the preamble of 9.3.10 with a waiting player whose reason is interstitial, coordinated playback or any other; parked | each: the request at 2 s with `time control 1, waiting reason 4`; supervision evaluations alone log no time-control line |
+| T12 | a title: `start` (paused), a step waiting (evaluating the buffering rate), a playing step and a minute of playing steps; mpv pauses and unpauses, the player playing again by the unpause; a seek (reset, `start` with a paused player, a playing step, 200 more); the player pauses at the end of the stream; reset | 3 lines for the start; none for the pause and unpause; 2 for the seek; 1 at the end |
 
 ### 9.4 Video and decoder acceptance tests
 
@@ -4260,7 +4326,7 @@ Differences it saw, all decided or harmless:
     Believed unreachable, because AVFoundation is not known to send zero-length requests.
     Optional fix: test the window base and the write head first.
   - The bounded tvOS PCM code is compiled into the iOS slices too, and is unreachable there because `max-lookahead` does not exist on iOS.
-    All the frozen formats (25 then, 27 since mpv patch `0017`) are in every slice's Libmpv, where today's iOS Libmpv lacks the five bounded-PCM lines.
+    All the frozen formats (25 then, 27 since mpv patch `0017`, 28 since `0018`) are in every slice's Libmpv, where today's iOS Libmpv lacks the five bounded-PCM lines.
   - The compressed asset URL is one fixed URL per format, with a scheme and host of the rewrite's choosing (12.1).
   - libavcodec's AV1 and VP9 VideoToolbox hwaccel objects differ in constant data only, with the total size unchanged.
     Inferred, not proven: the recorded size of the shared VideoToolbox context, which the Dolby Vision patch extends.
@@ -4530,7 +4596,7 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 ### 14.2 Device checks added to 9.5
 
-Checks 76 to 86 are for mpv patch `0017` (3.4.16, 3.2.3), which no released engine carries yet.
+Checks 76 to 86 are for mpv patch `0017` (3.4.16, 3.2.3), and check 87 is for mpv patch `0018` (3.4.15); no released engine carries either yet.
 Run them once with today's app, which never sets `compressed-hold` and does not pause mpv for an interruption, and again once the app does both.
 
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
@@ -4585,9 +4651,18 @@ Run them once with today's app, which never sets `compressed-hold` and does not 
 86. **A clock discontinuity** (3.4.16): the sink logs nothing for `AVPlayerItemTimeJumpedNotification`, so look in the logs of checks 76 to 85 for a heartbeat or item-status line whose position is behind the one before it, or more than a second ahead of where real time puts it, while playback goes on.
     Expect no `compressed clock stalled` line and no fallback to follow from a jump when sound goes on.
     Record any that does, with the lines around it, and whether the jump came with a route change or a seek.
+87. **The time-control line** (3.4.15): play an AC-3 and an E-AC-3 passthrough title on iPhone, iPad and Apple TV: start, pause for ten seconds, resume, seek twice, and play to the end.
+    Vivid's adapter keeps only the log lines it recognises, and a Release build prints none to the console, so until the app reads this line, capture every libmpv log message at warning level with a Debug build or an instrumented build, in the foreground (messages logged in the background are dropped too).
+    Repeat the check with a Release build once the app records the line.
+    Record every `time control:` line with the action it followed.
+    Expect a handful of lines for each title (the host measurement of 3.4.15 logged six), no line while nothing changes, every line matching the pattern of 2.9, and no fault recorded for any of them.
+    Record what the line says at each park of checks 76 to 83: the state, and the reason while the player waits.
+    Record any stretch that logs more than a few lines a second, with what the player was doing.
 
 ### 14.3 Earlier sections this supersedes
 
 The slimmed engine builds no Vulkan, shaderc, Little CMS, MoltenVK or libbluray, and FFmpeg no encoders and no muxer but `spdif` ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
 Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbluray=enabled` among mpv's options, Vulkan and MoltenVK staying linked, a framework count that includes MoltenVK's library and Libshaderc_combined, lcms2 and Libbluray), they describe releases up to `0.3.0`.
 In releases up to `0.3.0`, supervision (3.4.10) does nothing once an item's deadline is cleared, the passthrough block is two process-wide flags, and `ao-avfoundation-compressed-hold` does not exist; mpv patch `0017` adds the stall watch, its read at the end of a stream, the audio session and time-jumped observers and the option (3.4.16), and scopes the block (3.2.3).
+Up to mpv patch `0016` the sink logs the player's `timeControlStatus` at verbose level only and never its reason for waiting.
+The mpv patch `0017` adds both, as numbers, to its stall warning only (3.4.16); mpv patch `0018` adds the warning-level time-control line (3.4.15).

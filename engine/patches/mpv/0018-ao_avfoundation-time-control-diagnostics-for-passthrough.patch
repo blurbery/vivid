@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ao_avfoundation: time-control diagnostics for passthrough
+
+Vivid's record of a playback could not see the passthrough AVPlayer's own
+state. The sink logged timeControlStatus at verbose level only (the status
+line and the heartbeat), which release builds do not ask for, and did not
+log why a waiting player waits.
+
+The feed step's status check now also logs a warning,
+
+    time control: <state> reason=<reason> pos=<%.3f>
+
+on an item's first reading and then whenever the state or the reason
+changes. The state is paused, waiting or playing (unknown for a value
+AVFoundation has no name for yet). The reason is none,
+minimize_stalls, evaluating_buffering_rate, no_item_to_play, interstitial,
+coordinated_playback, or other for any reason without a word here; it is
+asked for only while the player waits, as the stall watch does, and reads
+as none otherwise, as AVPlayer documents it. The position is the
+compressed clock.
+
+It is read where the status line is read, at the start of a feed step on
+the output's queue, so a change that comes and goes between two steps is
+not seen, and nothing is read while mpv has the output paused and no
+loader request runs a step. The line contains none of the fault substrings
+Vivid looks for.
+
+Diagnostics only: nothing in the sink reads what the line remembers. The
+binding now tells the two reasons of iOS and tvOS 15 apart, behind an
+availability check, because the engine's minimum is 14. The stall line
+goes on printing them as 4, any other reason, as before.
+---
+diff --git a/audio/out/ao_avfoundation_compressed.c b/audio/out/ao_avfoundation_compressed.c
+index 0000000000..0000000000 100644
+--- a/audio/out/ao_avfoundation_compressed.c
++++ b/audio/out/ao_avfoundation_compressed.c
+@@ -231,6 +231,8 @@
+         .read_frames = carrier_rate / 10,
+         .last_status = -1,
+         .last_time_control = -1,
++        .logged_time_control = -1,
++        .logged_waiting_reason = -1,
+         .owner = cfg->owner,
+     };
+     avfao_startup_cfg_init(&cx->cfg, cfg->lead, cfg->grace, cfg->first_grace,
+@@ -360,8 +362,37 @@
+     v->waiting_reason = v->time_control == AVFAO_TIME_CONTROL_WAITING &&
+                         ops->waiting_reason ? ops->waiting_reason(cx->ctx)
+                                             : AVFAO_WAITING_NO_REASON;
++    // The stall line has no number for the reasons named after it was added.
++    if (v->waiting_reason > AVFAO_WAITING_OTHER)
++        v->waiting_reason = AVFAO_WAITING_OTHER;
++}
++
++// The words of the time-control line. Vivid parses them (3.4.15). A status
++// AVFoundation has no name for yet prints as unknown, which Vivid's pattern
++// does not take.
++static const char *time_control_name(int time_control)
++{
++    switch (time_control) {
++    case AVFAO_TIME_CONTROL_PAUSED:  return "paused";
++    case AVFAO_TIME_CONTROL_WAITING: return "waiting";
++    case AVFAO_TIME_CONTROL_PLAYING: return "playing";
++    }
++    return "unknown";
+ }
+ 
++static const char *waiting_reason_name(int reason)
++{
++    switch (reason) {
++    case AVFAO_WAITING_NO_REASON:                 return "none";
++    case AVFAO_WAITING_TO_MINIMIZE_STALLS:        return "minimize_stalls";
++    case AVFAO_WAITING_EVALUATING_BUFFERING_RATE: return "evaluating_buffering_rate";
++    case AVFAO_WAITING_NO_ITEM:                   return "no_item_to_play";
++    case AVFAO_WAITING_INTERSTITIAL:              return "interstitial";
++    case AVFAO_WAITING_COORDINATED_PLAYBACK:      return "coordinated_playback";
++    }
++    return "other";
++}
++
+ static void diagnostics(struct avfao_cx *cx)
+ {
+     const struct avfao_cx_ops *ops = cx->ops;
+@@ -378,6 +409,26 @@
+         cx->last_time_control = time_control;
+     }
+ 
++    // The player's own state, as a warning so that it reaches Vivid in every
++    // build: an item's first reading, then each change of the status or of
++    // the reason for waiting. The player has a reason only while it waits.
++    // Values without a word of their own count as one, so the line is logged
++    // only when its words change. It changes nothing in the sink.
++    int state = time_control >= AVFAO_TIME_CONTROL_PAUSED &&
++                time_control <= AVFAO_TIME_CONTROL_PLAYING
++                    ? time_control : AVFAO_TIME_CONTROL_PLAYING + 1;
++    int reason = state == AVFAO_TIME_CONTROL_WAITING && ops->waiting_reason
++                     ? ops->waiting_reason(cx->ctx) : AVFAO_WAITING_NO_REASON;
++    if (reason < 0 || reason > AVFAO_WAITING_COORDINATED_PLAYBACK)
++        reason = AVFAO_WAITING_OTHER;
++    if (state != cx->logged_time_control || reason != cx->logged_waiting_reason) {
++        avfao_log(cx->host, AVFAO_WARN, "time control: %s reason=%s pos=%.3f\n",
++                  time_control_name(state), waiting_reason_name(reason),
++                  avfao_ns_to_seconds(clock));
++        cx->logged_time_control = state;
++        cx->logged_waiting_reason = reason;
++    }
++
+     bool detail = avfao_in_detail_window(cx->host, cx->trace);
+     if (cx->heartbeat % AVFAO_HEARTBEAT_EVERY == 0 ||
+         (detail && cx->heartbeat % AVFAO_HEARTBEAT_DETAIL_EVERY == 0))
+@@ -515,6 +566,8 @@
+             cx->item = true;
+             cx->last_status = -1;
+             cx->last_time_control = -1;
++            cx->logged_time_control = -1;
++            cx->logged_waiting_reason = -1;
+         } else {
+             avfao_log(cx->host, AVFAO_FATAL,
+                       "failed to create the passthrough player item\n");
+diff --git a/audio/out/ao_avfoundation_compressed.h b/audio/out/ao_avfoundation_compressed.h
+index 0000000000..0000000000 100644
+--- a/audio/out/ao_avfoundation_compressed.h
++++ b/audio/out/ao_avfoundation_compressed.h
+@@ -66,7 +66,8 @@
+     // The two below may be NULL, which reads as no hold and no reason.
+     // ao-avfoundation-compressed-hold as it is set now.
+     bool (*hold)(void *ctx);
+-    // AVPlayer reasonForWaitingToPlay as an enum avfao_waiting.
++    // AVPlayer reasonForWaitingToPlay as an enum avfao_waiting. Asked only
++    // while time_control() says the player is waiting.
+     int (*waiting_reason)(void *ctx);
+     // May be NULL, which reads as none. The audio session notifications
+     // (AVFAO_PENDING_PAUSE, AVFAO_PENDING_ROUTE) that have been posted but
+@@ -136,6 +137,10 @@
+     bool eof;
+     int last_status;
+     int last_time_control;
++    // What the time-control line last reported, or -1 before an item's
++    // first reading.
++    int logged_time_control;
++    int logged_waiting_reason;
+     // What the loader has handed to the player: every byte below this
+     // stream offset, and the duration of the whole bursts among them; and
+     // the stretches it has handed over beyond a gap.
+diff --git a/audio/out/ao_avfoundation_compressed_av.m b/audio/out/ao_avfoundation_compressed_av.m
+index 0000000000..0000000000 100644
+--- a/audio/out/ao_avfoundation_compressed_av.m
++++ b/audio/out/ao_avfoundation_compressed_av.m
+@@ -560,6 +560,13 @@
+         return AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
+     if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason])
+         return AVFAO_WAITING_NO_ITEM;
++    // The two below exist from iOS and tvOS 15, above the engine's minimum.
++    if (@available(iOS 15.0, tvOS 15.0, macOS 12.0, *)) {
++        if ([reason isEqualToString:AVPlayerWaitingDuringInterstitialEventReason])
++            return AVFAO_WAITING_INTERSTITIAL;
++        if ([reason isEqualToString:AVPlayerWaitingForCoordinatedPlaybackReason])
++            return AVFAO_WAITING_COORDINATED_PLAYBACK;
++    }
+     return AVFAO_WAITING_OTHER;
+ }
+ 
+diff --git a/audio/out/ao_avfoundation_startup.h b/audio/out/ao_avfoundation_startup.h
+index 0000000000..0000000000 100644
+--- a/audio/out/ao_avfoundation_startup.h
++++ b/audio/out/ao_avfoundation_startup.h
+@@ -154,17 +154,23 @@
+     void (*drain)(void *ctx);
+ };
+ 
+-// AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate and ...Playing.
++// AVPlayerTimeControlStatusPaused, ...WaitingToPlayAtSpecifiedRate and
++// ...Playing.
++#define AVFAO_TIME_CONTROL_PAUSED 0
+ #define AVFAO_TIME_CONTROL_WAITING 1
+ #define AVFAO_TIME_CONTROL_PLAYING 2
+ 
+-// Why a waiting player waits, for the stall line.
++// Why a waiting player waits, for the stall line and the time-control line.
+ enum avfao_waiting {
+     AVFAO_WAITING_NO_REASON,
+     AVFAO_WAITING_TO_MINIMIZE_STALLS,
+     AVFAO_WAITING_EVALUATING_BUFFERING_RATE,
+     AVFAO_WAITING_NO_ITEM,
+     AVFAO_WAITING_OTHER,
++    // Named in the time-control line only: the stall line prints the two
++    // below as AVFAO_WAITING_OTHER, as it did before they were told apart.
++    AVFAO_WAITING_INTERSTITIAL,
++    AVFAO_WAITING_COORDINATED_PLAYBACK,
+ };
+ 
+ struct avfao_startup_view {
