@@ -21,6 +21,10 @@ struct PrismPlayerSnapshot: Equatable, Sendable {
     /// loading the title again, such as a server session that ended while
     /// the group was paused (Silo ends one after its paused timeout).
     var needsRenewal: Bool = false
+    /// True while the player is held paused for a call, Siri, an alarm or
+    /// lost headphones. The group wasn't told, and its Play is never applied
+    /// here meanwhile, nor kept for later.
+    var isLocallyHeld: Bool = false
 
     static let idle = PrismPlayerSnapshot(
         title: nil, position: 0, isPlaying: false, isReady: false,
@@ -136,6 +140,13 @@ struct PrismSyncEngine: Sendable {
     /// True while the group's state still has to reach the player, for
     /// example while it loads the group's title.
     private(set) var hasPendingApply = false
+    /// True while the player is behind the group's position: it was held
+    /// while the group played, or a pause or a speed change from it while
+    /// held was sent at the group's position, and the player itself stayed
+    /// where the call or the lost headphones left it. Its next Play then
+    /// starts from the group's position, until the group's state is next
+    /// applied here.
+    private(set) var positionIsBehindGroup = false
     /// The title most recently asked of the host, so a load isn't asked
     /// for twice.
     private(set) var requestedTitle: PrismTitle?
@@ -256,23 +267,42 @@ struct PrismSyncEngine: Sendable {
             if case .titleChanged = intent {} else { return [] }
         }
         let localPosition = showsGroupTitle && snapshot.isReady ? snapshot.position : expected
+        // A held player stays where the call or the lost headphones left it,
+        // even after the group moves on or pauses elsewhere, so its position
+        // is out of date: a pause or a speed change made there keeps the
+        // group's position.
+        let behind = snapshot.isLocallyHeld || positionIsBehindGroup
+        let pauseOrRatePosition = behind ? expected : localPosition
+        var resumesBehindGroup = false
         switch intent {
         case .play:
-            guard !base.isPlaying else { return [] }
+            resumesBehindGroup = positionIsBehindGroup && showsGroupTitle
+            positionIsBehindGroup = false
+            guard !base.isPlaying else {
+                // The group plays on: the player joins it where it is now,
+                // so a pause straight after can't send its old position.
+                guard resumesBehindGroup else { return [] }
+                correctiveSeeks = 0
+                settleUntil = now + configuration.settleInterval
+                return [.apply(.seek(to: expected))]
+            }
             next.isPlaying = true
-            next.position = localPosition
+            next.position = resumesBehindGroup ? expected : localPosition
         case .pause:
             guard base.isPlaying else { return [] }
             next.isPlaying = false
-            next.position = localPosition
+            next.position = pauseOrRatePosition
+            positionIsBehindGroup = behind
         case .seek(let target):
             guard showsGroupTitle, target.isFinite,
                   abs(target - expected) > configuration.seekNoChangeTolerance else { return [] }
             next.position = max(0, target)
+            positionIsBehindGroup = false
         case .rate(let rate):
             guard rate.isFinite, rate > 0, abs(rate - base.rate) >= 0.01 else { return [] }
-            next.position = localPosition
+            next.position = pauseOrRatePosition
             next.rate = rate
+            positionIsBehindGroup = behind
         case .titleChanged(let title, let position):
             let shared = title.sanitised()
             guard !shared.isSameContent(as: base.title) else { return [] }
@@ -281,6 +311,7 @@ struct PrismSyncEngine: Sendable {
             next.isPlaying = true
             requestedTitle = shared
             hasPendingApply = false
+            positionIsBehindGroup = false
         }
         guard let revision = nextRevision() else { return [] }
         next.anchorTime = now
@@ -295,6 +326,9 @@ struct PrismSyncEngine: Sendable {
             effects.append(.apply(.setRate(next.rate)))
         }
         effects.append(.broadcast(PrismWireMessage(.state(next))))
+        if case .play = intent, resumesBehindGroup {
+            effects.append(.apply(.seek(to: next.position)))
+        }
         return effects
     }
 
@@ -416,6 +450,7 @@ struct PrismSyncEngine: Sendable {
         guard let group = groupState else { return [] }
         guard let localTitle = snapshot.title, localTitle.isSameContent(as: group.title) else {
             hasPendingApply = true
+            positionIsBehindGroup = false
             if let requestedTitle, requestedTitle.isSameContent(as: group.title) { return [] }
             requestedTitle = group.title
             return [.loadTitle(group.title)]
@@ -423,6 +458,17 @@ struct PrismSyncEngine: Sendable {
         // The player shows the group's title, so a later move away from it
         // (and back) may ask for a load again.
         requestedTitle = nil
+        if snapshot.isLocallyHeld, group.isPlaying {
+            // Held paused: the group's Play and position aren't applied, now
+            // or when the hold clears. The viewer's Play starts the player
+            // and drift correction brings it into step. The group's speed is
+            // kept, and a group that pauses is still followed, below.
+            hasPendingApply = false
+            positionIsBehindGroup = true
+            guard isNudging || abs(snapshot.rate - group.rate) >= 0.01 else { return [] }
+            nudgeRate = nil
+            return [.apply(.setRate(group.rate))]
+        }
         if snapshot.needsRenewal {
             // Stopped on an error (a server session that ended during a long
             // pause, say): when the group plays, the player gets a fresh
@@ -438,6 +484,8 @@ struct PrismSyncEngine: Sendable {
             return []
         }
         hasPendingApply = false
+        // The group's position is applied below.
+        positionIsBehindGroup = false
         // Playing again: a later error gets its full set of tries.
         renewalsTried = 0
         nextRenewalAt = -.infinity
@@ -510,6 +558,15 @@ struct PrismSyncEngine: Sendable {
     }
 
     private mutating func correctDrift(snapshot: PrismPlayerSnapshot, now: Double) -> [PrismEffect] {
+        // A held player is left where it is: a skip made in the Picture in
+        // Picture window can still be landing when the hold begins.
+        guard !snapshot.isLocallyHeld else {
+            if let group = groupState, group.isPlaying,
+               let title = snapshot.title, title.isSameContent(as: group.title) {
+                positionIsBehindGroup = true
+            }
+            return []
+        }
         guard let group = groupState,
               let title = snapshot.title, title.isSameContent(as: group.title),
               snapshot.isReady, !snapshot.isBuffering,
@@ -531,6 +588,9 @@ struct PrismSyncEngine: Sendable {
         let expected = group.position(atSenderTime: now)
         let drift = snapshot.position - expected
         let size = abs(drift)
+        // Playing in step again (a Silo administrator resumed it, say), so
+        // its own position counts once more.
+        if size <= configuration.ignoredDrift { positionIsBehindGroup = false }
         // Ahead plays slower and behind plays faster.
         let wantedNudge = group.rate * (drift > 0 ? 1 - configuration.nudgeFactor : 1 + configuration.nudgeFactor)
         if let current = nudgeRate {

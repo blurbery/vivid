@@ -124,6 +124,36 @@ final class VividPlaybackController {
     /// mid-load still counts.
     private(set) var shouldPlayWhenReady = false
 
+    /// True while the player is held paused for a call, Siri, an alarm or
+    /// lost headphones. A Prism group wasn't told of the pause, and its Play
+    /// isn't applied here meanwhile.
+    var isLocallyHeld: Bool { heldUntilPlay || audioInterrupted }
+    /// An interruption or lost headphones paused playback, or headphones
+    /// went away during an interruption. Only the viewer's Play, here or in
+    /// the Picture in Picture window, and `stop()` clear it: the end of an
+    /// interruption doesn't.
+    private var heldUntilPlay = false
+    /// A call, Siri or an alarm has the audio session, which also holds a
+    /// player that was already paused until the interruption ends.
+    private var audioInterrupted = false
+    /// The Picture in Picture window's Play started the engine, which the
+    /// play intent doesn't record. Its Pause, or any Play or Pause here,
+    /// ends it.
+    private var playingFromWindow = false
+    /// An interruption began or headphones went away, so the next Play asks
+    /// for the audio session before the engine starts.
+    private var reactivatesAudioSessionOnPlay = false
+    /// Best effort, as a refusal leaves Play exactly as it was before. A
+    /// refusal (the call still has the session, say) keeps the request for
+    /// the next Play.
+    var activateAudioSession: () -> Bool = {
+        #if os(iOS) || os(tvOS)
+        return (try? AVAudioSession.sharedInstance().setActive(true)) != nil
+        #else
+        return true
+        #endif
+    }
+
     private(set) var supportsExternalPlayback = false
     private(set) var isExternalPlaybackActive = false
 
@@ -203,6 +233,7 @@ final class VividPlaybackController {
         #endif
         syncBackgroundPlaybackSetting()
         watchEngine()
+        engine.observeWindowTransport { [weak self] in self?.windowTransportRequested(playing: $0) }
         #if os(iOS)
         airPlayVideo.onSignal = { [weak self] in self?.airPlayVideoSignal($0) }
         #endif
@@ -312,6 +343,9 @@ final class VividPlaybackController {
 
     func play() {
         shouldPlayWhenReady = true
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "play") }
+        clearHolds()
+        playingFromWindow = false
         #if os(iOS)
         if handOffEngaged {
             _ = startTransportIntent()
@@ -351,6 +385,9 @@ final class VividPlaybackController {
                 && self.activeSpec != nil
                 && self.engine.videoRoute != .none
             guard stillWanted else { return }
+            if self.reactivatesAudioSessionOnPlay, self.activateAudioSession() {
+                self.reactivatesAudioSessionOnPlay = false
+            }
             self.engine.play()
             self.engine.setRate(self.transport.rate)
             self.transport.restore = nil
@@ -373,6 +410,7 @@ final class VividPlaybackController {
 
     func pause() {
         shouldPlayWhenReady = false
+        playingFromWindow = false
         _ = startTransportIntent()
         #if os(iOS)
         if handOffEngaged {
@@ -552,6 +590,9 @@ final class VividPlaybackController {
         #endif
         invalidateActiveLoad()
         shouldPlayWhenReady = false
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "stop") }
+        clearHolds()
+        reactivatesAudioSessionOnPlay = false
         // SwiftUI may build a model eagerly and throw it away unused. Its
         // clean-up must leave another engine's audio session and the active
         // player's display criteria alone.
@@ -581,6 +622,7 @@ final class VividPlaybackController {
     /// Pause.
     private func advanceLoadNumber() {
         load.number &+= 1
+        playingFromWindow = false
         _ = startTransportIntent()
     }
 
@@ -839,10 +881,134 @@ final class VividPlaybackController {
         // The audio session posts route changes on a secondary thread.
         NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.updateExternalPlaybackStatus() }
+            .sink { [weak self] notification in
+                self?.updateExternalPlaybackStatus()
+                self?.audioSessionChanged(Self.audioSessionChange(for: notification))
+            }
+            .store(in: &engineObservers)
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.audioSessionChanged(Self.audioSessionChange(for: $0)) }
             .store(in: &engineObservers)
         #endif
     }
+
+    // MARK: - Audio interruptions and lost headphones
+
+    enum AudioSessionChange: Equatable {
+        case interruptionBegan
+        /// iOS's interruption for a route that went away. The route change
+        /// that comes with it does the pausing.
+        case interruptionBeganForLostRoute
+        case interruptionEnded
+        /// Headphones, a Bluetooth or USB output or a car went away.
+        case personalOutputLost
+    }
+
+    /// Pauses for an interruption or lost headphones, through the same
+    /// `pause()` as the viewer's, so the controls, Now Playing and the play
+    /// intent agree. Lucid's passthrough output doesn't restart its clock
+    /// after the system parks it, and an ordinary pause and Play does.
+    /// Nothing here ever plays: the viewer's next Play does that.
+    func audioSessionChanged(_ change: AudioSessionChange?) {
+        guard let change else { return }
+        if change == .interruptionEnded {
+            // A hold that paused playback stays until the viewer's Play.
+            if audioInterrupted, !heldUntilPlay { PlaybackSessionRecorder.shared.localHold(ended: "interruption_ended") }
+            audioInterrupted = false
+            return
+        }
+        guard load.committed, hasActiveLoad else { return }
+        #if os(iOS)
+        // An engaged hand-off plays on the receiver, which this device's
+        // audio session doesn't carry.
+        if handOffEngaged { return }
+        #endif
+        reactivatesAudioSessionOnPlay = true
+        if change == .interruptionBeganForLostRoute { return }
+        // For the latest-playback record only.
+        let wasHeld = isLocallyHeld
+        // Held even when already paused, so a Prism group that plays during
+        // a call doesn't start the engine under it.
+        if change == .interruptionBegan { audioInterrupted = true }
+        // Headphones lost during a call stay held when the call ends.
+        if change == .personalOutputLost, audioInterrupted { heldUntilPlay = true }
+        // Picture in Picture's Play starts the engine without the play intent.
+        let pauses = shouldPlayWhenReady || playingFromWindow
+        // For the latest-playback record only: a hold that begins, or one
+        // that pauses. A paused hold a replacement load carried into a new
+        // record isn't begun again there.
+        if pauses || (!wasHeld && isLocallyHeld) {
+            PlaybackSessionRecorder.shared.localHold(
+                began: change == .personalOutputLost ? "output_lost" : "interruption", pausing: pauses)
+        }
+        guard pauses else { return }
+        heldUntilPlay = true
+        pause()
+    }
+
+    private func clearHolds() {
+        heldUntilPlay = false
+        audioInterrupted = false
+    }
+
+    /// The Picture in Picture window's Play and Pause go straight to the
+    /// engine, and the engine says so here first. Its Play is the viewer's,
+    /// so it ends a hold and asks for the audio session like a Play here.
+    /// Its Pause leaves the play intent as it was.
+    private func windowTransportRequested(playing: Bool) {
+        #if os(iOS)
+        if handOffEngaged { return }
+        #endif
+        playingFromWindow = playing
+        guard playing else { return }
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "window_play") }
+        clearHolds()
+        if reactivatesAudioSessionOnPlay, activateAudioSession() {
+            reactivatesAudioSessionOnPlay = false
+        }
+    }
+
+    #if os(iOS) || os(tvOS)
+    nonisolated static func audioSessionChange(for notification: Notification) -> AudioSessionChange? {
+        let info = notification.userInfo
+        if notification.name == AVAudioSession.interruptionNotification {
+            var routeDisconnected = false
+            #if os(iOS)
+            // Losing the route is the route change's to pause for, below.
+            routeDisconnected = info?[AVAudioSessionInterruptionReasonKey] as? UInt
+                == AVAudioSession.InterruptionReason.routeDisconnected.rawValue
+            #endif
+            return interruptionChange(
+                type: info?[AVAudioSessionInterruptionTypeKey] as? UInt, routeDisconnected: routeDisconnected
+            )
+        }
+        let previous = info?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+        return isPersonalOutputLoss(
+            reason: info?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+            previousOutputs: previous?.outputs.map(\.portType) ?? []
+        ) ? .personalOutputLost : nil
+    }
+
+    nonisolated static func interruptionChange(type: UInt?, routeDisconnected: Bool) -> AudioSessionChange? {
+        switch type.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) {
+        case .began: routeDisconnected ? .interruptionBeganForLostRoute : .interruptionBegan
+        case .ended: .interruptionEnded
+        default: nil
+        }
+    }
+
+    /// Apple's guidance is to pause when the output the viewer was listening
+    /// on privately goes away, so the sound doesn't carry on from a speaker.
+    /// AirPlay, HDMI and the built-in speaker aren't that.
+    nonisolated static func isPersonalOutputLoss(reason: UInt?, previousOutputs: [AVAudioSession.Port]) -> Bool {
+        let personal: Set<AVAudioSession.Port> = [
+            .headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio, .carAudio,
+        ]
+        return reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            && previousOutputs.contains(where: personal.contains)
+    }
+    #endif
 
     private func engineStateChanged(_ state: PlaybackState) {
         emit(.state(state))

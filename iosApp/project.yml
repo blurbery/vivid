@@ -168,6 +168,8 @@ targets:
       - path: Tests/PlaybackStartPreparationTests.swift
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
+      # The latest-playback record is shared with iPhone and iPad.
+      - path: Tests/PlaybackSessionAccumulatorTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
