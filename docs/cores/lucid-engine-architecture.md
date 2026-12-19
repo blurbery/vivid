@@ -196,6 +196,7 @@ The patches add the pure C decisions first and the Objective-C bindings last, an
     <tr><td>PCM sink</td><td>mpv <code>0013</code></td><td><code>ao_avfoundation_pcm.c</code></td><td>Upstream's renderer behaviour on iOS and unbounded tvOS; on tvOS with <code>max-lookahead</code>, a bounded, timer-fed renderer queue with a fresh renderer after every reset.</td></tr>
     <tr><td>AirPlay start-up</td><td>mpv <code>0014</code></td><td><code>ao_avfoundation_startup.c</code></td><td>Passthrough start-up supervision: rate 1 once primed, engagement, one recovery seek with the first-start grace, slow-source extensions, fallback, and the start and resume anchoring that keeps video waiting for AirPlay audio.</td></tr>
     <tr><td>Compressed passthrough</td><td>mpv <code>0015</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code></td><td>IEC 61937 unwrapping, the stream window and serving, filling, clocks, diagnostics, the end-of-file resume and the fallback to PCM.</td></tr>
+    <tr><td>Stall supervision</td><td>mpv <code>0017</code></td><td><code>ao_avfoundation_startup.c</code>, <code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code>, <code>ao_avfoundation_core.c</code> and the bindings</td><td>After engagement: a passthrough clock parked for 2 s with a second of audio delivered to the player gets rate 1 again, once. The fallback to PCM follows 2 s later only on evidence that nothing is playing: no motion of either clock since the request, a clock seen standing, and a player that does not report playing. System pauses, route changes, a slow source and the end of a stream are not stalls; at the end of a stream the sink reads the rest of it for mpv in place of a fallback. Adds the <code>compressed-hold</code> option, the audio session and time-jumped observers, the stream window's burst index, the delivery stretches, the passthrough block's binding to one mpv instance and its reload, and <code>mp_async_queue_ends_with_eof()</code> in <code>filters/f_async_queue.c</code>.</td></tr>
     <tr><td>Objective-C bindings</td><td>mpv <code>0016</code></td><td><code>ao_avfoundation.m</code>, <code>ao_avfoundation_av.h</code>, <code>ao_avfoundation_pcm_av.m</code>, <code>ao_avfoundation_compressed_av.m</code></td><td>The driver and its options (<code>max-lookahead</code> on tvOS only), the AO queue, <code>AVAudioSession</code>, the renderer and synchroniser, and <code>AVPlayer</code> with its resource loader.</td></tr>
   </tbody>
 </table>
@@ -307,9 +308,25 @@ flowchart LR
 - **AirPlay start-up.**
   On an AirPlay route `AVPlayer`'s clock stays parked at start-up until the output's recovery seek.
   Supervision, the grace options and anchoring keep video waiting for the audio instead of running ahead (engine 3.4.10, 3.4.11).
+- **Stalls after start-up.**
+  `AVPlayer` does not wait and resume by itself here, so a player that stops in the middle of a title would stay stopped while mpv reports playing.
+  Once the clock has engaged, the sink keeps watching the item's two clocks, each by itself: with no progress for 2 s (or `compressed-start-grace`, when longer), at least a second of whole bursts delivered to the player past its position and nothing more being delivered, it asks for rate 1 again, once.
+  The shipped sink never falls back after engagement, so the fallback that follows needs positive evidence that nothing is playing: after the same time again it falls back to PCM only if, since the request, neither clock has shown motion (a gain of a quarter of real time or more between two readings), one of them has been read and seen to stand, and the player does not report playing.
+  A step back or a jump of a clock, and `AVPlayerItemTimeJumpedNotification` for the sink's item, are discontinuities: they are neither motion nor a park, so a clock that is set back and plays on is left alone.
+  An action waits once, for 500 ms, when the player has just shown a sign of life, so a player that is recovering by itself is left alone.
+  A pause, a seek, a slow source and a suspended app are not stalls.
+  Nor is the end of a stream, where there is never a fallback: one request, and then, if the tail stays parked with mpv's end of file not yet read, the sink reads the rest of the stream for mpv, so that mpv's pause at the end of the file or its next file is not held up by a parked player.
+  Neither is a system pause: an audio session interruption or a lost route latches the watch off until mpv's own start, unpause or reset.
+  After any route change, or while the player reports waiting to play, the watch asks for rate 1 once in every 15 s window and never falls back until a clock has moved for half a second without a break.
+  The app can also hold the sink itself: while `ao-avfoundation-compressed-hold` is `yes`, the watch does nothing and start-up supervision takes no recovery seek and no fallback, and every timer starts again at the first evaluation after it goes back to `no`.
+  The hold does not stop mpv's own unpause or start, which still ask the player for rate 1, so for an interruption the app must pause mpv as well as set the hold.
+  It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and today's adapter does not set it yet (engine 2.2, 3.4.16).
+  mpv `0017` adds all of this; no released engine carries it yet, and it has not been checked on a device.
 - **Fallback.**
-  If passthrough cannot go on (it never engages, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the whole process and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
-  A PCM `init` clears the block, so the next title tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
+  If passthrough cannot go on (it never engages, its clock stays parked after start-up, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the reload and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
+  The block belongs to the mpv instance whose output fell back and is armed only once mpv has taken that reload: that instance's next passthrough `init` is then refused once, its PCM `init` clears the block, and another instance neither honours nor clears it.
+  A seek, a stop or a new title before mpv takes the reload drops the block, so what plays next tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
+  Releases up to `0.3.0` block the format for the whole process until any PCM `init`.
 - **Speed changes.**
   Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the crossing swaps nothing and seeks nothing.
   Otherwise, on an AC-3 or E-AC-3 track that swaps passthrough and PCM, so mpv opens a new audio output, and the adapter first seeks `0 relative+exact` so audio queued for the old output is dropped.
@@ -439,7 +456,7 @@ Which lines the app consumes (engine 2.8, 2.9):
 5. Every other prefix, including `vo/avfoundation` and `vd`, is ignored.
 
 The wording, number formats and level of every consumed line are part of the interface: moving a line to another level changes which builds receive it, and so both fault recording and log volume.
-`lucid.py check` requires all 25 audio output formats in `Libmpv`, and that no message added by the decoder patches contains a fault substring.
+`lucid.py check` requires all 27 audio output formats in `Libmpv` (25 up to release `0.3.0`, and the two stall lines of mpv `0017`), and that no message added by the decoder patches contains a fault substring.
 
 Events the bridge delivers (bridge 4.6):
 
@@ -497,7 +514,7 @@ Rules between them:
    Nothing `dispose` enqueues refers to the core, strongly or weakly, because disposal can run inside `deinit` (bridge 6.17.2).
 6. **Shared state is small.**
    In the bridge only the Apple TV display criteria identity and the iOS external display's active core are process-wide, both main-only (bridge 5.6); in the engine, the audio output's passthrough block (engine 3.2.3).
-7. **Audio output teardown** cancels timers and invalidates the resource loader on the AO queue before releasing them (engine 3.5).
+7. **Audio output teardown** cancels timers and invalidates the resource loader on the AO queue before releasing them, and stops the compressed sink's audio session and time-jumped observers there, so a notification that arrives late touches nothing (engine 3.2.6, 3.5).
 
 ## Which tests guard which part
 

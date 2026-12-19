@@ -147,7 +147,7 @@ Do not look at the current engine or its patches to settle it.
 | Compressed clock | The item's playhead, read as in 3.4.8. Engaged: the compressed clock is strictly above zero. |
 | Rate requested | `AVPlayer` has been asked for rate 1 for the current item. |
 | Recovery seek | The single seek to time zero of 3.4.10. Fallback: giving up on the compressed sink so mpv reopens audio as decoded PCM (3.4.13). |
-| Passthrough block | The process-wide record of formats the compressed sink has given up on (3.2.3). |
+| Passthrough block | The record, one for each mpv instance and format, that turns the reload a fallback asked for into decoded PCM (3.2.3). |
 | Initial-start mode | The AO state that shortens the first recovery deadline until the AO's first engagement (3.4.10). |
 | AO queue | The AO's private serial dispatch queue. |
 | Detail window | The 8 s after any `trace edge` line, during which diagnostics are logged more often. |
@@ -313,6 +313,7 @@ This is what lets `hwdec=videotoolbox` decode straight into frames the VO accept
 | `ao-avfoundation-compressed-anchor-start` | flag | `no` | | iOS, tvOS | `yes` on tvOS AirPlay |
 | `ao-avfoundation-compressed-anchor-resume` | flag | `no` | | iOS, tvOS | `yes` on tvOS AirPlay |
 | `ao-avfoundation-max-lookahead` | double, seconds | 0 | 0 to 10 | **tvOS only; it must not exist on iOS** | `4` on tvOS AirPlay |
+| `ao-avfoundation-compressed-hold` | flag | `no` | | iOS, tvOS | not set yet; 3.4.16 says when the app should set it, together with pausing mpv |
 
 What each one controls (sections 3.2 to 3.4 give the detail):
 
@@ -326,6 +327,13 @@ What each one controls (sections 3.2 to 3.4 give the detail):
 - `compressed-buffer`: the AO's `ao->device_buffer` for the compressed sink, in seconds of carrier frames. mpv's queue in front of the AO is the larger of that and `audio-buffer`, so with Vivid's settings it is `compressed-buffer`, and mpv starts audio only once that queue is full.
 - `compressed-anchor-start` and `compressed-anchor-resume`: extra small reads that keep mpv's audio clock on an `AVPlayer` playhead that has not started moving, at start-up and after an unpause (3.4.11).
 - `max-lookahead`: on tvOS, a value above 0 switches the PCM sink to the bounded mode of 3.3.3; 0 leaves it unbounded, whatever `audio-buffer` says.
+- `compressed-hold` (mpv patch `0017`): the one option the AO reads while it runs; every other option is read once, at `init`.
+  The app sets it with `mpv_set_property_string` while a system pause or a route change is in progress.
+  While it is on, stall supervision does nothing and start-up supervision takes no recovery seek and no fallback; every one of their timers, the allowance for an item that is not ready among them, starts again at the sink's first evaluation after it goes off (3.4.16).
+  It does not stop the sink's ordinary transport: an mpv unpause (mpv's own included, when it leaves its cache pause) and a `start` still ask the player for rate 1, as in releases up to `0.3.0`.
+  So during an interruption the app must pause mpv as well as set the hold, and it keeps the hold set until it decides that playback should go on.
+  It has no update flag, so setting it reloads nothing, and the compressed sink sees a change at its next feed step.
+  Nothing else in the engine reads it, and the PCM sink ignores it.
 
 Setting an option that does not exist fails with mpv's "option not found" error; Vivid's error check only logs it to the console and set-up continues.
 Keeping `max-lookahead` absent on iOS is exact parity: Vivid never sets it there.
@@ -478,13 +486,21 @@ The heartbeat's `status` and `tc`, and `anchors` in the engaged and resumed line
 | `native compressed playback did not start; falling back to PCM` | error | Substring `native compressed playback did not start`; fault. |
 | `player rejected the compressed stream: %s (%s:%ld)` | error | Substring `player rejected the compressed stream`; fault. The arguments are the error's localised description, domain and code. |
 | `falling back to PCM` | error | Substring `falling back to PCM`; fault. A separate line logged straight after the rejection line, so that a rejection records two faults. |
+| `compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting rate 1 again` | warn | Not consumed today (3.4.16). It matches no anchored pattern and no exact string and contains no fault substring. It can appear without its rate-1 request (below). |
+| `compressed clock stayed stalled; falling back to PCM` | error | Substring `falling back to PCM`; fault (3.4.16). It contains no earlier fault substring, so it is recorded under `falling back to PCM`. It can appear without its fallback (below). |
 
 The fault substrings are checked in this order and the first match wins: `elementary stream window overflow`, `discarding burst with odd payload length`, `discarding burst without syncframe`, `skipping unexpected IEC 61937 data type`, `skipping burst with invalid payload length`, `no IEC 61937 sync found`, `loader requested offset`, `playback did not engage`, `native compressed playback did not start`, `player rejected the compressed stream`, `falling back to PCM`.
-Because of that order, the three other lines containing `falling back to PCM` (window overflow, lost sync and playback that did not start) are recorded only under their own fault.
+Because of that order, the three other lines containing `falling back to PCM` that carry an earlier substring (window overflow, lost sync and playback that did not start) are recorded only under their own fault.
+The stall line of 3.4.16 carries none, so it is recorded under `falling back to PCM`.
+
+The two stall lines can each appear without their action.
+The stall watch asks for pending audio session notifications before it logs the line and again after it, straight before the rate-1 request or the fallback (3.4.16).
+When an interruption or a lost route is posted while the warning is being logged, the warning stands and no rate 1 is requested; when one, or any route change, is posted while the error is being logged, the error stands and there is no fallback, so no reload follows it.
+A consumer must not take the error line alone as proof that the output was reloaded as PCM.
 
 **Rules for every other line (wording free, constraints frozen):**
 
-- Other AO lines exist and nothing parses them: an info line at compressed `init` naming the route's first output port type (or `none`) and the maximum output channel count; a verbose line when compressed input is refused by option; a verbose line per loader request (whether it has content-information and data parts, the offset, the length and the to-end flag) and per cancelled request; a verbose line for each refused request beyond the write head (offset and write head); a trace line per served chunk; a warning when the tvOS PCM timer cannot be created; a fatal line when a format is refused by the passthrough block (naming the format as `af_fmt_to_str` prints it, for example `spdif-eac3`); a fatal line for an unsupported spdif format; fatal lines when the player, timer, queue, renderer, synchroniser, block buffer, sample buffer or format description cannot be created.
+- Other AO lines exist and nothing parses them: an info line at compressed `init` naming the route's first output port type (or `none`) and the maximum output channel count; a verbose line when compressed input is refused by option; a verbose line per loader request (whether it has content-information and data parts, the offset, the length and the to-end flag) and per cancelled request; a verbose line for each refused request beyond the write head (offset and write head); a trace line per served chunk; a warning when the tvOS PCM timer cannot be created; a fatal line when a format is refused by the passthrough block (naming the format as `af_fmt_to_str` prints it, for example `spdif-eac3`); a verbose line before the stall watch reads the end of a stream for mpv (`the stream has ended behind a parked player; reading the rest of it for mpv`, 3.4.16); a fatal line for an unsupported spdif format; fatal lines when the player, timer, queue, renderer, synchroniser, block buffer, sample buffer or format description cannot be created.
   Where upstream follows a fatal creation line with a verbose detail line, keep it (the three CoreMedia ones carry the `OSStatus`); the player and feed-timer failures have none.
   Their wording is free, but each must keep its level and information, and none may contain a fault substring, begin with `notification name: `, match an anchored pattern or equal an exact string above.
   For example, the block's refusal line fires on every fallback reload and reaches Release builds; if it said "falling back to PCM", every fallback would record a second fault.
@@ -507,7 +523,7 @@ Every other marker below is checked only in standalone Libmpv binaries: most of 
 | `scripts/release/use-patched-libmpv.sh verify` | one candidate binary (the app executable, its Debug `.debug.dylib`, or a Libmpv framework) | `first start recovery after`, `trace edge %s`, `LGPL version 2.1 or later` and `-Dgpl=false` all present, and `GPL version 3 or later` absent |
 | The old audio-driver workflow | on `main` and `fix/lgpl-media-engine`, every rebuilt Libmpv; on `fix/lgpl-media-engine` only, all eight rebuilt frameworks (Libmpv and the seven FFmpeg libraries) | on both branches, the five driver markers: `resuming compressed feed after audio EOF`, `manage-audio-session` followed by a NUL byte, `trace edge %s: clock`, `compressed-anchor-start` followed by a NUL byte and `first start recovery after`. On `fix/lgpl-media-engine` only: no OpenSSL symbol prefixes and no `_SecIdentityCreate` in any of the eight, `-Dgpl=false` in Libmpv, the LGPL licence string (and no GPL one) in each FFmpeg library, no `delogo` in Libavfilter and `--enable-securetransport` in Libavformat |
 | `.github/workflows/mpv-experiment.yml` | the Libmpv SwiftPM resolves | `elementary stream window overflow`, `compressed-lead` |
-| Vivid's pipeline (`engine/lucid.py check`) | every slice | see 8.5; 8.6 adds the 25 strings of 2.9 and the markers above |
+| Vivid's pipeline (`engine/lucid.py check`) | every slice | see 8.5; 8.6 adds the strings of 2.9 (27 with the two of 3.4.16), the markers above and `compressed-hold` followed by a NUL byte |
 
 Notes:
 
@@ -600,13 +616,49 @@ On any other track a crossing rebuilds only mpv's decoder and filter chain and k
   If it cannot be created, a warning is logged and the PCM sink runs unbounded.
 - Before `uninit` returns, every timer is cancelled from a block on the AO queue and only then released, so no handler outlives the AO.
 
-#### 3.2.3 Passthrough block (process-wide)
+#### 3.2.3 Passthrough block (one for each mpv instance and format)
 
-- Two process-wide atomic flags, one for AC-3 and one for E-AC-3.
-- A fallback (3.4.13) sets the flag for the format that failed.
-- `init` with an spdif format whose flag is set fails with a fatal line naming the format, so the reload that the fallback requested ends in decoded PCM.
-- `init` with any non-spdif format clears both flags before anything else that could fail (the `accept-compressed` check applies only to spdif), so even a PCM `init` that later fails has cleared them.
-- Observable outcomes: after a PCM `init`, the next track, reload or playback session tries passthrough again; a flag set in one mpv instance that is destroyed before any PCM `init` is still set in the next instance in the same process.
+The block exists for one purpose: to turn the reload that a fallback asked for into decoded PCM.
+Since mpv patch `0017` it is bound to that reload.
+
+- One record for the process, behind a lock, of at most eight blocks, each belonging to one mpv instance.
+  Each holds its owner, the format (AC-3 or E-AC-3), a generation number, whether it is armed, and an expiry time.
+- **The owner** names one mpv instance.
+  mpv 0.41 has no identifier for an instance, only the addresses of its structures, which a later instance can be given again.
+  So the bindings make the name: the first time an instance opens this output they hang a small allocation on its `mpv_global` (of which mpv has one for each instance) and use its address.
+  When the instance is destroyed the allocation is freed with it, and its destructor clears the instance's blocks, so no later instance can inherit them.
+- A fallback (3.4.13) **records** a block for its owner and the format that failed, replacing an earlier one for the same owner and format.
+  A recorded block refuses nothing yet.
+- What happens to it depends on mpv's reload event for the output that fell back (`AO_EVENT_RELOAD` in `ao->events_`).
+  mpv clears that event when it takes the reload, in `fill_audio_out_buffers`, and only then does `reload_audio_output` reset and close the output.
+  - The output is closed (3.2.6) with the event cleared: mpv took the reload.
+    The block is **armed**, and stands for 5 s from the close.
+  - The output is reset or closed with the event still pending: mpv is abandoning the stream it failed on before taking the reload.
+    The block is **dropped**.
+    That is a seek, a stop, or a title replaced by another: with gapless audio (mpv's default, which Vivid keeps) mpv resets the output for the new title and keeps it, and the pending event is then taken in the new title's loop.
+    The event itself is left alone: the reload still happens, and opens passthrough again under fresh supervision.
+  - A reset or a close only touches the block its own fallback recorded (the generation tells them apart).
+- `init` with an spdif format: when the same owner's armed block for that format stands, `init` fails with a fatal line naming the format, so the reload that the fallback requested ends in decoded PCM.
+  That `init` consumes the block, so it refuses once.
+- `init` with any non-spdif format clears the same owner's blocks, for both formats, before anything else that could fail (the `accept-compressed` check applies only to spdif), so even a PCM `init` that later fails has cleared them.
+- An `init` from another owner neither honours nor clears a block.
+- **The 5 s** are the time a reload that mpv has taken needs to reach its `init`: mpv seeks back to the playback position and decodes the first frames.
+  On a macOS build of the patched tree playing a local file, the refused `init` came 1 ms after the fallback.
+  A reload whose seek needs the network can take longer and has not been measured; if it takes more than 5 s the block has expired and the reload tries passthrough once more, under fresh supervision.
+  The expiry is there for the one case nothing else catches: mpv took the reload, closed the output, and playback stopped before the `init`.
+- **Eight records** are four mpv instances failing on both formats at once.
+  Vivid runs one playing instance (and one more, without audio output, to list subtitles).
+  With eight standing, a ninth takes the place of the oldest, whose reload then tries passthrough again.
+- Observable outcomes: the reload after a fallback opens PCM; after that PCM `init`, the next track, reload or playback session tries passthrough again, as before.
+  A seek, a stop or a new title before mpv takes the reload leaves no block, with or without gapless audio, so the next passthrough attempt is not refused.
+  A second mpv instance in the process can open PCM or passthrough at any time without changing the first one's block, and is never refused because of it.
+  A new title that starts within 5 s of a fallback whose reload mpv took but never finished is refused passthrough once, and plays as PCM.
+- **A known limit, looked at and left.**
+  When mpv has taken a reload and then abandons it before reopening the output (playback stops between the close and the `init`), the block is armed and nothing drops it.
+  A new title of the same instance that opens the same format within the 5 s is then refused passthrough once, and plays as PCM.
+  The sink cannot see that the reload was abandoned, because no output exists between the close and the next `init`; the expiry bounds the case to 5 s and to one refusal.
+- Releases up to `0.3.0` kept two process-wide flags, one for each format: a fallback set its flag, an spdif `init` with the flag set failed, and any non-spdif `init`, from any mpv instance, cleared both.
+  There a stop between the fallback and the PCM `init` left the flag set, so the next title's first passthrough attempt was refused, and another instance's PCM `init` could clear the flag before the reload, which then went back to the passthrough that had just failed.
 
 #### 3.2.4 Audio session (iOS and tvOS)
 
@@ -633,13 +685,14 @@ Upstream, for comparison, always sets category, mode and activation, always sets
 Orderings that must hold:
 
 - With an spdif format and `accept-compressed` off, `init` fails at once with a verbose note, before any session call or allocation.
-- A non-spdif `init` clears the passthrough block first (3.2.3).
+- A non-spdif `init` clears its mpv instance's passthrough blocks first, and no other instance's (3.2.3).
 - The session steps (3.2.4) come before any sink object is created.
   A refused format (unsupported or blocked) is detected after them, so it has already declared multichannel content and, when managing, set the category and activated.
 - An spdif `init` that succeeds creates no PCM object at all: no renderer, synchroniser, format description or notification observer.
 
 The PCM objects are created as upstream does it, with the tvOS bound and its timer (3.3.3) set up after the renderer and synchroniser exist.
 The compressed sink's objects are listed in 3.4.3.
+Its option cache for `compressed-hold` and its observers (the audio session's on iOS and tvOS, and the time-jumped one on every platform, 3.4.16) are created last, after everything that can fail, so a failed `init` never has them to undo.
 
 On any failure `init` releases whatever it created (cancelling timers first, and invalidating the loader before releasing it), runs the conditional deactivation of 3.2.4, and returns an error.
 On this path the cancelling and invalidating may run on the calling thread or on the AO queue: nothing can be running on the queue yet, so the choice is not observable.
@@ -649,6 +702,11 @@ On this path the cancelling and invalidating may run on the calling thread or on
 - It first runs the driver's own `reset`, which for the compressed sink tears the item down (3.4.4).
 - Compressed sink: the feed timer is cancelled and the loader invalidated, both on the AO queue, before either is released; after invalidation the delegate refuses new requests and forgets pending ones.
   The player and the queue are then released.
+- Compressed sink, the audio session and time-jumped observers (3.4.16): they are removed from the notification centre first, on mpv's thread, so no new notification is taken.
+  Then, in the same block on the AO queue as the timer and the loader, the observer object is marked stopped and the passthrough block is armed or dropped (3.2.3).
+  A notification that was already being handled may still put its block on the AO queue; it runs after the stop, finds the object stopped and touches no sink state.
+  The observer object holds the queue, and each of its blocks holds the object, so both outlive the AO for as long as a block is waiting.
+  The option cache is released after that block, when nothing on the queue can read it any more.
 - PCM sink: the bounded timer, if any, is cancelled on the AO queue before release.
   The renderer, synchroniser, queue and format description are released and the notification observer is removed and released in upstream's order, which releases the renderer before removing the observer.
 - Finally, the conditional deactivation of 3.2.4.
@@ -799,12 +857,16 @@ The delegate must be attached before the item exists, so that AVFoundation's fir
 
 | Lifetime | State | Starting value |
 | --- | --- | --- |
-| Process | The passthrough block (3.2.3) | clear |
+| Process | The passthrough blocks (3.2.3) | none |
 | AO | Initial-start mode | on until the AO's first engagement |
+| AO, cleared by every `start`, unpause and `reset` | System pause latch (3.4.16) | clear |
+| AO | Route wait and the start of its current window; the hold as the last evaluation saw it (3.4.16) | off; not held |
+| AO | The generation of the block its fallback recorded (3.2.3) | none |
 | AO | Fallback requested | no, never cleared once set |
 | AO | Heartbeat counter | 0, never reset |
 | AO | Detail window | none; every trace edge extends it |
 | Item (reset when an item is created or torn down) | Carry-over buffer contents; stream window contents and base offset; fed duration, consumed carrier frames and dropped duration; rate requested; seek attempted; fill watermark; supervision deadline; pending resume | empty; base offset 0; all 0; no; no; 0; none; none |
+| Item (reset when an item is created or torn down) | The delivered offset and duration, and the window's burst index (3.4.4, 3.4.6); the stall watch's record of each clock, its park time, last evaluation, requests and deferral (3.4.16) | 0; empty; none |
 | Item, also cleared by every `start` | End-of-file state | clear |
 | Item, also cleared by pause | Pending resume | none |
 | Set when rate 1 is first requested for the item; an unpause never changes it | Rate-1 time | |
@@ -836,6 +898,16 @@ The delegate object also guards its own state with a lock and, once invalidated,
 | At the requested end of a bounded request | Finish and drop it. |
 
 After the pass, trim the history: the low-water mark is the smaller of the write head and every remaining request's current offset, and bytes more than 2 MiB (2097152 bytes) below it are discarded, moving the base offset up.
+
+The delivered offset is the end of the stream's contiguous prefix that the loader has responded with.
+A response with bytes extends it only when it starts at or below the offset and ends above it; bytes past a gap do not count until the gap is filled.
+A response that starts past the offset is remembered as a stretch (its start and end), joined with any stretch it touches or overlaps.
+When a response extends the prefix, the prefix also takes in every remembered stretch it now reaches.
+At most eight stretches are kept.
+With no room for a ninth, the furthest one is forgotten, which is the new one when it is the furthest; that can only make the delivered duration smaller, so it can only delay the stall watch, and the forgotten bytes count again when the loader is given them again.
+A new item starts with no stretches and a delivered offset of 0.
+The delivered duration grows by one burst period for each burst of the index (3.4.6) that now ends at or below the offset, and is set to the fed duration whenever the offset reaches the write head.
+The stall watch reads both (3.4.16); nothing else does.
 
 **Item teardown** (on `reset`, and so in `uninit`):
 
@@ -891,6 +963,9 @@ A payload gets exactly one outcome, and when it has more than one fault the orde
   For 192 kHz E-AC-3 that is 76800 + 98304 = 175104 bytes; for 176.4 kHz, 168864; for 48 kHz AC-3, 19200 + 24576 = 43776.
 - **Stream window:** 2 MiB of history + 1 MiB of slack + 2 × the steady lead × 786432 bytes per second (768 KiB/s, which is E-AC-3's maximum of 6.144 Mb/s), truncated to an integer.
   With the default 8 s lead: 15728640 bytes.
+- **Burst index:** with each payload written (rule 5 of 3.4.5), the window records the stream offset at which that burst ends, in a ring with room for the start-up lead plus 5 s of bursts and 64 more.
+  The delivered duration is counted from it (3.4.4, 3.4.16), and bursts leave it as the delivered prefix passes them; stretches past a gap (3.4.4) take none out.
+  A burst that finds the ring full is not recorded, which can only make the delivered duration smaller until everything written has been delivered.
 - **Backpressure:** a read (filling or anchoring) is attempted only when the window's free space is at least the whole carry-over buffer's size.
 - **`ao->device_buffer`** for this sink is `compressed-buffer` seconds of carrier frames (2.2).
   It does not set how far ahead the stream is kept; the lead does.
@@ -922,7 +997,7 @@ These orderings are observable and must be kept:
 7. Observer registrations for a replaced PCM renderer are removed before it is released.
 8. Timers are cancelled, and the loader invalidated, on the AO queue before release (on `init`'s error path, either thread, 3.2.5).
 9. Item teardown finishes outstanding loader requests before the delegate is detached.
-10. In `init`, the `accept-compressed` refusal comes before any session call, and a PCM `init` clears the passthrough block first.
+10. In `init`, the `accept-compressed` refusal comes before any session call, and a PCM `init` clears its mpv instance's passthrough blocks first.
 
 Measured fact behind the 8 s default: with a 2 s lead, tvOS E-AC-3 passthrough had brief dropouts about every 1.8 s; with 8 s it had none.
 
@@ -956,6 +1031,7 @@ The very first compressed read of an item, with nothing fed yet, is never skippe
 
 Supervision runs at the end of each feed step, and only while the desired state is playing, an item exists and no fallback has been requested.
 It keeps one deadline per item.
+Once that deadline is cleared, the same evaluation runs the stall watch of 3.4.16 instead.
 Vectors in 9.3.1 pin the exact outcomes.
 
 **Rule precedence.**
@@ -966,11 +1042,11 @@ The precedence is a requirement: engagement must win over every deadline, and pr
 | --- | --- | --- |
 | 1 | Rate 1 not yet requested, and the stream is not primed (fed duration below 1 s and no end of file) | Deadline = now + ordinary grace. |
 | 2 | Rate 1 not yet requested, and the stream is primed | Request rate 1 on the player (whether or not the item reports ready). Record the rate-1 time; reset the anchor pacing time to mpv's clock origin (0, 3.4.3) and the anchor count to 0. Deadline = now + initial grace in initial-start mode, otherwise now + ordinary grace. |
-| 3 | Deadline already cleared for this item | Nothing. |
-| 4 | Compressed clock above 0 | Clear the deadline for good (a later clock of 0 changes nothing); end initial-start mode for this AO; log `compressed clock engaged after %.3f s, seeked %d, anchors %d` (time since the rate-1 time, whether the recovery seek was attempted, anchor reads since rate 1). |
+| 3 | Deadline already cleared for this item | Nothing from this table: the stall watch (3.4.16). |
+| 4 | Compressed clock above 0 | Clear the deadline for good (a later clock of 0 changes nothing to this table); end initial-start mode for this AO; time the stall watch from this moment (3.4.16); log `compressed clock engaged after %.3f s, seeked %d, anchors %d` (time since the rate-1 time, whether the recovery seek was attempted, anchor reads since rate 1). |
 | 5 | Seek attempted, and the fed duration is above the fill watermark and below the start-up lead | Watermark = fed duration; deadline = now + ordinary grace. |
 | 6 | Now is before the deadline | Nothing. |
-| 7 | Seek not attempted, initial-start mode, the item is not `AVPlayerItemStatusReadyToPlay`, and less than the ordinary grace has passed since the rate-1 time | Nothing. |
+| 7 | Seek not attempted, initial-start mode, the item is not `AVPlayerItemStatusReadyToPlay`, and less than the ordinary grace has passed since the rate-1 time, or since the first evaluation after `compressed-hold` was cleared when that is later | Nothing. |
 | 8 | Seek not attempted | The recovery seek (below). |
 | 9 | Otherwise | Log the error `native compressed playback did not start; falling back to PCM` and fall back (3.4.13). |
 
@@ -978,11 +1054,19 @@ Here "ordinary grace" is `compressed-start-grace` and "initial grace" is the sma
 The fill watermark starts at 0 for each item and is not changed by the seek.
 An unpause also moves the deadline (3.4.12).
 
+**While `compressed-hold` is set** (2.2, 3.4.16), rows 1 to 4 apply as above and one row takes the place of rows 5 to 9: deadline = now + the initial grace in initial-start mode before the recovery seek, otherwise now + the ordinary grace.
+So a held start-up still requests rate 1 and still engages, but makes no recovery seek and no fallback.
+At the first evaluation that finds the hold cleared, before any row runs, the deadline is set again in the same way, so a deadline that came due while the sink was held or not running is not acted on.
+Row 7's allowance for an item that is not ready starts again at that evaluation too, so a held item that is still not ready gets the ordinary grace from the release, not only the initial grace.
+The hold stops rows 5 to 9 only: an unpause or a `start` while it is set still requests rate 1 (3.4.12).
+With the option never set, the table is unchanged.
+
 **The recovery seek** has these effects, as a set: the seek is marked attempted; the deadline becomes now + ordinary grace; the item is sought to `kCMTimeZero` with `seekToTime:completionHandler:` and a nil handler (12.1); rate 1 is requested again.
 Its log lines come in this order: in initial-start mode only, the verbose `first start recovery after %.3f s` (time since the rate-1 time); then the warning `playback did not engage; seeking to the stream start`.
 
 **No other player or item calls.**
-Apart from reading the item's status and the clock, supervision requests rate 1 (once at row 2 and again at the seek, so at most two requests per item), makes the one seek, and the fallback sets rate 0. It makes no other call on the player or the item.
+Apart from reading the item's status and the clock, supervision requests rate 1 (once at row 2 and again at the seek, so at most two requests per item before engagement), makes the one seek, and the fallback sets rate 0. After engagement the stall watch requests rate 1 once for each park, and its fallback sets rate 0 (3.4.16).
+It makes no other call on the player or the item; the stall watch's end-of-stream read is a read from mpv, not a player call.
 
 **Initial-start mode** is on when the AO is created and ends only at the AO's first engagement.
 It survives resets, so an item created after a seek that came before the first engagement still uses the initial grace.
@@ -1032,24 +1116,33 @@ All of these run on the AO queue (inline when already there).
 
 | Call | Effect |
 | --- | --- |
-| `start` | Desired state playing. If end of file had been reached, log the verbose line `resuming compressed feed after audio EOF`. Clear the end-of-file state before anything can read from mpv: mpv calls `start` again, with no reset, when audio arrives after the AO reported end of file. Then, with no item, create one (3.4.3); with an item whose rate 1 was already requested, request rate 1 again (same item, same stream). Log trace edge `start`, arm the feed timer, run one feed step. All of this also happens after a fallback was requested (12.1). |
-| `reset` | Log trace edge `reset`, desired state not playing, idle the feed timer, tear the item down (3.4.4). |
+| `start` | Desired state playing; clear the system pause latch (3.4.16). If end of file had been reached, log the verbose line `resuming compressed feed after audio EOF`. Clear the end-of-file state before anything can read from mpv: mpv calls `start` again, with no reset, when audio arrives after the AO reported end of file. Then, with no item, create one (3.4.3); with an item whose rate 1 was already requested, request rate 1 again (same item, same stream) and time the stall watch from that moment (3.4.16), `compressed-hold` or not. Log trace edge `start`, arm the feed timer, run one feed step. All of this also happens after a fallback was requested (12.1). |
+| `reset` | Log trace edge `reset`, desired state not playing, clear the system pause latch (3.4.16), idle the feed timer, tear the item down (3.4.4). |
 | `set_pause(true)` | Desired state not playing; trace edge `pause`; idle the feed timer; player rate 0; clear any pending resume. The item, the window and supervision are kept. Returns true. |
-| `set_pause(false)` | Desired state playing; trace edge `resume`. If rate 1 was already requested: request it again; if the deadline is not cleared, deadline = now + ordinary grace (in initial-start mode too); record the pending resume (the compressed clock, read again after the rate-1 request, and the time; 12.1); reset the anchor pacing time to mpv's clock origin and the count to 0. The rate-1 time is not changed. If rate 1 was not yet requested, nothing more (today's engine also sets an item-ready deadline here, omitted under 7.2). Then arm the feed timer and run one feed step. All of this also happens after a fallback was requested (12.1). Returns true. |
+| `set_pause(false)` | Desired state playing; clear the system pause latch (3.4.16); trace edge `resume`. If rate 1 was already requested: request it again, `compressed-hold` or not; if the deadline is not cleared, deadline = now + ordinary grace (in initial-start mode too); record the pending resume (the compressed clock, read again after the rate-1 request, and the time; 12.1); time the stall watch from that moment (3.4.16); reset the anchor pacing time to mpv's clock origin and the count to 0. The rate-1 time is not changed. If rate 1 was not yet requested, nothing more (today's engine also sets an item-ready deadline here, omitted under 7.2). Then arm the feed timer and run one feed step. All of this also happens after a fallback was requested (12.1). Returns true. |
 
 **End of file from mpv:** the end-of-file state stops filling and anchoring and counts as primed.
 The timer keeps running, so loader requests are still served and supervision continues, and `AVPlayer` plays out what was written.
+With the end-of-file state set, the stall watch may still ask for rate 1, once, but never falls back (3.4.16, which also sets out what mpv does at the end of a title).
+
+**End of file queued in mpv and not read:** with a full lead behind a parked player the sink is not reading, so it does not see an end of file that mpv has already queued, and mpv goes on counting the output as playing.
+There too the stall watch asks for rate 1 once and never falls back.
+One stall time after an ignored request, and on the evidence a fallback needs, it reads what mpv still holds up to the end of file, whatever the lead and without the prefetch guard, once for each engagement, unpause or `start` (row 12 of 3.4.16).
+That read sets the end-of-file state as any other does.
+In Vivid, which sets `keep-open=yes` and loads one file into each mpv core, this is what lets `eof-reached` come on time behind a parked tail.
 
 Trace-edge lines in this sink report the compressed clock as `clock` and the fed duration as `fed`.
 
 #### 3.4.13 Fallback to PCM
 
-- Triggers: item failure or player error (3.4.7), window overflow or lost sync (3.4.5, neither reachable today), and supervision row 9 (3.4.10).
+- Triggers: item failure or player error (3.4.7), window overflow or lost sync (3.4.5, neither reachable today), supervision row 9 (3.4.10), and the stall watch (row 14 of 3.4.16): a stall time after its rate-1 request, when since that request no clock has shown motion, a clock has been seen standing, the player does not report playing, the stream is not ending, mpv holds at least one read, and no hold, system pause or route wait is in the way.
+  The stall watch's error line can appear without the fallback, when an interruption or a route change is posted while it is being logged (2.9).
 - At most once per AO.
-- It sets the passthrough block for the current format, sets the player's rate to 0, idles the feed timer and calls `ao_request_reload`.
+- It records the passthrough block for this mpv instance and the current format, not yet armed (3.2.3), sets the player's rate to 0, idles the feed timer and calls `ao_request_reload`.
   Every later feed step does nothing, so supervision stops; `start` and unpause still act as 3.4.12 says until the reload (12.1).
 - mpv's `reload_audio_output` reruns `init`, which fails for the blocked format, and mpv continues with decoded PCM through its existing "Falling back to PCM output" path.
   6.2 keeps the audio chain from stalling after that reload.
+- If the output is reset or closed before mpv takes that reload (a seek, a stop, a new file, a change of format), the block is dropped (3.2.3).
 
 #### 3.4.14 Volume and mute
 
@@ -1071,12 +1164,385 @@ In the PCM sink, `ao-volume` and `ao-mute` set the renderer's `volume` and `mute
   Every edge sets the detail window to end 8 s later.
   `latency` is `AVAudioSession` `outputLatency`.
 
+#### 3.4.16 Stall supervision after engagement
+
+Added with mpv patch `0017`, after a report from an iPhone: E-AC-3 passthrough on the built-in speaker froze for about 74 s while mpv reported playing and not buffering.
+The heartbeat showed `time control 2 -> 0` at 109.65 s with 117.7 s fed, and nothing after it.
+Until then supervision did nothing once an item's deadline was cleared, and `automaticallyWaitsToMinimizeStalling` is off (3.4.3), so a player that stopped was never asked to play again and never fell back.
+A harness built from the shipped sink reproduced it: 74 s parked with no read, no rate-1 request, no seek, no reload and no fallback.
+
+The stall watch is supervision's row 3 (3.4.10): it runs at the end of a feed step once the item's deadline is cleared, and so only while the desired state is playing, an item exists and no fallback has been requested.
+It never seeks.
+It reads audio from mpv in one case only: the end of a stream that has ended behind a parked player (row 12 below).
+Without a stall, and with `compressed-hold` never set, the sink makes the same player calls and logs the same lines as releases up to `0.3.0`; it only reads more of the player's properties.
+
+The shipped sink never falls back after engagement, so every fallback the watch makes is new behaviour.
+The rate-1 request is therefore easy to come by and the fallback is not: it needs positive evidence, gathered since the request, that nothing is playing ("The evidence a fallback needs" below).
+Without that evidence the sink stays in passthrough, as the shipped one does.
+
+**What each evaluation reads**
+
+| Input | Where it comes from | Why |
+| --- | --- | --- |
+| The two clocks | The item's timebase and its `currentTime`, each as the player gives it and each with its own validity (numeric or not). | Motion, standing and progress are judged on each clock by itself, and the two clocks are never compared with each other, so that a switch between two clocks that differ is never taken for movement. A timebase that stands still under an advancing item time is progress, as it is for the feed. |
+| Pacing clock, with its validity | The feed position of 3.4.8: the later of those two, clamped to 0 to the fed duration. It is unknown when neither is numeric (the feed position reads 0 then). | The position the delivered duration is compared with, and the one the stall line prints. Start-up supervision and the feed read what they read before. |
+| Delivered offset and delivered duration | The delivered offset is the end of the stream's contiguous prefix that the resource loader has responded with for this item (3.4.4). Responses past a gap are remembered as stretches, at most eight, and join the prefix when the gap is filled. The delivered duration is one burst period for each whole burst that ends at or below that offset, counted from the stream window's burst index (3.4.6); it is exactly the fed duration when everything written has been delivered. | The fed duration is what the sink holds, not what `AVPlayer` holds, and a stream's bytes do not map to time at a fixed rate. Part of a burst cannot be played, and bytes past a gap are no use to a player that is missing the bytes before them. |
+| Source dry | mpv's AO input queue holds fewer frames than one read (3.4.5), the measure the prefetch guard uses (3.4.9). | A slow source: a reload would have nothing to start from. |
+| End of file, and end of file queued | The sink's end-of-file state (3.4.12); and whether the newest frame in mpv's AO input queue is an end of file (6.8), read under the queue's lock. | The stream is ending. With a full lead the sink has stopped reading, so it has not seen an end of file that mpv has already queued behind audio. Audio of a following file queued behind that end of file (gapless playback) makes the stream go on, and the queue no longer ends with it. An end of file that is queued and not yet read is also what the end-of-stream read is for (row 12). |
+| Time control and waiting reason | `AVPlayer` `timeControlStatus`, and `reasonForWaitingToPlay` while that is `AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate`. Both exist from iOS and tvOS 10, below the engine's minimum. | A waiting player is trying to play, and is a route event. A player that reports playing puts the request off once, and gets no fallback for as long as it says so. The reason is only logged. |
+| Time jumped | `AVPlayerItemTimeJumpedNotification` for the sink's current item, on every platform. | The player says that the item's time does not follow from its last value, so the next reading of each clock is taken as arrived at by a discontinuity. |
+| Hold | `ao-avfoundation-compressed-hold` as it is set now (2.2). | The app knows about system pauses and route changes that the engine cannot tell from a broken clock. |
+| System pause, and the pending notifications | The latch is set by the notifications below. Two counts of notifications that have been posted and have not reached the sink yet, one for a pause (an interruption or a lost route) and one for any route change, are asked for straight before an action. | A notification that is posted while a feed step runs must still stop that step's action. |
+| Route wait | Started by the notifications below and by a waiting player. | A route that is changing is not a broken clock. |
+
+**State.**
+Per item, for each of the two clocks: its last valid reading and when it was read, whether that reading was reached by a discontinuity, the furthest it has been (its high-water mark), the new ground gained in an unbroken run, and the host time of its unbroken chain of motion (all below).
+Per item: the last valid pacing clock reading, whether a clock is making progress, whether the player was waiting at the last evaluation, when the park or its rate-1 request began, when the last evaluation ran, the delivered offset at the last evaluation, whether rate 1 was requested since the park was timed, how many requests were made since the clock last made progress, whether a clock has shown motion since the request and whether one has been seen standing since it (the evidence, below), whether the end of the stream has been read for mpv, and the deferral.
+Per AO: the system pause latch, the route wait with the start of its current window and whether that window's request has been made, and the hold as the last evaluation saw it.
+Engagement (row 4 of 3.4.10), every unpause after rate 1 was requested, and every `start` on an item whose rate 1 was requested, time the park from that moment with no request made, start both clocks' records afresh, set the requests since progress to 0, clear the evidence and allow the end-of-stream read again.
+At engagement a clock counts as making progress, and a route wait ends: a route event from before engagement is behind it.
+After an unpause or a `start` no clock counts as making progress until one has.
+Item creation and teardown clear the per-item state.
+
+**Motion, discontinuities, standing and progress.**
+Each clock is followed by itself, on its own valid readings, and the two clocks are never compared with each other.
+An unknown reading is skipped: it is not movement, it does not end a run or a chain, and it does not restart the park.
+The first valid reading of a clock after its record was started afresh only records where the clock is.
+Every later valid reading is judged against that clock's valid reading before it, as a pair:
+
+- **Discontinuity.**
+  The clock stepped back, or gained more than the host time between the two readings plus 1 s.
+  `AVPlayerItemTimeJumpedNotification` for the sink's current item marks both clocks in the same way, whatever their next readings show.
+  A discontinuity is not motion and not standing, and it ends the run and the chain below.
+  Nothing counts as motion or as new ground from the reading the discontinuity arrives at up to and including that clock's next gain: the first gain shows where the clock arrived, not how it moves.
+  Pairs in which the clock stands in between do not end the discontinuity.
+- **Motion.**
+  The clock gained at least a quarter of the host time between the two readings, and at least 1 ms, in a pair that is not held back by a discontinuity.
+  It needs no history.
+  So a clock that is set back 2.7 s or 6 s and plays on shows motion at its second gain, about 100 ms after the step.
+  A clock that swings between two standing values never shows motion, however long it rests on each: every swing down is a discontinuity and every swing up is the first gain after one.
+- **Standing.**
+  A pair of that clock's valid readings, some host time apart, that is neither motion nor a discontinuity.
+  That is a clock that has not changed, a clock that gains less than a quarter of the host time between the readings or less than 1 ms, and the first gain after a discontinuity.
+- **Progress** ends a park, and is harder to come by than motion.
+  It comes in two ways.
+  The first is new ground: a reading gains new ground when it passes that clock's own high-water mark, and coming back to a position the clock has already been at gains none.
+  A clock has made progress once it gains 50 ms of new ground in an unbroken run of its valid readings, each at half real time or better since that clock's valid reading before it (twice the movement is at least the host time between the two).
+  A pair that stands, steps back, only regains covered ground, gains new ground more slowly than that, or starts at a discontinuity's arrival ends the run.
+  The second is sustained motion: motion in every pair for 500 ms of host time without a break.
+  That is how a clock that was set back and plays on below its high-water mark makes progress; the high-water mark then moves to that reading.
+
+So none of these is progress: a clock creeping 1 ns per evaluation; two standing clocks that differ, read in turn; known and unknown readings of a standing clock in turn.
+A clock that swings between two standing values makes progress at most once, at its first swing up, when that is 50 ms of new ground; after that it shows neither motion nor progress.
+A park made only of unknown readings is still a park for the request, judged at the last valid pacing clock reading; it is no evidence for the fallback (below).
+
+**When a park begins.**
+A clock that was making progress and then shows no motion, at an evaluation in which at least one clock was readable, has stopped somewhere before that evaluation: the park is timed from that evaluation, not from the last one that saw it move.
+A stop that ends by itself in less than the stall time has therefore always ended before an action can be due, and the deferral below then sees it.
+A hop too small to be progress does not move a park that is running; when it is motion and comes after the request, it is evidence (below).
+
+**The deferral.**
+When the rate-1 request or the fallback is due and the player has just shown a sign of life, the action waits once, for 500 ms.
+For the request, a sign of life is a gain on either clock at this evaluation, however little (the clock is further on than at its last valid reading, by less than a discontinuity), or a `timeControlStatus` of playing.
+For the fallback it is a gain only, because a player that reports playing gets no fallback at all (below).
+If a clock makes progress within the 500 ms, the park is over.
+Otherwise the action is due again at the first evaluation 500 ms later, and is taken then if the rows above it still let it through, whatever sign of life the player shows: there is one deferral for each action, so signs of life that lead nowhere cost 500 ms and cannot hold the watch off.
+500 ms is ten feed intervals; a player that has really resumed makes progress within three.
+The end-of-stream read is not deferred.
+
+**The evidence a fallback needs.**
+The fallback, and the end-of-stream read, need all of this, gathered since the watch's request:
+
+- no motion of either clock.
+  One motion pair anywhere since the request cancels the fallback: at the evaluation where it would have been due the park is timed again, with a new request before anything else;
+- a clock seen standing: at least one standing pair on either clock.
+  Clocks that cannot be read are no evidence;
+- a player that does not report `timeControlStatus` playing.
+  There is no fallback for as long as it says so;
+- no route wait, no hold, no system pause latch, and no system pause or route change pending.
+
+The evidence starts afresh at the request, at a route event (which drops the clocks' records too), at the first evaluation after a hold is cleared, and at engagement, an unpause and a `start`.
+
+**Rules.**
+Two things come before the table at every evaluation.
+A player that reports waiting to play is a route event (below) at the evaluation where the wait begins, and keeps the route wait on at every evaluation for as long as the status lasts.
+If the route wait is on and its window has run out, the next window begins at this evaluation, with its own request unmade.
+Then each evaluation applies the first row that matches:
+
+| # | Condition | Outcome |
+| --- | --- | --- |
+| 1 | The hold is set, or this is the first evaluation after it was; or the system pause is latched; or a route window has just ended with the route wait still on; or more than 1 s has passed since the last evaluation | Time the park from now and forget the request made for it. At the first evaluation after a hold, the evidence starts afresh too. Nothing else: the clocks are not read into their records. |
+| 2 | A clock has made progress | The park is over: time it from now, forget the request, set the requests since progress to 0. (When the progress is sustained motion, the route wait has ended too.) |
+| 3 | The delivered offset differs from the last evaluation's | Time the park from now and forget the request. |
+| 4 | (not a way out) A clock was making progress, at least one clock was readable, and no clock shows motion at this evaluation | The park is timed from now; then go on down the table. |
+| 5 | No valid pacing clock reading yet, or the delivered duration is less than 1 s past the last valid one | Time the park from now and forget the request. |
+| 6 | Less than the stall time has passed since the park began, or since the watch's request | Nothing. |
+| 7 | No request made since the park was timed; the stream is ending (end of file, or end of file queued) and a request was already made since the clock last made progress | No second request. The park is judged from here as if the request had just been made: its time becomes now and the evidence starts afresh, so rows 10 to 12 can follow one stall time later. |
+| 8 | No request made since the park was timed; the route wait is on and this window's request has been made | Nothing. |
+| 9 | No request made since the park was timed | Subject to the deferral (a gain on either clock at this evaluation, or a status of playing). Ask for pending notifications (below). Log the warning `compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting rate 1 again` (last valid pacing clock, delivered duration, fed duration, `timeControlStatus`, and the reason as 0 none, 1 to minimise stalls, 2 evaluating the buffering rate, 3 no item, 4 any other). Ask again. Then mark the request made and count it; the park's time becomes now; the evidence starts afresh; with the route wait on, mark the window's request made; request rate 1 on the player. |
+| 10 | (request made) A clock has shown motion since the request | Not a dead player: time the park from now and forget the request, so a new request comes first. |
+| 11 | The route wait is on; or the player reports playing; or no clock has been seen standing since the request | Nothing. |
+| 12 | The stream is ending (end of file, or end of file queued) | Never a fallback. If the end of file is queued in mpv, the sink has not read it, and the read has not been made since the last engagement, unpause or `start`: ask for pending notifications (a pending pause or route change stops it), log the verbose line `the stream has ended behind a parked player; reading the rest of it for mpv` and read what mpv still holds, up to its end of file ("The end of a title" below). Otherwise nothing. |
+| 13 | The source is dry | Nothing. |
+| 14 | Otherwise | Subject to the deferral (a gain on either clock at this evaluation). Ask for pending notifications. Log the error `compressed clock stayed stalled; falling back to PCM`. Ask again. Fall back (3.4.13). |
+
+**Asking for pending notifications.**
+Straight before an action the watch reads the two pending counts ("System pauses" below).
+A route change that has been posted and has not reached the sink is taken as a route event at once.
+For the request that changes nothing else: the request is made and is that route window's one.
+For the read and the fallback it turns the route wait on, and neither is made.
+An interruption or a lost route that is pending latches the system pause, times the park again and stops the action, whichever it is.
+The counts are asked for before the warning or the error is logged and again after it, straight before the player call or the fallback, because logging takes time and takes locks.
+So the warning can appear without its request, and the error without its fallback, when a notification is posted while the line is being logged.
+The counts are not asked for while no action is due.
+
+The **stall time** is 2 s, or `compressed-start-grace` when that is longer.
+With the defaults, and with Vivid's AirPlay options (grace 1 s), a clock that stands gets rate 1 again 2 s after the first evaluation that shows it standing, and, on the evidence above, the fallback 2 s after that.
+
+Why each condition is there:
+
+- **2 s.**
+  It is the default `compressed-start-grace` and the resume anchoring cap (3.4.11): the longest the sink already treats as an ordinary wait for a clock to move.
+  Vivid's measurements on AirPlay put a mid-title resume or seek at about 0.5 to 0.6 s and a new item at about 0.85 s after the recovery seek (3.4.10), all inside it.
+  The watch is never less patient than start-up supervision: a longer `compressed-start-grace` lengthens it, a shorter one does not shorten it.
+- **Progress, not change (row 2).**
+  Half real time separates a playing clock, which runs at 1, from one that is not playing; 50 ms is one feed interval.
+  Sustained motion is the second way because a clock that was set back gains no new ground until it passes where it had been.
+- **Motion (rows 4, 10 and 11).**
+  Motion is what keeps the fallback away, so it is easier to come by than progress and is judged on one pair of readings, with no history.
+  A quarter of real time is half the rate progress asks for; it is a judgement, not a measurement.
+  The 1 ms floor is there because feed steps can run microseconds apart (a loader request runs one at once, 3.4.7), and a gain of a microsecond between two such readings is no sign that anything plays.
+- **Discontinuities.**
+  A clock that plays runs at 1, so a gain of more than the host time plus 1 s is a seek or a misreading, and so is a step back.
+  Neither says that audio is playing, and the reading after one cannot say it either, because where the clock arrived is not how it moves.
+  The allowance of 1 s is a judgement, not a measurement.
+- **Delivery still advancing (row 3).**
+  A player that is still taking data is pre-rolling or reconnecting, not parked.
+  The sink stops reading once the stream is a full lead ahead of a stationary clock, so delivery cannot advance for long by itself.
+- **A second delivered (row 5).**
+  The same amount that primes rate 1 at start-up.
+  With `automaticallyWaitsToMinimizeStalling` off, a player that runs out of data plays up to what it was given and stops there: that is a slow source or a rebuffer, which mpv handles, or a loader request the sink cannot answer yet, and not a park.
+  The fed duration alone would not show it: after the player drops its request, the sink goes on filling the window with bytes the player does not have.
+  If more is delivered while the player stays stopped, the park is timed from the evaluation that saw it.
+- **Evaluations more than 1 s apart (row 1).**
+  Feed steps come every 50 ms.
+  A longer gap means the sink was not running (the app was suspended in the background, or the AO queue was held), and the time in between is not counted as a park.
+- **Pause.**
+  Supervision does not run while the desired state is not playing, and the unpause times the park from its own rate-1 request, so the 2 s resume anchoring window of 3.4.11 always fits before the watch can act.
+- **Seek, reset and reload.**
+  A reset tears the item down and clears the watch; the next item is under start-up supervision (3.4.10) until it engages, so the graces, the recovery seek, the slow-source extensions and start anchoring are unchanged.
+  A speed change away from 1x and a fallback replace the AO.
+- **One request, then the fallback on evidence (rows 9 to 14).**
+  A request that works needs no second one; each later park gets its own.
+  A clock that ignores the request, with the evidence above, is treated like a start that never engaged: the format is blocked for the reload, mpv reloads audio as PCM (3.4.13), and the PCM `init` clears the block (3.2.3).
+- **A player that reports playing (row 11).**
+  A status of playing over a standing clock gets its one request, 500 ms late by the deferral, and no fallback for as long as it says so.
+  This is a deliberate choice: the status is the player's own word that it is playing, and the shipped sink never fell back from such a player.
+- **A clock seen standing (row 11).**
+  Clocks that cannot be read show neither motion nor a park.
+  They get the request, which is harmless, and never the fallback.
+- **The end of a stream (rows 7 and 12).**
+  A reload there would refresh-seek and replay or cut the end of the title (see "The end of a title" below).
+  Rate 1 may be asked for once, so that a tail the player already holds can play, and once only, whatever restarts the park's timing in between.
+  In place of the fallback the sink reads the end of the stream for mpv.
+- **A dry source (row 13).**
+  With less than one read queued in mpv a reload has nothing to start from.
+  When a whole read is queued again and the clock is still parked, the fallback follows at the next evaluation.
+
+**System pauses.**
+A call, Siri, an alarm or an unplugged headphone pauses `AVPlayer` on purpose.
+The watch must not restart such a player, and must not take it for a broken clock.
+On iOS and tvOS the compressed sink observes two `AVAudioSession` notifications, for the shared session, from a successful `init` until `uninit`:
+
+- `AVAudioSessionInterruptionNotification` of type began latches the system pause.
+  Before iOS 16 a began notification could also report, late, that the app had been suspended (`AVAudioSessionInterruptionWasSuspendedKey` true up to 14.5, `AVAudioSessionInterruptionReasonKey` `AVAudioSessionInterruptionReasonAppWasSuspended` after it); that one is ignored, because no pause is in progress.
+  The SDK's headers say the reason has not been sent since iOS 16, so on the systems Vivid supports the check never fires; it stays for the engine's own minimum of 14.
+  The two keys are read by their names, because the first has been deprecated since 14.5 and the second is not declared for tvOS.
+- `AVAudioSessionRouteChangeNotification` with reason `AVAudioSessionRouteChangeReasonOldDeviceUnavailable` latches it too, and is a route event as any other route change is.
+
+The iOS and tvOS 27 SDKs deprecate `AVAudioSessionInterruptionNotification` and its type key in favour of `AVAudioSessionDidBecomeInactiveNotification`, which exists from iOS and tvOS 27 only.
+The engine is built with Xcode 26.6 (`engine/pins.ini`), whose SDK does not declare the new notification, and Vivid's minimums are iOS 18 and tvOS 26, where only the older one exists, so the sink observes the older one.
+A deprecated notification is still posted; whether iOS and tvOS 27 do so is device check 85 (14.2).
+When the pinned Xcode reaches 27, the sink should also observe the new notification, taking a deactivation whose source is the system as a pause.
+
+While the system pause is latched the watch makes no request, no end-of-stream read and no fallback (row 1).
+A notification arrives on whatever thread posts it and reaches the sink through a block on the AO queue, which may be waiting behind a feed step that is already running.
+So the observer also counts it at once, on the posting thread, until that block has run.
+There are two counts: one for a pause (an interruption, or a lost route) and one for any route change; a lost route raises both.
+The watch asks for them straight before every rate-1 request, every end-of-stream read and every fallback ("Asking for pending notifications" above).
+A pause reported while the deadline's step is running stops that step's action and latches; a route change reported then stops the read and the fallback.
+
+Only mpv's own `start`, `set_pause(false)` or `reset` clear the latch.
+The end of an interruption does not: the app decides whether to resume, and tells the engine by unpausing mpv.
+The AO cannot tell why mpv unpauses.
+mpv also unpauses its output by itself when it leaves its own buffering pause (`player/playloop.c`, the cache pause), and that clears the latch like any other unpause; the shipped sink already asks `AVPlayer` for rate 1 at every unpause, so this is not new behaviour from the watch.
+The hold does not change that: it stops the watch, not mpv's own transport calls ("The hold" below).
+Start-up supervision (rows 1 to 9 of 3.4.10) does not look at the latch; the hold covers start-up too.
+
+**The time-jumped observer.**
+On every platform the sink also observes `AVPlayerItemTimeJumpedNotification`, from a successful `init` until `uninit`.
+It is registered for any object, because the sink's current item may be read only on the AO queue: the observer passes the notification's item to the AO queue, which compares it with the sink's current item there and ignores a notification for any other item.
+For the current item, both clocks are marked as having jumped (above).
+It has no pending count: it stops no action and only changes how the next readings are judged.
+The three observers share one object, whose lifetime is in 3.2.6.
+
+**Route events.**
+A route that is changing can leave the clock parked for longer than the stall time while nothing is wrong: an AirPlay receiver reconnecting, a Bluetooth device taking over, an HDMI mode change.
+How long is not known, and no time limit is safe.
+Every `AVAudioSessionRouteChangeNotification`, whatever its reason, is a route event, and so is the start of a waiting status: the first evaluation whose player reports waiting to play after one whose player did not.
+A route event does three things:
+
+- it takes a fresh baseline: both clocks' records are dropped and the evidence is cleared, so only pairs read entirely after the event count, and movement from before it can neither end the wait nor stand as motion;
+- it turns the route wait on;
+- if the wait was off, a route window begins at the event with its request unmade.
+  A wait that is already on keeps its window's start and its request, so events that keep coming neither put the next request off nor bring another.
+
+The route wait ends only when a clock has shown motion for 500 ms without a break after the event, or when the item engages.
+A player that still reports waiting after that is in a route wait again at the next evaluation.
+While the wait is on the watch never falls back and never makes the end-of-stream read (row 11), however long the park lasts.
+It still asks for rate 1, which is harmless for a player that is already trying: once in each route window and never twice, whatever restarts the park's timing in between (a hold and its release, small deliveries, an end-of-stream rule).
+The window is 15 s, or the stall time plus 1 s when that is longer, so that the window's request can come due inside it.
+With the defaults the request comes 2 s into each 15 s window; with `compressed-start-grace` 15 the window is 16 s and the request comes 15 s into it.
+When a window ends with the wait still on, the next begins and the park is timed again (row 1).
+At the end of a stream there is one request in all, across the windows (row 7).
+A route change notification that is posted while the watch's step runs is counted on the posting thread, like an interruption, and is seen before the read and before the fallback.
+After the wait has ended, a later park is an ordinary one, with its request and its fallback.
+
+What this guarantees, and what it does not:
+
+- a park that follows a route event the system announced, or during which the player reports waiting, never ends in PCM by the watch, so a slow reconnect of any length cannot lose passthrough;
+- it also means a clock that a route change has really broken stays silent, as in releases up to `0.3.0`, until the viewer pauses and plays, seeks, or the app acts;
+- a route change the system does not announce, with a player that reports paused, is an ordinary park: rate 1 after 2 s and PCM after 4 s.
+  The app's hold is the cover for transitions it knows about.
+
+With `automaticallyWaitsToMinimizeStalling` off, Apple documents that the player does not wait to minimise stalls, so a waiting status is expected to be rare here and the notification is what usually starts the wait.
+The 15 s between requests and the 500 ms of motion that ends the wait are judgements, not measurements; device checks 79 to 81 (14.2) record what real route changes do.
+
+**The hold.**
+`ao-avfoundation-compressed-hold` is the app's way to say that a system pause or a route change is in progress.
+It is an option group of its own (mpv's `global_opts` for an AO driver), so the sink can follow it through an `m_config_cache`, which it creates at `init` and updates at the start of every supervision evaluation, on the AO queue only; the other options are a copy made at `init`.
+It has no update flag, so setting it reloads nothing in mpv.
+While it is set:
+
+- the stall watch times the park from every evaluation (row 1), so it makes no request, no end-of-stream read and no fallback;
+- start-up supervision still requests rate 1 once the stream is primed (row 2 of 3.4.10) and still engages (row 4), but in place of rows 5 to 9 it sets the deadline again at every evaluation, to now plus the grace that applied (the initial grace in initial-start mode before the recovery seek, the ordinary grace otherwise), so there is no recovery seek and no fallback.
+
+The hold does not stop the sink's ordinary transport.
+An mpv unpause, including mpv's own when it leaves its cache pause, and a `start` still request rate 1 on the player, exactly as the shipped sink does, and clear the system pause latch (3.4.12).
+So the hold alone does not keep the player paused: during an interruption the app must pause mpv as well as set the hold.
+
+The sink remembers the hold as its last evaluation saw it.
+At the first evaluation that finds it cleared, before any row runs, the start-up deadline is set again from that moment, the allowance for an item that is not ready yet (row 7 of 3.4.10) starts again from it, the watch's park is timed from it and the watch's evidence starts afresh.
+So nothing that came due while the sink was held, or while it was not running at all, is acted on.
+A recovery seek or a rate-1 request therefore comes one grace or stall time after that evaluation, a fallback one more after that.
+A held item that is not ready gets the ordinary grace from the release, not the initial grace: with Vivid's AirPlay graces (1 s and 0.25 s) and the hold released at 10.05 s, the recovery seek comes at 11.05 s, not at 10.30 s.
+The hold does not clear the system pause latch, does not end a route wait and does not give a route window a second request.
+A fallback for another reason (a rejected item, 3.4.7) is not held back.
+
+**How Vivid should use `compressed-hold`.**
+The hold stops the stall watch, and stops start-up supervision's recovery seek and fallback.
+It pauses nothing, and it does not stop mpv's own transport: if mpv unpauses or starts the output while the hold is set, the sink asks the player for rate 1 as it always has.
+So for an interruption the app must do both: set the hold and pause mpv.
+
+- Set it to `yes` when an audio session interruption begins, together with pausing mpv; when the app starts a route change itself, or learns that one is in progress; and before it pauses mpv for an unplugged device.
+- Keep it set until the app itself decides that playback should go on: after the interruption has ended and the app has chosen to resume, or once the route has settled.
+  Keep mpv paused for as long as the player must stay paused.
+  Do not rely on the sink's own latch in place of the two: when the app has not paused mpv, mpv unpauses its output by itself as it leaves its cache pause, and that unpause clears the latch and asks the player for rate 1.
+- Clear it together with the app's own resume (setting it to `no` straight before or straight after unpausing mpv).
+  Left set, it only delays the recovery of a real stall.
+- Set it with `mpv_set_property_string(handle, "ao-avfoundation-compressed-hold", "yes")`; it can be set at any time, with or without an audio output open, and it lasts until it is set again.
+- If the app never sets it, as today's does not, nothing changes at start-up, and after engagement the watch relies on the notifications and the route wait alone.
+  An interruption or an unplug then leaves the sink waiting for mpv's unpause, as releases up to `0.3.0` do for every park.
+- Pausing mpv when an interruption begins and unpausing it when the app decides to resume is what clears the latch; without that, passthrough stays silent after an interruption until the viewer pauses and plays, exactly as before this patch.
+
+**The end of a title.**
+This is from mpv 0.41's source (`player/audio.c`, `player/loadfile.c`, `audio/out/buffer.c`), with `gapless-audio` at its default `weak`, which Vivid leaves alone, and from runs of a macOS build of the patched tree.
+
+- mpv's audio delay for this sink (`ao_get_delay`) is two parts: the end time given with the last read (3.4.8) less the time since, counted down in real time whatever `AVPlayer` does and never below 0; plus the audio still on mpv's side, which is the samples in its AO input queue and in the frame its buffer is part-way through, at the output's rate.
+- When mpv's decoder has output the stream's last audio, mpv marks audio as ended at once (`fill_audio_out_buffers`: with gapless audio it does not wait for the output) and video runs on by its own timing.
+  The sink goes on reading what mpv has queued and `AVPlayer` plays it out.
+- The queue now ends with an end of file.
+  With a full lead the sink is not reading, so its own end-of-file state stays unset for as long as that lasts; when less than one read is left, the prefetch guard (3.4.9) also holds the last read back until less than 1 s is in reserve.
+  The last read comes back short with end of file; mpv, which has already marked audio as ended, does not reset the output for it.
+- The title ends when video ends.
+  mpv keeps the output for the next file when the format is the same; when it closes it instead (another format, or playback stopping), `uninit_audio_out` first runs `ao_drain` if the output still counts as playing, which waits once for the delay above plus 250 ms and then resets the output.
+- With gapless audio and a next file of the same format, that file's audio is queued behind the end of file and the same item goes on playing it; the queue no longer ends with an end of file, and the stream is not ending.
+- With a next file that has video, mpv holds that file's audio back for as long as the output still counts as playing the previous file (`player/audio.c`, the verbose line `blocked, waiting for old audio to play`).
+  The output stops counting as playing when its read reaches the end of the stream in mpv's queue (`audio/out/buffer.c`).
+  With a parked player and a full lead the sink does not make that read by itself, so the next file would wait for as long as the player stayed parked.
+
+So a clock that parks in a title's last seconds meets rows 7 and 12, by an end of file that is queued or one that the sink has read:
+
+- with a second delivered past it, it gets rate 1 once; if it moves, the title ends as it always has;
+- if it stays parked, with the end of file queued in mpv and not read by the sink, then one stall time after the request, and on the evidence a fallback needs, the sink reads what mpv still holds up to its end of file.
+  These reads are not held back by the prefetch guard (3.4.9) and do not stop at the lead.
+  They stop at the end of file, when the window's free space is below the carry-over buffer's size (3.4.6), after a read that was not successful, or after 64 reads.
+  mpv then stops counting the output as playing, so what waits on that goes ahead: its pause at the end of a file kept open, or the next file of a playlist.
+  What was left in `AVPlayer` is not heard;
+- the read is made once for each engagement, unpause or `start`, whether or not it reached the end of file;
+- a park that is timed again after its one request (a hold, a route window, a clock that stirred) gets no second request, and the read comes one stall time later than a request would have (row 7);
+- when the sink has read the end of file itself, mpv is not waiting for the output and nothing more happens in the sink;
+- in a route wait there is no read: mpv goes on waiting for the tail, as with the shipped sink, and if the new route plays, the tail is heard;
+- there is never a fallback at the end of a stream;
+- if a following file's audio arrives behind the end of file (gapless audio, no video) and the clock is still parked, the stream is no longer ending and the park is an ordinary one again.
+
+Measured on a macOS host build of the final sources on 19 December 2026, with silent 30 s E-AC-3 files and the real `AVPlayer`, parked at 22 s by test instrumentation that also drops rate-1 requests where the case says so:
+
+- **Two videos in mpv's own playlist, requests dropped.**
+  The request came 2.05 s after the park and the read 2.05 s after that.
+  The first title ended with its video, on time (30.2 s), and the second started at once with no `blocked` line.
+  The player was still parked, so the second title met an ordinary park: a request 2.0 s into it and the PCM fallback 4.1 s into it.
+  The second title's playhead stayed at 0 until 8.0 s after its start, which is the length of the unplayed tail (mpv had counted that audio as delay), and then played on as PCM.
+  On the code before the read was added, the second title stayed at `time-pos` 0 with `core-idle` yes for as long as the run lasted.
+- **The same with the request honoured.**
+  mpv waited for the old audio (the `blocked` lines, for about 1.1 s) and the second title played on in passthrough, with no read and no fallback.
+- **One video with `keep-open=yes`, requests dropped.**
+  The read came 4.1 s after the park; at the end `eof-reached` was yes and `pause` was yes.
+- **An audio-only file with no successor, requests dropped.**
+  The read, 4.1 s after the park, ended mpv's drain at once, and mpv reset the output then.
+  On the code before the read was added, mpv's drain timed out and reset the output about 8 s after the park (10 s after the file's audio was decoded).
+  Either way the unplayed tail is not heard.
+- **An audio-only gapless successor.**
+  An ordinary park: with requests dropped it fell back and the next file went on as PCM, and with the request honoured the same item played on into the next file.
+
+In Vivid today every load makes a new mpv core, issues one `loadfile` with `replace` on it and sets `keep-open=yes`, and the app ends an episode from mpv's `eof-reached` property.
+So mpv never has a next file queued in Vivid, and the path with a successor that has video does not arise for Next Up.
+What arises is the `keep-open` case: `eof-reached` on time, with a parked tail not heard.
+
+A fallback at a title's end would add a reload and a refresh seek to a title that is ending, which could replay or cut its last seconds.
+With `gapless-audio=no`, which Vivid does not set, mpv would instead wait for the output's short last read before ending audio, and reset the output at once when it came; with a parked clock that read would be the end-of-stream read above, which has not been run with that setting.
+None of this has been checked on a device (14.2, check 84).
+
+**Limits.**
+
+- After a route event, or while the player reports waiting, the watch never falls back and never makes the end-of-stream read until a clock has moved for 500 ms, however long that takes.
+- It does not act when the player holds less than a second past its clock, even if the sink has more that the player never asked for.
+- A player that makes 50 ms of progress after each request and parks again gets a request every stall time and never the fallback.
+- A player that shows a single motion pair after each request gets a request every two stall times and never the fallback.
+- A player that reports playing over a standing clock gets one request and never the fallback, for as long as it says so.
+- Clocks that cannot be read get the request and never the fallback.
+- Only a swing between two standing values is known to be seen as parked.
+  An oscillation that gains over two or more successive readings before it steps back shows motion, and gets requests, not the fallback.
+- The first gain after a discontinuity counts as a standing pair.
+  The deferral (a gain at the evaluation where an action is due puts it off for 500 ms) is what keeps a recovery that begins with a time jump from meeting the fallback.
+- The warning and the error can each appear without their action.
+- Nothing here has run on a device.
+  Not yet checked (14.2, checks 76 to 86): what parks the clock in the first place, whether rate 1 is honoured in each such case, whether a parked player's clocks read as standing, and whether each system pause, route change and time jump arrives as the notifications above describe.
+
+Vectors in 9.3.10 pin the outcomes.
+
 ### 3.5 Threading
 
 - mpv's core thread calls `init`, `uninit`, `control`, `reset`, `start` and `set_pause`, outside mpv's AO buffer lock for pull drivers.
   The AO queue runs feed steps, the loader delegate, PCM readiness callbacks and timers.
   Renderer notifications arrive on whatever thread posts them.
 - Compressed sink: all state except volume and mute lives on the AO queue, and `ao_read_data` is called only from there.
+  Audio session and time-jumped notifications (3.4.16) arrive on whatever thread posts them and are passed to the AO queue asynchronously, never by waiting on it.
+  The two counts of notifications still on their way (one for a pause, which is an interruption or a lost route, and one for any route change) are atomic: the posting thread raises them, the block on the AO queue lowers them once it has run, and the stall watch reads them.
+  `AVPlayerItemTimeJumpedNotification` is observed for any object and has no count: its block passes the notification's item to the AO queue, the only place the sink's current item may be read, and the comparison is made there.
+  `uninit` removes the observers first and then stops the observer object on the AO queue; a block that reaches the queue later finds it stopped and touches nothing, and the blocks hold the object and the queue (3.2.6).
+  The `compressed-hold` option cache is created in `init`, before anything runs on the queue, and from then on is updated, read and left alone only there.
+  The passthrough blocks (3.2.3) and the list of block owners are the state shared between AO instances, each behind its own lock, which is never held across a call into mpv or AVFoundation.
 - PCM on iOS and unbounded tvOS: upstream's threading.
 - Bounded PCM on tvOS: every state change, tick, notification and control runs on the AO queue.
 - Anything that can be reached while already on the AO queue runs inline.
@@ -2205,6 +2671,16 @@ Already in Vivid's FFmpeg series as `0001`, rebased onto pristine n8.0.1.
 On iOS and tvOS (`HAVE_SECITEMIMPORT` 0) the client-certificate path, which needs the private `SecIdentityCreate`, is compiled out; loading a client certificate then fails with `AVERROR_PATCHWELCOME`, as pristine already does there, and server trust evaluation is unchanged.
 The pipeline checks `HAVE_SECITEMIMPORT` 0, `--enable-securetransport` and the absence of `_SecIdentityCreate` (8.5).
 
+### 6.8 mpv: whether the AO queue ends with an end of file (`filters/f_async_queue.c`)
+
+Added with mpv patch `0017`.
+`mp_async_queue_ends_with_eof()` returns whether the newest frame buffered in an `mp_async_queue` is an end-of-file frame, read under the queue's own lock like upstream's `mp_async_queue_get_samples()` beside it.
+It changes nothing in the queue and nothing else calls it.
+The AVFoundation audio output asks it about mpv's AO input queue (`ao_get_queue`), so that the stall watch knows a stream has ended before the sink has read that far (3.4.16).
+The answer keeps the fallback away from a stream that is ending, limits it to one rate-1 request, and decides whether the stall watch reads the end of the stream for mpv (row 12 of 3.4.16).
+Upstream has `eof_count` in the queue for its own draining, but no way to read it; an accessor in the queue's own file is the smallest change that reads it under the right lock.
+LGPL-2.1-or-later, like the file.
+
 ## 7. Dropped patches, omissions and deliberate differences
 
 ### 7.1 Third-party patches not carried over
@@ -2333,13 +2809,15 @@ Retiring the old workflows and scripts that embed or extract the old engine's so
 
 Each library's `engine/patches/<library>/series` lists its patches in order, one line per patch with the patch's SHA-256 and file name.
 The pipeline applies them in order with `patch -p1` and zero fuzz, refuses a patch whose hash differs, and fails if the files a series changes differ from the files its patches name.
-Each new patch is written against the tree the series before it produces, and is added to the end of its series with its hash.
+Each new patch is written against the tree that the patches before it in the series produce, and is listed with its hash.
+A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017` sits after `0016` and before `0020`.
+Every prefix of a series must apply with no offsets and no fuzz.
 
 The series as they stand once the integration, the libass work and the library work are merged into the pipeline branch (13):
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
@@ -2414,11 +2892,11 @@ Each check that looks at a binary first finds it (the framework-set check fails 
 
 All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as test steps and jobs of the pipeline (the video output tests once per run, in the `ios-arm64-simulator` job; the libdovi corpus in its own host job), all passing (13.3).
 
-1. **All 25 frozen log formats.**
+1. **All 27 frozen log formats** (25 up to release `0.3.0`; 3.4.16 adds two).
    Every exact format string in the 2.9 table appears verbatim in every slice's Libmpv, searched together with its trailing newline (each format ends in one in the source, as mpv's log calls expect).
-   For the standalone `falling back to PCM`, also require a NUL byte straight before it: three other frozen formats end with the same text, so without that anchor the check would still pass if the separate line were dropped or merged into the rejection line.
+   For the standalone `falling back to PCM`, also require a NUL byte straight before it: four other frozen formats end with the same text, so without that anchor the check would still pass if the separate line were dropped or merged into the rejection line.
    Validate the check once against a slice that contains the AO, and once against a binary that lacks the standalone line, which it must reject.
-2. **The remaining binary markers** of 2.10 in every slice's Libmpv: `manage-audio-session` followed by a NUL byte, `compressed-anchor-start` followed by a NUL byte, and `compressed-lead`.
+2. **The remaining binary markers** of 2.10 in every slice's Libmpv: `manage-audio-session` followed by a NUL byte, `compressed-anchor-start` followed by a NUL byte, `compressed-lead`, and, since mpv patch `0017`, `compressed-hold` followed by a NUL byte.
    Also `max-lookahead` followed by a NUL byte in both tvOS slices and absent from both iOS slices (2.2).
 3. **AO behaviour compiled in:** every slice's Libmpv references `_AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification` and contains the selector names `setDelaysRateChangeUntilHasSufficientMediaData:` and `setSupportsMultichannelContent:error:`.
 4. **libdovi re-enabled with the Dolby Vision patch:** every slice's `Libavcodec` has undefined references to `_dovi_parse_unspec62_nalu`, `_dovi_convert_rpu_with_mode` and `_dovi_write_unspec62_nalu`, and to `_kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata` and `_kVTDecompressionPropertyKey_GeneratePerFrameHDRDisplayMetadata` (pristine FFmpeg references none of them).
@@ -2495,6 +2973,18 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
 | Anchor pacing | at least 100 ms between anchor reads |
 | Start anchoring cap | fed duration below the start-up lead plus 4 s |
 | Resume anchoring cap | less than 2 s after the unpause |
+| Stall time after engagement (3.4.16) | the larger of 2 s and the ordinary grace, from the first evaluation that shows a moving clock without motion; a rate-1 request after one stall time parked, and after another the fallback, when its evidence is there. 2 s is the default grace and the resume anchoring cap: the longest the sink already treats as an ordinary wait |
+| Delivered audio for a stall | the delivered duration (whole bursts in the contiguous prefix the loader responded with) at least 1 s past the last valid pacing clock reading: the amount that primes rate 1 at start-up |
+| Delivery stretches past a gap | at most 8 remembered for an item; with no room the furthest is forgotten, which can only delay the stall watch |
+| Clock motion for the stall watch | two successive valid readings of one clock in which it gained at least a quarter of the host time between them, and at least 1 ms. Motion keeps the fallback away, so it is easier to come by than progress; the 1 ms floor keeps a gain of microseconds between two readings taken close together from counting |
+| Clock discontinuity | a step back, or a gain of more than the host time between the readings plus 1 s, or `AVPlayerItemTimeJumpedNotification`; nothing counts from the reading it arrives at up to and including the clock's next gain. A playing clock runs at 1, so more than that is a seek or a misreading |
+| Clock progress for the stall watch | 50 ms of new ground on one clock, past its own high-water mark, in an unbroken run of its valid readings, each at half real time or better (half real time separates a playing clock from one that is not; 50 ms is one feed interval); or motion sustained for 500 ms without a break, for a clock that was set back and plays on below its high-water mark |
+| Deferral of a stall action | 500 ms (ten feed intervals), once for each action, when a clock has just gained anything or, for the request, the player reports playing: a recovery that has just begun gets time to show progress |
+| Longest gap between evaluations of one park | 1 s; feed steps come every 50 ms, so a longer gap means the sink was not running |
+| Route window | 15 s, or the stall time plus 1 s when that is longer, so that its one rate-1 request can come due inside it; no fallback and no end-of-stream read from a route change notification or the start of a waiting status until a clock has shown motion for 500 ms without a break. The 15 s and the 500 ms are judgements, not measurements |
+| End-of-stream read | once for each engagement, unpause or `start`; one stall time after the request, on the fallback's evidence; up to 64 reads, without the prefetch guard |
+| Burst index | room for the start-up lead plus 5 s of bursts, and 64 more |
+| Passthrough block (3.2.3) | one for each mpv instance and format, at most 8 in the process; armed when the output closes with its reload taken, then 5 s |
 | History kept below the low-water mark | 2 MiB (2097152 bytes) |
 | Stream window size | 2 MiB + 1 MiB + 2 × lead × 786432 bytes (15728640 at 8 s) |
 | Carry-over buffer size | 100 ms of carrier bytes + 4 burst sizes |
@@ -2605,7 +3095,8 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
 - A7.
   Each reset ends its item; the next start always makes a new one from byte 0 and time 0.
 - A8.
-  The passthrough block is per format, process-wide, and cleared at the start of every PCM `init` (3.2.3).
+  The passthrough block is per mpv instance and per format, armed only when the output closes with the fallback's reload taken, and cleared at the start of every PCM `init` of the same instance (3.2.3).
+  Up to release `0.3.0` it was per format and process-wide.
 - A9.
   Every level in 2.9 is frozen; the rejection's two lines stay separate; no unconsumed line may contain a fault substring.
 - A10.
@@ -2967,6 +3458,113 @@ In the PCM feed, the bound and the prefetch guard are both checked before any `a
 | A payload whose swapped start is not 0x0B 0x77 | one `discarding burst without syncframe` warning; one burst period dropped |
 | 19200 bytes (one 100 ms AC-3 read at 48 kHz) of bytes with no preamble | no warning, no fallback, the last 7 bytes kept |
 
+#### 9.3.10 Stall supervision after engagement
+
+Unless a case says otherwise: the preamble of 9.3, then rate 1 requested at 0 s and engagement at 0.5 s with the timebase at 1 s, valid, and the item time not readable; then an evaluation at 0.55 s with the clock unchanged, the first to show it standing, from which the park is timed; after that, one supervision evaluation every 50 ms, with the clock either moving with the host clock or parked, the fed duration 8 s ahead of it and all of it delivered; mpv's queue full and not at an end of file; time control paused; no hold, no system pause, no route wait.
+"Nothing" means no rate request, no seek, no rate 0, no reload, no fallback and no log line.
+"Request at 2 s, fallback at 4 s" are measured from the evaluation the park is timed from, and mean neither comes one evaluation (50 ms) earlier.
+A park that follows movement is timed from the first evaluation that shows the clock standing.
+
+| Case | Set-up | Expected |
+| --- | --- | --- |
+| S1 | parked | nothing for 1.95 s; at 2 s one rate-1 request and the warning with `1.000s`, `delivered 9.000s`, `fed 9.000s`, `time control 0, waiting reason 0`; then the clock moves for 30 s: nothing more |
+| S2 | parked 2 s, moving 5 s, parked 2 s, moving 5 s | a request at the end of each park, two in all; no fallback |
+| S3 | parked for good | request at 2 s, fallback at 4 s: the warning, then the error, one reload, the E-AC-3 block recorded for this mpv instance and the AC-3 block not, rate 0 once, the feed timer idled; nothing more in the next 60 s |
+| S4 | parked 1 s, then paused for 60 s | nothing |
+| S5 | parked 1.9 s, paused 20 s, unpaused; the clock never moves | the unpause's own rate-1 request; then request at 2 s and fallback at 4 s after the unpause |
+| S5b | parked 1.9 s, paused 0.2 s, unpaused, still parked; and parked 1.9 s, then `start` with no reset, still parked | the unpause's or the `start`'s own rate-1 request and no stall line; then one request 2 s after it |
+| S6 | end of file, parked 62 s with 8 s delivered; and end of file with nothing delivered past the clock | request at 2 s, one in all, no fallback; and nothing |
+| S6b | mpv's queue one frame short of a read; parked 62 s; then a whole read queued | request at 2 s, one in all, no fallback while short; the fallback at the first evaluation with a whole read queued |
+| S6c | mpv's queue holds 500 ms and ends with an end of file, which the sink has not read; parked for good; then mpv starts the next file (`start`, the queue no longer ending with an end of file), still parked. And: the read does not reach the end of file. And: the queue stops ending with the end of file 1 s after the request (a following file's audio, gapless) | request at 2 s, one in all, and no read 50 ms before 4 s; at 4 s the verbose line and one read, which meets the end of file (the sink's end-of-file state set, streaming stopped); nothing more in 60 s, and no fallback; after the `start`, the resuming line and its own rate-1 request, then request at 2 s and fallback at 4 s. And: the read is not made again in the next 10 s. And: the fallback at 4 s, with no read |
+| S6e | as S6c up to the request, then each of: a route change, parked 60 s, 1 s of play; time control playing for 60 s, then paused; an interruption pending at the evaluation where the read is due; the hold for 10 s, then cleared; the clock gains 20 ms in one evaluation 1 s after the request, and stands. And: the read made, the next file started on the same item, 5 s of play, and its tail parked | no read in the route wait, and the play ends the wait with nothing read; no read while it reports playing, and the read at the first evaluation after; no read, and the pause latched; no second request, and the read 4 s after the first evaluation without the hold; no read 2 s after the request, where the park is timed again, no second request, and the read 4 s after that. And: the second tail gets its own request and its own read |
+| S6d | end of file, one route change, parked 50 s, hold for 5 s, parked 50 s more; and the same 50 s with the end of file only queued | one request in all, across the route windows and the hold; no fallback |
+| S7 | parked 60 s at the delivered duration, then 60 s with 1 s − 1 ns delivered past the clock | nothing |
+| S8 | parked 60 s with 0.2 s delivered past the clock, then with exactly 1 s | nothing until 2 s after the last evaluation with less than 1 s; then one request |
+| S9 | parked 3 s (request made), then `reset` and `start`; the new item's clock stays at 0 for 1.9 s, engages, then parks | the watch's state is cleared; the new item gets rate 1 once when primed, no seek and no fallback before it engages; its own request 2 s into its park |
+| S10 | parked 3 s (request made), then `reset` and the AO is closed, as a speed change away from 1x does; a new AO plays 30 s and parks 1.95 s | the old AO never falls back and leaves no block; the new AO: nothing |
+| S11 | parked; evaluations 1 s + 1 ns apart ten times, then at 600 s and 3600 s; then at 3601 s and 3602 s | nothing until 3602 s, which is 2 s of evaluations no more than 1 s apart; then one request |
+| S12 | ordinary grace 5; parked | request at 5 s, fallback at 10 s |
+| S13 | ordinary grace 1, initial grace 0.25; parked | request at 2 s, fallback at 4 s |
+| S14 | the clock gains 1 ns per evaluation; and the clock loses 1 ns per evaluation | forwards (new ground at every evaluation, so each action is deferred once): request at 2.5 s and fallback 2.5 s after it, neither 50 ms earlier; backwards: request at 2 s |
+| S14b | the clock gains 13 ms per evaluation for 20 s; gains 12 ms per evaluation; after a request, gains 49 ms in one evaluation and stands; the same with 50 ms | nothing; request at 2.5 s and fallback 2.5 s after it, neither 50 ms earlier; no fallback 2 s after the request, where the park is timed again, then a second request 2 s later and the fallback 2 s after that; no fallback, and a new request 2 s after the evaluation that shows the clock standing again |
+| S14c | parked 2 s (request made); an evaluation 2 microseconds after the last, with the clock 1 microsecond on; then standing | not motion; no fallback 50 ms before it is due, and the fallback 2 s after the request |
+| S15 | Vivid's AirPlay options (ordinary grace 1, initial grace 0.25, both anchoring options, initial-start mode); the clock stays at 0 until 0.85 s after the recovery seek; 30 s of play; pause 60 s; unpause, and the clock moves again 1.95 s later | recovery seek at 0.25 s; engaged line with `1.100 s, seeked 1`; three rate-1 requests in all (row 2, the seek, the unpause) and one seek; no stall line, no fallback |
+| T1 | parked 3.95 s past the timing of the park (request made at 2 s); at the 4 s evaluation the clock has gained 30 ms and time control is playing; then it moves. And the same with time control still paused | no fallback, no rate 0, no reload; nothing more through 30 s of play and a later 1.95 s park |
+| T2 | parked 1.95 s; at the 2 s evaluation the clock has gained 30 ms and time control is playing; then it moves | nothing |
+| T3 | time control playing, the clock gaining 1 ns per evaluation, for 62.5 s; then time control paused. And the same with the clock standing | request at 2.5 s, not 50 ms earlier, one in all, and no fallback while it reports playing; the fallback 500 ms after the first evaluation that no longer does, not earlier. Standing: request at 2.5 s, no fallback in 60 s, and the fallback at the first evaluation that no longer reports playing |
+| T4 | parked 1.95 s; 30 ms gained at the 2 s evaluation; standing 400 ms; 30 ms more at 2.45 s; standing | no request during the deferral; the request at 2.5 s |
+| T5 | the clock runs with the host clock, stands for 1.99 s and runs on; the stop beginning at each of 50 phases 1 ms apart, with evaluations every 50, 25 and 75 ms | nothing, in all 150 |
+| A1 | the timebase standing at 1 s and the item time standing at 1.1 s, the item time readable at every second evaluation; and each of the two readable in turn, for 74 s | request at 2 s and fallback at 4 s, in both |
+| A2 | both clocks moving, 100 ms apart, each readable in turn, 60 s | nothing |
+| A3 | one clock swinging between 1 s and 1.1 s at every evaluation | progress once, at the first swing; then request at 2 s and fallback at 4 s after the evaluation that follows it |
+| H1 | parked 1.9 s; hold set for 60 s; hold cleared, still parked | nothing while held; request at 2 s and fallback at 4 s after the first evaluation without the hold |
+| H2 | parked 3 s (request made); hold set for 60 s; cleared, still parked | no fallback while held; then a new request at 2 s and the fallback at 4 s after the first evaluation without it |
+| H3 | moving 15 s with the hold set for the middle 5 s; then parked 1.95 s | nothing |
+| H4 | a new item with the hold set from the start: primed at 0 s, the clock at 0 for 60 s; hold cleared; set again for 60 s after the seek; cleared | rate 1 at 0 s; no seek and no fallback while held, the deadline 2 s after each held evaluation; the deadline 2 s after the first evaluation without the hold, and the seek then; the fallback (row 9's error) 2 s after the first evaluation without the second hold |
+| H5 | initial-start mode, ordinary grace 1, initial grace 0.25, hold set from the start for 10 s; cleared; set again after the seek; then the clock moves | deadline 0.25 s after each held evaluation before the seek, and the seek 0.25 s after the first evaluation without the hold, with the first-start line; 1 s after each held evaluation after the seek; the engaged line while held |
+| H6 | hold set, one held evaluation at 1 s, no evaluation until 60 s, the hold cleared in between; the same again after the seek, with the next evaluation at 200 s; and after engagement, a hold seen at one evaluation and cleared before the next, 0.9 s later | no seek at 60 s, the deadline at 62 s and the seek then; no fallback at 200 s, the deadline at 202 s and the fallback then; no request at the evaluation after the hold, and one 2 s after it |
+| H7 | initial-start mode, ordinary grace 1, initial grace 0.25, the item not ready, hold set from the start for 10 s, then cleared (the first evaluation without it at 10.05 s). And the same with the item ready | no seek at 11 s; the seek at 11.05 s, with `first start recovery after 11.050 s`. Ready: no seek at 10.25 s, the seek at 10.30 s |
+| I1 | parked 1 s; an interruption begins; parked 120 s more; mpv pauses and unpauses; still parked | nothing while latched, and the pause leaves the latch; the unpause clears it and makes its own request; then request at 2 s and fallback at 4 s |
+| I2 | an interruption begins; 30 s of play, 30 s parked; a route change; `start`; still parked. And: an interruption, then `reset` | nothing while latched, and the route change leaves the latch; `start` clears it and requests rate 1; then (with the route wait set aside) request at 2 s and fallback at 4 s. `reset` clears it |
+| I3 | parked 1 s; the route's device goes away; parked 5 s; mpv pauses and unpauses; parked 75 s; 5 s of play; parked | nothing while latched; after the unpause a request at 2 s, another 2 s after the window ends, 15 s after the route went, and one in each window after that; no fallback; after the play, request at 2 s and fallback at 4 s |
+| I4 | parked 1.95 s, and a system pause becomes pending between the 2 s evaluation's readings and its request; the same at the fallback's evaluation; a pause posted while the warning is being logged; one posted while the error is being logged; and pending from the start | the watch asks twice for each action, before its line and after it, and not while no action is due; no request, no line, and the pause latched; no fallback, no error line, and the pause latched; the warning and no request, the pause latched, nothing in 60 s more; the error line and no fallback, no reload, no rate 0, the pause latched; nothing |
+| I5 | parked 3.95 s (request made), and a route change becomes pending before the fallback's line; the same, posted while the error is being logged; and one posted while the warning is being logged | no fallback, no error line, the route wait on, and nothing in 10 s more; the error line and no fallback, the route wait on; the request is made and is the route window's one, with no second request in the next 12 s |
+| R1 | parked with time control waiting (reason: evaluating the buffering rate) for 137 s; then time control paused for 60 s; 5 s of play; parked | request at 2 s with `time control 1, waiting reason 2`; no second request inside the window, one 2 s into each later window; no fallback while waiting or after; after the play, request at 2 s and fallback at 4 s |
+| R1b | time control waiting throughout: parked 1 s, 1 s of play, parked 60 s | the play ends the route wait; the next evaluation, still waiting, turns it on again; requests and no fallback |
+| R7 | a route change at 0.1 s, before engagement at 0.5 s; then parked | the route wait is off at engagement; request at 2 s and fallback at 4 s |
+| R2 | 30 s of play; a route change; parked 12 s; 60 s of play; parked 1.95 s | one request, 2 s into the park; no fallback; nothing after the clock moves again |
+| R3 | a route change, then parked 620 s; 5 s of play; parked | request at 2 s; no other before 15 s; request at 17 s; no fallback at 20 s, nor in 600 s more; after the play, request at 2 s and fallback at 4 s |
+| R5 | 5 s of play; the clock gains 50 ms more and stops, and a route change arrives before the next evaluation; parked 120 s; then play. At each of 10 phases 50 ms apart | the route wait is still on after the evaluation that reads the last 50 ms; eight requests, one in each 15 s window, and no fallback; 450 ms of play leaves the wait on, and 100 ms more ends it |
+| R6 | a route change, parked 2 s (request made), hold for 200 ms, parked 15 s more. And: a route change, then a little more delivered every 2.1 s for 12.6 s. And: ordinary grace 15, a route change, parked 74 s | no second request by 14.2 s, one in the next window by 17.2 s, no fallback. And: one request. And: request at 15 s, none in the last second of the 16 s window, the next 15 s into the window that follows, four in all, no fallback |
+| R4 | a route change every 10 s for a minute while parked; and the same while moving | five requests, 2 s into each 15 s window from the first change, and no fallback; and nothing, with the route wait off |
+| L1 | parked 60 s with 8 s fed past the clock but only 0.5 s of it delivered; then 2 s delivered | nothing; then request at 2 s and fallback at 4 s after the evaluation that saw the delivery, the warning with `delivered 3.000s, fed 9.000s` |
+| L2 | parked 60 s while the delivered offset grows at every evaluation; then it stops growing | nothing while it grows; request 2 s after it stops |
+| C1 | the timebase stands at 1 s while the item time gains 50 ms per evaluation for 60 s; then the item time stands and the timebase moves for 60 s; then both stand | nothing; nothing; request at 2 s, the warning with the later of the two readings |
+| C2 | every combination of a valid or invalid timebase and item time, each at −1 s, 0, 1 ns, 3 s, the fed duration and 1 s past it | the pacing clock is valid exactly when one of them is, and then equals the feed position (3.4.8) |
+| V1 | parked, with the timebase and the item time both unreadable for 62 s; then the timebase readable again, where it was | request at 2 s, the warning with the last valid reading, `1.000s`; no fallback while neither can be read; the fallback at the first evaluation that reads the clock again |
+| V2 | parked, with the timebase readable at every second evaluation only | request at 2 s, fallback at 4 s |
+| V3 | moving for 60 s with the timebase unreadable at every third evaluation; then unreadable for good | nothing for 60 s; then request at 2 s after the last valid reading, the warning with that reading |
+| J4 | 5 s of play; the time-jumped notification, with the clock set back 6 s; 30 s of play. Then parked, with the notification before every evaluation. And: parked 3 s (request made); the notification, with the clock 300 ms on and then standing | nothing; the request and the fallback all the same, one request in all. And: no fallback 50 ms before 4 s, the fallback at 4 s |
+| J5 | parked 3 s (request made); one reading 6 s ahead; then back and standing | not motion: no fallback 50 ms before 4 s, the fallback at 4 s |
+
+The same through whole feed steps (3.4.7), every 50 ms, with mpv's queue full and a loader request to the end of the stream that takes everything written, unless the case says otherwise:
+
+| Case | Expected |
+| --- | --- |
+| D1: a stream whose bursts change size every 1.3 s (2560, 1280, 768, 1792, 4096 and 512 bytes), with the loader taking a different amount at each step, often stopping inside a burst, sometimes nothing, for 60 s | at every step the delivered offset is what the loader took, and the delivered duration is one burst period for each whole burst below it, or the fed duration when it is at the write head; the burst index loses nothing |
+| D2: 20 s of bursts of 2560 bytes delivered; then the loader request goes away and bursts of 1280 bytes are written for 40 s; the clock plays what was delivered and stops there | the delivered duration stays what it was when the request went, while the fed duration runs 8 s ahead; nothing: no request, no fallback, no stall line |
+| D3: 20 s of bursts of 1280 bytes, then bursts of 2560; the loader takes nothing past the burst that ends at 32 s; the clock parks at about 30 s | the delivered duration is 32 s exactly with more than 36 s fed; one request 2 s into the park |
+| D4: 1 s written and none delivered; then a response from offset 20000 to the write head; then bytes 0 to 10000; then 5000 to 12800; then 100 to 200; then 12800 to 20000 | delivered offset 0 and duration 0; the same after the response past the gap, which is remembered as one stretch; 10000 and three burst periods; 12800 and five; unchanged; the write head and the fed duration, with no stretch left |
+| D5: 16 s written and none delivered; a response from byte 20000 to the write head, then bytes 0 to 20000; then the clock engages at 1 s and parks | all of it delivered: the write head and 16 s; no request at 1.95 s, one by 2.05 s with the warning, and the fallback within 2 s of it |
+| D6: 3 s written and none delivered; responses for 30000 to 40000 and 50000 to 60000; then 40000 to 50000; then 55000 to 70000; then 0 to 30000. Then nine separate stretches of 10000 bytes, 20000 apart, from 100000; then 80000 to 90000; then every gap filled in order. Then a response that runs past a stretch, one that reaches two stretches, and a reset | two stretches; one, 30000 to 60000; one, to 70000; delivered 70000 and 27 burst periods, with no stretch left. Eight kept and the ninth, the furthest, not; the nearer one kept and the furthest of the eight (240000 to 250000) forgotten; the prefix stops at 240000 until those bytes are handed over again. The prefix ends where the response ends, not where the stretch did; both stretches join it; a new item starts with no stretch and nothing delivered |
+| J1: 20 s of play; the timebase set back 2.7 s, or 6 s; 30 s of play; each with time control paused and with it playing | nothing: no request, no stall line, no reload, in all four |
+| J2: 20 s of play; then five times: one reading 6 s ahead, back to where it was, and 6 s of play; on the timebase, and on the item time alone, readable for that one reading | nothing, in both |
+| J3: 20 s of play; then the timebase swings between two values 100 ms apart at every step; and the same with each value read two, three or seven times running | the first swing up is progress and the park is timed from the step after it: one request, and the fallback at the 82nd step; with each value read *n* times, one request and the fallback between 80 and 100 + 2*n* steps |
+| E1: 20 s of play, then parked for good; mpv holds less than one read and its queue ends with an end of file | one request at 2 s and no read; no read 50 ms before 4 s; at 4 s the reads up to the end of file (the sink's end-of-file state set, streaming stopped), which the prefetch guard would have held back; in 60 s more no read, no request, no reload and no fallback: one warning, one verbose read line, no error line |
+| Park after 20 s of play | the delivered offset equals the write head; no read in the second second of the park; one request at 2 s; with the clock moving again, it gains 10 s in the next 10 s and reads resume; one request, no seek, no rate 0, no reload |
+| Parked for good | no fallback 50 ms before 4 s; at 4 s one fallback, with the warning before the error, no standalone `falling back to PCM` line and the block recorded for this mpv instance; over the next 60 s no step counts a heartbeat, reads, serves or logs |
+| Park 1 s, pause, 60 s of feed steps (as loader requests cause), unpause; the clock moves 0.65 s later | no call and no read while paused; one rate-1 request at the unpause; `compressed clock resumed after 0.650 s`; no stall line |
+| mpv has nothing more for 120 s and a loader request waits at the write head; the clock plays to the fed duration and stops; then the source comes back | nothing: no request, no fallback, no stall line, before or after |
+| The loader request goes away; the clock plays what was delivered and stops 0.5 s short of it for 120 s, while the sink goes on filling | the delivered duration stays what it was and falls behind the fed duration; nothing |
+| Vivid's AirPlay options: clock at 0 until 0.85 s after the recovery seek; 30 s of play; pause 60 s; unpause; the clock moves 1.95 s later | engaged line with `1.100 s, seeked 1` and anchors above 0; resumed line with `1.950 s`; three rate-1 requests and one seek in all; no stall line, no fallback |
+
+#### 9.3.11 Passthrough block ownership
+
+A and B stand for two mpv instances.
+"Falls back" means an output of that instance requests the fallback (3.4.13), which records its block and leaves its reload pending.
+"The reload is taken" means mpv clears the pending reload, resets the output and closes it (`uninit`).
+
+| Case | Set-up | Expected |
+| --- | --- | --- |
+| B1 | A falls back on E-AC-3 at 100 s; the reload is taken; A opens E-AC-3 at 101 s, and again | recorded and not armed after the fallback; armed by the close; the first open is refused with the fatal line and opens no sink; the block is gone; the second open succeeds |
+| B2 | A falls back on E-AC-3 and the reload is taken; B opens E-AC-3, then PCM; an open without an owner opens PCM; A opens E-AC-3 | B's opens succeed; A's block still stands after them; A's open is refused |
+| B3 | A falls back on E-AC-3 and on AC-3, B on AC-3, each reload taken; A's PCM open fails in the sink; then B's blocks are released, as when the instance is destroyed | A's two blocks are cleared and B's stands; then B's is gone |
+| B4 | A falls back; the output is reset with the reload pending; then the reload is taken; A opens E-AC-3. And: A falls back and the output is closed with the reload pending. And: A falls back, the reload is taken, the output is reset | the block is dropped at the reset and the later close arms nothing, so the open succeeds; dropped at the close; kept and not armed through the reset, armed by the close |
+| B5 | A falls back at 100 s and opens E-AC-3 before any close; the reload is taken at 160 s; then A falls back at 100 s, the reload is taken and A opens E-AC-3 at 105 s − 1 ns | the block that is not armed refuses nothing and stays recorded; armed at 160 s, it stands at 165 s − 1 ns, not at 165 s, and an open at 165 s succeeds; the last open is refused |
+| B6 | A and B both fall back on E-AC-3, each reload taken; each opens E-AC-3 twice | each is refused once |
+| B7 | A falls back on AC-3 and the reload is taken; A opens E-AC-3; A falls back on AC-3 again and the first output's close arrives late, its reload pending | the E-AC-3 open succeeds and leaves the AC-3 block; the late close leaves the newer block |
+| B8 | nine instances fall back on E-AC-3 and each reload is taken | the first one's block has given way; the other eight stand |
+
 ### 9.4 Video and decoder acceptance tests
 
 The clean side designs its own scenarios, sizes and durations.
@@ -3214,7 +3812,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
 | Question | Decision |
 | --- | --- |
 | Should `ao-avfoundation-max-lookahead` exist on iOS? | No, as today (2.2). |
-| Should the passthrough block be per instance? | No: process-wide, as today (3.2.3). |
+| Should the passthrough block be per instance? | Yes, since mpv patch `0017`: one for each mpv instance and format, bound to the fallback's reload (3.2.3). Up to release `0.3.0` it was process-wide, as the first answer here had it. |
 | Should switching Picture in Picture compositing while paused trigger a redraw? | No, as today (4.14.9). |
 | Should full-range software uploads be labelled full range? | No: the video-range codes stay (4.3). |
 | Should the VO declare capabilities or implement more control requests? | No (2.6). |
@@ -3662,7 +4260,7 @@ Differences it saw, all decided or harmless:
     Believed unreachable, because AVFoundation is not known to send zero-length requests.
     Optional fix: test the window base and the write head first.
   - The bounded tvOS PCM code is compiled into the iOS slices too, and is unreachable there because `max-lookahead` does not exist on iOS.
-    All 25 frozen formats are in every slice's Libmpv, where today's iOS Libmpv lacks the five bounded-PCM lines.
+    All the frozen formats (25 then, 27 since mpv patch `0017`) are in every slice's Libmpv, where today's iOS Libmpv lacks the five bounded-PCM lines.
   - The compressed asset URL is one fixed URL per format, with a scheme and host of the rewrite's choosing (12.1).
   - libavcodec's AV1 and VP9 VideoToolbox hwaccel objects differ in constant data only, with the total size unchanged.
     Inferred, not proven: the recorded size of the shared VideoToolbox context, which the Dolby Vision patch extends.
@@ -3932,6 +4530,9 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 ### 14.2 Device checks added to 9.5
 
+Checks 76 to 86 are for mpv patch `0017` (3.4.16, 3.2.3), which no released engine carries yet.
+Run them once with today's app, which never sets `compressed-hold` and does not pause mpv for an interruption, and again once the app does both.
+
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
     In a debug session, print the attachments of a decoded buffer where the VO enqueues it: expect `HDR10PlusData` whose first bytes are `B5 00 3C 00 01 04`, changing from scene to scene.
     On the television, check that it reports HDR10+ (most televisions show it in their picture information).
@@ -3947,7 +4548,46 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 74. **Progressive content unchanged** (14.1): 23.976, 25 and 59.94 progressive titles, SDR, HDR10 and Dolby Vision: `deinterlace-active` stays false and Match Content asks for the same mode as today's build.
 75. **Audio passthrough unchanged**: AC-3 and E-AC-3 (with Atmos) passthrough over HDMI from Apple TV, after seeks and with Volume Boost and Night Mode off, as with today's build (the S/PDIF muxer is the one muxer the engine keeps).
 
+76. **Passthrough stall on iPhone** (3.4.16): E-AC-3 5.1 passthrough on the built-in speaker, and on wired and Bluetooth headphones, for a whole film.
+    No `compressed clock stalled` line in ordinary playback.
+    If one appears, record what came before it (the `item status ... time control` lines, the route, interruptions) and check that sound and picture return within about 3 s and that there is no fallback.
+    A stall warning can appear without its rate-1 request, and the stall error without its fallback, when an interruption or a route change is reported at that moment (2.9): record any warning that no `time control` change follows, and any error that no reload follows, with what the device was doing.
+77. **Audio session interruption** (3.4.16): during passthrough on iPhone, take a phone call, let an alarm or timer sound, and use Siri; on Apple TV, the same with whatever interrupts audio there.
+    Expect no `compressed clock stalled` line and no fallback during or after the interruption, however long it lasts.
+    With today's app, record whether sound comes back when the interruption ends or only after pause and play, and compare with a decoded PCM track and with today's build.
+    With the app pausing mpv and setting the hold, sound comes back when the app resumes.
+78. **Route loss** (3.4.16): unplug wired headphones and switch off Bluetooth headphones during passthrough on iPhone.
+    Expect no `compressed clock stalled` line and no fallback while the system keeps the player paused; after the app's resume, sound on the built-in speaker within the usual start time.
+    Record the `time control` values before and after.
+79. **Route change with a slow reconnect** (3.4.16): during passthrough, move AirPlay to another receiver from Control Centre, connect Bluetooth headphones, and switch back.
+    Record how long the clock stays parked in each case, which `time control` values the item-status lines show, and whether a route change notification came (a park that ends in PCM after 4 s had none).
+    Expect no fallback, and one `compressed clock stalled` line in each 15 s route window for as long as the park lasts, 2 s into it: the first window begins at the route change or when the player starts to report waiting, and each later one when the window before it ends.
+    The wait ends once the clock has moved for 500 ms; a park after that is an ordinary one.
+    Record whether any of those rate-1 requests is what restarts the sound.
+80. **HDMI changes on Apple TV** (3.4.16): switch the television's or receiver's input away and back, power the receiver off and on, and let Match Content change the display mode, each during passthrough.
+    The same expectations and records as check 79.
+81. **A parked clock on a route that is not changing** (3.4.16): if any check above shows `time control 2 -> 0` with no interruption, no route change and no pause, as the report behind 3.4.16 did, record whether the rate-1 request at 2 s restarts sound, and whether a fallback at 4 s then plays PCM in sync.
+    The fallback comes only when a clock reads as standing and the player does not report playing: if the heartbeat shows `tc 2` over a position that does not change, or no fallback follows an ignored request, record the heartbeat lines, because that park stays silent (3.4.16).
+    Also record any park that follows a route change and never recovers: the watch will not take it to PCM (3.4.16), and how often that happens decides whether it should.
+82. **AirPlay unchanged** (3.4.16): checks 1 to 5 and 8 again on Apple TV 4K to HomePods, plus a resume after a pause of ten minutes or more.
+    Same timings as before, no `compressed clock stalled` line and no fallback.
+83. **Background and Picture in Picture** (3.4.16): passthrough playing in Picture in Picture and with the app in the background for a minute, then back to the foreground; and the app suspended and resumed.
+    No fallback, and no `compressed clock stalled` line unless the system paused the player while the app was suspended, in which case one line and sound within about 3 s.
+84. **The end of a title and the passthrough block** (3.4.16, 3.2.3): play the last minute of an E-AC-3 title in passthrough, three times, once of them into a next episode.
+    No `compressed clock stalled` line and no fallback, and sound to the last frame, with this build as with today's.
+    The end of the title, and with it Next Up, comes on time.
+    If a tail does park: one `compressed clock stalled` line, never a fallback, and the end of the title still on time, with `keep-open` as Vivid sets it.
+    Record whether the verbose line `the stream has ended behind a parked player; reading the rest of it for mpv` appears, and how much of the tail was not heard.
+    After any fallback seen in checks 76 to 83, the same title continues as PCM, and the next title starts in passthrough; so does a title started by replacing the one that fell back.
+85. **Interruption notifications on iOS and tvOS 27** (3.4.16): repeat check 77 on a device running iOS 27 and one running tvOS 27.
+    The older `AVAudioSessionInterruptionNotification`, which the sink observes, must still arrive: no `compressed clock stalled` line during the interruption.
+    If it does not arrive, the sink needs the newer notification before it can be used there.
+86. **A clock discontinuity** (3.4.16): the sink logs nothing for `AVPlayerItemTimeJumpedNotification`, so look in the logs of checks 76 to 85 for a heartbeat or item-status line whose position is behind the one before it, or more than a second ahead of where real time puts it, while playback goes on.
+    Expect no `compressed clock stalled` line and no fallback to follow from a jump when sound goes on.
+    Record any that does, with the lines around it, and whether the jump came with a route change or a seek.
+
 ### 14.3 Earlier sections this supersedes
 
 The slimmed engine builds no Vulkan, shaderc, Little CMS, MoltenVK or libbluray, and FFmpeg no encoders and no muxer but `spdif` ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
 Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbluray=enabled` among mpv's options, Vulkan and MoltenVK staying linked, a framework count that includes MoltenVK's library and Libshaderc_combined, lcms2 and Libbluray), they describe releases up to `0.3.0`.
+In releases up to `0.3.0`, supervision (3.4.10) does nothing once an item's deadline is cleared, the passthrough block is two process-wide flags, and `ao-avfoundation-compressed-hold` does not exist; mpv patch `0017` adds the stall watch, its read at the end of a stream, the audio session and time-jumped observers and the option (3.4.16), and scopes the block (3.2.3).

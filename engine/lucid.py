@@ -186,7 +186,7 @@ MPV_PATCH_MARKER = b"Still waiting for TrueHD major sync"  # from mpv patch 0001
 
 # The AVFoundation audio output's frozen log formats (patch specification
 # 2.9). Each must appear in Libmpv with its trailing newline. The standalone
-# "falling back to PCM" also needs a NUL straight before it, because three
+# "falling back to PCM" also needs a NUL straight before it, because four
 # other formats end with the same text.
 AO_LOG_FORMATS = (
     "trace edge %s: clock %.3f, fed %.3f, latency %.3f",
@@ -214,11 +214,15 @@ AO_LOG_FORMATS = (
     "native compressed playback did not start; falling back to PCM",
     "player rejected the compressed stream: %s (%s:%ld)",
     "falling back to PCM",
+    # The stall watch (3.4.16, mpv patch 0017).
+    ("compressed clock stalled at %.3fs, delivered %.3fs, fed %.3fs, time control %d, "
+     "waiting reason %d; requesting rate 1 again"),
+    "compressed clock stayed stalled; falling back to PCM",
 )
 AO_STANDALONE_FALLBACK = b"\0falling back to PCM\n"
 # Option-name and Vivid markers (2.10). The option table stores short names.
 AO_MARKERS = (b"manage-audio-session\0", b"compressed-anchor-start\0", b"compressed-lead",
-              b"first start recovery after", b"trace edge %s")
+              b"first start recovery after", b"trace edge %s", b"compressed-hold\0")
 AO_TVOS_OPTION = b"max-lookahead"
 # Behaviour that must be compiled in (8.6, item 3).
 AO_SYMBOL = "_AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification"

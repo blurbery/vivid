@@ -2382,6 +2382,2446 @@ static void test_review(void)
     vector_end();
 }
 
+// ------------------------------------------------------------ 9.3.10
+
+#define STALL_WARN "compressed clock stalled at "
+#define STALL_ERR "compressed clock stayed stalled; falling back to PCM"
+#define STALL_DRAIN "the stream has ended behind a parked player; reading the rest of it for mpv"
+
+// The stall watch's fake player: the tables above, with a loader that can
+// hold a request to the end of the stream, the hold option and the reason a
+// waiting player gives.
+struct fake_watch {
+    bool loader;            // a request to the end of the resource is pending
+    int64_t loader_offset;  // its current offset
+    int64_t loader_cap;     // it takes nothing at or past this offset (0: no cap)
+    bool hold;
+    int reason;
+    // pending_events reports a system pause, or a route change, from this
+    // call on (0: never).
+    int pause_pending_after;
+    int route_pending_after;
+    int pause_pending_calls;
+    // An interruption, or a route change, is posted while the watch's
+    // warning or error is being logged.
+    bool log_posts_pause;
+    bool log_posts_route;
+    bool reload_pending;    // mpv has not taken the output's reload yet
+    bool eof_queued;        // mpv's queue ends with an end of file
+};
+
+static struct fake_watch W;
+
+static void wx_serve(void *ctx)
+{
+    P.serves++;
+    if (!W.loader)
+        return;
+    int64_t len = 0;
+    int64_t end = W.loader_cap ? W.loader_cap : -1;
+    if (avfao_cx_serve_request(&CX, W.loader_offset, end, &len) == AVFAO_SERVE_DATA)
+        W.loader_offset += len;
+}
+
+static bool wx_hold(void *ctx)
+{
+    return W.hold;
+}
+
+static int wx_reason(void *ctx)
+{
+    return W.reason;
+}
+
+static int wx_pending_events(void *ctx)
+{
+    W.pause_pending_calls++;
+    int pending = 0;
+    if (W.pause_pending_after && W.pause_pending_calls >= W.pause_pending_after)
+        pending |= AVFAO_PENDING_PAUSE;
+    if (W.route_pending_after && W.pause_pending_calls >= W.route_pending_after)
+        pending |= AVFAO_PENDING_ROUTE;
+    return pending;
+}
+
+// mpv's log call, during which a notification can be posted.
+static void wh_log(void *ctx, enum avfao_level level, const char *fmt, va_list va)
+{
+    host_log(ctx, level, fmt, va);
+    if (level != AVFAO_WARN && level != AVFAO_ERR)
+        return;
+    if (W.log_posts_pause)
+        W.pause_pending_after = 1;
+    if (W.log_posts_route)
+        W.route_pending_after = 1;
+}
+
+static bool wh_reload_pending(void *ctx)
+{
+    return W.reload_pending;
+}
+
+static bool wh_eof_queued(void *ctx)
+{
+    return W.eof_queued;
+}
+
+// The fake mpv above, with the two questions the stall watch's sink asks.
+static const struct avfao_host_ops whost_ops = {
+    .now = host_now,
+    .log = wh_log,
+    .read = host_read,
+    .queued_frames = host_queued,
+    .stop_streaming = host_stop_streaming,
+    .request_reload = host_request_reload,
+    .output_latency = host_latency,
+    .reload_pending = wh_reload_pending,
+    .eof_queued = wh_eof_queued,
+};
+
+static const struct avfao_host WHOST = {.ops = &whost_ops, .ctx = NULL};
+
+static const struct avfao_cx_ops wx_ops = {
+    .item_create = cx_item_create,
+    .item_teardown = cx_item_teardown,
+    .set_rate = cx_set_rate,
+    .seek_to_start = cx_seek,
+    .timebase_time = cx_timebase,
+    .current_time = cx_current,
+    .item_status = cx_status,
+    .time_control = cx_time_control,
+    .failure = cx_failure,
+    .serve = wx_serve,
+    .reader_gap = cx_gap,
+    .timer = cx_timer,
+    .hold = wx_hold,
+    .waiting_reason = wx_reason,
+    .pending_events = wx_pending_events,
+};
+
+// Stand-ins for two mpv instances.
+static const char owner_a, owner_b;
+
+static int64_t stall_t, stall_c;
+// How much of the fed duration the loader has not handed to the player.
+static int64_t stall_held_back;
+// Whether the last evaluations of stall_run() had the clock moving.
+static bool stall_was_moving;
+
+static void wx_begin(const struct cx_setup *s)
+{
+    cx_begin(s);
+    memset(&W, 0, sizeof(W));
+    CX.ops = &wx_ops;
+    CX.host = &WHOST;
+    CX.owner = &owner_a;
+    stall_was_moving = false;
+    // mpv's queue is full, as it is while a title plays.
+    F.queued = 1 << 30;
+    stall_held_back = 0;
+}
+
+// The preamble of 9.3.10: rate 1 at 0 s, engaged at 0.5 s with the clock at
+// 1 s and 9 s fed, all of it delivered; then the evaluation at 0.55 s, the
+// first to show the clock standing, from which a park is timed.
+static void stall_begin(const struct cx_setup *s)
+{
+    wx_begin(s);
+    tick(SEC(0), SEC(1));
+    tick_c(MS(500), SEC(9), SEC(1));
+    CHECK(CX.st.deadline_cleared && P.rate_one == 1, "not engaged");
+    tick_c(MS(550), SEC(9), SEC(1));
+    CHECK(CX.st.watch_since_ns == MS(550), "park timed from %" PRId64, CX.st.watch_since_ns);
+    stall_t = MS(550);
+    stall_c = SEC(1);
+    clear_lines();
+}
+
+// One supervision evaluation at stall_t: the fed duration `ahead` of the
+// clock, and the delivered duration stall_held_back short of it.
+static void stall_tick(int64_t ahead)
+{
+    int64_t fed = stall_c + ahead;
+    // With something held back, the delivered offset stops short of the
+    // write head and moves with the delivered duration.
+    CX.delivered_ns = stall_held_back ? fed - stall_held_back : 0;
+    CX.delivered = stall_held_back ? 1 + CX.delivered_ns / 1000000 : 0;
+    CX.win.head = stall_held_back ? CX.delivered + 1 : 0;
+    tick_c(stall_t, fed, stall_c);
+}
+
+// One evaluation every 50 ms for `duration`, the clock moving with the host
+// clock or parked.
+static void stall_run(int64_t duration, int64_t ahead, bool moving)
+{
+    for (int64_t d = 0; d < duration; d += MS(50)) {
+        stall_t += MS(50);
+        if (moving)
+            stall_c += MS(50);
+        stall_tick(ahead);
+        stall_was_moving = moving;
+    }
+}
+
+static bool stall_quiet(int rate_one)
+{
+    return P.rate_one == rate_one && P.seeks == 0 && P.rate_zero == 0 &&
+           F.reloads == 0 && !CX.fallback && F.nlines == 0;
+}
+
+// The request comes at exactly `at` of parked evaluations and not 50 ms
+// earlier; the fallback, when one is due, the same after it.
+static void stall_expect(int64_t request_at, int64_t fallback_after, int64_t ahead)
+{
+    // After movement, a park is timed from the first evaluation that shows
+    // the clock standing.
+    if (stall_was_moving)
+        stall_run(MS(50), ahead, false);
+    int rate = P.rate_one;
+    stall_run(request_at - MS(50), ahead, false);
+    CHECK(P.rate_one == rate && !CX.fallback, "early request: rate %d", P.rate_one - rate);
+    stall_run(MS(50), ahead, false);
+    CHECK(P.rate_one == rate + 1 && !CX.fallback, "no request: rate %d", P.rate_one - rate);
+    if (fallback_after < 0)
+        return;
+    stall_run(fallback_after - MS(50), ahead, false);
+    CHECK(P.rate_one == rate + 1 && !CX.fallback && F.reloads == 0, "early fallback");
+    stall_run(MS(50), ahead, false);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback: reloads %d", F.reloads);
+}
+
+// Every burst of the generated stream is the same, so it can repeat.
+static void stall_loop_stream(void)
+{
+    F.source_pos %= 24576;
+}
+
+// A playing item fed from an endless E-AC-3 stream, driven by feed steps,
+// with the loader taking everything that is written.
+static void stall_steps_begin(const struct cx_setup *s)
+{
+    wx_begin(s);
+    use_eac3_stream(48, 0);
+    F.on_read = stall_loop_stream;
+    W.loader = true;
+}
+
+// mpv's queue at the end of a stream: each read takes from what is left
+// (F.read_limit frames), and the read that empties it reports the end of
+// file.
+static void drain_source(void)
+{
+    stall_loop_stream();
+    int asked = F.last_frames;
+    if (F.read_limit <= asked)
+        F.read_eof = true;
+    else
+        F.read_limit -= asked;
+}
+
+// One feed step every 50 ms for `duration`. A moving clock follows the host
+// clock up to the fed duration, as a playing AVPlayer's does.
+static void stall_steps(int64_t duration, bool moving)
+{
+    for (int64_t d = 0; d < duration; d += MS(50)) {
+        F.now += MS(50);
+        if (moving) {
+            int64_t c = P.timebase_ns + MS(50);
+            P.timebase_ns = c < CX.fed_ns ? c : CX.fed_ns;
+        }
+        avfao_cx_step(&CX);
+    }
+}
+
+// A stream whose bursts differ in size, made as it is read: each new burst
+// takes the payload size current at the time, and every end offset in the
+// elementary stream is kept, so a test knows exactly how much audio any
+// stream offset holds.
+#define VBR_WINDOW 8
+#define VBR_MAX 8192
+static uint8_t vbr_buf[24576 * VBR_WINDOW];
+static int vbr_payload;
+static int vbr_made;
+static int64_t vbr_end[VBR_MAX];    // stream offset at which burst n ends
+
+static void vbr_make(int slot)
+{
+    put_burst(vbr_buf + (size_t)slot * 24576, 0x15, vbr_payload, vbr_payload, true,
+              24576 - 8 - vbr_payload);
+    if (vbr_made < VBR_MAX) {
+        vbr_end[vbr_made] = (vbr_made ? vbr_end[vbr_made - 1] : 0) + vbr_payload;
+        vbr_made++;
+    }
+}
+
+static void vbr_on_read(void)
+{
+    int done = (int)(F.source_pos / 24576);
+    if (!done)
+        return;
+    memmove(vbr_buf, vbr_buf + (size_t)done * 24576, (size_t)(VBR_WINDOW - done) * 24576);
+    F.source_pos -= (size_t)done * 24576;
+    for (int slot = VBR_WINDOW - done; slot < VBR_WINDOW; slot++)
+        vbr_make(slot);
+}
+
+// The duration of the whole bursts that end at or below a stream offset.
+static int64_t vbr_duration(int64_t offset)
+{
+    int n = 0;
+    while (n < vbr_made && vbr_end[n] <= offset)
+        n++;
+    return n * CX.iec.burst_ns;
+}
+
+static void vbr_begin(const struct cx_setup *s, int payload)
+{
+    wx_begin(s);
+    vbr_payload = payload;
+    vbr_made = 0;
+    for (int slot = 0; slot < VBR_WINDOW; slot++)
+        vbr_make(slot);
+    F.source = vbr_buf;
+    F.source_len = sizeof(vbr_buf);
+    F.source_pos = 0;
+    F.on_read = vbr_on_read;
+    W.loader = true;
+}
+
+// One feed step every 50 ms; a moving clock plays what the loader has handed
+// over and no further.
+static void vbr_steps(int64_t duration, bool moving)
+{
+    for (int64_t d = 0; d < duration; d += MS(50)) {
+        F.now += MS(50);
+        if (moving) {
+            int64_t c = P.timebase_ns + MS(50);
+            int64_t limit = avfao_cx_delivered(&CX);
+            P.timebase_ns = c < limit ? c : limit;
+        }
+        avfao_cx_step(&CX);
+    }
+}
+
+static void test_stall(void)
+{
+    struct cx_setup s = default_setup();
+
+    vector_begin("9.3.10 S1 parked with audio delivered: rate 1 again at 2 s, once, and it recovers");
+    stall_begin(&s);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(stall_quiet(1), "something before 2 s: rate %d, lines %d", P.rate_one, F.nlines);
+    stall_run(MS(50), SEC(8), false);
+    CHECK(P.rate_one == 2, "rate requests at 2 s: %d", P.rate_one);
+    CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 9.000s, "
+                   "fed 9.000s, time control 0, waiting reason 0; requesting rate 1 again"),
+          "stall line missing");
+    CHECK(F.nlines == 1 && P.seeks == 0 && P.rate_zero == 0, "more than the request");
+    stall_run(MS(300), SEC(8), false);
+    stall_run(SEC(30), SEC(8), true);
+    CHECK(P.rate_one == 2 && F.nlines == 1, "after recovery: rate %d, lines %d",
+          P.rate_one, F.nlines);
+    CHECK(P.seeks == 0 && P.rate_zero == 0 && F.reloads == 0 && !CX.fallback, "fallback");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S2 each park gets its own single request");
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    stall_run(SEC(5), SEC(8), true);
+    CHECK(P.rate_one == 2, "first park: %d", P.rate_one);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(5), SEC(8), true);
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 2, "second park: %d", P.rate_one);
+    CHECK(P.seeks == 0 && F.reloads == 0 && !CX.fallback, "fallback");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S3 still parked 2 s after the request: fallback, exactly once");
+    stall_begin(&s);
+    int idle = P.timer_idle;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(has_line(AVFAO_ERR, STALL_ERR) && count_text(STALL_ERR) == 1, "error line");
+    CHECK(find_prefix(STALL_WARN) == 0 && find_text(STALL_ERR) == 1 && F.nlines == 2,
+          "lines %d", F.nlines);
+    CHECK(avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3) &&
+          !avfao_block_recorded(&owner_a, AVFAO_CODEC_AC3), "block");
+    CHECK(P.rate_zero == 1 && P.timer_idle == idle + 1 && P.seeks == 0, "fallback calls");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(F.reloads == 1 && P.rate_one == 2 && P.rate_zero == 1 && F.nlines == 2,
+          "after the fallback: reloads %d, rate %d", F.reloads, P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S4 paused while parked: nothing");
+    stall_begin(&s);
+    stall_run(SEC(1), SEC(8), false);
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    clear_lines();
+    P.rate_calls = P.rate_zero = 0;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_calls == 0 && P.seeks == 0 && F.reloads == 0 && !CX.fallback &&
+          F.nlines == 0, "calls %d, lines %d", P.rate_calls, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S5 an unpause restarts the watch from its own request");
+    stall_begin(&s);
+    stall_run(MS(1900), SEC(8), false);
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += SEC(20);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    CHECK(P.rate_one == 2, "the unpause's request: %d", P.rate_one);
+    clear_lines();
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 1 && count_text(STALL_ERR) == 1,
+          "lines");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S5b a pause too short to be a gap, and a start without a reset: each times the park again");
+    stall_begin(&s);
+    stall_run(MS(1900), SEC(8), false);
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += MS(200);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 0, "the unpause: rate %d", P.rate_one);
+    stall_expect(SEC(2), -1, SEC(8));
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 1, "rate %d", P.rate_one);
+    cx_finish();
+    stall_begin(&s);
+    stall_run(MS(1900), SEC(8), false);
+    // mpv starts the output again after an underrun, with no reset.
+    F.now = stall_t;
+    F.read_limit = 0;
+    avfao_cx_start(&CX);
+    F.read_limit = -1;
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 0, "the start: rate %d", P.rate_one);
+    stall_expect(SEC(2), -1, SEC(8));
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 1, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6 end of file with the tail delivered: rate 1 once, never the fallback");
+    stall_begin(&s);
+    CX.eof = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1 && F.nlines == 1,
+          "more than one request: rate %d, lines %d", P.rate_one, F.nlines);
+    CHECK(F.reloads == 0 && !CX.fallback && P.rate_zero == 0 && P.seeks == 0, "fallback");
+    cx_finish();
+    stall_begin(&s);
+    CX.eof = true;
+    stall_run(SEC(60), 0, false);
+    CHECK(stall_quiet(1), "drained: rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6b mpv holds less than one read (a slow source): rate 1 once, no fallback until it has one");
+    stall_begin(&s);
+    F.queued = CX.read_frames - 1;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 2 && F.nlines == 1 && F.reloads == 0 && !CX.fallback,
+          "rate %d, lines %d, reloads %d", P.rate_one, F.nlines, F.reloads);
+    // A whole read queued again: the park is long past its second stall time.
+    F.queued = CX.read_frames;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2, "no fallback with data queued");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6c the end of file queued in mpv behind 500 ms, a full lead, parked: rate 1 once, no fallback, then the sink reads the end for mpv");
+    stall_begin(&s);
+    // A full lead, so the sink is not reading: it has not seen the end of
+    // file itself, and mpv still holds more than one read.
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(F.reads == 0 && F.stop_streaming == 0 && !CX.eof, "read early: %d", F.reads);
+    // A stall time after the request: the read that runs into the end of file.
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(F.reads == 1 && CX.eof && F.stop_streaming == 1, "no drain: reads %d, eof %d",
+          F.reads, CX.eof);
+    stall_run(SEC(60), SEC(8), false);
+    // The warning and the read's own verbose line, and nothing else.
+    CHECK(P.rate_one == 2 && F.nlines == 2 && count_prefix(STALL_WARN) == 1 &&
+          count_text(STALL_DRAIN) == 1 && F.reloads == 0 && !CX.fallback && F.reads == 1,
+          "rate %d, lines %d, reloads %d, reads %d", P.rate_one, F.nlines, F.reloads, F.reads);
+    // mpv, no longer waiting for the output, starts the next file: its audio
+    // arrives and the output is started again. Still parked: an ordinary park.
+    W.eof_queued = false;
+    F.read_eof = false;
+    F.now = stall_t;
+    avfao_cx_start(&CX);
+    F.read_limit = -1;
+    CHECK(!CX.eof && P.rate_one == 3 && count_text("resuming compressed feed after audio EOF") == 1,
+          "the start: rate %d", P.rate_one);
+    clear_lines();
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == 4, "rate %d", P.rate_one);
+    cx_finish();
+    // A read that does not reach the end of file (it cannot happen while the
+    // queue ends with one, but the window can be full): not tried again.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_run(SEC(4), SEC(8), false);
+    {
+        int reads = F.reads;
+        CHECK(reads > 0 && !CX.eof && P.rate_one == 2, "no drain: reads %d", reads);
+        stall_run(SEC(10), SEC(8), false);
+        CHECK(F.reads == reads && !CX.fallback && P.rate_one == 2, "drained again: %d",
+              F.reads - reads);
+    }
+    cx_finish();
+    // A following file's audio is queued behind the end of file before that
+    // (gapless, no video): the stream goes on and the park is an ordinary one.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(1), SEC(8), false);
+    W.eof_queued = false;
+    stall_run(MS(950), SEC(8), false);
+    CHECK(!CX.fallback && F.reads == 0, "early: reads %d", F.reads);
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2 && F.reads == 0,
+          "no fallback with a successor");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6e the read of a queued end of file needs the fallback's evidence: not in a route wait, not from a player that says it is playing, not past a pending interruption; a park timed again gets no second request, and then the read");
+    // A route change after the request: mpv keeps waiting for the tail, as
+    // with the shipped sink, for as long as no clock moves.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && !CX.fallback &&
+          count_text(STALL_DRAIN) == 0, "read in a route wait: reads %d", F.reads);
+    // The new route plays: the tail is heard, and nothing was cut.
+    stall_run(SEC(1), SEC(7), true);
+    CHECK(!CX.st.route_wait && F.reads == 0 && P.rate_one == 2, "the route wait stayed");
+    cx_finish();
+    // A player that says it is playing.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2, "read from a playing player: %d", F.reads);
+    // It stops saying so: the read.
+    P.time_control = 0;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(F.reads == 1 && CX.eof && count_text(STALL_DRAIN) == 1, "no read: %d", F.reads);
+    cx_finish();
+    // An interruption posted while the step that would read runs.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(MS(1950), SEC(8), false);
+    W.pause_pending_after = W.pause_pending_calls + 1;
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(F.reads == 0 && !CX.eof && CX.st.system_pause && P.rate_one == 2 &&
+          count_text(STALL_DRAIN) == 0, "read past an interruption: reads %d", F.reads);
+    cx_finish();
+    // A hold set and let go after the request: the park is timed again, with
+    // no second request, and the read comes two stall times after the hold.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    W.hold = true;
+    stall_run(SEC(10), SEC(8), false);
+    W.hold = false;
+    F.read_limit = 0;
+    F.read_eof = true;
+    // The first evaluation without the hold times the park.
+    stall_run(MS(50), SEC(8), false);
+    stall_run(SEC(4) - MS(50), SEC(8), false);
+    CHECK(F.reads == 0 && P.rate_one == 2 && count_prefix(STALL_WARN) == 1,
+          "early: reads %d, rate %d", F.reads, P.rate_one);
+    stall_run(MS(50), SEC(8), false);
+    CHECK(F.reads == 1 && CX.eof && P.rate_one == 2 && count_prefix(STALL_WARN) == 1 &&
+          count_text(STALL_DRAIN) == 1 && !CX.fallback,
+          "after a hold: reads %d, rate %d", F.reads, P.rate_one);
+    cx_finish();
+    // The clock stirs after the request (motion, not progress) and stands
+    // again: no second request, and the read two stall times later.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(1), SEC(8), false);
+    stall_c += MS(20);
+    stall_run(MS(50), SEC(8) - MS(20), false);
+    CHECK(CX.st.watch_motion, "no motion seen");
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(MS(950), SEC(8) - MS(20), false);
+    // Where the fallback would have been due: the park is timed again.
+    CHECK(F.reads == 0 && !CX.st.watch_requested, "read after motion: %d", F.reads);
+    stall_run(SEC(4) - MS(50), SEC(8) - MS(20), false);
+    CHECK(F.reads == 0 && P.rate_one == 2, "early: reads %d, rate %d", F.reads, P.rate_one);
+    stall_run(MS(50), SEC(8) - MS(20), false);
+    CHECK(F.reads == 1 && CX.eof && P.rate_one == 2 && count_prefix(STALL_WARN) == 1 &&
+          !CX.fallback, "after motion: reads %d, rate %d", F.reads, P.rate_one);
+    cx_finish();
+    // The next title plays on the same item and its own tail parks: the
+    // read of the first title's end does not stand in the way of this one's.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    F.read_limit = 0;
+    F.read_eof = true;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(F.reads == 1 && CX.eof, "no read: %d", F.reads);
+    W.eof_queued = false;
+    F.read_eof = false;
+    F.now = stall_t;
+    avfao_cx_start(&CX);
+    CHECK(!CX.eof && P.rate_one == 3, "the start: rate %d", P.rate_one);
+    stall_run(SEC(5), SEC(8), true);
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    F.read_eof = true;
+    {
+        int reads = F.reads;
+        stall_run(SEC(2), SEC(8), false);
+        CHECK(F.reads == reads + 1 && CX.eof && P.rate_one == 4 && !CX.fallback &&
+              count_text(STALL_DRAIN) == 2, "the second tail: reads %d", F.reads - reads);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6d one request for an end-of-file park, across route windows and a hold");
+    stall_begin(&s);
+    CX.eof = true;
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(50), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "requests %d", P.rate_one - 1);
+    W.hold = true;
+    stall_run(SEC(5), SEC(8), false);
+    W.hold = false;
+    stall_run(SEC(50), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1 && !CX.fallback,
+          "requests after the hold %d", P.rate_one - 1);
+    // The same with the end of file only queued in mpv.
+    cx_finish();
+    stall_begin(&s);
+    W.eof_queued = true;
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(50), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1 && !CX.fallback,
+          "queued: requests %d", P.rate_one - 1);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S7 a starving source: the clock at the delivered duration is not a stall");
+    stall_begin(&s);
+    stall_run(SEC(60), 0, false);
+    CHECK(stall_quiet(1), "nothing queued: rate %d, lines %d", P.rate_one, F.nlines);
+    stall_run(SEC(60), SEC(1) - 1, false);
+    CHECK(stall_quiet(1), "1 s - 1 ns queued: rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S8 the park is timed from when a second is queued again");
+    stall_begin(&s);
+    stall_run(SEC(60), MS(200), false);
+    // The source recovers; the last evaluation without a second queued was
+    // the one before, so the request comes 2 s after that one.
+    stall_expect(SEC(2), -1, SEC(1));
+    CHECK(count_prefix(STALL_WARN) == 1, "lines");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S9 a seek mid-park (reset, start): the new item starts clean");
+    stall_begin(&s);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 2 && CX.st.watch_requested, "no request before the seek");
+    F.now = stall_t;
+    avfao_cx_reset(&CX);
+    P.timebase_ns = 0;
+    F.read_limit = 0;
+    avfao_cx_start(&CX);
+    F.read_limit = -1;
+    CHECK(!CX.st.watch_requested && !CX.st.deadline_cleared && !CX.st.watch_clock_known &&
+          !CX.st.watch_timebase.known && CX.st.watch_since_ns == 0 &&
+          CX.st.watch_requests == 0, "state kept");
+    clear_lines();
+    P.rate_one = P.rate_zero = P.rate_calls = 0;
+    // The new item is under start-up supervision again: its clock sits at 0
+    // for 1.9 s, past what would have been the old park's fallback.
+    stall_c = 0;
+    stall_run(MS(50), SEC(1), false);
+    CHECK(P.rate_one == 1, "row 2 on the new item: %d", P.rate_one);
+    stall_run(MS(1850), SEC(8), false);
+    CHECK(P.rate_one == 1 && P.seeks == 0 && !CX.fallback && F.nlines == 0,
+          "start-up changed: rate %d, seeks %d", P.rate_one, P.seeks);
+    stall_run(MS(50), SEC(8), true);
+    CHECK(CX.st.deadline_cleared && count_prefix("compressed clock engaged after") == 1,
+          "not engaged");
+    stall_expect(SEC(2), -1, SEC(8));
+    CHECK(count_prefix(STALL_WARN) == 1, "the new item's own request");
+    CHECK(F.reloads == 0 && !CX.fallback && P.seeks == 0, "fallback");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S10 a speed change replaces the AO mid-park: nothing carries over");
+    stall_begin(&s);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request before the change");
+    F.now = stall_t;
+    avfao_cx_reset(&CX);
+    avfao_cx_close(&CX);
+    cx_finish();
+    CHECK(F.reloads == 0 && !avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3),
+          "the old AO fell back");
+    stall_begin(&s);
+    stall_run(SEC(30), SEC(8), true);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(stall_quiet(1), "new AO: rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S11 evaluations more than 1 s apart are not one park");
+    stall_begin(&s);
+    for (int i = 1; i <= 10; i++)
+        tick_c(MS(550) + i * (SEC(1) + 1), SEC(9), SEC(1));
+    tick_c(SEC(600), SEC(9), SEC(1));
+    tick_c(SEC(3600), SEC(9), SEC(1));
+    CHECK(stall_quiet(1), "rate %d, lines %d", P.rate_one, F.nlines);
+    // Exactly 1 s apart still is one.
+    tick_c(SEC(3601), SEC(9), SEC(1));
+    CHECK(stall_quiet(1), "after 1 s");
+    tick_c(SEC(3602), SEC(9), SEC(1));
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "after 2 s: %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S12 ordinary grace 5: request at 5 s, fallback at 10 s");
+    s.grace = 5;
+    stall_begin(&s);
+    stall_expect(SEC(5), SEC(5), SEC(8));
+    cx_finish();
+    vector_end();
+    s = default_setup();
+
+    vector_begin("9.3.10 S13 ordinary grace 1 (Vivid's AirPlay value): still 2 s and 4 s");
+    s.grace = 1;
+    s.first_grace = 0.25;
+    stall_begin(&s);
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    cx_finish();
+    vector_end();
+    s = default_setup();
+
+    vector_begin("9.3.10 S14 a clock creeping 1 ns a step is parked: the deferral once, then each action");
+    stall_begin(&s);
+    // New ground at every step is a sign of life, so each action waits its
+    // one deferral of 500 ms, and no longer.
+    for (int i = 1; i <= 49; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i);
+    CHECK(stall_quiet(1), "early: rate %d, lines %d", P.rate_one, F.nlines);
+    tick_c(MS(550) + 50 * MS(50), SEC(9), SEC(1) + 50);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1 && !CX.fallback,
+          "creeping forwards: rate %d", P.rate_one);
+    for (int i = 51; i <= 99; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i);
+    CHECK(!CX.fallback && P.rate_one == 2, "early fallback");
+    tick_c(MS(550) + 100 * MS(50), SEC(9), SEC(1) + 100);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback while creeping");
+    cx_finish();
+    // Backwards is not new ground: no deferral.
+    stall_begin(&s);
+    for (int i = 1; i <= 39; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) - i);
+    CHECK(stall_quiet(1), "early, backwards: rate %d", P.rate_one);
+    tick_c(MS(2550), SEC(9), SEC(1) - 40);
+    CHECK(P.rate_one == 2 && !CX.fallback, "creeping back: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S14b a quarter of real time is motion, less is not; a hop after the request that is motion but not progress keeps the fallback away once");
+    stall_begin(&s);
+    for (int i = 1; i <= 400; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i * MS(13));
+    CHECK(stall_quiet(1), "0.26x: rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    stall_begin(&s);
+    for (int i = 1; i <= 49; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i * MS(12));
+    CHECK(stall_quiet(1), "0.24x, before the deferral is over: rate %d", P.rate_one);
+    tick_c(MS(550) + 50 * MS(50), SEC(9), SEC(1) + 50 * MS(12));
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "0.24x: rate %d", P.rate_one);
+    for (int i = 51; i <= 99; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i * MS(12));
+    CHECK(!CX.fallback, "0.24x: early fallback");
+    tick_c(MS(550) + 100 * MS(50), SEC(9), SEC(1) + 100 * MS(12));
+    CHECK(CX.fallback, "0.24x: no fallback");
+    cx_finish();
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    // 49 ms in one step, then standing: motion, though not progress. The
+    // clock moved after the request, so the player is not dead: no fallback
+    // when it would be due, and the park starts again there.
+    tick_c(MS(2600), SEC(9), SEC(1) + MS(49));
+    for (int i = 1; i <= 39; i++)
+        tick_c(MS(2600) + i * MS(50), SEC(9), SEC(1) + MS(49));
+    CHECK(P.rate_one == 2 && !CX.fallback, "49 ms: fell back, or asked again early");
+    for (int i = 40; i <= 78; i++)
+        tick_c(MS(2600) + i * MS(50), SEC(9), SEC(1) + MS(49));
+    CHECK(P.rate_one == 2 && !CX.fallback, "49 ms: early second request");
+    tick_c(MS(6550), SEC(9), SEC(1) + MS(49));
+    CHECK(P.rate_one == 3 && !CX.fallback, "49 ms: no second request: rate %d", P.rate_one);
+    // Nothing moves after that request: the fallback 2 s later.
+    for (int i = 1; i <= 39; i++)
+        tick_c(MS(6550) + i * MS(50), SEC(9), SEC(1) + MS(49));
+    CHECK(!CX.fallback, "49 ms: early fallback");
+    tick_c(MS(8550), SEC(9), SEC(1) + MS(49));
+    CHECK(CX.fallback && F.reloads == 1, "49 ms: no fallback");
+    cx_finish();
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    // 50 ms: progress. The park is over; the next one is timed from the
+    // evaluation that shows the clock standing again, and gets its own request.
+    tick_c(MS(2600), SEC(9), SEC(1) + MS(50));
+    for (int i = 1; i <= 40; i++)
+        tick_c(MS(2600) + i * MS(50), SEC(9), SEC(1) + MS(50));
+    CHECK(P.rate_one == 2 && !CX.fallback, "50 ms: early");
+    tick_c(MS(4650), SEC(9), SEC(1) + MS(50));
+    CHECK(P.rate_one == 3 && !CX.fallback && count_prefix(STALL_WARN) == 2,
+          "50 ms did not end the park: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S14c a gain of less than a millisecond is not motion, however close together the readings");
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    // A feed step 2 microseconds after the last, the clock a microsecond on:
+    // half real time, and no sign that anything plays.
+    stall_t += 2000;
+    stall_c += 1000;
+    stall_tick(SEC(8));
+    CHECK(!CX.st.watch_motion, "a microsecond taken for motion");
+    stall_run(SEC(2) - MS(50), SEC(8), false);
+    CHECK(!CX.fallback, "early fallback");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2, "no fallback: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S15 Vivid's AirPlay options: slow start, recovery seek and slow resume as before");
+    s.grace = 1;
+    s.first_grace = 0.25;
+    s.anchor_start = s.anchor_resume = true;
+    s.initial_mode = true;
+    wx_begin(&s);
+    stall_t = 0;
+    stall_c = 0;
+    tick(SEC(0), SEC(1));
+    stall_run(MS(250), SEC(2), false);
+    CHECK(P.rate_one == 2 && P.seeks == 1, "recovery seek at 0.25 s: seeks %d", P.seeks);
+    // The clock moves 0.85 s after the seek, as measured on HomePods.
+    stall_run(MS(800), SEC(16), false);
+    CHECK(P.rate_one == 2 && P.seeks == 1 && !CX.fallback, "before engagement");
+    stall_run(SEC(30), SEC(8), true);
+    CHECK(count_prefix("compressed clock engaged after 1.100 s, seeked 1") == 1, "engaged");
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += SEC(60);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    // Three times the measured 0.6 s before the clock moves again.
+    stall_run(MS(1900), SEC(8), false);
+    stall_run(SEC(30), SEC(8), true);
+    CHECK(P.rate_one == 3 && P.seeks == 1, "rate %d, seeks %d", P.rate_one, P.seeks);
+    CHECK(count_prefix(STALL_WARN) == 0 && count_text(STALL_ERR) == 0 && F.reloads == 0 &&
+          !CX.fallback, "the stall watch acted");
+    cx_finish();
+    vector_end();
+    s = default_setup();
+
+    vector_begin("9.3.10 T1 a recovery that begins at the 4 s deadline: the fallback waits, and is not needed");
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback, "before the deadline");
+    // The evaluation at the deadline: 30 ms gained, and the player says it
+    // is playing.
+    stall_t += MS(50);
+    stall_c += MS(30);
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    stall_tick(SEC(8));
+    CHECK(!CX.fallback && F.reloads == 0 && P.rate_zero == 0, "fell back on a recovering player");
+    stall_run(SEC(30), SEC(8), true);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback && F.reloads == 0 && F.nlines == 1,
+          "rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    // The same with only the clock to go by: 30 ms, time control still 0.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    stall_run(MS(1950), SEC(8), false);
+    stall_t += MS(50);
+    stall_c += MS(30);
+    stall_tick(SEC(8));
+    CHECK(!CX.fallback, "fell back on 30 ms of movement");
+    stall_run(SEC(5), SEC(8), true);
+    CHECK(P.rate_one == 2 && !CX.fallback && F.reloads == 0, "after the recovery");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 T2 a recovery that begins at the 2 s deadline: no request");
+    stall_begin(&s);
+    stall_run(MS(1950), SEC(8), false);
+    stall_t += MS(50);
+    stall_c += MS(30);
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    stall_tick(SEC(8));
+    stall_run(SEC(30), SEC(8), true);
+    CHECK(stall_quiet(1), "rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 T3 a player that says it is playing while its clock creeps or stands: the request 500 ms late, and no fallback while it says so");
+    stall_begin(&s);
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    for (int i = 1; i <= 49; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i);
+    CHECK(P.rate_one == 1, "early request: %d", P.rate_one);
+    tick_c(MS(550) + 50 * MS(50), SEC(9), SEC(1) + 50);
+    CHECK(P.rate_one == 2 && !CX.fallback, "no request 500 ms after the deadline");
+    for (int i = 51; i <= 1250; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i);
+    CHECK(!CX.fallback && F.reloads == 0 && P.rate_one == 2 && F.nlines == 1,
+          "fell back on a player that reports playing: rate %d", P.rate_one);
+    // It stops saying so, still creeping: the fallback, after its deferral.
+    P.time_control = 0;
+    for (int i = 1251; i <= 1260; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + i);
+    CHECK(!CX.fallback, "no deferral");
+    tick_c(MS(550) + 1261 * MS(50), SEC(9), SEC(1) + 1261);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback once it stopped reporting playing");
+    cx_finish();
+    stall_begin(&s);
+    P.time_control = AVFAO_TIME_CONTROL_PLAYING;
+    stall_run(MS(2450), SEC(8), false);
+    CHECK(P.rate_one == 1, "standing: early request");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(P.rate_one == 2, "standing: no request at 2.5 s");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(!CX.fallback && P.rate_one == 2, "standing: fell back while reporting playing");
+    P.time_control = 0;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1, "standing: no fallback once it stopped");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 T4 one deferral for each action: a second sign of life does not buy another");
+    stall_begin(&s);
+    stall_run(MS(1950), SEC(8), false);
+    // 30 ms at the deadline, then standing, then 30 ms more just before the
+    // deferral ends.
+    stall_t += MS(50);
+    stall_c += MS(30);
+    stall_tick(SEC(8));
+    stall_run(MS(400), SEC(8), false);
+    stall_t += MS(50);
+    stall_c += MS(30);
+    stall_tick(SEC(8));
+    CHECK(P.rate_one == 1, "request during the deferral");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "no request when the deferral ended");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 T5 a stop of 1.99 s never brings a request, however the evaluations fall");
+    {
+        int acted = 0;
+        for (int phase = 0; phase < 50; phase++) {
+            for (int step = 0; step < 3; step++) {
+                stall_begin(&s);
+                // The clock runs with the host clock, stops at h0 for 1.99 s
+                // and runs on. Evaluations every 50, 25 or 75 ms.
+                int64_t interval = step == 0 ? MS(50) : step == 1 ? MS(25) : MS(75);
+                int64_t h0 = SEC(3) + MS(phase), h1 = h0 + MS(1990);
+                for (int64_t t = MS(550) + interval; t < SEC(8); t += interval) {
+                    int64_t run = t < h0 ? t - MS(550) : t < h1 ? h0 - MS(550)
+                                                               : t - MS(550) - MS(1990);
+                    tick_c(t, SEC(9) + run, SEC(1) + run);
+                }
+                acted += !stall_quiet(1);
+                cx_finish();
+            }
+        }
+        CHECK(acted == 0, "%d of 150 samplings brought a request or a line", acted);
+    }
+    vector_end();
+
+    vector_begin("9.3.10 A1 two standing clocks 100 ms apart, read in turn: parked, not moving");
+    stall_begin(&s);
+    P.current_ns = SEC(1) + MS(100);
+    for (int i = 1; i <= 39; i++) {
+        P.current_valid = i % 2;
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1));
+    }
+    CHECK(stall_quiet(1), "early: rate %d, lines %d", P.rate_one, F.nlines);
+    P.current_valid = false;
+    tick_c(MS(2550), SEC(9), SEC(1));
+    CHECK(P.rate_one == 2 && !CX.fallback, "request at 2 s: rate %d", P.rate_one);
+    for (int i = 41; i <= 79; i++) {
+        P.current_valid = i % 2;
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1));
+    }
+    CHECK(!CX.fallback, "early fallback");
+    P.current_valid = false;
+    tick_c(MS(4550), SEC(9), SEC(1));
+    CHECK(CX.fallback && F.reloads == 1, "fallback at 4 s");
+    cx_finish();
+    // Each of the two unreadable in turn.
+    stall_begin(&s);
+    P.current_ns = SEC(1) + MS(100);
+    for (int i = 1; i <= 1480 && !CX.fallback; i++) {
+        P.current_valid = i % 2;
+        P.timebase_valid = !(i % 2);
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1));
+    }
+    CHECK(P.rate_one == 2 && CX.fallback && F.reloads == 1 && F.now == MS(4550),
+          "74 s: rate %d, fallback %d at %" PRId64, P.rate_one, CX.fallback, F.now);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 A2 two moving clocks 100 ms apart, read in turn: moving");
+    stall_begin(&s);
+    P.current_valid = true;
+    for (int i = 1; i <= 1200; i++) {
+        P.current_valid = i % 2;
+        P.timebase_valid = !(i % 2);
+        P.current_ns = SEC(1) + MS(100) + i * MS(50);
+        tick_c(MS(550) + i * MS(50), SEC(70), SEC(1) + i * MS(50));
+    }
+    CHECK(stall_quiet(1), "rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 A3 a clock that swings back and forth over ground it has covered is parked");
+    stall_begin(&s);
+    for (int i = 1; i <= 100 && !CX.fallback; i++)
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1) + (i % 2) * MS(100));
+    // The first swing is new ground; after that it only comes back to it.
+    // The park is timed from the evaluation after the first swing.
+    CHECK(P.rate_one == 2 && CX.fallback && F.now == MS(4650),
+          "rate %d, fallback %d at %" PRId64, P.rate_one, CX.fallback, F.now);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H1 hold set during a park: nothing; cleared: the park is timed from the first evaluation without it");
+    stall_begin(&s);
+    stall_run(MS(1900), SEC(8), false);
+    W.hold = true;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(stall_quiet(1), "held: rate %d, lines %d", P.rate_one, F.nlines);
+    W.hold = false;
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(count_prefix(STALL_WARN) == 1 && count_text(STALL_ERR) == 1, "lines");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H2 hold set after the request: no fallback; cleared: a new request first");
+    stall_begin(&s);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback, "no request at 2 s");
+    W.hold = true;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback && F.reloads == 0, "acted while held");
+    W.hold = false;
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 2, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H3 hold set and cleared while the clock moves: nothing");
+    stall_begin(&s);
+    stall_run(SEC(5), SEC(8), true);
+    W.hold = true;
+    stall_run(SEC(5), SEC(8), true);
+    W.hold = false;
+    stall_run(SEC(5), SEC(8), true);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(stall_quiet(1), "rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H4 hold during start-up: rate 1 when primed, no seek, no fallback; the deadline restarts at the first evaluation without it");
+    wx_begin(&s);
+    W.hold = true;
+    stall_t = 0;
+    stall_c = 0;
+    tick(SEC(0), SEC(1));
+    CHECK(P.rate_one == 1 && deadline_is(SEC(2)), "row 2 under hold: rate %d", P.rate_one);
+    stall_run(SEC(60), SEC(16), false);
+    CHECK(P.rate_one == 1 && P.seeks == 0 && !CX.fallback && F.reloads == 0 && F.nlines == 0,
+          "held: rate %d, seeks %d", P.rate_one, P.seeks);
+    CHECK(deadline_is(SEC(62)), "deadline %" PRId64, CX.st.deadline_ns);
+    W.hold = false;
+    stall_run(MS(50), SEC(16), false);
+    CHECK(deadline_is(stall_t + SEC(2)), "deadline after the release %" PRId64, CX.st.deadline_ns);
+    stall_run(MS(1950), SEC(16), false);
+    CHECK(P.seeks == 0, "early seek");
+    stall_run(MS(50), SEC(16), false);
+    CHECK(P.seeks == 1 && P.rate_one == 2 && !CX.fallback, "seek 2 s after the hold");
+    W.hold = true;
+    stall_run(SEC(60), SEC(16), false);
+    CHECK(P.seeks == 1 && !CX.fallback && F.reloads == 0, "fallback while held");
+    W.hold = false;
+    stall_run(MS(50), SEC(16), false);
+    stall_run(MS(1950), SEC(16), false);
+    CHECK(!CX.fallback, "early fallback");
+    stall_run(MS(50), SEC(16), false);
+    CHECK(CX.fallback && F.reloads == 1 &&
+          has_line(AVFAO_ERR, "native compressed playback did not start; falling back to PCM"),
+          "fallback 2 s after the hold");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H5 hold in initial-start mode: the first-start grace again, and engagement is not held");
+    s.grace = 1;
+    s.first_grace = 0.25;
+    s.initial_mode = true;
+    wx_begin(&s);
+    W.hold = true;
+    stall_t = 0;
+    stall_c = 0;
+    tick(SEC(0), SEC(1));
+    stall_run(SEC(10), SEC(16), false);
+    CHECK(P.seeks == 0 && deadline_is(MS(10250)), "deadline %" PRId64, CX.st.deadline_ns);
+    W.hold = false;
+    stall_run(MS(50), SEC(16), false);
+    CHECK(deadline_is(MS(10300)), "deadline after the release %" PRId64, CX.st.deadline_ns);
+    stall_run(MS(200), SEC(16), false);
+    CHECK(P.seeks == 0, "early seek");
+    stall_run(MS(50), SEC(16), false);
+    CHECK(P.seeks == 1 && count_prefix("first start recovery after ") == 1, "seek");
+    W.hold = true;
+    stall_run(SEC(5), SEC(16), false);
+    CHECK(deadline_is(stall_t + SEC(1)), "ordinary grace after the seek");
+    stall_run(MS(50), SEC(8), true);
+    CHECK(CX.st.deadline_cleared && count_prefix("compressed clock engaged after") == 1,
+          "engagement held back");
+    cx_finish();
+    vector_end();
+    s = default_setup();
+
+    vector_begin("9.3.10 H6 hold cleared while the sink was not running: the first evaluation after it restarts the deadline, before and after the seek, and the park");
+    wx_begin(&s);
+    W.hold = true;
+    tick(SEC(0), SEC(1));
+    tick(SEC(1), SEC(16));
+    CHECK(deadline_is(SEC(3)), "held deadline %" PRId64, CX.st.deadline_ns);
+    // Nothing runs for 59 s, and the hold is cleared in that time.
+    W.hold = false;
+    tick(SEC(60), SEC(16));
+    CHECK(P.seeks == 0 && P.rate_one == 1 && deadline_is(SEC(62)),
+          "stale deadline: seeks %d, deadline %" PRId64, P.seeks, CX.st.deadline_ns);
+    tick(SEC(62) - MS(50), SEC(16));
+    CHECK(P.seeks == 0, "early seek");
+    tick(SEC(62), SEC(16));
+    CHECK(P.seeks == 1 && P.rate_one == 2, "seek 2 s after the release");
+    W.hold = true;
+    tick(SEC(63), SEC(16));
+    W.hold = false;
+    tick(SEC(200), SEC(16));
+    CHECK(!CX.fallback && deadline_is(SEC(202)), "stale deadline after the seek");
+    tick(SEC(202) - MS(50), SEC(16));
+    CHECK(!CX.fallback, "early fallback");
+    tick(SEC(202), SEC(16));
+    CHECK(CX.fallback && F.reloads == 1, "fallback 2 s after the release");
+    cx_finish();
+    // After engagement, with evaluations close enough to be one park.
+    stall_begin(&s);
+    stall_run(MS(1500), SEC(8), false);
+    W.hold = true;
+    stall_run(MS(50), SEC(8), false);
+    W.hold = false;
+    stall_t += MS(900);
+    stall_tick(SEC(8));
+    CHECK(stall_quiet(1), "request at the release: rate %d", P.rate_one);
+    stall_expect(SEC(2), -1, SEC(8));
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 H7 a held item that is not ready gets its readiness allowance again when the hold goes");
+    s.grace = 1;
+    s.first_grace = 0.25;
+    s.initial_mode = true;
+    wx_begin(&s);
+    P.status = 0;
+    W.hold = true;
+    stall_t = 0;
+    stall_c = 0;
+    tick(SEC(0), SEC(1));
+    stall_run(SEC(10), SEC(16), false);
+    W.hold = false;
+    // The first evaluation without the hold, at 10.05 s. The first-start
+    // deadline is 0.25 s later, but the item is not ready: it has 1 s.
+    stall_run(MS(1000), SEC(16), false);
+    CHECK(P.seeks == 0, "sought %d ms after the release", (int)((stall_t - MS(10050)) / MS(1)));
+    stall_run(MS(50), SEC(16), false);
+    CHECK(P.seeks == 1 && count_prefix("first start recovery after 11.050 s") == 1,
+          "no seek 1 s after the release");
+    cx_finish();
+    // Ready: the first-start grace, as before.
+    wx_begin(&s);
+    W.hold = true;
+    stall_t = 0;
+    stall_c = 0;
+    tick(SEC(0), SEC(1));
+    stall_run(SEC(10), SEC(16), false);
+    W.hold = false;
+    stall_run(MS(250), SEC(16), false);
+    CHECK(P.seeks == 0, "early seek");
+    stall_run(MS(50), SEC(16), false);
+    CHECK(P.seeks == 1, "no seek 0.25 s after the release");
+    cx_finish();
+    vector_end();
+    s = default_setup();
+
+    vector_begin("9.3.10 I1 an interruption latches a system pause: nothing until mpv unpauses");
+    stall_begin(&s);
+    stall_run(SEC(1), SEC(8), false);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_INTERRUPTED);
+    stall_run(SEC(120), SEC(8), false);
+    CHECK(stall_quiet(1) && CX.st.system_pause, "latched: rate %d, lines %d", P.rate_one,
+          F.nlines);
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    CHECK(CX.st.system_pause, "a pause cleared the latch");
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    CHECK(!CX.st.system_pause && P.rate_one == 2, "unpause: rate %d", P.rate_one);
+    clear_lines();
+    P.rate_zero = 0;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 I2 the latch is cleared by start and by reset, and by nothing else");
+    stall_begin(&s);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_INTERRUPTED);
+    stall_run(SEC(30), SEC(8), true);
+    stall_run(SEC(30), SEC(8), false);
+    CHECK(stall_quiet(1) && CX.st.system_pause, "latched through play and a park");
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    CHECK(CX.st.system_pause, "a route change cleared the latch");
+    F.now = stall_t;
+    F.read_limit = 0;
+    avfao_cx_start(&CX);
+    F.read_limit = -1;
+    CHECK(!CX.st.system_pause && P.rate_one == 2, "start: rate %d", P.rate_one);
+    clear_lines();
+    // The route change above would keep the fallback away until the clock
+    // moves; that is R3's subject, not this vector's.
+    CX.st.route_wait = false;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    cx_finish();
+    stall_begin(&s);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_INTERRUPTED);
+    F.now = stall_t;
+    avfao_cx_reset(&CX);
+    CHECK(!CX.st.system_pause, "reset");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 I3 a lost route (unplug) latches too; after mpv's unpause, requests but no fallback until the clock has moved");
+    stall_begin(&s);
+    stall_run(SEC(1), SEC(8), false);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_LOST);
+    int64_t lost_at = stall_t;
+    stall_run(SEC(5), SEC(8), false);
+    CHECK(stall_quiet(1) && CX.st.system_pause, "latched: rate %d", P.rate_one);
+    F.now = stall_t;
+    avfao_cx_pause(&CX, true);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    clear_lines();
+    CHECK(P.rate_one == 2, "the unpause's request");
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(lost_at + SEC(15) - stall_t - MS(50), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.fallback, "inside the window: rate %d", P.rate_one);
+    // The window ends 15 s after the route went: one more request.
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one >= 5 && !CX.fallback && F.reloads == 0, "fell back with the route "
+          "still waiting: rate %d", P.rate_one);
+    // The clock moves: the route has settled. A later park is an ordinary one.
+    stall_run(SEC(5), SEC(8), true);
+    int requests = P.rate_one;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == requests + 1, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 I4 an interruption reported while the deadline's step runs stops that step's action, even from inside its log call");
+    stall_begin(&s);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(W.pause_pending_calls == 0, "asked with no action due: %d", W.pause_pending_calls);
+    // The notification is posted after this step has read the player and
+    // before it asks for rate 1: the step asks at that point.
+    W.pause_pending_after = 1;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(W.pause_pending_calls == 1, "asked %d times", W.pause_pending_calls);
+    CHECK(stall_quiet(1) && CX.st.system_pause, "request made: rate %d", P.rate_one);
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(stall_quiet(1), "latched: rate %d", P.rate_one);
+    cx_finish();
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback, "before the deadline");
+    // The request asked twice, before and after its line; so does the fallback.
+    CHECK(W.pause_pending_calls == 2, "asked %d times", W.pause_pending_calls);
+    W.pause_pending_after = 3;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && CX.st.system_pause && count_text(STALL_ERR) == 0,
+          "fell back");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(!CX.fallback && P.rate_one == 2, "latched");
+    cx_finish();
+    // Posted while the warning is being logged: the warning stands, the
+    // request is not made.
+    stall_begin(&s);
+    W.log_posts_pause = true;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1 && P.rate_one == 1 && P.rate_calls == 1 &&
+          CX.st.system_pause && !CX.st.watch_requested,
+          "requested after an interruption: rate %d", P.rate_one);
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 1 && F.nlines == 1 && !CX.fallback, "latched");
+    cx_finish();
+    // Posted while the error is being logged: no fallback.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    W.log_posts_pause = true;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0 && P.rate_zero == 0 &&
+          CX.st.system_pause, "fell back after an interruption");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(!CX.fallback && P.rate_one == 2 && count_text(STALL_ERR) == 1, "latched");
+    cx_finish();
+    // Posted well before the deadline, its block still waiting behind the
+    // step: the same.
+    stall_begin(&s);
+    W.pause_pending_after = 1;
+    stall_run(SEC(10), SEC(8), false);
+    CHECK(stall_quiet(1) && CX.st.system_pause, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 I5 a route change reported while the fallback's step runs: no fallback");
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    stall_run(MS(1950), SEC(8), false);
+    // Posted before the fallback's line.
+    W.route_pending_after = W.pause_pending_calls + 1;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && CX.st.route_wait && count_text(STALL_ERR) == 0,
+          "fell back with a route change on its way");
+    stall_run(SEC(10), SEC(8), false);
+    CHECK(!CX.fallback && P.rate_one == 2, "inside the window: rate %d", P.rate_one);
+    cx_finish();
+    // Posted while the error is being logged.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    W.log_posts_route = true;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0 && CX.st.route_wait,
+          "fell back with a route change posted during its line");
+    stall_run(SEC(10), SEC(8), false);
+    CHECK(!CX.fallback, "fell back later");
+    cx_finish();
+    // Posted while the warning is being logged: the request is the window's one.
+    stall_begin(&s);
+    W.log_posts_route = true;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2 && CX.st.route_wait && CX.st.route_requested, "rate %d", P.rate_one);
+    W.log_posts_route = false;
+    W.route_pending_after = 0;
+    stall_run(SEC(12), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback, "a second request in the window: %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R1 a waiting player: one request in each route window, never the fallback, until the clock moves");
+    stall_begin(&s);
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
+    W.reason = AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
+    stall_expect(SEC(2), -1, SEC(8));
+    CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 9.000s, "
+                   "fed 9.000s, time control 1, waiting reason 2; requesting rate 1 again"),
+          "stall line");
+    // The window began with the first waiting evaluation, 50 ms into the park.
+    stall_run(SEC(13), SEC(8), false);
+    CHECK(P.rate_one == 2, "a second request inside the window: %d", P.rate_one);
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(120), SEC(8), false);
+    CHECK(P.rate_one >= 10 && P.rate_one <= 11 && F.reloads == 0 && !CX.fallback,
+          "waiting: rate %d", P.rate_one);
+    // It gives up waiting and pauses: still no fallback before the clock moves.
+    P.time_control = 0;
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(F.reloads == 0 && !CX.fallback, "fell back after waiting");
+    stall_run(SEC(5), SEC(8), true);
+    requests = P.rate_one;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == requests + 1, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R1b a player that goes on waiting after its clock has moved and stopped is still in a route wait");
+    stall_begin(&s);
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
+    stall_run(SEC(1), SEC(8), false);
+    // The clock moves for a second, the player still reporting that it
+    // waits, and stands again.
+    stall_run(SEC(1), SEC(8), true);
+    CHECK(!CX.st.route_wait, "sustained motion did not end the wait");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.st.route_wait, "a waiting player is not in a route wait");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one >= 2 && F.reloads == 0 && !CX.fallback, "fell back on a waiting player");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R7 a route change before engagement is behind it: a park straight after engagement is an ordinary one");
+    wx_begin(&s);
+    tick(SEC(0), SEC(1));
+    F.now = MS(100);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    CHECK(CX.st.route_wait, "no route wait");
+    tick_c(MS(500), SEC(9), SEC(1));
+    CHECK(CX.st.deadline_cleared && !CX.st.route_wait, "the route wait outlived engagement");
+    tick_c(MS(550), SEC(9), SEC(1));
+    stall_t = MS(550);
+    stall_c = SEC(1);
+    clear_lines();
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R2 a slow AirPlay reconnect, 12 s: one request, no fallback");
+    stall_begin(&s);
+    stall_run(SEC(30), SEC(8), true);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(12), SEC(8), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1 && F.reloads == 0 && !CX.fallback,
+          "reconnecting: rate %d", P.rate_one);
+    stall_run(SEC(60), SEC(8), true);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(P.rate_one == 2 && F.nlines == 1 && F.reloads == 0 && !CX.fallback && P.seeks == 0,
+          "after the reconnect: rate %d, lines %d", P.rate_one, F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R3 one route change, then parked: a request in each window and no fallback, however long; after the clock moves, an ordinary park");
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(13) - MS(50), SEC(8), false);
+    CHECK(P.rate_one == 2 && !CX.fallback, "inside the window: rate %d", P.rate_one);
+    // 15 s after the route change the window is over and the next begins:
+    // one more request, 2 s into it.
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.fallback && F.reloads == 0, "20 s: rate %d, fallback %d",
+          P.rate_one, CX.fallback);
+    stall_run(SEC(600), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && count_text(STALL_ERR) == 0, "fell back");
+    stall_run(SEC(5), SEC(8), true);
+    requests = P.rate_one;
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(P.rate_one == requests + 1 && count_text(STALL_ERR) == 1, "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 R5 a route change at the instant playback stops: movement from before it does not count, and there is no fallback");
+    for (int phase = 0; phase < 10; phase++) {
+        stall_begin(&s);
+        stall_run(SEC(5) + phase * MS(50), SEC(8), true);
+        // The clock gains 50 ms more and stops; the notification arrives;
+        // then the next evaluation.
+        stall_c += MS(50);
+        F.now = stall_t;
+        avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+        stall_t += MS(50);
+        stall_tick(SEC(8));
+        CHECK(CX.st.route_wait, "movement from before the event ended the route wait");
+        stall_run(SEC(120), SEC(8), false);
+        CHECK(!CX.fallback && F.reloads == 0 && count_text(STALL_ERR) == 0, "fell back");
+        CHECK(P.rate_one == 9, "requests %d in 120 s of 15 s windows", P.rate_one - 1);
+        // Half a second of movement seen after the event ends the wait;
+        // less does not.
+        stall_run(MS(450), SEC(8), true);
+        CHECK(CX.st.route_wait, "a little motion ended the wait");
+        stall_run(MS(100), SEC(8), true);
+        CHECK(!CX.st.route_wait, "sustained motion after the event did not end the wait");
+        cx_finish();
+    }
+    vector_end();
+
+    vector_begin("9.3.10 R6 one request in a route window, whatever restarts the park; a stall time of 15 s or more lengthens the window");
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    // A hold and its release inside the window.
+    W.hold = true;
+    stall_run(MS(200), SEC(8), false);
+    W.hold = false;
+    stall_run(SEC(12), SEC(8), false);
+    CHECK(P.rate_one == 2, "hold and release: %d requests in the window", P.rate_one - 1);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.fallback, "the next window: %d", P.rate_one - 1);
+    cx_finish();
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    for (int i = 0; i < 6; i++) {
+        stall_run(MS(2050), SEC(8), false);
+        // A little more is delivered, which times the park again.
+        stall_held_back = SEC(1) - i * MS(10);
+        stall_run(MS(50), SEC(8), false);
+    }
+    CHECK(P.rate_one == 2 && !CX.fallback, "small deliveries: %d requests in 12.6 s",
+          P.rate_one - 1);
+    cx_finish();
+    s.grace = 15;
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    // Stall time 15 s: the window is 16 s, and the request comes 15 s into it.
+    stall_expect(SEC(15), -1, SEC(8));
+    stall_run(SEC(1) - MS(50), SEC(8), false);
+    CHECK(P.rate_one == 2, "inside the first window");
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(15), -1, SEC(8));
+    stall_run(SEC(42), SEC(8), false);
+    CHECK(P.rate_one == 5 && !CX.fallback, "grace 15: %d requests in 74 s", P.rate_one - 1);
+    cx_finish();
+    s = default_setup();
+    vector_end();
+
+    vector_begin("9.3.10 R4 route changes that keep coming do not put the next request off; without a park they change nothing");
+    stall_begin(&s);
+    for (int i = 0; i < 6; i++) {
+        F.now = stall_t;
+        avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+        stall_run(SEC(10), SEC(8), false);
+    }
+    // Windows of 15 s from the first change: requests 2 s into each.
+    CHECK(P.rate_one == 5 && F.reloads == 0 && !CX.fallback, "rate %d", P.rate_one);
+    cx_finish();
+    stall_begin(&s);
+    for (int i = 0; i < 6; i++) {
+        F.now = stall_t;
+        avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+        stall_run(SEC(10), SEC(8), true);
+    }
+    CHECK(stall_quiet(1) && !CX.st.route_wait, "playing: rate %d, lines %d", P.rate_one,
+          F.nlines);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 L1 the loader has not handed over what was fed: not a park");
+    stall_begin(&s);
+    // 8 s fed past the clock, but only 0.5 s of it delivered.
+    stall_held_back = MS(7500);
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(stall_quiet(1), "rate %d, lines %d", P.rate_one, F.nlines);
+    // 2 s delivered past the clock: a park, timed from the evaluation that
+    // saw the delivery.
+    stall_held_back = SEC(6);
+    stall_run(MS(50), SEC(8), false);
+    stall_expect(SEC(2), SEC(2), SEC(8));
+    CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 3.000s, "
+                   "fed 9.000s, time control 0, waiting reason 0; requesting rate 1 again"),
+          "stall line");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 L2 delivery still advancing during a park: the player is busy, not parked");
+    stall_begin(&s);
+    for (int i = 0; i < 1200; i++) {
+        // The loader hands over a little more at every evaluation.
+        stall_held_back = SEC(6) - i * MS(1);
+        stall_run(MS(50), SEC(8), false);
+    }
+    CHECK(stall_quiet(1), "advancing: rate %d, lines %d", P.rate_one, F.nlines);
+    stall_expect(SEC(2), -1, SEC(8));
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D1 the delivered duration is the whole bursts handed over, at any bit rate and any chunking");
+    vbr_begin(&s, 2560);
+    {
+        static const int sizes[] = {2560, 1280, 768, 1792, 4096, 512};
+        int wrong = 0, behind = 0, checked = 0;
+        for (int i = 0; i < 1200; i++) {
+            vbr_payload = sizes[(i / 40) % 6];
+            // The loader takes a different, odd amount at each step, often
+            // stopping in the middle of a burst, and sometimes nothing.
+            W.loader_cap = i % 7 == 3 ? W.loader_offset
+                                      : W.loader_offset + 1 + (int64_t)(i * 7919 % 30000);
+            vbr_steps(MS(50), true);
+            int64_t truth = vbr_duration(CX.delivered);
+            if (CX.delivered < CX.win.head) {
+                behind++;
+                wrong += avfao_cx_delivered(&CX) != truth;
+            } else {
+                wrong += avfao_cx_delivered(&CX) != CX.fed_ns;
+            }
+            wrong += CX.delivered != W.loader_offset;
+            checked++;
+        }
+        CHECK(wrong == 0 && behind > 200, "%d of %d steps wrong (%d with the loader behind)",
+              wrong, checked, behind);
+        CHECK(CX.win.mark_lost == 0, "the burst index lost %" PRId64, CX.win.mark_lost);
+        CHECK(vbr_made < VBR_MAX, "burst record full");
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D2 640 then 320 kb/s with the 320 part not delivered: the player has played all it was given, no action");
+    vbr_begin(&s, 2560);
+    vbr_steps(MS(100), false);
+    vbr_steps(SEC(20), true);
+    CHECK(CX.st.deadline_cleared && CX.delivered == CX.win.head, "not playing");
+    // The loader's request goes away and the stream's bit rate halves.
+    W.loader = false;
+    vbr_payload = 1280;
+    int64_t handed = avfao_cx_delivered(&CX);
+    clear_lines();
+    vbr_steps(SEC(40), true);
+    CHECK(P.timebase_ns == handed, "the clock stopped at %" PRId64 ", not at what was "
+          "delivered, %" PRId64, P.timebase_ns, handed);
+    CHECK(CX.fed_ns >= handed + SEC(7) && avfao_cx_delivered(&CX) == handed,
+          "delivered %" PRId64 " for %" PRId64 " handed over, fed %" PRId64,
+          avfao_cx_delivered(&CX), handed, CX.fed_ns);
+    CHECK(P.rate_one == 1 && F.reloads == 0 && !CX.fallback && count_prefix(STALL_WARN) == 0,
+          "acted on audio the player never had: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D3 320 then 640 kb/s, 2 s of the 640 part delivered past a parked clock: the park is seen");
+    vbr_begin(&s, 1280);
+    vbr_steps(MS(100), false);
+    for (int i = 0; i < 600; i++) {
+        vbr_payload = i < 400 ? 1280 : 2560;
+        // The loader takes nothing past burst 1000, which ends at 32 s.
+        W.loader_cap = vbr_made >= 1000 ? vbr_end[999] : 0;
+        vbr_steps(MS(50), true);
+    }
+    // The clock parks at about 30 s, with 2 s delivered past it and 8 s fed.
+    int64_t parked_clock = P.timebase_ns;
+    CHECK(avfao_cx_delivered(&CX) == 1000 * CX.iec.burst_ns && CX.fed_ns > SEC(36),
+          "delivered %" PRId64 ", fed %" PRId64, avfao_cx_delivered(&CX), CX.fed_ns);
+    CHECK(avfao_cx_delivered(&CX) - parked_clock >= SEC(2) - MS(100), "clock %" PRId64,
+          parked_clock);
+    clear_lines();
+    int rate = P.rate_one;
+    vbr_steps(MS(2000), false);
+    CHECK(P.rate_one == rate && count_prefix(STALL_WARN) == 0, "early request");
+    vbr_steps(MS(50), false);
+    CHECK(P.rate_one == rate + 1 && count_prefix(STALL_WARN) == 1,
+          "a real stall hidden: rate %d", P.rate_one - rate);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D4 a response past a gap does not extend what was delivered; filling the gap delivers all of it");
+    vbr_begin(&s, 2560);
+    W.loader = false;
+    vbr_steps(SEC(1), false);
+    CHECK(CX.win.head > 40000 && CX.delivered == 0 && avfao_cx_delivered(&CX) == 0, "set-up");
+    {
+        int64_t len = 0, head = CX.win.head;
+        // Bytes 20000 onwards, with nothing before them handed over.
+        CHECK(avfao_cx_serve_request(&CX, 20000, -1, &len) == AVFAO_SERVE_DATA &&
+              len == head - 20000, "serve");
+        CHECK(CX.delivered == 0 && avfao_cx_delivered(&CX) == 0 && CX.num_ahead == 1,
+              "past a gap: delivered %" PRId64, CX.delivered);
+        // The first 10000 bytes: three whole bursts of 2560 and part of a fourth.
+        CHECK(avfao_cx_serve_request(&CX, 0, 10000, &len) == AVFAO_SERVE_DATA && len == 10000,
+              "serve");
+        CHECK(CX.delivered == 10000 && avfao_cx_delivered(&CX) == 3 * CX.iec.burst_ns,
+              "partial burst counted: %" PRId64, avfao_cx_delivered(&CX));
+        // A response that overlaps what was delivered and goes on from it.
+        CHECK(avfao_cx_serve_request(&CX, 5000, 12800, &len) == AVFAO_SERVE_DATA, "serve");
+        CHECK(CX.delivered == 12800 && avfao_cx_delivered(&CX) == 5 * CX.iec.burst_ns,
+              "overlap: %" PRId64, avfao_cx_delivered(&CX));
+        // One that lies wholly inside it changes nothing.
+        avfao_cx_serve_request(&CX, 100, 200, &len);
+        CHECK(CX.delivered == 12800, "inside");
+        // The rest of the gap, and not a byte more: everything is delivered.
+        CHECK(avfao_cx_serve_request(&CX, 12800, 20000, &len) == AVFAO_SERVE_DATA &&
+              len == 7200, "serve");
+        CHECK(CX.delivered == head && avfao_cx_delivered(&CX) == CX.fed_ns && CX.num_ahead == 0,
+              "the gap closed: delivered %" PRId64 " of %" PRId64, CX.delivered, head);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D5 16 s served from byte 20000, then bytes 0 to 20000: all of it delivered, and a park is seen");
+    vbr_begin(&s, 2560);
+    W.loader = false;
+    vbr_steps(SEC(3), false);
+    {
+        int64_t len = 0;
+        CHECK(CX.fed_ns == SEC(16) && CX.win.head == 1280000, "set-up: fed %" PRId64, CX.fed_ns);
+        avfao_cx_serve_request(&CX, 20000, -1, &len);
+        avfao_cx_serve_request(&CX, 0, 20000, &len);
+        CHECK(CX.delivered == 1280000 && avfao_cx_delivered(&CX) == SEC(16),
+              "delivered %" PRId64 " ns of 16 s", avfao_cx_delivered(&CX));
+    }
+    // The player engages at 1 s and parks: 15 s delivered past its clock.
+    W.loader = true;
+    W.loader_offset = CX.delivered;
+    P.timebase_ns = SEC(1);
+    vbr_steps(MS(100), false);
+    CHECK(CX.st.deadline_cleared, "not engaged");
+    clear_lines();
+    int gap_rate = P.rate_one;
+    vbr_steps(MS(1950), false);
+    CHECK(P.rate_one == gap_rate, "early request");
+    vbr_steps(MS(100), false);
+    CHECK(P.rate_one == gap_rate + 1 && count_prefix(STALL_WARN) == 1,
+          "blind to a park: requests %d", P.rate_one - gap_rate);
+    vbr_steps(SEC(2), false);
+    CHECK(CX.fallback, "no fallback");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 D6 stretches past a gap join when they touch or overlap; with more than eight the furthest is forgotten, which can only delay");
+    vbr_begin(&s, 2560);
+    W.loader = false;
+    vbr_steps(SEC(3), false);
+    {
+        int64_t len = 0;
+        // Three stretches that end up as one.
+        avfao_cx_serve_request(&CX, 30000, 40000, &len);
+        avfao_cx_serve_request(&CX, 50000, 60000, &len);
+        CHECK(CX.num_ahead == 2, "stretches %d", CX.num_ahead);
+        avfao_cx_serve_request(&CX, 40000, 50000, &len);
+        CHECK(CX.num_ahead == 1 && CX.ahead[0].start == 30000 && CX.ahead[0].end == 60000,
+              "not joined: %d", CX.num_ahead);
+        avfao_cx_serve_request(&CX, 55000, 70000, &len);
+        CHECK(CX.num_ahead == 1 && CX.ahead[0].end == 70000, "overlap not joined");
+        avfao_cx_serve_request(&CX, 0, 30000, &len);
+        CHECK(CX.delivered == 70000 && CX.num_ahead == 0 &&
+              avfao_cx_delivered(&CX) == 27 * CX.iec.burst_ns, "delivered %" PRId64,
+              CX.delivered);
+        // Nine separate stretches: the ninth, the furthest, is not kept.
+        for (int n = 0; n < 9; n++)
+            avfao_cx_serve_request(&CX, 100000 + n * 20000, 110000 + n * 20000, &len);
+        CHECK(CX.num_ahead == AVFAO_DELIVERY_RANGES, "stretches %d", CX.num_ahead);
+        // One nearer than all of them is kept, and the furthest of the
+        // eight (240000 to 250000) gives way to it.
+        avfao_cx_serve_request(&CX, 80000, 90000, &len);
+        {
+            int nearest = 0, furthest = 0;
+            for (int n = 0; n < CX.num_ahead; n++) {
+                nearest += CX.ahead[n].start == 80000;
+                furthest += CX.ahead[n].start >= 240000;
+            }
+            CHECK(CX.num_ahead == AVFAO_DELIVERY_RANGES && nearest == 1 && furthest == 0,
+                  "stretches %d, the nearest %d, the furthest %d", CX.num_ahead, nearest,
+                  furthest);
+        }
+        avfao_cx_serve_request(&CX, 70000, 80000, &len);
+        CHECK(CX.delivered == 90000, "delivered %" PRId64, CX.delivered);
+        avfao_cx_serve_request(&CX, 90000, 100000, &len);
+        CHECK(CX.delivered == 110000, "delivered %" PRId64, CX.delivered);
+        // Every gap filled in turn: the prefix stops where the first
+        // forgotten stretch (240000 to 250000) began, and no further.
+        for (int n = 0; n < 7; n++)
+            avfao_cx_serve_request(&CX, 110000 + n * 20000, 120000 + n * 20000, &len);
+        CHECK(CX.delivered == 240000 && CX.num_ahead == 0,
+              "delivered %" PRId64 ", stretches %d", CX.delivered, CX.num_ahead);
+        CHECK(avfao_cx_delivered(&CX) == (240000 / 2560) * CX.iec.burst_ns, "duration");
+        // Handed over again, it counts.
+        avfao_cx_serve_request(&CX, 240000, 250000, &len);
+        CHECK(CX.delivered == 250000, "delivered %" PRId64, CX.delivered);
+        // A response that runs past a stretch: the prefix does not come
+        // back to where the stretch ended.
+        avfao_cx_serve_request(&CX, 300000, 310000, &len);
+        avfao_cx_serve_request(&CX, 250000, 320000, &len);
+        CHECK(CX.delivered == 320000 && CX.num_ahead == 0,
+              "delivered %" PRId64 ", stretches %d", CX.delivered, CX.num_ahead);
+        // One that reaches two stretches joins both.
+        avfao_cx_serve_request(&CX, 340000, 350000, &len);
+        avfao_cx_serve_request(&CX, 360000, 370000, &len);
+        avfao_cx_serve_request(&CX, 320000, 365000, &len);
+        CHECK(CX.delivered == 370000 && CX.num_ahead == 0,
+              "delivered %" PRId64 ", stretches %d", CX.delivered, CX.num_ahead);
+        avfao_cx_serve_request(&CX, 350000, 360000, &len);
+        CHECK(CX.delivered == 370000 && CX.num_ahead == 0, "inside");
+        // A new item (a seek) starts with none.
+        avfao_cx_serve_request(&CX, 400000, 410000, &len);
+        CHECK(CX.num_ahead == 1, "stretches %d", CX.num_ahead);
+        avfao_cx_reset(&CX);
+        CHECK(CX.num_ahead == 0 && CX.delivered == 0 && avfao_cx_delivered(&CX) == 0,
+              "carried over a seek: stretches %d", CX.num_ahead);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 C1 the timebase stands still while the item time advances (HDMI): not a park");
+    stall_begin(&s);
+    P.current_valid = true;
+    for (int i = 1; i <= 1200; i++) {
+        P.current_ns = SEC(1) + i * MS(50);
+        tick_c(MS(550) + i * MS(50), SEC(70), SEC(1));
+    }
+    CHECK(stall_quiet(1), "item time moving: rate %d, lines %d", P.rate_one, F.nlines);
+    // And the other way round.
+    for (int i = 1201; i <= 2400; i++)
+        tick_c(MS(550) + i * MS(50), SEC(130), SEC(1) + i * MS(50));
+    CHECK(stall_quiet(1), "timebase moving: rate %d, lines %d", P.rate_one, F.nlines);
+    // Both stationary is a park, at the later of the two.
+    stall_t = MS(550) + 2400 * MS(50);
+    stall_c = SEC(1) + 2400 * MS(50);
+    stall_was_moving = true;
+    stall_expect(SEC(2), -1, SEC(9));
+    CHECK(count_prefix("compressed clock stalled at 121.000s, ") == 1, "stall line");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 C2 the watch reads the feed position, with its validity");
+    wx_begin(&s);
+    CX.fed_ns = SEC(10);
+    static const int64_t readings[] = {-SEC(1), 0, 1, SEC(3), SEC(10), SEC(11)};
+    int differences = 0;
+    for (int tv = 0; tv < 2; tv++) {
+        for (int cv = 0; cv < 2; cv++) {
+            for (int a = 0; a < 6; a++) {
+                for (int b = 0; b < 6; b++) {
+                    P.timebase_valid = tv;
+                    P.current_valid = cv;
+                    P.timebase_ns = readings[a];
+                    P.current_ns = readings[b];
+                    int64_t pacing = -1;
+                    bool valid = avfao_cx_pacing_clock(&CX, &pacing);
+                    if (valid != (tv || cv) ||
+                        (valid && pacing != avfao_cx_feed_position(&CX)))
+                        differences++;
+                }
+            }
+        }
+    }
+    CHECK(differences == 0, "%d readings differ from the feed position", differences);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 V1 a park of unknown readings only is still a park for the request, but clocks that cannot be read are no evidence for the fallback");
+    stall_begin(&s);
+    P.timebase_valid = false;
+    stall_expect(SEC(2), -1, SEC(8));
+    CHECK(count_prefix("compressed clock stalled at 1.000s, ") == 1, "the last known clock");
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && P.rate_one == 2, "fell back blind");
+    // Readable again, and where it was when it was last read: it stands.
+    P.timebase_valid = true;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback from a clock seen to stand");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 V2 known and unknown readings in turn do not restart the park");
+    stall_begin(&s);
+    for (int i = 1; i <= 39; i++) {
+        P.timebase_valid = i % 2;
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1));
+    }
+    CHECK(stall_quiet(1), "early: rate %d", P.rate_one);
+    P.timebase_valid = false;
+    tick_c(MS(2550), SEC(9), SEC(1));
+    CHECK(P.rate_one == 2 && !CX.fallback, "request at 2 s: rate %d", P.rate_one);
+    for (int i = 41; i <= 79; i++) {
+        P.timebase_valid = i % 2;
+        tick_c(MS(550) + i * MS(50), SEC(9), SEC(1));
+    }
+    CHECK(!CX.fallback, "early fallback");
+    P.timebase_valid = true;
+    tick_c(MS(4550), SEC(9), SEC(1));
+    CHECK(CX.fallback && F.reloads == 1, "fallback at 4 s");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 V3 unknown readings while the clock moves: nothing, and no movement is invented");
+    stall_begin(&s);
+    for (int i = 1; i <= 1200; i++) {
+        P.timebase_valid = i % 3 != 1;
+        tick_c(MS(550) + i * MS(50), SEC(70), SEC(1) + i * MS(50));
+    }
+    CHECK(stall_quiet(1), "blips: rate %d, lines %d", P.rate_one, F.nlines);
+    // Unknown from here on, with the clock (were it readable) still moving:
+    // the watch sees a park at the last known reading.
+    P.timebase_valid = false;
+    stall_t = MS(550) + 1200 * MS(50);
+    stall_c = SEC(1) + 1200 * MS(50);
+    stall_run(MS(1950), SEC(8), true);
+    CHECK(stall_quiet(1), "early: rate %d", P.rate_one);
+    stall_run(MS(50), SEC(8), true);
+    CHECK(P.rate_one == 2 && count_prefix("compressed clock stalled at 61.000s, ") == 1,
+          "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 J1 feed steps: the clock is set back 2.7 s, or 6 s, and plays on: nothing");
+    {
+        static const int64_t back[] = {MS(2700), SEC(6)};
+        for (int j = 0; j < 2; j++) {
+            for (int playing = 0; playing < 2; playing++) {
+                stall_steps_begin(&s);
+                stall_steps(MS(100), false);
+                stall_steps(SEC(20), true);
+                clear_lines();
+                int rate = P.rate_one;
+                P.time_control = playing ? AVFAO_TIME_CONTROL_PLAYING : 0;
+                P.timebase_ns -= back[j];
+                stall_steps(SEC(30), true);
+                CHECK(P.rate_one == rate && count_prefix(STALL_WARN) == 0 && F.reloads == 0 &&
+                      !CX.fallback, "set back %d ms, time control %d: requests %d, reloads %d",
+                      (int)(back[j] / MS(1)), P.time_control, P.rate_one - rate, F.reloads);
+                cx_finish();
+            }
+        }
+    }
+    vector_end();
+
+    vector_begin("9.3.10 J2 feed steps: one reading 6 s ahead, then back and on; and the same on the item time alone: nothing");
+    for (int item_time = 0; item_time < 2; item_time++) {
+        stall_steps_begin(&s);
+        stall_steps(MS(100), false);
+        stall_steps(SEC(20), true);
+        clear_lines();
+        int rate = P.rate_one;
+        for (int n = 0; n < 5; n++) {
+            if (item_time) {
+                P.current_valid = true;
+                P.current_ns = P.timebase_ns + SEC(6);
+                stall_steps(MS(50), true);
+                P.current_valid = false;
+            } else {
+                P.timebase_ns += SEC(6);
+                F.now += MS(50);
+                avfao_cx_step(&CX);
+                P.timebase_ns -= SEC(6) - MS(50);
+            }
+            stall_steps(SEC(6), true);
+        }
+        CHECK(P.rate_one == rate && count_prefix(STALL_WARN) == 0 && F.reloads == 0 &&
+              !CX.fallback, "source %d: requests %d, reloads %d", item_time, P.rate_one - rate,
+              F.reloads);
+        cx_finish();
+    }
+    vector_end();
+
+    vector_begin("9.3.10 J3 feed steps: a clock that swings between two standing values is parked: the request, then the fallback");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    clear_lines();
+    {
+        int64_t low = P.timebase_ns;
+        int rate = P.rate_one, steps = 0;
+        while (!CX.fallback && steps < 400) {
+            F.now += MS(50);
+            P.timebase_ns = low + (++steps % 2) * MS(100);
+            avfao_cx_step(&CX);
+        }
+        // The first swing up is new ground; the park is timed from the
+        // evaluation after it.
+        CHECK(CX.fallback && F.reloads == 1 && P.rate_one == rate + 1 && steps == 82,
+              "requests %d, fallback %d after %d steps", P.rate_one - rate, CX.fallback, steps);
+    }
+    cx_finish();
+    // The same with each value read two, three or seven times running: the
+    // standing pairs between do not make the swing up count. Each action can
+    // be put off once, by the deferral, when it falls due on a swing up.
+    for (int dwell = 2; dwell <= 7; dwell += dwell == 3 ? 4 : 1) {
+        stall_steps_begin(&s);
+        stall_steps(MS(100), false);
+        stall_steps(SEC(20), true);
+        clear_lines();
+        int64_t low = P.timebase_ns;
+        int rate = P.rate_one, steps = 0;
+        while (!CX.fallback && steps < 400) {
+            F.now += MS(50);
+            P.timebase_ns = low + (++steps / dwell % 2) * MS(100);
+            avfao_cx_step(&CX);
+        }
+        CHECK(CX.fallback && F.reloads == 1 && P.rate_one == rate + 1 &&
+              steps >= 80 && steps <= 80 + 2 * dwell + 20,
+              "each value %d times: requests %d, fallback %d after %d steps", dwell,
+              P.rate_one - rate, CX.fallback, steps);
+        cx_finish();
+    }
+    vector_end();
+
+    vector_begin("9.3.10 J4 the item's time jumped (the notification): the next readings start afresh; a standing clock is still parked");
+    stall_begin(&s);
+    stall_run(SEC(5), SEC(8), true);
+    // The notification, the clock 6 s back, and on.
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_TIME_JUMPED);
+    stall_c -= SEC(6);
+    CHECK(CX.st.watch_timebase.jumped, "the jump was not noted");
+    stall_run(SEC(30), SEC(14), true);
+    CHECK(stall_quiet(1), "after a jump: rate %d, lines %d", P.rate_one, F.nlines);
+    // Notifications alone do not make a standing clock look alive.
+    stall_run(MS(50), SEC(8), false);
+    for (int i = 0; i < 80 && !CX.fallback; i++) {
+        avfao_cx_system_event(&CX, AVFAO_SYSTEM_TIME_JUMPED);
+        stall_run(MS(50), SEC(8), false);
+    }
+    CHECK(CX.fallback && P.rate_one == 2, "rate %d, fallback %d", P.rate_one, CX.fallback);
+    cx_finish();
+    // A standing clock that the notification says was moved, 300 ms on,
+    // after the request: where it arrives is no sign of playback.
+    stall_begin(&s);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_TIME_JUMPED);
+    stall_c += MS(300);
+    stall_run(MS(950), SEC(8), false);
+    CHECK(!CX.fallback, "early fallback");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && P.rate_one == 2, "a jump taken for motion: fallback %d", CX.fallback);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 J5 one reading 6 s ahead on a standing clock, after the request, is not motion: the fallback comes");
+    stall_begin(&s);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    stall_t += MS(50);
+    tick_c(stall_t, SEC(9), SEC(7));
+    stall_run(MS(900), SEC(8), false);
+    CHECK(!CX.fallback, "early fallback");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1, "a misread taken for motion");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 E1 feed steps: a title's tail parked for good: one request, then the sink reads the end of file for mpv; no fallback, and nothing after");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    // mpv's decoder is done: less than one read, and the end of file, are
+    // queued, so the prefetch guard would hold an ordinary read back.
+    F.queued = 1000;
+    W.eof_queued = true;
+    clear_lines();
+    {
+        int reads = F.reads, rate = P.rate_one;
+        stall_steps(MS(2050), false);
+        CHECK(P.rate_one == rate + 1 && F.reads == reads && !CX.eof, "request %d, reads %d",
+              P.rate_one - rate, F.reads - reads);
+        stall_steps(MS(1950), false);
+        CHECK(F.reads == reads && !CX.eof, "read early");
+        // What is left, then the short read with the end of file.
+        F.read_limit = 1000;
+        F.on_read = NULL;
+        hook_cx = &CX;
+        F.on_read = drain_source;
+        stall_steps(MS(50), false);
+        CHECK(CX.eof && F.stop_streaming == 1 && F.reads > reads, "no drain: eof %d, reads %d",
+              CX.eof, F.reads - reads);
+        reads = F.reads;
+        stall_steps(SEC(60), false);
+        CHECK(P.rate_one == rate + 1 && !CX.fallback && F.reloads == 0 && F.reads == reads &&
+              count_prefix(STALL_WARN) == 1 && count_text(STALL_ERR) == 0 &&
+              count_text(STALL_DRAIN) == 1,
+              "after the drain: requests %d, reads %d", P.rate_one - rate, F.reads - reads);
+    }
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: a park stops the reads; rate 1 again at 2 s restarts them");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    CHECK(P.rate_one == 1 && CX.st.deadline_cleared, "not playing: rate %d", P.rate_one);
+    CHECK(CX.delivered == CX.win.head && avfao_cx_delivered(&CX) == CX.fed_ns,
+          "delivered %" PRId64 " of %" PRId64, CX.delivered, CX.win.head);
+    int64_t parked_at = avfao_cx_clock(&CX);
+    // The first step of the park is the one that shows the clock standing.
+    stall_steps(MS(1000), false);
+    int reads = F.reads;
+    stall_steps(SEC(1), false);
+    CHECK(F.reads == reads, "reads while parked: %d", F.reads - reads);
+    CHECK(P.rate_one == 1 && count_prefix(STALL_WARN) == 0, "early request");
+    stall_steps(MS(50), false);
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "rate %d", P.rate_one);
+    stall_steps(SEC(10), true);
+    CHECK(avfao_cx_clock(&CX) == parked_at + SEC(10), "clock %" PRId64, avfao_cx_clock(&CX));
+    CHECK(F.reads > reads + 90, "reads after recovery: %d", F.reads - reads);
+    CHECK(P.rate_one == 2 && P.seeks == 0 && P.rate_zero == 0 && F.reloads == 0 &&
+          !CX.fallback, "more than one request");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: parked for good: one fallback, then every step does nothing");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    clear_lines();
+    stall_steps(MS(4000), false);
+    CHECK(P.rate_one == 2 && !CX.fallback && F.reloads == 0, "before 4 s");
+    stall_steps(MS(50), false);
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_zero == 1, "at 4 s: reloads %d", F.reloads);
+    CHECK(find_prefix(STALL_WARN) >= 0 && find_prefix(STALL_WARN) < find_text(STALL_ERR),
+          "line order");
+    CHECK(has_line(AVFAO_ERR, STALL_ERR) && count_text("falling back to PCM") == 0,
+          "error line");
+    CHECK(avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "block not recorded");
+    uint64_t heartbeat = CX.heartbeat;
+    reads = F.reads;
+    int serves = P.serves, lines = F.nlines;
+    stall_steps(SEC(60), false);
+    CHECK(F.reloads == 1 && P.rate_one == 2 && P.rate_zero == 1 && P.seeks == 0,
+          "reloads %d, rate %d", F.reloads, P.rate_one);
+    CHECK(CX.heartbeat == heartbeat && F.reads == reads && P.serves == serves &&
+          F.nlines == lines, "a step acted after the fallback");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: paused, with loader-triggered steps: nothing, then a normal resume");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    stall_steps(SEC(1), false);
+    avfao_cx_pause(&CX, true);
+    clear_lines();
+    P.rate_calls = P.rate_one = P.rate_zero = 0;
+    reads = F.reads;
+    stall_steps(SEC(60), false);
+    CHECK(P.rate_calls == 0 && P.seeks == 0 && F.reloads == 0 && !CX.fallback &&
+          F.reads == reads, "calls %d", P.rate_calls);
+    CHECK(count_prefix(STALL_WARN) == 0 && count_text(STALL_ERR) == 0, "stall lines");
+    avfao_cx_pause(&CX, false);
+    stall_steps(MS(600), false);
+    stall_steps(SEC(10), true);
+    CHECK(P.rate_one == 1 && P.rate_calls == 1, "resume: rate %d", P.rate_one);
+    CHECK(count_prefix("compressed clock resumed after 0.650 s") == 1, "resumed line");
+    CHECK(count_prefix(STALL_WARN) == 0 && F.reloads == 0 && !CX.fallback, "stall watch");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: the source runs dry and the clock stops at the fed duration: nothing");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    // mpv has nothing more for now; a loader request waits at the write head.
+    F.read_limit = 0;
+    F.queued = 0;
+    P.gap = 0;
+    clear_lines();
+    stall_steps(SEC(120), true);
+    CHECK(avfao_cx_clock(&CX) == CX.fed_ns, "the clock did not reach the fed duration");
+    CHECK(P.rate_one == 1 && P.seeks == 0 && P.rate_zero == 0 && F.reloads == 0 &&
+          !CX.fallback && count_prefix(STALL_WARN) == 0, "starved: rate %d", P.rate_one);
+    // The source comes back and playback goes on.
+    F.read_limit = -1;
+    F.queued = 1 << 30;
+    stall_steps(SEC(30), true);
+    CHECK(P.rate_one == 1 && F.reloads == 0 && !CX.fallback &&
+          count_prefix(STALL_WARN) == 0, "after the source came back: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: the player stops taking data: fed runs ahead, delivered does not, nothing");
+    stall_steps_begin(&s);
+    stall_steps(MS(100), false);
+    stall_steps(SEC(20), true);
+    // The request is gone (a reconnect); the clock plays out what it has.
+    W.loader = false;
+    int64_t had = avfao_cx_delivered(&CX);
+    clear_lines();
+    stall_steps(SEC(7) + MS(500), true);
+    P.timebase_ns = had - MS(500);
+    stall_steps(SEC(120), false);
+    CHECK(avfao_cx_delivered(&CX) == had && had < CX.fed_ns, "delivered %" PRId64 " for %"
+          PRId64, avfao_cx_delivered(&CX), had);
+    CHECK(P.rate_one == 1 && F.reloads == 0 && !CX.fallback && count_prefix(STALL_WARN) == 0,
+          "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 feed steps: Vivid's AirPlay options: slow start and slow resume as before");
+    s.grace = 1;
+    s.first_grace = 0.25;
+    s.anchor_start = s.anchor_resume = true;
+    s.initial_mode = true;
+    stall_steps_begin(&s);
+    stall_steps(MS(300), false);
+    CHECK(P.rate_one == 2 && P.seeks == 1, "recovery seek: rate %d, seeks %d",
+          P.rate_one, P.seeks);
+    stall_steps(MS(800), false);
+    stall_steps(SEC(30), true);
+    CHECK(count_prefix("compressed clock engaged after 1.100 s, seeked 1, anchors ") == 1 &&
+          CX.st.anchors > 0, "engaged");
+    avfao_cx_pause(&CX, true);
+    F.now += SEC(60);
+    avfao_cx_pause(&CX, false);
+    stall_steps(MS(1900), false);
+    stall_steps(SEC(30), true);
+    CHECK(count_prefix("compressed clock resumed after 1.950 s, anchors ") == 1, "resumed");
+    CHECK(P.rate_one == 3 && P.seeks == 1, "rate %d, seeks %d", P.rate_one, P.seeks);
+    CHECK(count_prefix(STALL_WARN) == 0 && count_text(STALL_ERR) == 0 && F.reloads == 0 &&
+          !CX.fallback, "the stall watch acted");
+    cx_finish();
+    vector_end();
+}
+
+// ------------------------------------------------------------ 9.3.11
+
+static bool open_as(const void *owner, enum avfao_kind kind)
+{
+    struct avfao_open_args args = {
+        .kind = kind,
+        .format_name = kind == AVFAO_KIND_PCM ? "floatp" :
+                       kind == AVFAO_KIND_AC3 ? "spdif-ac3" : "spdif-eac3",
+        .channels = 2,
+        .accept_compressed = true,
+        .owner = owner,
+    };
+    return avfao_open(&HOST, &session_ops, &open_ops, NULL, &args);
+}
+
+// An output of `owner` that has fallen back, as the stall watch leaves it:
+// its reload requested and not yet taken by mpv. Not through cx_begin(),
+// which forgets every block.
+static void block_fall_back(const void *owner, enum avfao_codec codec)
+{
+    struct avfao_cx_cfg cfg = {.lead = 8, .grace = 2, .first_grace = 2, .owner = owner};
+    bool ok = avfao_cx_init(&CX, &WHOST, &wx_ops, NULL, &TRACE, codec, 192000, &cfg);
+    CHECK(ok, "avfao_cx_init failed");
+    avfao_cx_fallback(&CX);
+    W.reload_pending = true;
+    CHECK(CX.fallback && avfao_block_recorded(owner, codec) &&
+          !avfao_block_standing(owner, codec, F.now), "the block is recorded, not armed");
+}
+
+// mpv takes the reload: it clears the event, resets the output and closes it.
+static void block_reload_taken(void)
+{
+    W.reload_pending = false;
+    avfao_cx_reset(&CX);
+    avfao_cx_close(&CX);
+    cx_finish();
+}
+
+static void test_block(void)
+{
+    vector_begin("9.3.11 B1 the reload's own open is refused, once");
+    host_reset();
+    memset(&W, 0, sizeof(W));
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, F.now), "not armed by the close");
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    clear_lines();
+    F.now = SEC(101);
+    CHECK(!open_as(&owner_a, AVFAO_KIND_EAC3), "the reload opened passthrough");
+    CHECK(count_prefix("not opening spdif-eac3: ") == 1 && F.lines[0].level == AVFAO_FATAL,
+          "refusal line");
+    CHECK(SS.compressed_opens == 0 && SS.discards == 1, "sink opened");
+    CHECK(!avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "not consumed");
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3) && SS.compressed_opens == 1, "refused twice");
+    vector_end();
+
+    vector_begin("9.3.11 B2 another mpv instance neither honours the block nor clears it");
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    CHECK(open_as(&owner_b, AVFAO_KIND_EAC3), "the other instance was refused");
+    CHECK(open_as(&owner_b, AVFAO_KIND_PCM), "the other instance's PCM open");
+    CHECK(open_as(NULL, AVFAO_KIND_PCM), "an open without an owner");
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, F.now),
+          "another instance cleared the block");
+    CHECK(!open_as(&owner_a, AVFAO_KIND_EAC3), "the reload opened passthrough");
+    vector_end();
+
+    vector_begin("9.3.11 B3 a PCM open from the same instance clears its blocks, both formats; so does the instance going away");
+    avfao_block_clear();
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    block_fall_back(&owner_a, AVFAO_CODEC_AC3);
+    block_reload_taken();
+    block_fall_back(&owner_b, AVFAO_CODEC_AC3);
+    block_reload_taken();
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, F.now) &&
+          avfao_block_standing(&owner_a, AVFAO_CODEC_AC3, F.now), "blocks not set");
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    SS.open_fails = true;
+    CHECK(!open_as(&owner_a, AVFAO_KIND_PCM), "open");
+    CHECK(!avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3) &&
+          !avfao_block_recorded(&owner_a, AVFAO_CODEC_AC3), "block kept");
+    CHECK(avfao_block_standing(&owner_b, AVFAO_CODEC_AC3, F.now), "the other's cleared");
+    // The instance is destroyed: the bindings release what it owned.
+    avfao_block_release(&owner_b);
+    CHECK(!avfao_block_recorded(&owner_b, AVFAO_CODEC_AC3), "a destroyed instance's block");
+    vector_end();
+
+    vector_begin("9.3.11 B4 mpv resets the output with the reload still pending (a seek, a stop, a replaced title that keeps the output): the block is dropped there");
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    // The title is replaced. With gapless audio mpv keeps this output: it
+    // resets it, and only the next title's loop takes the reload.
+    avfao_cx_reset(&CX);
+    CHECK(!avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "block kept through the reset");
+    W.reload_pending = false;
+    avfao_cx_reset(&CX);
+    avfao_cx_close(&CX);
+    cx_finish();
+    CHECK(!avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "the late reload armed a block");
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3), "the next title's passthrough was refused");
+    // Closed with the reload pending and no reset first: dropped as well.
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    avfao_cx_close(&CX);
+    cx_finish();
+    CHECK(!avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "block leaked at the close");
+    // A reset after mpv took the reload keeps it for the close to arm.
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    W.reload_pending = false;
+    avfao_cx_reset(&CX);
+    CHECK(avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3) &&
+          !avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, F.now), "dropped or armed early");
+    avfao_cx_close(&CX);
+    cx_finish();
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, F.now), "not armed");
+    vector_end();
+
+    vector_begin("9.3.11 B5 an armed block stands for 5 s from the close; a block that is not armed refuses nothing");
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3), "a block that is not armed refused an open");
+    CHECK(avfao_block_recorded(&owner_a, AVFAO_CODEC_EAC3), "and was consumed by it");
+    // The reload is taken a minute late; the 5 s run from the close.
+    F.now = SEC(160);
+    block_reload_taken();
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, SEC(165) - 1), "expired early");
+    CHECK(!avfao_block_standing(&owner_a, AVFAO_CODEC_EAC3, SEC(165)), "not expired");
+    F.now = SEC(165);
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3), "an expired block refused the open");
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    F.now = SEC(105) - 1;
+    CHECK(!open_as(&owner_a, AVFAO_KIND_EAC3), "a standing block let the open through");
+    vector_end();
+
+    vector_begin("9.3.11 B6 two instances fall back on one format: each reload is refused once");
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    block_fall_back(&owner_b, AVFAO_CODEC_EAC3);
+    block_reload_taken();
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    CHECK(!open_as(&owner_a, AVFAO_KIND_EAC3) && !open_as(&owner_b, AVFAO_KIND_EAC3),
+          "a reload opened passthrough");
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3) && open_as(&owner_b, AVFAO_KIND_EAC3),
+          "refused twice");
+    vector_end();
+
+    vector_begin("9.3.11 B7 a block is for one format, and an old output's close leaves a newer block alone");
+    avfao_block_clear();
+    F.now = SEC(100);
+    block_fall_back(&owner_a, AVFAO_CODEC_AC3);
+    uint64_t old_generation = CX.block_generation;
+    block_reload_taken();
+    memset(&SS, 0, sizeof(SS));
+    SS.max = 8;
+    CHECK(open_as(&owner_a, AVFAO_KIND_EAC3), "an AC-3 block refused E-AC-3");
+    CHECK(avfao_block_standing(&owner_a, AVFAO_CODEC_AC3, F.now), "the AC-3 block went");
+    block_fall_back(&owner_a, AVFAO_CODEC_AC3);
+    CHECK(CX.block_generation != old_generation, "generations");
+    avfao_block_settle(&owner_a, AVFAO_CODEC_AC3, old_generation, false, F.now);
+    CHECK(avfao_block_recorded(&owner_a, AVFAO_CODEC_AC3), "a stale close dropped it");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.11 B8 more blocks than records: the oldest gives way");
+    avfao_block_clear();
+    static const char owners[AVFAO_BLOCK_SLOTS + 1];
+    for (int n = 0; n <= AVFAO_BLOCK_SLOTS; n++) {
+        uint64_t generation = avfao_block_record(&owners[n], AVFAO_CODEC_EAC3);
+        avfao_block_settle(&owners[n], AVFAO_CODEC_EAC3, generation, true, SEC(100));
+    }
+    CHECK(!avfao_block_recorded(&owners[0], AVFAO_CODEC_EAC3), "the oldest stayed");
+    for (int n = 1; n <= AVFAO_BLOCK_SLOTS; n++)
+        CHECK(avfao_block_standing(&owners[n], AVFAO_CODEC_EAC3, SEC(101)), "block %d", n);
+    avfao_block_clear();
+    vector_end();
+}
+
 // ------------------------------------------- frames to ns against CoreMedia
 
 static void test_rounding(void)
@@ -2428,6 +4868,8 @@ int main(void)
     test_unwrapping();
     test_feed_details();
     test_review();
+    test_stall();
+    test_block();
     test_rounding();
 
     printf("audio output vectors: %d run, %d failed\n", vectors_run, vectors_failed);
