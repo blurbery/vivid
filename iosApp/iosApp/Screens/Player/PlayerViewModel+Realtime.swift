@@ -38,6 +38,7 @@ extension PlayerViewModel {
         guard let request = lazySubtitleSidecarRequest, let plan = activePreparedProtocolV3?.plan,
               let item = Self.readySiloSubtitle(payload, fileID: plan.effectiveMediaFileId),
               offerSiloSidecar(item, request: request, nativeApiMajor: plan.nativeApiMajor) else { return }
+        openedSource?.addedSubtitles.append(item)
         adoptVividInventory()
         // It may be the translation this player is waiting for.
         adoptSiloTranslationResult()
@@ -87,13 +88,21 @@ extension PlayerViewModel {
             if !byAdmin { prismNote(.pause) }
             if byAdmin { showAdminPlaybackNotice(paused: true) }
         case .unpause:
-            vividPlaybackController.play()
+            // Not the viewer at this device, so refused during a playback
+            // hold (a call, lost headphones): not carried out, not reported
+            // as done, not shown as resumed and not sent to a Prism group.
+            guard vividPlaybackController.play(origin: .automatic) else {
+                throw PlaybackRealtimeCommandExecutionError.playerNotReady
+            }
             if !byAdmin { prismNote(.play) }
             if byAdmin { showAdminPlaybackNotice(paused: false) }
         case .playPause:
             let wasPaused = vividPlaybackController.isPaused
             if wasPaused {
-                vividPlaybackController.play()
+                // Refused during a playback hold, like `.unpause`.
+                guard vividPlaybackController.play(origin: .automatic) else {
+                    throw PlaybackRealtimeCommandExecutionError.playerNotReady
+                }
                 if !byAdmin { prismNote(.play) }
             } else {
                 vividPlaybackController.pause()

@@ -86,7 +86,9 @@ struct LoadingView: View {
                 VividGlideLogo(size: 132)
                 ProgressView()
                     .tint(Color.vividOnSurface)
+                    #if os(iOS)
                     .scaleEffect(1.2)
+                    #endif
             }
         }
     }

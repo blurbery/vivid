@@ -74,6 +74,12 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
     let occurrences: Int?
     /// When the most recent repeat happened.
     let lastSeenAt: Date?
+    /// True for a MetricKit report an earlier build stored with its call
+    /// stack nested, flattened when it was loaded. Its ID was made from the
+    /// nested form, so a copy of the same payload gets a different ID and is
+    /// matched by the ID that build would have given it
+    /// (`isEarlierBuildCopy(ofPayloadWithID:)`).
+    let flattenedFromNestedStack: Bool?
 
     var occurrenceCount: Int { max(occurrences ?? 1, 1) }
     /// When this problem last happened: the latest repeat, or when it was
@@ -142,6 +148,47 @@ extension AppHealthReport {
         )
     }
 
+    /// This report with its nested call stack replaced by the flat form,
+    /// keeping its ID.
+    func flatteningNestedCallStack(to tree: DiagnosticsJSONValue?) -> AppHealthReport {
+        withCallStackTree(tree, flattenedFromNestedStack: true)
+    }
+
+    /// This report as it leaves the device, without the store's flattening
+    /// marker.
+    var withoutStoreMarkers: AppHealthReport {
+        withCallStackTree(callStackTree, flattenedFromNestedStack: nil)
+    }
+
+    private func withCallStackTree(_ tree: DiagnosticsJSONValue?, flattenedFromNestedStack: Bool?) -> AppHealthReport {
+        AppHealthReport(
+            id: id,
+            kind: kind,
+            source: source,
+            recordedAt: recordedAt,
+            app: app,
+            details: details,
+            context: context,
+            callStackTree: tree,
+            recentEvents: recentEvents,
+            occurrences: occurrences,
+            lastSeenAt: lastSeenAt,
+            flattenedFromNestedStack: flattenedFromNestedStack
+        )
+    }
+
+    /// Whether this report, whose stack was flattened from an earlier
+    /// build's nested form, is the one that build made from a payload it
+    /// would have given `earlierBuildID`
+    /// (`MetricKitReportSummariser.earlierBuildID(of:)`). A flattened report
+    /// keeps its ID, and the ID covers the payload's end time to the
+    /// fraction of a second, its details and every frame, so the match is
+    /// exact: another payload that ends within the same second is another
+    /// report.
+    func isEarlierBuildCopy(ofPayloadWithID earlierBuildID: String) -> Bool {
+        flattenedFromNestedStack == true && source == .metricKit && id == earlierBuildID
+    }
+
     /// This report counted once more, keeping its first details and events.
     func repeated(at date: Date) -> AppHealthReport {
         AppHealthReport(
@@ -155,7 +202,8 @@ extension AppHealthReport {
             callStackTree: callStackTree,
             recentEvents: recentEvents,
             occurrences: occurrenceCount + 1,
-            lastSeenAt: max(date, lastSeenAt ?? recordedAt)
+            lastSeenAt: max(date, lastSeenAt ?? recordedAt),
+            flattenedFromNestedStack: flattenedFromNestedStack
         )
     }
 
@@ -170,7 +218,8 @@ extension AppHealthReport {
         callStackTree: DiagnosticsJSONValue?,
         recentEvents: [String]?,
         occurrences: Int?,
-        lastSeenAt: Date?
+        lastSeenAt: Date?,
+        flattenedFromNestedStack: Bool? = nil
     ) {
         self.format = Self.formatVersion
         self.id = id
@@ -184,6 +233,7 @@ extension AppHealthReport {
         self.recentEvents = recentEvents
         self.occurrences = occurrences
         self.lastSeenAt = lastSeenAt
+        self.flattenedFromNestedStack = flattenedFromNestedStack
     }
 }
 

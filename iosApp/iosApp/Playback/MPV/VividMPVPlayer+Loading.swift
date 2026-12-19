@@ -56,6 +56,7 @@ extension VividMPVPlayer {
         startupProgress = StartupProgress(checkpoint: "opening")
         source = LoadedSource(url: url, options: options, audioSourceStreamIndex: audioSourceStreamIndex)
         wantsPlay = options.autoplay
+        playRequestedAtEnd = false
         trace = PlaybackTrialTrace()
 
         // Vivid presents the persistent surface before committing its source.

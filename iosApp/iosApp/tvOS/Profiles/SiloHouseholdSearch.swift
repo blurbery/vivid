@@ -195,7 +195,8 @@ struct SiloHouseholdTile: View {
                 .overlay {
                     if isAdding {
                         Circle().fill(.black.opacity(0.45))
-                        ProgressView()
+                        // Compact so the dots fit inside the avatar on Apple TV too.
+                        VividLoadingDots(compact: true)
                     }
                 }
             VStack(spacing: metric(3)) {

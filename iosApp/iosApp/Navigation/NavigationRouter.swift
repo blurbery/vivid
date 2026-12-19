@@ -61,6 +61,10 @@ final class AppRouter {
         let returnToContentId: String?
         var handoffID: UUID? = nil
         var offlineDownloadId: String? = nil
+        /// When the viewer asked for this title, stamped at their action.
+        /// Nil when nobody at this device did (a group's title, a queue's
+        /// next item), and such a player opens paused while playback is held.
+        var viewerStart: ViewerStartStamp? = nil
         /// The detail sheet that opened the player; nil for the root.
         var detailPresentationID: UUID? = nil
         let posterURL: String?
@@ -75,7 +79,9 @@ final class AppRouter {
     var authState: AuthState = .loading {
         didSet { authStateDidChange(from: oldValue) }
     }
-    var path = NavigationPath()
+    var path = NavigationPath() {
+        didSet { forgetPoppedPlayerStarts(from: oldValue) }
+    }
     /// Goes up whenever the page at the bottom of the stack is swapped for
     /// another without going back to the root first, or the app resets to
     /// Home, the profile picker or sign-in, so anything tied to the page that
@@ -87,6 +93,20 @@ final class AppRouter {
     /// is pushed. Nil pushes it the usual way.
     @ObservationIgnored var requestZoomSourceID: String?
     var presentedPlayer: PlayerPresentation?
+    /// A page `navigate(to:)` pushed on the main stack, and when the viewer
+    /// asked for it if they did.
+    private struct PushedPage {
+        let route: Route
+        let viewerStart: ViewerStartStamp?
+    }
+
+    /// The player pages the viewer asked for that are still on the stack
+    /// (Apple TV), by their depth in `path`. A page is forgotten when it is
+    /// popped or replaced, so its stamp never reaches an equal route pushed
+    /// later.
+    @ObservationIgnored private var pushedPages: [Int: PushedPage] = [:]
+    /// The page `path` is about to gain.
+    @ObservationIgnored private var pagePushing: PushedPage?
     var requestedTab: AppTab?
 
     /// Only the mounted, foreground Home can claim an offer. A disappearing
@@ -265,6 +285,61 @@ final class AppRouter {
     // MARK: Main stack
 
     func navigate(to route: Route) {
+        // A player page pushed this way wasn't stamped as the viewer's.
+        push(route, viewerStart: nil)
+    }
+
+    /// Pushes a player page the viewer asked for. `viewerStart` is stamped
+    /// at their action (`VividPlaybackHold.shared.viewerStamp()`), which may
+    /// be well before this call for a link that waited for sign-in. Nil is
+    /// the same as `navigate(to:)`.
+    func navigate(to route: Route, viewerStart: ViewerStartStamp?) {
+        push(route, viewerStart: viewerStart)
+    }
+
+    /// The stamp `navigate(to:viewerStart:)` left for a player page that is
+    /// still on the stack. Two equal routes on the stack at once answer for
+    /// the one pushed last.
+    func viewerStart(forPlayerRoute route: Route) -> ViewerStartStamp? {
+        pushedPages.filter { $0.value.route == route }.max { $0.key < $1.key }?.value.viewerStart
+    }
+
+    /// Adds `route` to the main stack. A stamped page is remembered at the
+    /// depth it lands on, and so is an unstamped one pushed over an equal
+    /// page that was stamped, so the two don't share the stamp.
+    private func appendToPath(_ route: Route, viewerStart: ViewerStartStamp?) {
+        if viewerStart != nil || pushedPages.values.contains(where: { $0.route == route }) {
+            pagePushing = PushedPage(route: route, viewerStart: viewerStart)
+        }
+        path.append(route)
+        pagePushing = nil
+    }
+
+    /// Keeps `pushedPages` to the pages still on the stack. A pop forgets
+    /// the pages it removed, a push remembers the page `appendToPath` is
+    /// adding, and any other change (a reset, or a stack swapped whole)
+    /// forgets them all. A page pushed by anything else, such as a
+    /// navigation link, is never remembered, so it has no stamp.
+    private func forgetPoppedPlayerStarts(from previous: NavigationPath) {
+        let pushing = pagePushing
+        pagePushing = nil
+        guard !pushedPages.isEmpty || pushing != nil else { return }
+        let kept = min(previous.count, path.count)
+        var before = previous
+        before.removeLast(previous.count - kept)
+        var after = path
+        after.removeLast(path.count - kept)
+        guard before == after else {
+            pushedPages.removeAll()
+            return
+        }
+        pushedPages = pushedPages.filter { $0.key <= kept }
+        if let pushing, path.count == previous.count + 1 {
+            pushedPages[path.count] = pushing
+        }
+    }
+
+    private func push(_ route: Route, viewerStart: ViewerStartStamp?) {
         #if os(iOS)
         if case .itemDetail(let contentId, _) = route {
             presentItemDetail(contentId: contentId)
@@ -278,14 +353,15 @@ final class AppRouter {
             return
         }
         #endif
-        path.append(route)
+        appendToPath(route, viewerStart: viewerStart)
     }
 
     func replaceCurrent(with route: Route) {
         recordScreen(route.diagnosticsName, action: "replace")
         if path.count == 1 { stackRootReplacements += 1 }
         if !path.isEmpty { path.removeLast() }
-        path.append(route)
+        // The page put in its place wasn't stamped as the viewer's.
+        appendToPath(route, viewerStart: nil)
     }
 
     func goBack() {
@@ -406,6 +482,13 @@ final class AppRouter {
 
     // MARK: Players
 
+    /// Shows the player for a title. `viewerStart` says the viewer asked for
+    /// it, and when: a tap passes `VividPlaybackHold.shared.viewerStamp()`
+    /// taken at the tap, and a delivery that waits (a hand-off, a link behind
+    /// sign-in, Choose for me) passes the stamp taken at the original action.
+    /// The default, nil, is a title nobody at this device asked for. While
+    /// playback is held for a call or lost headphones, only a title asked for
+    /// after the hold began starts playing; any other opens paused.
     @MainActor
     func presentPlayer(
         contentId: String,
@@ -420,7 +503,8 @@ final class AppRouter {
         movieLimit: MoviePlaybackLimit? = nil,
         returnToContentId: String? = nil,
         posterURL: String? = nil,
-        backdropURL: String? = nil
+        backdropURL: String? = nil,
+        viewerStart: ViewerStartStamp? = nil
     ) {
         DiagTrace.breadcrumb(
             .essential, category: .focus, tag: "Navigation", message: "player presented",
@@ -438,18 +522,21 @@ final class AppRouter {
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,
             handoffID: handoffID,
+            viewerStart: viewerStart,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,
             backdropURL: backdropURL
         )
     }
 
+    /// `viewerStart` is as in `presentPlayer`.
     @MainActor
     func presentOfflinePlayer(
         downloadId: String,
         contentId: String,
         startFromBeginning: Bool = false,
-        resumePosition: Double? = nil
+        resumePosition: Double? = nil,
+        viewerStart: ViewerStartStamp? = nil
     ) {
         DiagTrace.breadcrumb(
             .essential, category: .focus, tag: "Navigation", message: "offline player presented",
@@ -465,6 +552,7 @@ final class AppRouter {
             prefersLastUsedVersion: false,
             returnToContentId: nil,
             offlineDownloadId: downloadId,
+            viewerStart: viewerStart,
             detailPresentationID: currentDetailID,
             posterURL: nil,
             backdropURL: nil

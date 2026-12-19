@@ -26,7 +26,21 @@ extension AppRootModel {
         handleDeepLink(url)
     }
 
+    /// Acts on a link that arrived now.
     func handleDeepLink(_ url: URL) {
+        var stamp = VividPlaybackHold.shared.viewerStamp()
+        if url.scheme?.lowercased() == "vivid", url.host?.lowercased() == "play",
+           Self.contentID(fromDeepLink: url) != nil {
+            stamp.pendingLink = PendingPlayLink()
+        }
+        handleDeepLink(url, viewerStart: stamp)
+    }
+
+    /// `viewerStart` is when the link arrived: now, or earlier for one that
+    /// waited. Only `vivid://play` uses it, as the start of its playback.
+    private func handleDeepLink(_ url: URL, viewerStart: ViewerStartStamp?) {
+        // Whatever this call leaves waiting keeps its arrival; the rest go.
+        defer { if pendingDeepLink == url { pendingLinkStart = viewerStart } }
         guard url.scheme?.lowercased() == "vivid", let host = url.host?.lowercased() else { return }
 
         // Acting on a search link stops playback and resets the screens on
@@ -130,9 +144,11 @@ extension AppRootModel {
             Task { @MainActor in
                 #if os(iOS)
                 // The iPhone and iPad player is a cover, not a page on the stack.
-                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true)
+                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart)
                 #else
-                router.navigate(to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil))
+                router.navigate(
+                    to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil),
+                    viewerStart: viewerStart)
                 #endif
             }
         default:
@@ -156,6 +172,7 @@ extension AppRootModel {
     /// profile was chosen.
     func openPendingDeepLink() {
         guard let url = pendingDeepLink else { return }
+        let viewerStart = pendingLinkStart
         let account = pendingDeepLinkAccountID
         pendingDeepLink = nil
         pendingDeepLinkAccountID = nil
@@ -164,6 +181,7 @@ extension AppRootModel {
         #else
         if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
         #endif
-        handleDeepLink(url)
+        // Opened with the stamp of its arrival, not of this moment.
+        handleDeepLink(url, viewerStart: viewerStart)
     }
 }

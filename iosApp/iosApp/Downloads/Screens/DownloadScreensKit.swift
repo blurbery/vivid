@@ -37,7 +37,8 @@ enum DownloadScreens {
         router.presentOfflinePlayer(
             downloadId: record.id,
             contentId: record.leafMediaItemId,
-            resumePosition: position
+            resumePosition: position,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }
 

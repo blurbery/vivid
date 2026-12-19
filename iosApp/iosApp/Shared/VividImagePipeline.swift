@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import CoreImage
+import CryptoKit
 import Foundation
 import ImageIO
 import os
@@ -109,10 +110,288 @@ struct VividImageRequest: Hashable, Sendable {
             && trimsTransparentEdges == other.trimsTransparentEdges
     }
 
-    /// The memory cache key.
+    /// The memory cache key. It keeps the whole link, signature included, so
+    /// building it never parses the link; a signed link's new signature
+    /// decodes again from the bytes on disk.
     var key: NSString {
         let size = "\(thumbnail?.width ?? 0)x\(thumbnail?.height ?? 0)"
         return "\(cacheScope)|\(url.absoluteString)|\(size)|\(thumbnail?.fill ?? false)|\(softening ?? 0)|\(trimsTransparentEdges ? "trim" : "")" as NSString
+    }
+
+    /// Where this artwork's bytes are kept on disk: the link itself, or a
+    /// signed link's storage link (`VividSignedArtwork`).
+    var storageURL: URL { VividSignedArtwork.storageURL(for: url) }
+}
+
+// MARK: - Signed links
+
+/// Silo signs artwork links, and the link to the same artwork comes back
+/// with a new signature every few hours. Its bytes are kept on disk under a
+/// storage link made from the link without its signature, so every signature
+/// shares one entry.
+///
+/// Only the three forms `SiloAPICompatibility.artworkExpiry` reads are
+/// recognised, each only in the whole shape its signer writes, and only
+/// their signing parameters are dropped. Those say when the link was signed,
+/// how long for and by whom, never which image it is: Silo signs the path,
+/// Amazon the path and the rest of the query, and a Cloudflare token the
+/// path. Every other query item stays, in the order and encoding given, so
+/// two links share an entry only when they differ in nothing but their
+/// signature. A different order can cost a second download, never the wrong
+/// image. Any other link is returned as it is.
+///
+/// A storage link is `vivid-signed-https://<host>/<hash>`: the link's scheme
+/// after `storageSchemePrefix`, its host and port, and the SHA-256 of the
+/// whole link without its signature. Nothing that can be requested has such
+/// a scheme, so a signed link's entry and its shared download are never
+/// those of an unsigned link, even one at the same address: a public
+/// placeholder there can't stand in for the signed artwork, or the reverse.
+/// And the hash keeps the path and the other query items, which can hold
+/// secrets of their own, out of the disk cache.
+enum VividSignedArtwork {
+    static let storageSchemePrefix = "vivid-signed-"
+
+    /// What every Amazon S3 presigned link carries. A session token is there
+    /// only for temporary credentials.
+    private static let amazonParameters = [
+        "X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires",
+        "X-Amz-Signature", "X-Amz-SignedHeaders",
+    ]
+    private static let amazonSessionToken = "X-Amz-Security-Token"
+
+    static func storageURL(for url: URL) -> URL {
+        // Most artwork isn't signed, so look before parsing.
+        let link = url.absoluteString
+        guard link.contains("sig=") || link.contains("X-Amz-Signature=") || link.contains("verify="),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let items = components.percentEncodedQueryItems
+        else { return url }
+        /// A parameter given once and not empty. One given twice is nobody's
+        /// signature.
+        func value(_ name: String) -> String? {
+            let values = items.filter { $0.name == name }.map(\.value)
+            guard values.count == 1, let value = values[0], !value.isEmpty else { return nil }
+            return value
+        }
+
+        var signing = Set<String>()
+        // Silo: `exp=<unix time>&sig=<signature>`.
+        if value("sig") != nil, value("exp").map(isDigits) == true { signing.formUnion(["exp", "sig"]) }
+        // An Amazon S3 presigned link, with every parameter one has, and a
+        // session token that is whole when there is one.
+        let hasSessionToken = items.contains { $0.name == amazonSessionToken }
+        if amazonParameters.allSatisfy({ value($0) != nil }), value("X-Amz-Expires").map(isDigits) == true,
+           value("X-Amz-Date").map(isAmazonDate) == true,
+           !hasSessionToken || value(amazonSessionToken) != nil {
+            signing.formUnion(amazonParameters)
+            signing.insert(amazonSessionToken)
+        }
+        // A Cloudflare token as Silo writes it: `verify=<unix time>-<token>`,
+        // the token being the Base64 of a SHA-256 HMAC.
+        if let verify = value("verify"), let dash = verify.firstIndex(of: "-"),
+           isDigits(String(verify[..<dash])), isHMACToken(String(verify[verify.index(after: dash)...])) {
+            signing.insert("verify")
+        }
+        guard !signing.isEmpty else { return url }
+        let kept = items.filter { !signing.contains($0.name) }
+        components.percentEncodedQueryItems = kept.isEmpty ? nil : kept
+        components.fragment = nil
+        guard let address = components.string else { return url }
+        // What is left can hold secrets of its own, a token among the query
+        // items say, so the storage link names it only by its hash.
+        let hash = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+        var storage = URLComponents()
+        storage.scheme = storageSchemePrefix + scheme
+        storage.host = components.host
+        storage.port = components.port
+        storage.path = "/" + hash
+        if let url = storage.url { return url }
+        // A host that can't be written back still gets its own entry: the
+        // hash covers it.
+        storage.host = "signed"
+        storage.port = nil
+        return storage.url ?? url
+    }
+
+    private static func isDigits(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    /// `yyyyMMddTHHmmssZ`, as every presigned link's signing time is
+    /// written. Any other form isn't a signature the app can read.
+    private static func isAmazonDate(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard bytes.count == 16, bytes[8] == UInt8(ascii: "T"), bytes[15] == UInt8(ascii: "Z"),
+              (bytes[0..<8] + bytes[9..<15]).allSatisfy({ (48...57).contains($0) })
+        else { return false }
+        // A real time, not just its shape: no thirteenth month.
+        return amazonDateFormatter.date(from: text) != nil
+    }
+
+    private static let amazonDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        formatter.isLenient = false
+        return formatter
+    }()
+
+    /// 32 bytes in Base64, percent-encoded or not: 43 characters of either
+    /// Base64 alphabet, with or without the `=` that pads them.
+    private static func isHMACToken(_ encoded: String) -> Bool {
+        guard var token = encoded.removingPercentEncoding?.utf8[...] else { return false }
+        if token.last == UInt8(ascii: "=") { token = token.dropLast() }
+        return token.count == 43 && token.allSatisfy { byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+                || byte == UInt8(ascii: "+") || byte == UInt8(ascii: "/")
+                || byte == UInt8(ascii: "-") || byte == UInt8(ascii: "_")
+        }
+    }
+}
+
+/// How long a signed link's stored response may be used without asking the
+/// server, read from the response as the session's own cache reads it for
+/// every other link.
+enum VividArtworkFreshness {
+    /// For a response that names no lifetime: about as long as a signed link
+    /// lasts, so replaced artwork shows up no later than it did when every
+    /// new link was downloaded.
+    static let unstatedLifetime: TimeInterval = 4 * 60 * 60
+    /// Whatever the response says, the server is asked again after this.
+    static let longestLifetime: TimeInterval = 30 * 24 * 60 * 60
+    /// A confirmed entry is written again, to restart its lifetime on disk,
+    /// only when that lifetime is at least this long. A shorter one is
+    /// remembered in memory, so confirming artwork never rewrites it every
+    /// few hours.
+    static let rewrittenLifetime: TimeInterval = 24 * 60 * 60
+    /// When the entry was stored, by this device's clock, in Unix seconds.
+    /// The pipeline adds it, as a server's `Date` can't be compared with it.
+    static let storedAtHeader = "X-Vivid-Stored-At"
+    /// A random name for each downloaded body, so an answer about one copy is
+    /// never applied to another written in its place, even an identical one
+    /// in the same second.
+    static let copyHeader = "X-Vivid-Copy"
+    /// A metadata rewrite keeps the body ID but gets its own revision so
+    /// the disk check can tell it apart from the previous write. On the
+    /// original write the body ID itself serves as the revision.
+    static let revisionHeader = "X-Vivid-Revision"
+    /// The only headers kept with a signed link's bytes: what its lifetime
+    /// and a check with the server read, and what describes the bytes.
+    /// Anything else a server sends, such as `Content-Location` or
+    /// `Set-Cookie`, could leave a signed link or a credential on disk.
+    static let keptHeaders = [
+        "Age", "Cache-Control", "Content-Length", "Content-Type", "Date", "ETag", "Expires", "Last-Modified", "Vary",
+    ]
+    /// Those a "not modified" answer replaces.
+    static let confirmedHeaders = ["Age", "Cache-Control", "Date", "ETag", "Expires", "Last-Modified", "Vary"]
+
+    /// `names` as `response` has them, under exactly those names.
+    static func headers(_ names: [String], of response: HTTPURLResponse) -> [String: String] {
+        names.reduce(into: [:]) { $0[$1] = response.value(forHTTPHeaderField: $1) }
+    }
+
+    /// Whether `headers` carry `Vary: *`: the answer is for the request that
+    /// got it and no other.
+    static func variesOnEverything(_ headers: [String: String]) -> Bool {
+        headers["Vary"]?.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == "*" }) == true
+    }
+
+    /// A different signature is a different request, even for the same image.
+    static func forbidsReuse(_ headers: [String: String], directives: [String]? = nil) -> Bool {
+        variesOnEverything(headers) || (directives ?? cacheControlDirectives(of: headers)).contains("no-store")
+    }
+
+    /// The seconds a response with `headers` stays fresh from `receivedAt`,
+    /// when it arrived: zero when the server must be asked every time, and
+    /// nil when it mustn't be stored at all.
+    static func lifetime(of headers: [String: String], receivedAt: Date) -> TimeInterval? {
+        let directives = cacheControlDirectives(of: headers)
+        if forbidsReuse(headers, directives: directives) { return nil }
+        if directives.contains(where: { $0 == "no-cache" || $0.hasPrefix("no-cache=") }) { return 0 }
+        var lifetime = unstatedLifetime
+        if let maxAge = directives.first(where: { $0.hasPrefix("max-age=") }) {
+            lifetime = Int(maxAge.dropFirst("max-age=".count)).map(TimeInterval.init) ?? 0
+        } else if let expires = headers["Expires"] {
+            // Measured from the server's own `Date`, or from the arrival
+            // when it sent none. Never from the time of asking, which would
+            // take the time already spent off the lifetime.
+            let sentAt = headers["Date"].flatMap(date(fromHeader:)) ?? receivedAt
+            lifetime = date(fromHeader: expires)?.timeIntervalSince(sentAt) ?? 0
+        }
+        if let age = headers["Age"].flatMap({ Int($0) }) { lifetime -= TimeInterval(age) }
+        return min(max(0, lifetime), longestLifetime)
+    }
+
+    /// The `Cache-Control` directives `headers` name, without their values,
+    /// so a server's usual answer, whose `max-age` changes with every link,
+    /// reads the same each time while a new `no-cache` doesn't.
+    static func directiveNames(of headers: [String: String]) -> Set<String> {
+        Set(cacheControlDirectives(of: headers).compactMap { directive in
+            let name = directive.split(separator: "=", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) }
+            return name.flatMap { $0.isEmpty ? nil : $0 }
+        })
+    }
+
+    /// `Cache-Control`'s directives, lowercased and trimmed, split on the
+    /// commas between them but not on those inside a quoted value, as in
+    /// `private="X-A, X-B"`.
+    static func cacheControlDirectives(of headers: [String: String]) -> [String] {
+        var directives: [String] = []
+        var current = ""
+        var inQuotes = false
+        var escaped = false
+        for character in headers["Cache-Control"]?.lowercased() ?? "" {
+            if escaped {
+                escaped = false
+            } else if inQuotes, character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                inQuotes.toggle()
+            } else if character == ",", !inQuotes {
+                directives.append(current.trimmingCharacters(in: .whitespaces))
+                current = ""
+                continue
+            }
+            current.append(character)
+        }
+        directives.append(current.trimmingCharacters(in: .whitespaces))
+        return directives.filter { !$0.isEmpty }
+    }
+
+    /// Whether a response received at `receivedAt` can still be used at
+    /// `now` without asking the server. A clock set back to before it
+    /// arrived makes it stale, never fresh for longer.
+    static func isFresh(_ headers: [String: String], receivedAt: Date, now: Date) -> Bool {
+        guard let lifetime = lifetime(of: headers, receivedAt: receivedAt), lifetime > 0 else { return false }
+        let elapsed = now.timeIntervalSince(receivedAt)
+        return elapsed >= 0 && elapsed < lifetime
+    }
+
+    /// An entity tag without its weak marker, for telling whether a "not
+    /// modified" is about the version that was asked about.
+    static func opaqueTag(_ tag: String) -> String {
+        let trimmed = tag.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasPrefix("W/") ? String(trimmed.dropFirst(2)) : trimmed
+    }
+
+    /// The request header that asks the server whether a response with
+    /// `headers` has changed.
+    static func validator(of headers: [String: String]) -> (field: String, value: String)? {
+        if let tag = headers["ETag"], !tag.isEmpty { return ("If-None-Match", tag) }
+        if let modified = headers["Last-Modified"], !modified.isEmpty { return ("If-Modified-Since", modified) }
+        return nil
+    }
+
+    /// An HTTP date. Only read for a response without `max-age`, so the
+    /// formatter is made when it's needed.
+    private static func date(fromHeader text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: text)
     }
 }
 
@@ -124,29 +403,99 @@ final class VividImageContainer: Sendable {
 // MARK: - Cache
 
 /// Decoded images in memory, and downloaded bytes on disk in one URL cache
-/// per scope.
+/// per scope. The session fills that cache under each link; the pipeline
+/// fills it for signed links, under their storage links
+/// (`VividSignedArtwork`).
 ///
 /// `@unchecked Sendable`: `NSCache` is thread-safe but not marked
 /// `Sendable`, and its scope caches and generation are guarded by its locks.
 final class VividImageCache: @unchecked Sendable {
     enum Caches { case memory }
 
+    /// A signed link's bytes as they were last stored, with the headers that
+    /// now describe them: the stored ones, or the server's latest "not
+    /// modified".
+    struct SignedEntry {
+        let data: Data
+        let headers: [String: String]
+        /// This copy's `copyHeader`, so an answer about it is never applied
+        /// to another copy written in its place.
+        let copy: String
+        /// False when the server has to be asked before the bytes are used.
+        let isFresh: Bool
+    }
+
+    /// Taken when a signed download starts, and handed back with its answer.
+    /// The answer is written only if its artwork wasn't removed in between,
+    /// by itself, with its scope or by an account switch, so a removal that
+    /// lands after the answer arrived can't have its artwork put back.
+    /// Removing other artwork in the scope doesn't stop it. Nor is it
+    /// written over the answer to a download that started later.
+    struct WriteToken {
+        fileprivate let key: NSString
+        fileprivate let everywhere: Int
+        fileprivate let inScope: Int
+        fileprivate let ofArtwork: Int
+        /// Where this download falls among all signed downloads, by start.
+        fileprivate let order: Int
+    }
+
+    /// What is kept about one artwork while downloads of it are under way.
+    private struct Downloads {
+        var underWay = 0
+        /// Removals of this artwork alone since the first of them started.
+        var removals = 0
+        /// The `order` of the latest download whose answer was applied.
+        var answered = 0
+    }
+
+    /// The server's latest "not modified" for a signed entry: the headers it
+    /// left the entry with, and when it arrived.
+    private final class Confirmation {
+        let copy: String
+        let headers: [String: String]
+        let receivedAt: Date
+
+        init(copy: String, headers: [String: String], receivedAt: Date) {
+            self.copy = copy
+            self.headers = headers
+            self.receivedAt = receivedAt
+        }
+    }
+
     private static let diskCapacityLimit = 256 * 1024 * 1024
     private static let folder = "com.vivid.app.artwork/v2/"
 
     private let memory = NSCache<NSString, VividImageContainer>()
     private let diskCapacity: Int
+    private let now: @Sendable () -> Date
     private let responseLock = NSLock()
     private var responseCaches: [String: URLCache] = [:]
+    /// What the server last confirmed about signed entries whose lifetime is
+    /// too short to write again. Each is for an entry that is stale on disk,
+    /// so losing one only means asking the server again.
+    private let confirmations = NSCache<NSString, Confirmation>()
+    /// Held for every removal and every write of a signed entry, so the two
+    /// never interleave, and guards the counts behind `WriteToken`.
+    private let writeLock = NSLock()
+    private var removalsEverywhere = 0
+    /// Removals of everything in a scope.
+    private var removals: [String: Int] = [:]
+    /// Each artwork with a signed download under way, and no other, so this
+    /// never outgrows the downloads in flight.
+    private var downloads: [NSString: Downloads] = [:]
+    private var downloadsStarted = 0
     /// Bumped whenever memory is cleared, so a decode that started before the
     /// clear can't put its image back.
     private let generationLock = NSLock()
     private var generation = 0
 
-    init(costLimit: Int, countLimit: Int, diskCapacity: Int) {
+    init(costLimit: Int, countLimit: Int, diskCapacity: Int, now: @escaping @Sendable () -> Date = { Date() }) {
         memory.totalCostLimit = costLimit
         memory.countLimit = countLimit
+        confirmations.countLimit = 4096
         self.diskCapacity = diskCapacity
+        self.now = now
     }
 
     /// The scope's disk cache. Pre-login (`unowned-`) scopes get none.
@@ -205,16 +554,376 @@ final class VividImageCache: @unchecked Sendable {
         memory.removeAllObjects()
     }
 
+    /// Whether the artwork's bytes are on disk, under any signature of a
+    /// signed link.
     func containsData(for request: VividImageRequest) -> Bool {
-        responses(for: request.cacheScope).cachedResponse(for: URLRequest(url: request.url)) != nil
+        storedResponse(at: request.storageURL, scope: request.cacheScope) != nil
     }
 
+    /// Removes the artwork's bytes from disk, whichever signature of a signed
+    /// link stored them, and stops a download of it already under way from
+    /// writing its answer. Downloads of other artwork in the scope keep
+    /// theirs.
     func removeCachedData(for request: VividImageRequest) {
-        responses(for: request.cacheScope).removeCachedResponse(for: URLRequest(url: request.url))
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        downloads[Self.confirmationKey(request.storageURL, scope: request.cacheScope)]?.removals &+= 1
+        discard(request.storageURL, scope: request.cacheScope)
+    }
+
+    /// Removes everything on disk for `scope`.
+    func removeAllData(inScope scope: String) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        removals[scope, default: 0] &+= 1
+        // Nothing still settling in the scope is given to the disk again.
+        let prefix = "\(scope)|"
+        settling = settling.filter { !($0.key as String).hasPrefix(prefix) }
+        responses(for: scope).removeAllCachedResponses()
+        confirmations.removeAllObjects()
+    }
+
+    /// Stops every signed download already under way from writing its
+    /// answer: for an account switch, which cancels them all.
+    func invalidateWrites() {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        removalsEverywhere &+= 1
+    }
+
+    /// A signed download of the artwork at `storageURL` is starting. Each
+    /// call is matched by one to `endSignedDownload`, once the download has
+    /// stored its answer or given up.
+    func beginSignedDownload(at storageURL: URL, scope: String) -> WriteToken {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        let key = Self.confirmationKey(storageURL, scope: scope)
+        downloadsStarted &+= 1
+        var artwork = downloads[key] ?? Downloads()
+        artwork.underWay += 1
+        downloads[key] = artwork
+        return WriteToken(key: key, everywhere: removalsEverywhere, inScope: removals[scope, default: 0],
+                          ofArtwork: artwork.removals, order: downloadsStarted)
+    }
+
+    func endSignedDownload(_ token: WriteToken) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard var artwork = downloads[token.key] else { return }
+        artwork.underWay -= 1
+        downloads[token.key] = artwork.underWay > 0 ? artwork : nil
+    }
+
+    /// Whether nothing has removed the token's artwork since its download
+    /// started. Call with `writeLock` held.
+    private func isCurrent(_ token: WriteToken, scope: String) -> Bool {
+        token.everywhere == removalsEverywhere && token.inScope == removals[scope, default: 0]
+            && token.ofArtwork == downloads[token.key]?.removals
+    }
+
+    /// Whether a download that started later has already had its answer
+    /// applied. Call with `writeLock` held.
+    private func isSuperseded(_ token: WriteToken) -> Bool {
+        (downloads[token.key]?.answered ?? 0) > token.order
+    }
+
+    /// Call with `writeLock` held.
+    private func currentCopy(at storageURL: URL, scope: String) -> String? {
+        (current(at: storageURL, scope: scope)?.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: VividArtworkFreshness.copyHeader)
+    }
+
+    private static func revision(of stored: CachedURLResponse?) -> String? {
+        guard let response = stored?.response as? HTTPURLResponse else { return nil }
+        return response.value(forHTTPHeaderField: VividArtworkFreshness.revisionHeader)
+            ?? response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader)
+    }
+
+    /// Call with `writeLock` held.
+    private func discard(_ storageURL: URL, scope: String) {
+        apply(nil, at: storageURL, scope: scope)
+        confirmations.removeObject(forKey: Self.confirmationKey(storageURL, scope: scope))
+    }
+
+    // MARK: Settling
+
+    /// A change to a signed entry that `URLCache` may not hold yet.
+    ///
+    /// `URLCache` writes to disk after its call returns, and until an
+    /// entry's write has got there it drops another write to the same entry
+    /// without a word: the earlier one stays, for good. A removal is applied
+    /// later too, so the entry can still be read for a moment, and a write
+    /// that follows it closely can be removed with it. On a slow disk that
+    /// window is long enough for an entry stored, checked with the server
+    /// and written again in quick succession to keep the older answer.
+    ///
+    /// So the cache keeps the latest state of an entry it has just changed
+    /// and answers from that, and a change that came close behind another
+    /// is checked once `URLCache` has had time to take the first, and given
+    /// to it again if it holds something else.
+    private struct Settling {
+        enum State {
+            /// The first change in a while: `URLCache` takes it as it comes
+            /// and already answers with it.
+            case taken
+            /// Close behind another change, so `URLCache` may have dropped
+            /// it.
+            case stored(CachedURLResponse)
+            case removed
+        }
+
+        let id: Int
+        let state: State
+        let storageURL: URL
+        let scope: String
+        /// Whether another change to the entry came just before this one.
+        let followsAnother: Bool
+        var attempts = 0
+    }
+
+    /// How long `URLCache` is given to take a change before one that
+    /// followed it is checked.
+    static let settleInterval: TimeInterval = 1
+    private static let settleAttempts = 3
+    private let settleQueue = DispatchQueue(label: "com.vivid.app.artwork.settle", qos: .utility)
+    /// Guarded by `writeLock`. Each entry is gone within a few seconds.
+    private var settling: [NSString: Settling] = [:]
+    private var settlingCount = 0
+
+    /// Gives `URLCache` a signed entry's new state, `nil` to remove it, and
+    /// keeps it here until the disk can be trusted to have it. Any other
+    /// link is the session's own to store, and is only removed. Call with
+    /// `writeLock` held.
+    private func apply(_ response: CachedURLResponse?, at storageURL: URL, scope: String) {
+        Self.give(response, to: responses(for: scope), at: storageURL)
+        guard storageURL.scheme?.hasPrefix(VividSignedArtwork.storageSchemePrefix) == true else { return }
+        let key = Self.confirmationKey(storageURL, scope: scope)
+        let followsAnother = settling[key] != nil
+        let state: Settling.State
+        if let response {
+            state = followsAnother ? .stored(response) : .taken
+        } else {
+            state = .removed
+        }
+        settlingCount &+= 1
+        let id = settlingCount
+        settling[key] = Settling(id: id, state: state, storageURL: storageURL, scope: scope, followsAnother: followsAnother)
+        settle(key, id: id, after: Self.settleInterval)
+    }
+
+    private static func give(_ response: CachedURLResponse?, to disk: URLCache, at storageURL: URL) {
+        if let response {
+            disk.storeCachedResponse(response, for: URLRequest(url: storageURL))
+        } else {
+            disk.removeCachedResponse(for: URLRequest(url: storageURL))
+        }
+    }
+
+    private func settle(_ key: NSString, id: Int, after delay: TimeInterval) {
+        settleQueue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.settle(key, id: id) }
+    }
+
+    private func settle(_ key: NSString, id: Int) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        // A later change to the entry has its own check.
+        guard var entry = settling[key], entry.id == id else { return }
+        let expected: CachedURLResponse?
+        switch entry.state {
+        case .taken:
+            settling[key] = nil
+            return
+        case .stored(let response): expected = response
+        case .removed: expected = nil
+        }
+        let disk = responses(for: entry.scope)
+        guard entry.followsAnother, entry.attempts < Self.settleAttempts,
+              Self.revision(of: disk.cachedResponse(for: URLRequest(url: entry.storageURL))) != Self.revision(of: expected)
+        else {
+            settling[key] = nil
+            return
+        }
+        // The disk holds something else, so the change was dropped or
+        // undone. By now the change before it has been taken.
+        Self.give(expected, to: disk, at: entry.storageURL)
+        entry.attempts += 1
+        settling[key] = entry
+        settle(key, id: id, after: Self.settleInterval * Double(1 << entry.attempts))
+    }
+
+    /// What the cache holds for a signed entry: the state it was last given
+    /// while that settles, and the disk's otherwise. Call with `writeLock`
+    /// held.
+    private func current(at storageURL: URL, scope: String) -> CachedURLResponse? {
+        switch settling[Self.confirmationKey(storageURL, scope: scope)]?.state {
+        case .stored(let response): return response
+        case .removed: return nil
+        case .taken, nil: return responses(for: scope).cachedResponse(for: URLRequest(url: storageURL))
+        }
+    }
+
+    /// The stored response at `storageURL`, as the cache would read it now.
+    /// The disk is read without the lock, as it always was.
+    func storedResponse(at storageURL: URL, scope: String) -> CachedURLResponse? {
+        writeLock.lock()
+        let state = settling[Self.confirmationKey(storageURL, scope: scope)]?.state
+        writeLock.unlock()
+        switch state {
+        case .stored(let response): return response
+        case .removed: return nil
+        case .taken, nil: return responses(for: scope).cachedResponse(for: URLRequest(url: storageURL))
+        }
     }
 
     func removeCachedImage(for request: VividImageRequest, caches: Caches) {
         memory.removeObject(forKey: request.key)
+    }
+
+    // MARK: Signed links
+
+    func signedEntry(at storageURL: URL, scope: String) -> SignedEntry? {
+        guard let stored = storedResponse(at: storageURL, scope: scope) else { return nil }
+        return signedEntry(from: stored, scope: scope)
+    }
+
+    /// The body may have been replaced and its replacement confirmed since
+    /// this read took its copy of the stored response.
+    func signedEntry(from stored: CachedURLResponse, scope: String) -> SignedEntry? {
+        guard let response = stored.response as? HTTPURLResponse, response.statusCode == 200,
+              let storageURL = response.url,
+              let stamp = response.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader).flatMap({ TimeInterval($0) })
+        else { return nil }
+        var headers = VividArtworkFreshness.headers(VividArtworkFreshness.keptHeaders, of: response)
+        var receivedAt = Date(timeIntervalSince1970: stamp)
+        let copy = response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) ?? ""
+        if let confirmation = confirmations.object(forKey: Self.confirmationKey(storageURL, scope: scope)),
+           confirmation.copy == copy {
+            headers = confirmation.headers
+            receivedAt = confirmation.receivedAt
+        }
+        let isFresh = VividArtworkFreshness.isFresh(headers, receivedAt: receivedAt, now: now())
+        return SignedEntry(data: stored.data, headers: headers, copy: copy, isFresh: isFresh)
+    }
+
+    /// Keeps a signed link's bytes under its storage link, with `headers`
+    /// (already cut down to `VividArtworkFreshness.keptHeaders`) and a stamp
+    /// of when they arrived. An answer the server says not to store, or one
+    /// that could neither be reused nor checked, replaces nothing and clears
+    /// what was there. Nothing is written if the artwork was removed after
+    /// `token` was taken, or if a download that started later has already
+    /// had its answer applied: the later answer is the newer one, whichever
+    /// arrives first. `copy` is the `SignedEntry.copy` the download found
+    /// when it started, if it found one.
+    func storeSigned(
+        _ data: Data, headers: [String: String], at storageURL: URL, scope: String, unlessRemovedSince token: WriteToken,
+        replacing copy: String? = nil
+    ) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard isCurrent(token, scope: scope) else {
+            // Not written, but an answer the server says not to keep still
+            // takes away the copy it was asked over, if that is still the
+            // one there. A copy stored in its place since isn't this
+            // answer's to remove.
+            if VividArtworkFreshness.lifetime(of: headers, receivedAt: now()) == nil, let copy, !copy.isEmpty,
+               currentCopy(at: storageURL, scope: scope) == copy {
+                discard(storageURL, scope: scope)
+            }
+            return
+        }
+        guard !isSuperseded(token) else { return }
+        downloads[token.key]?.answered = token.order
+        write(data, headers: headers, at: storageURL, scope: scope)
+    }
+
+    /// The server answered "not modified" for `entry`. Its bytes stay as they
+    /// are, and its lifetime, directives and validators are now the answer's,
+    /// over those it had.
+    ///
+    /// The entry is written again when the answer gives it a long lifetime,
+    /// and whenever what is on disk would otherwise say more than the server
+    /// now does: a longer lifetime than the answer leaves it, or a validator
+    /// the answer replaced. A later launch has only the disk to go on, and
+    /// must not get back a month the server has since withdrawn. Any other
+    /// answer, the usual few more hours, is remembered in memory, so artwork
+    /// confirmed every few hours isn't rewritten each time.
+    func confirmSigned(
+        _ entry: SignedEntry, headers confirmed: [String: String], at storageURL: URL, scope: String,
+        unlessRemovedSince token: WriteToken
+    ) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        // Only for the body it checked, even if its headers changed. A
+        // removal of this artwork since, or a newer download stored in its
+        // place, leaves nothing to confirm; a removal of other artwork in the
+        // scope doesn't, so a stricter answer is never lost to an unrelated
+        // eviction. An account switch stops it whatever the entry, and so
+        // does the answer to a download that started later.
+        guard token.everywhere == removalsEverywhere, !isSuperseded(token),
+              !entry.copy.isEmpty, let response = current(at: storageURL, scope: scope)?.response as? HTTPURLResponse,
+              response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == entry.copy
+        else { return }
+        downloads[token.key]?.answered = token.order
+        let now = self.now()
+        // An answer that says nothing about caching leaves the entry's own
+        // headers standing, apart from those of the earlier transfer.
+        func standing(_ headers: [String: String]) -> [String: String] {
+            headers.filter { $0.key != "Age" && $0.key != "Date" }
+        }
+        let headers = standing(entry.headers).merging(confirmed) { $1 }
+        guard let lifetime = VividArtworkFreshness.lifetime(of: headers, receivedAt: now) else {
+            discard(storageURL, scope: scope)
+            return
+        }
+        // What the disk and the answer each promise, both without the time a
+        // transfer had already spent (`Age`), so an unchanged answer reads
+        // as unchanged however old its copy was.
+        // A concurrent confirmation may already have rewritten the headers.
+        let stored = standing(VividArtworkFreshness.headers(VividArtworkFreshness.keptHeaders, of: response))
+        let storedLifetime = VividArtworkFreshness.lifetime(of: stored, receivedAt: now) ?? 0
+        let answeredLifetime = VividArtworkFreshness.lifetime(of: standing(headers), receivedAt: now) ?? 0
+        let replacedValidator = stored["ETag"] != headers["ETag"] || stored["Last-Modified"] != headers["Last-Modified"]
+        // A directive the answer added or dropped, such as `no-cache`, is
+        // written even when neither lifetime says anything: an entry whose
+        // `Expires` has passed leaves both at zero.
+        let changedDirectives = VividArtworkFreshness.directiveNames(of: stored)
+            != VividArtworkFreshness.directiveNames(of: headers)
+        if lifetime >= VividArtworkFreshness.rewrittenLifetime || storedLifetime > answeredLifetime || replacedValidator
+            || changedDirectives {
+            write(entry.data, headers: headers, at: storageURL, scope: scope, preserving: entry.copy)
+        } else {
+            confirmations.setObject(Confirmation(copy: entry.copy, headers: headers, receivedAt: now),
+                                    forKey: Self.confirmationKey(storageURL, scope: scope))
+        }
+    }
+
+    /// Call with `writeLock` held.
+    private func write(
+        _ data: Data, headers: [String: String], at storageURL: URL, scope: String, preserving copy: String? = nil
+    ) {
+        let now = self.now()
+        confirmations.removeObject(forKey: Self.confirmationKey(storageURL, scope: scope))
+        var stamped = headers
+        stamped[VividArtworkFreshness.storedAtHeader] = String(Int(now.timeIntervalSince1970))
+        stamped[VividArtworkFreshness.copyHeader] = copy ?? UUID().uuidString
+        if copy != nil { stamped[VividArtworkFreshness.revisionHeader] = UUID().uuidString }
+        // `Vary` is read above, to refuse `Vary: *`, but not stored: the
+        // cache would match it against the lookup's own request headers and
+        // never return the entry.
+        stamped["Vary"] = nil
+        // Built on the storage link, so no signature is written to disk.
+        guard let lifetime = VividArtworkFreshness.lifetime(of: headers, receivedAt: now),
+              lifetime > 0 || VividArtworkFreshness.validator(of: headers) != nil,
+              let kept = HTTPURLResponse(url: storageURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: stamped)
+        else {
+            discard(storageURL, scope: scope)
+            return
+        }
+        apply(CachedURLResponse(response: kept, data: data), at: storageURL, scope: scope)
+    }
+
+    private static func confirmationKey(_ storageURL: URL, scope: String) -> NSString {
+        "\(scope)|\(storageURL.absoluteString)" as NSString
     }
 }
 
@@ -307,10 +1016,15 @@ final class VividImagePipeline: @unchecked Sendable {
     private static let maxDownloadBytes = 32 * 1024 * 1024
     private static let maxDecodedEdge = 4096.0
 
+    private struct SessionKey: Hashable {
+        let scope: String
+        let storesResponses: Bool
+    }
+
     let cache: VividImageCache
     private let sessionConfiguration: () -> URLSessionConfiguration
     private let sessionLock = NSLock()
-    private var sessions: [String: URLSession] = [:]
+    private var sessions: [SessionKey: URLSession] = [:]
     private let decoding = OperationQueue()
     private let flights = VividImageFlights()
     private let dataFlights = VividImageDataFlights()
@@ -319,10 +1033,11 @@ final class VividImagePipeline: @unchecked Sendable {
         costLimit: Int = 96 * 1024 * 1024,
         countLimit: Int = 180,
         diskCapacity: Int = 1_024 * 1024 * 1024,
+        now: @escaping @Sendable () -> Date = { Date() },
         sessionConfiguration: @escaping () -> URLSessionConfiguration = { .default }
     ) {
         self.sessionConfiguration = sessionConfiguration
-        cache = VividImageCache(costLimit: costLimit, countLimit: countLimit, diskCapacity: diskCapacity)
+        cache = VividImageCache(costLimit: costLimit, countLimit: countLimit, diskCapacity: diskCapacity, now: now)
         decoding.maxConcurrentOperationCount = 2
         #if os(tvOS)
         decoding.qualityOfService = .utility
@@ -396,41 +1111,149 @@ final class VividImagePipeline: @unchecked Sendable {
             return try Data(contentsOf: request.url, options: .mappedIfSafe)
         }
         // Display, crop, palette and disk warming share a download only for the
-        // identical URL in the same scope. Each size keeps its own decode.
-        return try await dataFlights.load(request.url, scope: request.cacheScope, priority: request.priority) { [self] transfer in
-            try await download(request, transfer: transfer)
+        // same artwork in the same scope: the identical URL, or any signature
+        // of a signed link. Each size keeps its own decode.
+        let storageURL = request.storageURL
+        do {
+            let shared = try await dataFlights.answer(storageURL, scope: request.cacheScope, priority: request.priority) { [self] transfer in
+                try await download(request, storageURL: storageURL, transfer: transfer)
+            }
+            // Unless the server said the bytes answer the link that asked
+            // for them and no other (`no-store` or `Vary: *`), and that was another
+            // signature of this artwork.
+            if shared.onlyFor == nil || shared.onlyFor == request.url { return shared.data }
+        } catch let rejection as VividSignedLinkRejection {
+            // The shared download used another signature of this artwork, and
+            // the server turned that one down: an older link still loading as
+            // its replacement arrives, say. This link may still be good.
+            guard rejection.url != request.url else { throw rejection.error }
+        }
+        // Either way this link gets its own try, shared only with the same
+        // signature.
+        try Task.checkCancellation()
+        do {
+            return try await dataFlights.answer(request.url, scope: request.cacheScope, priority: request.priority) { [self] transfer in
+                try await download(request, storageURL: storageURL, transfer: transfer)
+            }.data
+        } catch let rejection as VividSignedLinkRejection {
+            throw rejection.error
         }
     }
 
-    private func download(_ request: VividImageRequest, transfer: VividTransferPriority) async throws -> Data {
-        let (data, response) = try await VividImageRetry.load {
-            try await session(for: request.cacheScope).data(from: request.url, delegate: transfer)
+    private func download(
+        _ request: VividImageRequest, storageURL: URL, transfer: VividTransferPriority
+    ) async throws -> VividImageDataFlights.Answer {
+        guard storageURL != request.url else {
+            let data = try await answer(to: URLRequest(url: request.url), for: request, storesResponse: true, transfer: transfer).data
+            return .init(data: data)
         }
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        // A signed link. Its bytes are read and stored here, under its
+        // storage link, so the next signature finds them.
+        let diagnostics = VividImageDiagnostics.shared
+        let writeToken = cache.beginSignedDownload(at: storageURL, scope: request.cacheScope)
+        defer { cache.endSignedDownload(writeToken) }
+        let stored = cache.signedEntry(at: storageURL, scope: request.cacheScope)
+        if let stored, stored.isFresh {
+            diagnostics.count("signed.diskHit")
+            return .init(data: stored.data)
+        }
+        // Stale, so the server is asked whether it has changed. "Not
+        // modified" costs no body and no write.
+        var urlRequest = URLRequest(url: request.url)
+        let validator = stored.flatMap { VividArtworkFreshness.validator(of: $0.headers) }
+        if let validator { urlRequest.setValue(validator.value, forHTTPHeaderField: validator.field) }
+        func fetch(_ urlRequest: URLRequest, acceptsNotModified: Bool) async throws -> (Data, HTTPURLResponse) {
+            do {
+                return try await answer(
+                    to: urlRequest, for: request, storesResponse: false, transfer: transfer, acceptsNotModified: acceptsNotModified)
+            } catch let error as VividImageHTTPError where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) {
+                throw VividSignedLinkRejection(url: request.url, error: error)
+            }
+        }
+        var (data, response) = try await fetch(urlRequest, acceptsNotModified: validator != nil)
+        // A "not modified" that names another version than the one asked
+        // about doesn't vouch for the stored bytes, so they aren't relabelled
+        // with it: the image itself is asked for instead.
+        if response.statusCode == 304, let validator, validator.field == "If-None-Match",
+           let tag = response.value(forHTTPHeaderField: "ETag"),
+           VividArtworkFreshness.opaqueTag(tag) != VividArtworkFreshness.opaqueTag(validator.value) {
+            diagnostics.count("signed.mismatchedNotModified")
+            try Task.checkCancellation()
+            (data, response) = try await fetch(URLRequest(url: request.url), acceptsNotModified: false)
+        }
+        // Removing the artwork cancels its download, which mustn't then put
+        // the entry back. A removal can still land after this check, so the
+        // write itself is refused once anything has been removed from the
+        // scope since the download started.
+        try Task.checkCancellation()
+        #if DEBUG
+        await debugBeforeSignedStore?()
+        #endif
+        let names = response.statusCode == 304 ? VividArtworkFreshness.confirmedHeaders : VividArtworkFreshness.keptHeaders
+        let headers = VividArtworkFreshness.headers(names, of: response)
+        // no-store and Vary: * restrict both a new image and a confirmation of the stored
+        // image to the signature that asked for it.
+        let onlyFor = VividArtworkFreshness.forbidsReuse(headers) ? request.url : nil
+        if response.statusCode == 304, let stored {
+            diagnostics.count("signed.notModified")
+            cache.confirmSigned(stored, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken)
+            return .init(data: stored.data, onlyFor: onlyFor)
+        }
+        diagnostics.count("signed.download")
+        if response.statusCode == 200 {
+            cache.storeSigned(data, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken,
+                              replacing: stored?.copy)
+        }
+        return .init(data: data, onlyFor: onlyFor)
+    }
+
+    /// One request and its answer. Anything outside 200 to 299 is an error,
+    /// reported for the link that was asked for when the server turned it
+    /// down, except a "not modified" the caller asked for.
+    private func answer(
+        to urlRequest: URLRequest,
+        for request: VividImageRequest,
+        storesResponse: Bool,
+        transfer: VividTransferPriority,
+        acceptsNotModified: Bool = false
+    ) async throws -> (data: Data, response: HTTPURLResponse) {
+        let (data, response) = try await VividImageRetry.load {
+            try await session(for: request.cacheScope, storesResponses: storesResponse).data(for: urlRequest, delegate: transfer)
+        }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
+           !(acceptsNotModified && http.statusCode == 304) {
             if VividImageHTTPError.rejectedLinkStatuses.contains(http.statusCode) {
                 NotificationCenter.default.post(name: .vividArtworkLinkRejected, object: request.url)
             }
             throw VividImageHTTPError(statusCode: http.statusCode)
         }
-        guard response is HTTPURLResponse, data.count <= Self.maxDownloadBytes else {
+        guard let http = response as? HTTPURLResponse, data.count <= Self.maxDownloadBytes else {
             throw URLError(.badServerResponse)
         }
-        return data
+        return (data, http)
     }
 
-    private func session(for scope: String) -> URLSession {
+    /// The scope's session. With `storesResponses` it keeps every answer in
+    /// the scope's disk cache under the link asked for, as it always has.
+    /// Signed links use one without a cache, since the pipeline stores their
+    /// bytes itself: the session would otherwise keep a second copy under
+    /// each signature, which no request cache policy prevents, and
+    /// `willCacheResponse` isn't called for `data(for:)`. Each session has
+    /// its own two connections per host.
+    private func session(for scope: String, storesResponses: Bool) -> URLSession {
+        let key = SessionKey(scope: scope, storesResponses: storesResponses)
         sessionLock.lock()
         defer { sessionLock.unlock() }
-        if let session = sessions[scope] { return session }
+        if let session = sessions[key] { return session }
         let configuration = sessionConfiguration()
-        configuration.urlCache = cache.responses(for: scope)
+        configuration.urlCache = storesResponses ? cache.responses(for: scope) : nil
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 45
         let session = URLSession(configuration: configuration)
-        sessions[scope] = session
+        sessions[key] = session
         return session
     }
 
@@ -450,8 +1273,11 @@ final class VividImagePipeline: @unchecked Sendable {
 
     func removeCachedArtwork(for urls: Set<URL>, scope: String = VividCacheScope.artwork) async {
         // At every address of the server, since each was stored under the
-        // address in use when it was fetched.
-        let urls = urls.reduce(into: Set<URL>()) { $0.formUnion(VividImageRequest.addressVariants($1)) }
+        // address in use when it was fetched, and under any signature of a
+        // signed link.
+        let urls = urls.reduce(into: Set<URL>()) { stored, url in
+            stored.formUnion(VividImageRequest.addressVariants(url).map(VividSignedArtwork.storageURL(for:)))
+        }
         cache.removeAll(caches: .memory)
         await flights.cancel(urls: urls, scope: scope)
         await dataFlights.cancel(urls: urls, scope: scope)
@@ -467,12 +1293,13 @@ final class VividImagePipeline: @unchecked Sendable {
         cache.removeAll(caches: .memory)
         await flights.cancel(scope: scope)
         await dataFlights.cancel(scope: scope)
-        cache.responses(for: scope).removeAllCachedResponses()
+        cache.removeAllData(inScope: scope)
     }
 
     /// Called before the next account is published. Cancels the shared work,
     /// not just its waiters, and stops earlier decodes refilling memory.
     func cancelForAccountSwitch() async {
+        cache.invalidateWrites()
         cache.removeAll(caches: .memory)
         await flights.cancelAll()
         await dataFlights.cancelAll()
@@ -527,12 +1354,16 @@ final class VividImagePipeline: @unchecked Sendable {
     #if DEBUG
     /// Read-only synchronisation for tests with a held synthetic response.
     func debugDataFlightWaiterCount(for request: VividImageRequest) async -> Int {
-        await dataFlights.debugWaiterCount(for: request.url, scope: request.cacheScope)
+        await dataFlights.debugWaiterCount(for: request.storageURL, scope: request.cacheScope)
     }
 
     func debugImageFlightWaiterCount(for request: VividImageRequest) async -> Int {
         await flights.debugWaiterCount(for: request)
     }
+
+    /// Runs between a signed link's answer and its write to disk, for tests
+    /// of what happens in that window. Set before any artwork loads.
+    var debugBeforeSignedStore: (@Sendable () async -> Void)?
 
     func debugSuspendDecoding(_ suspended: Bool) { decoding.isSuspended = suspended }
     var debugPendingDecodeCount: Int { decoding.operationCount }
@@ -650,6 +1481,15 @@ final class VividImagePipeline: @unchecked Sendable {
     }
 }
 
+/// A signed link the server turned down, with the link that was asked for:
+/// a request sharing the download under another signature can tell the
+/// refusal wasn't for its own link. `data(for:)` turns it back into the
+/// plain HTTP error before it leaves the pipeline.
+private struct VividSignedLinkRejection: Error {
+    let url: URL
+    let error: VividImageHTTPError
+}
+
 // MARK: - Shared flights
 
 /// The waiter bookkeeping behind both flight actors. Each actor owns one
@@ -733,15 +1573,26 @@ private func awaitFlight<Value: Sendable>(
     return value
 }
 
-/// Shares in-flight artwork bytes across sizes and platforms. Transport
-/// retries stay inside the shared download; finished bytes go to the URL cache.
+/// Shares in-flight artwork bytes across sizes and platforms, keyed by the
+/// artwork's storage link, so two signatures of one signed link share a
+/// download. Transport retries stay inside the shared download; finished
+/// bytes go to the URL cache.
 actor VividImageDataFlights {
     private struct Key: Hashable {
         let url: URL
         let scope: String
     }
 
-    private var table = FlightTable<Key, Data, VividTransferPriority>()
+    /// What a flight hands every waiter. `onlyFor` is set when the server
+    /// said the bytes answer the link that asked for them and no other, so
+    /// a waiter that joined with another signature of the artwork doesn't
+    /// take them as its own.
+    struct Answer: Sendable {
+        let data: Data
+        var onlyFor: URL?
+    }
+
+    private var table = FlightTable<Key, Answer, VividTransferPriority>()
 
     func load(
         _ url: URL,
@@ -749,10 +1600,19 @@ actor VividImageDataFlights {
         priority: VividImageRequest.Priority = .normal,
         operation: @escaping @Sendable (VividTransferPriority) async throws -> Data
     ) async throws -> Data {
+        try await answer(url, scope: scope, priority: priority) { Answer(data: try await operation($0)) }.data
+    }
+
+    func answer(
+        _ url: URL,
+        scope: String = "",
+        priority: VividImageRequest.Priority = .normal,
+        operation: @escaping @Sendable (VividTransferPriority) async throws -> Answer
+    ) async throws -> Answer {
         try Task.checkCancellation()
         let key = Key(url: url, scope: scope)
         let waiter = UUID()
-        let flight: FlightTable<Key, Data, VividTransferPriority>.Flight
+        let flight: FlightTable<Key, Answer, VividTransferPriority>.Flight
         if let joined = table.join(key, waiter: waiter) {
             joined.context.raise(to: priority)
             flight = joined
@@ -780,8 +1640,9 @@ actor VividImageDataFlights {
         table.cancelAll()
     }
 
+    /// `urls` are storage links: a signed link without its signature.
     func cancel(urls: Set<URL>, scope: String) {
-        table.cancel { $0.scope == scope && urls.contains($0.url) }
+        table.cancel { $0.scope == scope && urls.contains(VividSignedArtwork.storageURL(for: $0.url)) }
     }
 
     func cancel(scope: String) {
@@ -839,8 +1700,9 @@ private actor VividImageFlights {
         table.cancelAll()
     }
 
+    /// `urls` are storage links: a signed link without its signature.
     func cancel(urls: Set<URL>, scope: String) {
-        table.cancel { $0.cacheScope == scope && urls.contains($0.url) }
+        table.cancel { $0.cacheScope == scope && urls.contains($0.storageURL) }
     }
 
     func cancel(scope: String) {

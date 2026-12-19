@@ -18,6 +18,8 @@ struct TVItemDetailView: View {
     @State private var nextUp = TVDetailNextUp()
     @State private var showsQueue = false
     @State private var queueSelection: PlaybackQueueEntry?
+    /// When the viewer picked it, as the pick only plays once the sheet has gone.
+    @State private var queueSelectionStamp: ViewerStartStamp?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
@@ -53,13 +55,16 @@ struct TVItemDetailView: View {
             .environment(\.tvQueueActions, TVQueueActions(add: enqueue, show: { showsQueue = true }))
             .sheet(isPresented: $showsQueue, onDismiss: {
                 guard let selection = queueSelection else { return }
+                let stamp = queueSelectionStamp
                 queueSelection = nil
-                PlaybackQueue.shared.present(selection, router: router)
+                queueSelectionStamp = nil
+                PlaybackQueue.shared.present(selection, router: router, viewerStart: stamp)
             }) {
                 VStack(spacing: 24) {
                     Text("Queue").font(.title)
                     TVPlaybackQueueList { entry in
                         queueSelection = entry
+                        queueSelectionStamp = VividPlaybackHold.shared.viewerStamp()
                         showsQueue = false
                     }
                     Button("Done") { showsQueue = false }
@@ -435,7 +440,9 @@ struct TVItemDetailView: View {
                 if !opened { store.clear() }
             }
         case .local(let extra):
-            router.navigate(to: .player(contentId: extra.contentId, startFromBeginning: true, resumePosition: nil))
+            router.navigate(
+                to: .player(contentId: extra.contentId, startFromBeginning: true, resumePosition: nil),
+                viewerStart: VividPlaybackHold.shared.viewerStamp())
         }
     }
 
@@ -558,7 +565,8 @@ extension TVItemDetailView {
             episode?.userData?.positionSeconds,
             duration: episode?.userData?.durationSeconds
         )
-        router.presentPlayer(contentId: episodeId, resumePosition: resume, returnToContentId: episodeId)
+        router.presentPlayer(contentId: episodeId, resumePosition: resume, returnToContentId: episodeId,
+                             viewerStart: VividPlaybackHold.shared.viewerStamp())
     }
 
     // MARK: Next-up picks (season and series pages)
@@ -688,6 +696,8 @@ extension TVItemDetailView {
     /// page's Play target doesn't move, since the order isn't the series'.
     private func shuffleSeries(_ series: ItemDetail) {
         guard shuffleTask == nil else { return }
+        // Shuffle was pressed now; gathering the episodes can take a while.
+        let pressedAt = VividPlaybackHold.shared.viewerStamp()
         shuffleTask = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
             guard let result = await EpisodeShuffleQueue.gather(seriesId: series.contentId, seriesTitle: series.title)
@@ -703,7 +713,7 @@ extension TVItemDetailView {
             pendingCompletion = nil
             EpisodeShuffleHandoff.shared.stage(queue)
             navigateToPlayer(contentId: first.contentId, fileId: nil, audio: nil, subtitle: nil,
-                             fromBeginning: true, resume: nil)
+                             fromBeginning: true, resume: nil, pressedAt: pressedAt)
         }
     }
 
@@ -786,8 +796,12 @@ extension TVItemDetailView {
         audio: Int?,
         subtitle: Int?,
         fromBeginning: Bool,
-        resume: Double?
+        resume: Double?,
+        pressedAt: ViewerStartStamp? = nil
     ) {
+        // The viewer's press: this call, unless the caller took the stamp
+        // earlier because it had to wait.
+        let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
         if let fileId {
             router.navigate(to: .playerWithFile(
                 contentId: contentId,
@@ -796,9 +810,11 @@ extension TVItemDetailView {
                 subtitleTrackIndex: subtitle,
                 startFromBeginning: fromBeginning,
                 resumePosition: resume
-            ))
+            ), viewerStart: viewerStart)
         } else {
-            router.navigate(to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume))
+            router.navigate(
+                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume),
+                viewerStart: viewerStart)
         }
     }
 }

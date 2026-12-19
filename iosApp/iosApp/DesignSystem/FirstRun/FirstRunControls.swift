@@ -141,8 +141,9 @@ private struct FirstRunPrimaryButton: View {
         let ink = isFocused ? FirstRunMetrics.activeInk : Color.auroraInk
         HStack(spacing: 10) {
             if isLoading {
-                ProgressView()
-                    .tint(ink)
+                // Compact dots on every platform: the full-size Apple TV
+                // page dots don't fit beside the button's title.
+                VividLoadingDots(compact: true)
                     .scaleEffect(0.8)
             }
             configuration.label

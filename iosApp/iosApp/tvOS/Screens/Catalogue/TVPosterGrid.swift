@@ -206,7 +206,8 @@ struct TVCatalogGrid: View {
     }
 
     private func play(_ item: BrowseItem) {
-        router.presentPlayer(contentId: item.contentId, posterURL: item.posterUrl, backdropURL: item.backdropUrl)
+        router.presentPlayer(contentId: item.contentId, posterURL: item.posterUrl, backdropURL: item.backdropUrl,
+                             viewerStart: VividPlaybackHold.shared.viewerStamp())
     }
 
     // MARK: Artwork

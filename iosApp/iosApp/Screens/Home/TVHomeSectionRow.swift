@@ -93,7 +93,8 @@ struct SectionRow: View {
             resumePosition: item.positionSeconds,
             prefersLastUsedVersion: section.isContinueWatchingSection,
             posterURL: item.posterUrl,
-            backdropURL: item.backdropUrl
+            backdropURL: item.backdropUrl,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }
 

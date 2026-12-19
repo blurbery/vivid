@@ -56,8 +56,10 @@ extension PlayerViewModel {
         guard !isDisposed else { return }
         // An intro is never handed to a receiver. Choosing AirPlay during
         // one goes straight to the movie, which is then checked as usual.
+        // A route change isn't the viewer's Skip, so the movie opens paused
+        // while playback is held.
         if isPlayingCinemaIntro, cinemaIntroQueue != nil, Self.airPlayRouteID() != nil {
-            skipCinemaIntro(all: true)
+            leaveCinemaIntro(all: true, startOrigin: .automatic)
             return
         }
         vividPlaybackController.setAirPlayHandOffAvailable(airPlayHandOffSupportedForLoad)
@@ -279,7 +281,9 @@ extension PlayerViewModel {
     /// session replaced the phone's server session, so this is a fresh load
     /// (the same one Retry and a quality change use), which stops the
     /// receiver session and starts a normal one with the tracks and quality
-    /// in use. Play or pause is the viewer's last choice.
+    /// in use. Play or pause is the viewer's last choice, and the load is
+    /// automatic: while playback is held for a call or lost headphones it
+    /// opens paused, and only the viewer's Play starts it.
     private func resumeLucidAfterAirPlay(at position: Double) {
         guard !isDisposed, let last = lastLoadRequest, last.offlineDownloadId == nil else { return }
         let target = position.isFinite ? max(0, position) : currentTime
@@ -299,7 +303,8 @@ extension PlayerViewModel {
             finalizeCurrentSession: true,
             resumePositionOverride: target,
             allowNearEndResume: true,
-            origin: .recovery
+            origin: mediaServicesRebuildPending ? .resetReceiver : .recovery,
+            startOrigin: .automatic
         )
     }
 }

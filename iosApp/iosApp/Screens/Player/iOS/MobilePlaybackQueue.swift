@@ -30,17 +30,36 @@ struct MobileQueueActions: View {
     }
 }
 
+/// An entry the viewer picked in the queue sheet, and when they picked it.
+/// It plays once the sheet has closed, and a playback hold that began in
+/// between is judged against the pick, not the sheet's closing.
+struct MobileQueueSelection: Equatable {
+    let entry: PlaybackQueueEntry
+    let pickedAt: ViewerStartStamp
+
+    /// Picked now.
+    @MainActor
+    init(_ entry: PlaybackQueueEntry) {
+        self.entry = entry
+        pickedAt = VividPlaybackHold.shared.viewerStamp()
+    }
+}
+
 extension View {
-    func mobileQueueSheet(player: PlayerViewModel? = nil, play: @escaping (PlaybackQueueEntry) -> Void) -> some View {
+    /// `play` is given the entry and the stamp of the viewer's pick, once
+    /// the sheet has closed.
+    func mobileQueueSheet(
+        player: PlayerViewModel? = nil, play: @escaping (PlaybackQueueEntry, ViewerStartStamp) -> Void
+    ) -> some View {
         modifier(MobileQueuePresentation(player: player, play: play))
     }
 }
 
 private struct MobileQueuePresentation: ViewModifier {
     let player: PlayerViewModel?
-    let play: (PlaybackQueueEntry) -> Void
+    let play: (PlaybackQueueEntry, ViewerStartStamp) -> Void
     @State private var showsQueue = false
-    @State private var selection: PlaybackQueueEntry?
+    @State private var selection: MobileQueueSelection?
 
     func body(content: Content) -> some View {
         content
@@ -49,10 +68,10 @@ private struct MobileQueuePresentation: ViewModifier {
                 // Wait for the sheet to leave before presenting the player.
                 guard let selection else { return }
                 self.selection = nil
-                play(selection)
+                play(selection.entry, selection.pickedAt)
             }) {
                 MobilePlaybackQueue(player: player) { entry in
-                    selection = entry
+                    selection = MobileQueueSelection(entry)
                     showsQueue = false
                 }
             }
