@@ -238,6 +238,40 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertFalse(hold.isHeld)
     }
 
+    func testHeadphoneLossWhileStoppingThePreviousEpisodeHoldsTheNextLoad() async throws {
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        try await open(makeFile(), in: model, playing: false)
+        try await assertStaysPaused(controller)
+        let next = try preparedFile(makeFile(), contentId: "next-episode")
+        let request = model.nextEpisodeLoadRequest(contentId: next.watchDetail.contentId, offlineDownloadId: nil)
+        model.testRecorder?.prepareFreshPlayback = { _ in next }
+
+        // A stop takes its token before waiting for an in-flight transition.
+        let bridge = model.sessionBridge
+        let previous = await bridge.suspendStopForHoldTest()
+        model.beginFreshLoad(request: request, progressPosition: 30, finalizeCurrentSession: true, origin: .autoplay)
+        let deadline = Date().addingTimeInterval(5)
+        while await bridge.jellyfinStartAttempt == previous, Date() < deadline {
+            await Task.yield()
+        }
+        let stopping = await bridge.jellyfinStartAttempt
+        XCTAssertNotEqual(stopping, previous)
+        XCTAssertTrue(controller.hasCommittedActiveLoad)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(hold.heldUntilPlay)
+        await bridge.finishJellyfinTransition()
+        await model.freshLoadTask?.value
+        XCTAssertNotNil(model.establishedVividLoadEpoch)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        try await assertStaysPaused(controller)
+
+        hold.end()
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertFalse(hold.isHeld, "The replacement has stopped waiting")
+    }
+
     func testCallDuringFreshPreparationKeepsAutomaticLoadPaused() async throws {
         let model = makeModel()
         let prepared = try preparedFile(makeFile())
@@ -841,11 +875,11 @@ final class PlayerLoadHoldTests: XCTestCase {
         )
     }
 
-    private func preparedFile(_ file: URL) throws -> PreparedPlayback {
+    private func preparedFile(_ file: URL, contentId: String = "hold-fixture") throws -> PreparedPlayback {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let detail = try decoder.decode(WatchDetail.self, from: Data("""
-            {"content_id":"hold-fixture","type":"movie","title":"Hold fixture"}
+            {"content_id":"\(contentId)","type":"movie","title":"Hold fixture"}
             """.utf8))
         // No video codec: the file is sound only.
         let version = FileVersion(fileId: 42, fileName: "hold-fixture.mkv", resolution: nil, codecVideo: nil,
@@ -919,5 +953,12 @@ final class PlayerLoadHoldTests: XCTestCase {
         try await wait("Comes to rest paused. \(message)", file: file, line: line) {
             controller.engine.state == .paused
         }
+    }
+}
+
+private extension PlaybackSessionBridge {
+    func suspendStopForHoldTest() -> UUID {
+        jellyfinTransitionInProgress = true
+        return jellyfinStartAttempt
     }
 }

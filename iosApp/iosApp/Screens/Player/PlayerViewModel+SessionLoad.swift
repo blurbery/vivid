@@ -133,6 +133,9 @@ extension PlayerViewModel {
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
         let start = vividPlaybackController.pendingStart(startOrigin)
+        // The outgoing episode can be committed and paused while its final
+        // report is in flight. Lost headphones must still hold the next one.
+        pendingReplacement = PendingPlayer()
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -149,6 +152,7 @@ extension PlayerViewModel {
             return
         }
         if incomingHandoff != nil, lastLoadRequest != nil {
+            pendingReplacement = nil
             abandonHandoff()
             return
         }
@@ -302,6 +306,7 @@ extension PlayerViewModel {
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
                 if self.freshLoadGeneration == freshGeneration {
+                    self.pendingReplacement = nil
                     self.freshLoadTask = nil
                     self.freshLoadOwnsFailureHandling = false
                 }
@@ -341,6 +346,8 @@ extension PlayerViewModel {
 
             do {
                 self.disposeVividPlayback(forReplacement: true)
+                // The controller itself now counts as a player still loading.
+                self.pendingReplacement = nil
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 // `init` started fetching the server's device settings. Wait
                 // for that request rather than sending a second one; if it has

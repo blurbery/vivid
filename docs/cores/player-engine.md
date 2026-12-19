@@ -345,7 +345,8 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
   AirPlay, HDMI and the built-in speaker don't count.
   An output that goes away during an interruption holds playback until Play even when it was already paused.
   So does one that goes away while a player is open with nothing committed yet (its title still being prepared or opened), or while a hand-off the viewer accepted is on its way: the title then opens paused instead of starting on the speaker.
-  A title the viewer had paused is committed and has nothing to pause, so losing the output over it holds nothing.
+  The next episode counts as waiting from the start of the change, even while the previous episode is paused and Vivid is still sending its final progress and stopping its session.
+  Losing the output over a paused title with no replacement on the way holds nothing.
 - The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`) before the engine starts.
   A refusal doesn't stop the Play, and the next Play asks again, from whichever player makes it.
 - Play and Pause in the Picture in Picture window go through the controller's `play()` and `pause()`, like the player's own.

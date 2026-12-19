@@ -676,6 +676,8 @@ class PlayerViewModel {
     /// The device settings fetch `init` starts, held so `cleanup()` can
     /// cancel it and loads can wait for it.
     var settingsRefreshTask: Task<Void, Never>?
+    /// Covers the gap while the controller still owns the outgoing load.
+    @ObservationIgnored var pendingReplacement: PendingPlayer?
     var freshLoadTask: Task<Void, Never>?
     var freshLoadGeneration: UInt64 = 0
     /// True while `freshLoadTask` is the only owner of a load failure. The
@@ -1122,6 +1124,7 @@ class PlayerViewModel {
         guard !isDisposed else { return }
         // A closed player is no longer one a call holds, even while its
         // clean-up still runs.
+        pendingReplacement = nil
         VividPlaybackHold.shared.remove(vividPlaybackController)
         detachPlaybackQueue()
         shuffleQueue = nil
