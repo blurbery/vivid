@@ -703,6 +703,8 @@ final class PictureInPictureCoordinator {
 
     // MARK: - Software playback controls in the window
 
+    /// The window's Play and Pause reach the playback controller through
+    /// the picture source, as the viewer's own.
     fileprivate func sampleSetPlaying(_ playing: Bool) {
         boundSampleSource?.setPlaying(playing)
         PrismCenter.shared.pictureInPictureSetPlaying(playing)

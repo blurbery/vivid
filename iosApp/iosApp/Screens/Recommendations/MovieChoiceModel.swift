@@ -454,7 +454,11 @@ final class MovieChoiceModel {
         saveFailed = !saved
     }
 
-    func play(router: AppRouter) async {
+    /// Opens the player on the choice. `viewerStart` is when the viewer
+    /// pressed Play, taken at the press: this runs a moment later and its
+    /// checks can take a while, and a playback hold that began meanwhile
+    /// keeps the title paused.
+    func play(router: AppRouter, viewerStart: ViewerStartStamp) async {
         let turn = generation
         guard await validateViewer(), !Task.isCancelled, turn == generation,
               let detail, let version, !isLoading, sameFilters else { return }
@@ -464,6 +468,19 @@ final class MovieChoiceModel {
             MoviePlaybackLimit(contentId: target.contentId, fileId: version.fileId, minutes: $0)
         }
         router.presentPlayer(contentId: target.contentId, fileId: version.fileId,
-                             movieLimit: limit, posterURL: detail.posterUrl, backdropURL: detail.backdropUrl)
+                             movieLimit: limit, posterURL: detail.posterUrl, backdropURL: detail.backdropUrl,
+                             viewerStart: viewerStart)
     }
+
+    #if DEBUG
+    /// For tests: `detail` in `version` is the choice on the page, as a
+    /// finished search with the current filters leaves it.
+    func debugShow(_ detail: ItemDetail, version: FileVersion) {
+        lastSource = source
+        choice = MovieChoice(maxMinutes: minutes, genre: genre, unwatched: source == .unwatched,
+                             language: language, mediaType: mediaType, studio: studio, network: network)
+        self.detail = detail
+        self.version = version
+    }
+    #endif
 }

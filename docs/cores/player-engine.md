@@ -69,6 +69,20 @@ With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a 
 Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
 Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
 
+### The end of a title
+
+With `keep-open=yes`, mpv pauses itself on the last picture at the end of a file, and the title stays loaded so the viewer can rewind from Next Up.
+Play at the end doesn't restart the title: with the pinned mpv, the adapter's unpause was seen to leave mpv paused on the last picture, with no change to `pause` reported, so the adapter still held the request to play.
+A rewind from the end lands paused and waits for Play, whether or not Play was pressed at the end first.
+For that, `VividMPVPlayer.seek(to:)` drops a Play pressed at the end, or in the quarter second before the adapter confirms the end, and writes `pause` ahead of the seek, without waiting for mpv to take it, so mpv is paused before the playhead leaves the end.
+A request to play made before the end, such as playback running into an end that turns out to be false, is left alone, and so is a Play pressed during an end that is called off before it's confirmed.
+Before this, a rewind after Play at the end left the adapter reporting playing over a paused mpv, with the clock on the seek target until a Pause and Play.
+The player's own request to play is dropped with it, for any rewind from the end that lands paused, so a reload, an AirPlay hand-off or a speed change made while the rewind waits doesn't start playback.
+That applies when the target needs a new plan or a fresh load too.
+A Play pressed in the same turn as the seek belongs to it and plays on from the target: Next Up's Keep Watching presses Play just after asking for its rewind, and a Prism device that presses Play at the end is sent the group's position just after.
+`PlayerViewModel.commitSeek` takes a `VividPlaybackController.SeekRequest` as the seek is asked for, which records whether a Play was still on its way to the engine, and the controller compares it when the seek runs; either order plays, and the adapter writes the unpause again behind the seek when the Play had already reached mpv at the end.
+`PlaybackEndSeekTests` covers these rewinds and both orders in the iOS and tvOS simulators; none has been tested on devices yet.
+
 ## Audio support
 
 At normal speed, AC-3 and E-AC-3 use compressed output through the Apple AVPlayer resource loader, unless Volume Boost, Enhanced Dialogue or Night Mode is on.
@@ -308,6 +322,90 @@ Writing `af` rebuilds mpv's filters and keeps the output.
 `volume-gain` is applied as the driver reads, so over tvOS AirPlay PCM a change is heard after the audio already queued, up to the four-second look-ahead.
 Audio Delay is a single `audio-delay` write, described [above](#audio-delay).
 These changes have not been tested on devices yet.
+
+### Interruptions and lost headphones
+
+Lucid's E-AC-3 passthrough output plays through an `AVPlayer`, and once it has started nothing restarts its clock if the system parks it while mpv still counts as playing.
+The picture then froze until the viewer paused and played, or sought.
+A call, Siri or an alarm is the likely cause, so Vivid pauses for them, because any pause followed by Play restarts that clock.
+
+The hold belongs to the app, not to one player: `VividPlaybackHold` reads the audio session's interruptions and route changes once, and pauses every `VividPlaybackController` with a committed load that the viewer wanted playing.
+
+- When an audio session interruption begins, each such player pauses through its ordinary `pause()`, so the controls, Now Playing and the play intent agree.
+  Playback is then held until the viewer's Play.
+- When the interruption ends, nothing resumes, whatever the system suggests, and the hold stays.
+- An interruption over a player that was already paused pauses nothing, and holds it only until the interruption ends.
+  Each interruption takes its own end, so an alarm that rings during a call ends with the call still holding, and the viewer's Play leaves none pending.
+  An interruption that holds nothing, with no player open or a player that is closing, isn't kept, and if iOS ever sent a second begin for one interruption, the hold would stay until the viewer's Play.
+- On iPhone and iPad an interruption whose reason is a disconnected route pauses and holds nothing, as the route change below does that.
+  An interruption's end carries no reason, so Vivid keeps the interruptions that have begun in order and takes an end as the end of whichever began last.
+  A route-disconnected interruption that begins during a call takes the next end, so it can't end the call's interruption, and a call that begins after one takes its own end.
+  The end of a route-disconnected interruption often never arrives, so it stops waiting after 5 seconds and can't take a later call's end.
+- When headphones, a Bluetooth or USB output or a car goes away (a route change of `oldDeviceUnavailable` whose previous outputs included one), playing players pause the same way, following Apple's guidance, and playback is held until Play.
+  AirPlay, HDMI and the built-in speaker don't count.
+  An output that goes away during an interruption holds playback until Play even when it was already paused.
+  So does one that goes away while a player is open with nothing committed yet (its title still being prepared or opened), or while a hand-off the viewer accepted is on its way: the title then opens paused instead of starting on the speaker.
+  A title the viewer had paused is committed and has nothing to pause, so losing the output over it holds nothing.
+- The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`) before the engine starts.
+  A refusal doesn't stop the Play, and the next Play asks again, from whichever player makes it.
+- Play and Pause in the Picture in Picture window go through the controller's `play()` and `pause()`, like the player's own.
+  The window's Pause clears the play intent, so a Play still waiting can't win over it, and the window's Play applies the speed set while the player was paused, such as a Prism group's.
+- An engaged AirPlay video hand-off is paused by a hold too, and the receiver doesn't start, change speed or resume after its first seek until the viewer's Play.
+  The receiver's own remote can still start it, without ending the hold.
+- What the engine reports never ends a hold.
+  Stopping, reloading or replacing a player keeps it, so a reload or the next player opens paused.
+
+Only the viewer's own action on this device ends a hold and plays.
+That is the player's Play, its gestures and keyboard, the Siri Remote, Play on the Lock Screen, in Control Centre or from a Bluetooth accessory, the Picture in Picture window's Play, Play Now and Keep Watching on Next Up, Retry, Skip on a cinema intro, and picking a title or a queued item.
+Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happened after the hold began and after anything added to it, so a request made before a call that is delivered during it, such as a hand-off, a link waiting for sign-in or Choose for me, opens paused.
+An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
+A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
+That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
+An automatic load records the hold generation before it asks the server for cinema intros or prepares the session, so it stays paused if a call begins and ends during either wait.
+If the viewer presses Play while the server prepares the title, the load checks that newer press when it opens.
+If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
+A later hold still keeps the title paused.
+A Play link counts as a waiting player from arrival through sign-in and presentation, until its controller takes over or the link is dropped.
+On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
+Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
+With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.
+A player page appearing on screen is never the viewer's action.
+`VividPlaybackController.beginLoad(_:shouldPlayWhenReady:origin:)` takes the origin, automatic by default, and `PlayerViewModel.beginFreshLoad` and `loadVivid` pass it on: an automatic load opens paused while held and asks the hold again once the engine has opened.
+Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
+A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end, Skip on a cinema intro or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
+The hold's pause had dropped the play intent the title ended with, so when Keep Watching's seek back can't stay on the loaded stream, the reload or reanchor it causes takes the viewer's Play (`VividPlaybackController.playWhenSeekReloads`) and opens playing.
+A call that ends while an intro is being prepared still leaves the movie paused if the intro fails.
+Skip ends the hold before the next intro is prepared, so a film that takes the place of an intro that then can't load isn't held back, while a hold that begins after the Skip still keeps that film paused.
+
+Everything else waits during a hold:
+
+- Recovery reloads, same-route reopens, credential and session renewals, replans, and quality, track and burn-in reloads open paused.
+  A replan's replacement keeps the play or pause the viewer last chose, so it opens paused while held.
+- Next Up doesn't advance: a countdown that is running stops at its next second, even after a call that began and ended within that second, none starts, and the end of the episode leaves Next Up showing without a count.
+  Nothing brings a count back when the hold ends; Play Now plays on, and after the viewer's Play the episode's own end plays on as usual.
+  Next Up doesn't reserve or load a queued title meanwhile.
+- A cinema intro that ends or fails still moves on, and the next intro or the movie loads paused.
+- The automatic intro and credits skips wait: an intro countdown stops without skipping and starts again once the viewer plays, and credits are skipped at the first time report after that.
+- A Silo server's or administrator's `unpause`, and `play_pause` on a paused player, are refused with `player_not_ready`, with no "resumed" notice and no Play sent to a Prism group.
+  Pause, seek, stop and terminate work as before.
+- Committing a timeline scrub that began while playing seeks but doesn't resume, on iPhone, iPad and Apple TV.
+- The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
+
+None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
+While the group is playing, its Play and position aren't applied to a held device on the same title, and drift correction leaves the device alone.
+The group's Play is checked against the hold again as it is carried out, and a Play refused for a hold is never sent to the group.
+The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
+A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
+The group title itself opens paused even if the call ended before the engine started opening it.
+The viewer's Play there, an action of theirs that changes the group's state, the player being seen playing with no hold, or a new state from the group ends that.
+A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
+The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.
+Prism sees a hold the moment it begins (`VividPlaybackHold.holdBeganNotification`), not at its next tick.
+
+A media services reset doesn't play anything either; rebuilding the player after one is a separate change.
+Theme music on detail pages plays through its own player and isn't held back.
+Each hold, what ended it and how long it lasted go into the [latest playback](../app-design.md#latest-playback) record, along with the interruptions and route changes the audio session reported.
+None of this has been tested on devices yet.
 
 ## Buffering and quality
 

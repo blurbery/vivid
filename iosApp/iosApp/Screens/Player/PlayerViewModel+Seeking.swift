@@ -271,10 +271,12 @@ extension PlayerViewModel {
         // restart that new item at this one's position.
         let seekFreshLoadGeneration = freshLoadGeneration
         let seekLoadEpoch = vividPlaybackController.activeLoadEpoch
+        // Keep Watching asks the replacement to play without playing the old engine.
+        let seekRequest = vividPlaybackController.seekRequest(playsFromTarget: source == "nextUpBack")
         seekReplanTask?.cancel()
         seekReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
-            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget)
+            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget, request: seekRequest)
             guard !Task.isCancelled,
                   !self.isDisposed,
                   self.freshLoadGeneration == seekFreshLoadGeneration,
@@ -300,6 +302,10 @@ extension PlayerViewModel {
 
     /// A target outside the loaded stream: a Silo server that can re-anchor
     /// the stream does so, anything else reloads at that position.
+    ///
+    /// A seek is never a Play, whoever made it (the viewer, a Prism group, a
+    /// server), so neither starts playback that is held: the replan keeps
+    /// the paused play intent and the reload opens paused.
     private func replanOrReloadForSeek(to sourceSeconds: Double) {
         if let protocolV3 = activePreparedProtocolV3,
            protocolV3.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature) {
@@ -324,6 +330,8 @@ extension PlayerViewModel {
             beginFreshLoad(
                 request: request.resumingInPlace(),
                 progressPosition: seekOriginTime,
+                preservePlayIntent: vividPlaybackController.engine.state == .ended
+                    || vividPlaybackController.engine.holdsPlayPressedAtEnd,
                 resumePositionOverride: sourceSeconds,
                 allowNearEndResume: true
             )
@@ -411,10 +419,14 @@ extension PlayerViewModel {
             scheduleHideControls()
             return
         }
-        if resumePlayback, !reloadsPlaybackPipeline {
-            vividPlaybackController.play()
+        // The resume was decided when the scrub began. It isn't the viewer's
+        // Play, so playback held since then (a call, lost headphones) stays
+        // paused, and a Play that didn't happen isn't sent to the group.
+        let resumes = resumePlayback && vividPlaybackController.permitsAutomaticPlay
+        if resumes, !reloadsPlaybackPipeline {
+            vividPlaybackController.play(origin: .automatic)
         }
-        if resumePlayback {
+        if resumes {
             // A reload resumes playback by itself, so the group plays too.
             prismNote(.play)
         }

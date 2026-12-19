@@ -104,7 +104,9 @@ final class AirPlayVideoHandOff {
     /// Source-axis position the receiver starts at, kept up to date by seeks
     /// made before it's ready.
     private var startTarget: Double = 0
-    private var initialSeekDone = false
+    /// The stream's first seek has landed and the play or pause asked for
+    /// has been applied behind it.
+    private(set) var initialSeekDone = false
     /// What the viewer asked for. The receiver's own pauses (its remote, or
     /// pausing as it disconnects) don't change it.
     private var wantsPlay = false
@@ -116,7 +118,14 @@ final class AirPlayVideoHandOff {
     private var lastSourcePosition: Double = 0
     private(set) var isSeeking = false
 
+    /// Whether the receiver may start playing without the viewer's own
+    /// Play: not while the app's playback hold is in place (a call, Siri, an
+    /// alarm or lost headphones paused playback).
+    var permitsPlay: () -> Bool = { VividPlaybackHold.shared.permitsPlay(.automatic) }
+
     var isRunning: Bool { phase != .idle }
+    /// The rate the receiver's player has been given: 0 while paused.
+    var playerRate: Float { player?.rate ?? 0 }
     /// True once a receiver stream is on the player.
     var hasStream: Bool { phase == .starting || phase == .playing }
     var isExternal: Bool { player?.isExternalPlaybackActive == true }
@@ -228,7 +237,7 @@ final class AirPlayVideoHandOff {
         initialSeekDone = false
         isSeeking = false
         seekGeneration &+= 1
-        wantsPlay = autoplay
+        wantsPlay = autoplay && permitsPlay()
         self.rate = rate > 0 ? rate : 1
         reportedPlaying = nil
         reportedBuffering = nil
@@ -323,8 +332,10 @@ final class AirPlayVideoHandOff {
 
     // MARK: - Transport
 
+    /// The controller's Play. A viewer's Play has ended the hold before it
+    /// gets here; any other is refused while playback is held.
     func play() {
-        wantsPlay = true
+        wantsPlay = permitsPlay()
         applyIntent()
     }
 
@@ -347,8 +358,13 @@ final class AirPlayVideoHandOff {
         applyAudio()
     }
 
+    /// Every write that could start the receiver comes through here: Play,
+    /// a speed change, and the end of the stream's first seek.
     private func applyIntent() {
         guard let player, hasStream, initialSeekDone else { return }
+        // Read again here: a hold may have begun since Play was asked, while
+        // the stream was still starting. Only the viewer's Play resumes.
+        if wantsPlay, !permitsPlay() { wantsPlay = false }
         if wantsPlay {
             player.defaultRate = rate
             player.rate = rate

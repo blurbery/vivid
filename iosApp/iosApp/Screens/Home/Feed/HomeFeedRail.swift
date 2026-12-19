@@ -243,7 +243,8 @@ struct HomeStillCard: View {
             resumePosition: item.positionSeconds,
             prefersLastUsedVersion: opensResumeContext,
             posterURL: item.posterUrl,
-            backdropURL: item.backdropUrl
+            backdropURL: item.backdropUrl,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }
 

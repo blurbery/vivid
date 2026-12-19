@@ -65,6 +65,23 @@ final class VividMPVPlayer: NSObject, ObservableObject {
         didSet { pictureInPictureDidChange() }
     }
     var deactivatesAudioSessionOnStop = false
+    /// Carries out the Picture in Picture window's Play or Pause. The
+    /// playback controller sets it, so the window's buttons go through its
+    /// `play()` and `pause()` like the player's own. With no handler the
+    /// window drives Lucid directly.
+    private var windowTransportHandler: ((_ playing: Bool) -> Void)?
+    func handleWindowTransport(_ handler: @escaping (_ playing: Bool) -> Void) {
+        windowTransportHandler = handler
+    }
+    func windowTransportRequested(playing: Bool) {
+        if let windowTransportHandler {
+            windowTransportHandler(playing)
+        } else if playing {
+            play()
+        } else {
+            pause()
+        }
+    }
     var ownsVideoNowPlayingSession = false
     var volume: Float = 1 {
         didSet { core?.setProperty("volume", value: String(volume * 100)) }
@@ -119,6 +136,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var rateTask: Task<Void, Never>?
     var endConfirmationTask: Task<Void, Never>?
     var wantsPlay = false
+    /// Play was asked for at the end of the file, or while the end was still
+    /// being confirmed. mpv was seen to stay paused on the last picture then
+    /// without reporting it, so a rewind drops that request.
+    var playRequestedAtEnd = false
     var rawTracks: [[String: Any]] = []
     var videoTrack: [String: Any] = [:]
     /// The resume starts on the keyframe at or before the saved position.

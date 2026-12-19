@@ -11,9 +11,11 @@ struct MobileSeriesPage: View {
     let scrollState: PhoneDetailScrollState
     let navigation: MobileDetailNavigation
 
-    /// Play was tapped before the next episode was known.
+    /// Play was tapped before the next episode was known. `pressedAt` is
+    /// the tap, which the start is judged by when the episode arrives.
     private struct PendingPlay: Equatable {
         let seasonNumber: Int?
+        let pressedAt: ViewerStartStamp
     }
 
     private struct ScoreKey: Equatable {
@@ -94,7 +96,7 @@ struct MobileSeriesPage: View {
             pendingPlay = nil
             // A play meant for another season is dropped.
             if let season = pending.seasonNumber, episode.seasonNumber != season { return }
-            playOrAskToResume(episode)
+            playOrAskToResume(episode, pressedAt: pending.pressedAt)
         }
         .onChange(of: model.isLoadingEpisodes) { _, isLoading in
             if !isLoading, nextUpEpisode == nil {
@@ -314,6 +316,8 @@ struct MobileSeriesPage: View {
     /// Always streams: a downloaded copy plays offline, without Next Up.
     private func shuffleSeries() {
         guard shuffleTask == nil else { return }
+        // Shuffle was pressed now; gathering the episodes can take a while.
+        let pressedAt = VividPlaybackHold.shared.viewerStamp()
         let series = detail
         shuffleTask = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
@@ -331,7 +335,8 @@ struct MobileSeriesPage: View {
             session.stream(
                 MobilePlayRequest(contentId: first.contentId, fileId: nil, audioTrackIndex: nil,
                                   startFromBeginning: true, resumePosition: nil),
-                router: router
+                router: router,
+                viewerStart: pressedAt
             )
         }
     }
@@ -339,22 +344,26 @@ struct MobileSeriesPage: View {
     private func playTapped() {
         shuffleTask?.cancel()
         shuffleTask = nil
+        let pressedAt = VividPlaybackHold.shared.viewerStamp()
         guard let episode = nextUpEpisode else {
-            pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber)
+            pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber, pressedAt: pressedAt)
             return
         }
-        playOrAskToResume(episode)
+        playOrAskToResume(episode, pressedAt: pressedAt)
     }
 
-    private func playOrAskToResume(_ episode: EpisodeListItem) {
+    /// `pressedAt` is the Play press that led here. Resume or Start Over in
+    /// the alert is a press of its own.
+    private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
         if episode.userData?.isInProgress == true {
             resumeEpisode = episode
         } else {
-            play(episode, fromBeginning: false)
+            play(episode, fromBeginning: false, viewerStart: pressedAt)
         }
     }
 
-    private func play(_ episode: EpisodeListItem, fromBeginning: Bool) {
+    /// `viewerStart` nil is a press happening now.
+    private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
         // Any play, including Start Over from Play's menu, ends a gather.
         shuffleTask?.cancel()
         shuffleTask = nil
@@ -363,7 +372,8 @@ struct MobileSeriesPage: View {
             fromBeginning: fromBeginning,
             fileChoice: fileChoice(for: episode),
             isSeries: true,
-            router: router
+            router: router,
+            viewerStart: viewerStart
         )
     }
 
@@ -423,7 +433,7 @@ struct MobileSeriesPage: View {
                 onSelectEpisode: chooseEpisode,
                 onPlayEpisode: { card in
                     if let episode = model.episodes.first(where: { $0.contentId == card.contentId }) {
-                        playOrAskToResume(episode)
+                        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
                     }
                 },
                 currentEpisodeId: nextUpEpisode?.contentId,

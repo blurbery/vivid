@@ -144,6 +144,10 @@ extension AppRouter.PlayerPresentation {
     /// The same presentation under a new identity. The memberwise
     /// initialiser gives every value a fresh `id`, so
     /// `fullScreenCover(item:)` sees a new presentation.
+    ///
+    /// The viewer's start stamp isn't carried: coming back from Picture in
+    /// Picture isn't asking for the title again, so a cover that finds
+    /// nothing to adopt and loads afresh opens paused while playback is held.
     func reopened() -> Self {
         Self(
             contentId: contentId,

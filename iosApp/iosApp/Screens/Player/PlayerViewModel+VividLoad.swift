@@ -10,8 +10,10 @@ extension PlayerViewModel {
     /// Opens `prepared` in the engine and waits for its startup to finish.
     ///
     /// Every load goes through here: fresh loads, replans and same-route
-    /// reloads. It throws `CancellationError` when a newer load replaced this
-    /// one, and the engine's failure otherwise. Once the load is established
+    /// reloads. `startOrigin` is the viewer's own start or, by default,
+    /// anything else, which opens paused while playback is held. It throws
+    /// `CancellationError` when a newer load replaced this one, and the
+    /// engine's failure otherwise. Once the load is established
     /// it mounts the session's subtitle files, publishes the inventory,
     /// restores subtitle picks, and re-applies volume, rate, gravity and
     /// subtitle style to the new engine.
@@ -20,7 +22,8 @@ extension PlayerViewModel {
         streamRequest: StreamRequest,
         expectedStreamLoadGeneration: UInt64,
         resumeSourcePosition: Double? = nil,
-        shouldPlayWhenReady: Bool
+        shouldPlayWhenReady: Bool,
+        startOrigin: PlaybackStartOrigin = .automatic
     ) async throws {
         try requireCurrentStreamLoad(expectedStreamLoadGeneration)
         lazySubtitleSidecars = [:]
@@ -63,7 +66,10 @@ extension PlayerViewModel {
         vividPlaybackController.engine.preferLosslessAudio = settings.preferLosslessAudio
         #endif
         vividPlaybackController.engine.transientRecoveryBudget = transientRecoveryBudget
-        let loadEpoch = vividPlaybackController.beginLoad(spec, shouldPlayWhenReady: shouldPlayWhenReady)
+        let groupPlayHeld = startOrigin.isAutomatic
+            && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)
+        let loadEpoch = vividPlaybackController.beginLoad(
+            spec, shouldPlayWhenReady: shouldPlayWhenReady && !groupPlayHeld, origin: startOrigin)
         vividPlaybackController.engine.refreshSourceHeaders = { @MainActor [weak self] in
             await self?.refreshDirectSourceHeaders(epoch: loadEpoch, generation: expectedStreamLoadGeneration)
         }
@@ -148,17 +154,23 @@ extension PlayerViewModel {
                 refreshSiloTranslationAvailability()
             }
         }
+        // The hold is asked again now the load has opened, as one can begin
+        // meanwhile: a play intent kept from before it must not start the
+        // engine, and a speed applied with that intent would on an AVPlayer
+        // route. A Play the viewer pressed meanwhile ended the hold, so that
+        // one plays.
+        if let origin = vividPlaybackController.playOrigin,
+           !VividPlaybackHold.shared.permitsPlay(origin)
+            || (origin.isAutomatic && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)) {
+            vividPlaybackController.pause()
+        }
         reapplyVividGain()
         // A new engine starts with Settings' style and the plain subtitle
         // delay. Re-apply the current ones, including an OpenSubtitles file's
         // own offset, which no view change would otherwise send after a reload.
         applySubtitleAppearanceToPlayer()
 
-        if vividPlaybackController.shouldPlayWhenReady {
-            vividPlaybackController.play()
-        } else {
-            vividPlaybackController.pause()
-        }
+        vividPlaybackController.applyPlayIntentAfterLoad()
         // The first frame can land while the load is still finishing, before
         // previews were readied, and that milestone only fires once.
         if startedVividLoadEpoch == loadEpoch {
