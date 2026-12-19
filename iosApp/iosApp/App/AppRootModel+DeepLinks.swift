@@ -28,10 +28,12 @@ extension AppRootModel {
 
     /// Acts on a link that arrived now.
     func handleDeepLink(_ url: URL) {
-        var stamp = VividPlaybackHold.shared.viewerStamp()
+        let stamp: ViewerStartStamp?
         if url.scheme?.lowercased() == "vivid", url.host?.lowercased() == "play",
            Self.contentID(fromDeepLink: url) != nil {
-            stamp.pendingLink = PendingPlayLink()
+            stamp = VividPlaybackHold.shared.waitingStart(isExternalLink: true)
+        } else {
+            stamp = nil
         }
         handleDeepLink(url, viewerStart: stamp)
     }

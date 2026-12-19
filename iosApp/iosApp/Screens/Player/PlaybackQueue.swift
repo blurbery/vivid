@@ -18,6 +18,21 @@ struct QueueEditionSelection {
     }
 }
 
+/// An entry the viewer picked in the queue sheet, and when they picked it.
+/// It plays once the sheet has closed, and a playback hold that began in
+/// between is judged against the pick, not the sheet's closing.
+struct PlaybackQueueSelection: Equatable {
+    let entry: PlaybackQueueEntry
+    let pickedAt: ViewerStartStamp
+
+    /// Picked now.
+    @MainActor
+    init(_ entry: PlaybackQueueEntry) {
+        self.entry = entry
+        pickedAt = VividPlaybackHold.shared.waitingStart()
+    }
+}
+
 /// Two selections of the same title are independent, even with identical editions.
 struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     fileprivate(set) var id = UUID()

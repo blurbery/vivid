@@ -25,6 +25,9 @@ struct MobileOfflineChoice: Equatable {
 @MainActor @Observable
 final class MobileDetailSession {
     let model = ItemDetailViewModel()
+    // A series may still be fetching its seasons before episode loading begins.
+    private var pageLoad: UUID?
+    var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
 
     /// The movie or episode page's choices. Nil follows the defaults.
     var movieVersionId: Int?
@@ -57,6 +60,9 @@ final class MobileDetailSession {
         resumeContext: AppRouter.ItemDetailResumeContext?,
         scrollState: PhoneDetailScrollState
     ) async {
+        let load = UUID()
+        pageLoad = load
+        defer { if pageLoad == load { pageLoad = nil } }
         movieVersionId = nil
         movieAudioIndex = nil
         nextUpVersionId = nil

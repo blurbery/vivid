@@ -282,6 +282,55 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Loads while held
 
+    func testFirstFrameOfAHeldReplacementPublishesPaused() throws {
+        let model = makeModel(hosted: false)
+        hold.holdUntilPlay()
+        let spec = try VividLoadSpec(offlineURL: makeFile(), startPosition: 0, audioOnly: false)
+        let epoch = model.vividPlaybackController.beginLoad(spec)
+        model.activeVividLoadEpoch = epoch
+        model.isPlaying = true
+        model.handleVividEvent(.init(epoch: epoch, event: .firstFrame))
+        XCTAssertTrue(model.hasStartedPlayback)
+        XCTAssertFalse(model.isPlaying)
+    }
+
+    func testFailedIntroHonoursOnlyAPlayAfterTheLastCall() async throws {
+        enum StartupFailure: Error { case failed }
+        for play in [false, true] {
+            for anotherCall in [false, true] {
+                let file = try makeFile()
+                let model = makeModel()
+                let seen = interceptFreshLoads(of: model)
+                let intro = CinemaIntro(contentId: "trailer", kind: .trailer)
+                model.cinemaIntroQueue = .init(
+                    feature: request(), featureResumePositionOverride: nil, featureTitle: nil,
+                    intros: [intro], startGeneration: hold.generation)
+                let controller: VividPlaybackController = model.vividPlaybackController
+                controller.debugBeforeLoadCommit = { [weak controller] in
+                    let hold = VividPlaybackHold.shared
+                    hold.interruptionBegan()
+                    hold.interruptionEnded()
+                    if play { controller?.play() }
+                    if anotherCall {
+                        hold.interruptionBegan()
+                        hold.interruptionEnded()
+                    }
+                    throw StartupFailure.failed
+                }
+                defer { controller.debugBeforeLoadCommit = nil }
+                do {
+                    try await open(file, in: model, intro: intro)
+                    XCTFail("The intro should fail before commit")
+                } catch StartupFailure.failed {}
+                XCTAssertNil(model.activeVividLoadEpoch)
+                XCTAssertTrue(model.skipFailedCinemaIntro("Startup failed"))
+                XCTAssertEqual(seen.requests.map(\.contentId), ["hold-fixture"])
+                let origin = try XCTUnwrap(seen.origins.first)
+                XCTAssertEqual(hold.permitsPlay(origin), play && !anotherCall)
+            }
+        }
+    }
+
     func testAnAutomaticLoadOpensPausedWhileHeld() async throws {
         let file = try makeFile()
         let model = makeModel()
@@ -504,7 +553,33 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Actions delivered after a wait
 
-    // The queue sheet and the phone pages are iPhone and iPad only.
+    func testQueueDismissalCountsAsAWaitingPlayerUntilTransfer() {
+        let pick = PlaybackQueueSelection(PlaybackQueueEntry(contentId: "movie", title: "Film"))
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.audioInterrupted)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.permitsPlay(pick.pickedAt.presentationOrigin))
+        pick.pickedAt.pendingPlayer?.playerArrived()
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertFalse(hold.audioInterrupted)
+    }
+
+    func testAbandoningOneWaitLeavesTheOtherRegistered() {
+        var first: ViewerStartStamp? = hold.waitingStart()
+        weak var abandoned = first?.pendingPlayer
+        let second = hold.waitingStart()
+        first = nil
+        XCTAssertNil(abandoned)
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(hold.heldUntilPlay)
+        XCTAssertFalse(hold.permitsPlay(second.presentationOrigin))
+        second.pendingPlayer?.playerArrived()
+        hold.end()
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertFalse(hold.isHeld)
+    }
+
+    // The phone pages are iPhone and iPad only.
     #if os(iOS)
     func testAQueuePickMadeBeforeAHoldOpensPausedOnceItsSheetHasClosed() async throws {
         let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
@@ -515,7 +590,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         let controller: VividPlaybackController = model.vividPlaybackController
 
         // Picked in the queue sheet, then the call came in while it closed.
-        let picked = MobileQueueSelection(item)
+        let picked = PlaybackQueueSelection(item)
         XCTAssertEqual(picked.pickedAt, hold.viewerStamp(), "stamped at the pick")
         hold.holdUntilPlay()
         let router = AppRouter()
@@ -533,7 +608,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         queue.finish(item.id, started: false)
 
         // Picked again during the hold.
-        let again = MobileQueueSelection(item)
+        let again = PlaybackQueueSelection(item)
         let second = AppRouter()
         second.authState = .authenticated
         queue.present(again.entry, router: second, viewerStart: again.pickedAt)
@@ -553,9 +628,10 @@ final class PlayerLoadHoldTests: XCTestCase {
         session.stream(episode, router: direct)
         XCTAssertEqual(direct.presentedPlayer?.viewerStart, hold.viewerStamp())
 
-        // Shuffle pressed, then a call before the episodes were gathered.
-        let pressedAt = hold.viewerStamp()
-        hold.holdUntilPlay()
+        // Shuffle pressed, then headphones lost before the episodes were gathered.
+        let pressedAt = hold.waitingStart()
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(hold.heldUntilPlay)
         let late = AppRouter()
         session.stream(episode, router: late, viewerStart: pressedAt)
         let carried = try XCTUnwrap(late.presentedPlayer?.viewerStart)
@@ -579,8 +655,9 @@ final class PlayerLoadHoldTests: XCTestCase {
         let session = MobileDetailSession()
 
         // Play pressed before the next episode was known, then a call.
-        let pressedAt = hold.viewerStamp()
-        hold.holdUntilPlay()
+        let pressedAt = hold.waitingStart()
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.audioInterrupted)
         let late = AppRouter()
         session.playEpisode("episode", fromBeginning: false, fileChoice: nil, isSeries: true, router: late,
                             viewerStart: pressedAt)
@@ -626,6 +703,27 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Links
 
+    func testAnExternalPlayLinkNeverEndsAHold() async throws {
+        let root = AppRootModel()
+        #if os(iOS)
+        root.returnLocked = { false }
+        root.selectingAccount = { false }
+        #endif
+        let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
+        hold.holdUntilPlay()
+        root.handleDeepLink(url)
+        let player = makeModel()
+        player.presentationViewerStart = try XCTUnwrap(root.pendingLinkStart)
+        let seen = interceptFreshLoads(of: player)
+        player.loadAndPlay(contentId: "movie", startFromBeginning: false, offlineDownloadId: "download")
+        XCTAssertTrue(hold.isHeld)
+        let origin = try XCTUnwrap(seen.origins.first)
+        XCTAssertTrue(origin.isAutomatic)
+        try await open(makeFile(), in: player, startOrigin: origin)
+        try await assertStaysPaused(player.vividPlaybackController)
+        XCTAssertTrue(hold.isHeld)
+    }
+
     func testReplacingOrRejectingAPlayLinkStopsWaitingForItsPlayer() throws {
         let model = AppRootModel()
         #if os(iOS)
@@ -640,7 +738,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertTrue(hold.isHeld)
         hold.audioSessionChanged(.interruptionEnded)
         XCTAssertFalse(hold.isHeld)
-        XCTAssertFalse(hold.permitsPlay(.viewer(try XCTUnwrap(model.pendingLinkStart))))
+        XCTAssertFalse(hold.permitsPlay(try XCTUnwrap(model.pendingLinkStart).presentationOrigin))
         model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://item/movie")))
         hold.audioSessionChanged(.interruptionBegan)
         XCTAssertFalse(hold.isHeld)
@@ -660,7 +758,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         model.selectedAccount = { "owner" }
         let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
 
-        let arrival = hold.viewerStamp()
+        let arrival = hold.generation
         model.handleDeepLink(url)
         XCTAssertEqual(model.pendingDeepLink, url, "nobody is signed in yet")
         hold.audioSessionChanged(.interruptionBegan)
@@ -670,15 +768,19 @@ final class PlayerLoadHoldTests: XCTestCase {
         model.openPendingDeepLink()
         try await wait("the link opens the player") { model.router.presentedPlayer != nil }
         let waited = try XCTUnwrap(model.router.presentedPlayer?.viewerStart)
-        XCTAssertEqual(waited, arrival)
-        XCTAssertFalse(hold.permitsPlay(.viewer(waited)), "it arrived before the hold began")
+        XCTAssertEqual(waited.holdGeneration, arrival)
+        XCTAssertFalse(hold.permitsPlay(waited.presentationOrigin), "it arrived before the hold began")
 
-        // The same link arriving now, during the hold, is a new action.
+        // A new link during the call still cannot end it.
         model.router.presentedPlayer = nil
         model.handleDeepLink(url)
         try await wait("the link opens the player") { model.router.presentedPlayer != nil }
         let fresh = try XCTUnwrap(model.router.presentedPlayer?.viewerStart)
-        XCTAssertTrue(hold.permitsPlay(.viewer(fresh)))
+        XCTAssertFalse(hold.acceptViewerStart(fresh.presentationOrigin))
+        XCTAssertTrue(hold.audioInterrupted)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertTrue(hold.permitsPlay(fresh.presentationOrigin))
+        XCTAssertFalse(hold.permitsPlay(waited.presentationOrigin))
     }
     #endif
 
@@ -763,7 +865,8 @@ final class PlayerLoadHoldTests: XCTestCase {
     /// Opens `file` through `PlayerViewModel.loadVivid` as a download.
     /// `startOrigin` nil leaves the load its default, as every reload does.
     private func open(
-        _ file: URL, in model: PlayerViewModel, playing: Bool = true, startOrigin: PlaybackStartOrigin? = nil
+        _ file: URL, in model: PlayerViewModel, playing: Bool = true, startOrigin: PlaybackStartOrigin? = nil,
+        intro: CinemaIntro? = nil
     ) async throws {
         let prepared = try preparedFile(file)
         let session = prepared.session
@@ -775,7 +878,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         model.currentSelectedVersion = version
         model.currentTime = 0
         model.hasReachedEndOfFile = false
-        model.lastLoadRequest = request()
+        model.lastLoadRequest = intro.map { .cinemaIntro($0) } ?? request()
         let stream = StreamRequest(url: file, headers: [:], serverUrl: "")
         if let startOrigin {
             try await model.loadVivid(

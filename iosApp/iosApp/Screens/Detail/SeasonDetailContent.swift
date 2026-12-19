@@ -63,6 +63,10 @@ struct MobileSeasonPage: View {
             pendingPlay = nil
             playOrAskToResume(episode, pressedAt: pressedAt)
         }
+        .onChange(of: session.waitingForEpisodes) { _, waiting in
+            if !waiting, nextUpEpisode == nil { pendingPlay = nil }
+        }
+        .onDisappear { pendingPlay = nil }
     }
 
     // MARK: Hero
@@ -198,12 +202,13 @@ struct MobileSeasonPage: View {
     }
 
     private func playTapped() {
-        let pressedAt = VividPlaybackHold.shared.viewerStamp()
         guard let episode = nextUpEpisode else {
+            guard session.waitingForEpisodes else { return }
+            let pressedAt = VividPlaybackHold.shared.waitingStart()
             pendingPlay = pressedAt
             return
         }
-        playOrAskToResume(episode, pressedAt: pressedAt)
+        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
     }
 
     /// `pressedAt` is the Play press that led here. Resume or Start Over in

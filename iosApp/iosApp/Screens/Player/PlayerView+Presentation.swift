@@ -41,7 +41,7 @@ extension PlayerView {
         model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
         // Appearing asks for nothing by itself: the load plays through a
         // hold only on the stamp of the viewer's own action, if there was one.
-        viewerStart?.pendingLink?.playerArrived()
+        viewerStart?.pendingPlayer?.playerArrived()
         model.presentationViewerStart = viewerStart
         model.loadAndPlay(
             contentId: contentId,

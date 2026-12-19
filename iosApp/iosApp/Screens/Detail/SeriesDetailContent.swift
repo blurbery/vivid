@@ -27,7 +27,7 @@ struct MobileSeriesPage: View {
     @State private var resumeEpisode: EpisodeListItem?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
-    @State private var shuffleTask: Task<Void, Never>?
+    @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var tmdbScore: TMDbRatingResult?
     @State private var similarTitles = MobileSimilarTitles()
@@ -82,7 +82,8 @@ struct MobileSeriesPage: View {
             }
         )
         .onDisappear {
-            shuffleTask?.cancel()
+            pendingPlay = nil
+            shuffleTask?.task.cancel()
             shuffleTask = nil
         }
         .task(id: session.playbackEpisode(isSeries: true)?.contentId) {
@@ -98,7 +99,7 @@ struct MobileSeriesPage: View {
             if let season = pending.seasonNumber, episode.seasonNumber != season { return }
             playOrAskToResume(episode, pressedAt: pending.pressedAt)
         }
-        .onChange(of: model.isLoadingEpisodes) { _, isLoading in
+        .onChange(of: session.waitingForEpisodes) { _, isLoading in
             if !isLoading, nextUpEpisode == nil {
                 pendingPlay = nil
             }
@@ -316,10 +317,11 @@ struct MobileSeriesPage: View {
     /// Always streams: a downloaded copy plays offline, without Next Up.
     private func shuffleSeries() {
         guard shuffleTask == nil else { return }
+        pendingPlay = nil
         // Shuffle was pressed now; gathering the episodes can take a while.
-        let pressedAt = VividPlaybackHold.shared.viewerStamp()
+        let start = VividPlaybackHold.shared.waitingStart()
         let series = detail
-        shuffleTask = Task { @MainActor in
+        let task = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
             guard let result = await EpisodeShuffleQueue.gather(seriesId: series.contentId, seriesTitle: series.title)
             else { return }
@@ -330,7 +332,7 @@ struct MobileSeriesPage: View {
                 shuffleProblem = problem
                 return
             }
-            guard let first = queue.episodes.first else { return }
+            guard !Task.isCancelled, let pressedAt = shuffleTask?.start, let first = queue.episodes.first else { return }
             EpisodeShuffleHandoff.shared.stage(queue)
             session.stream(
                 MobilePlayRequest(contentId: first.contentId, fileId: nil, audioTrackIndex: nil,
@@ -339,17 +341,19 @@ struct MobileSeriesPage: View {
                 viewerStart: pressedAt
             )
         }
+        shuffleTask = (task, start)
     }
 
     private func playTapped() {
-        shuffleTask?.cancel()
+        shuffleTask?.task.cancel()
         shuffleTask = nil
-        let pressedAt = VividPlaybackHold.shared.viewerStamp()
         guard let episode = nextUpEpisode else {
+            guard session.waitingForEpisodes else { return }
+            let pressedAt = VividPlaybackHold.shared.waitingStart()
             pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber, pressedAt: pressedAt)
             return
         }
-        playOrAskToResume(episode, pressedAt: pressedAt)
+        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
     }
 
     /// `pressedAt` is the Play press that led here. Resume or Start Over in
@@ -365,7 +369,7 @@ struct MobileSeriesPage: View {
     /// `viewerStart` nil is a press happening now.
     private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
         // Any play, including Start Over from Play's menu, ends a gather.
-        shuffleTask?.cancel()
+        shuffleTask?.task.cancel()
         shuffleTask = nil
         session.playEpisode(
             episode.contentId,

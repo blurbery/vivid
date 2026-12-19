@@ -17,14 +17,12 @@ struct TVItemDetailView: View {
     @State private var viewModel: ItemDetailViewModel
     @State private var nextUp = TVDetailNextUp()
     @State private var showsQueue = false
-    @State private var queueSelection: PlaybackQueueEntry?
-    /// When the viewer picked it, as the pick only plays once the sheet has gone.
-    @State private var queueSelectionStamp: ViewerStartStamp?
+    @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
-    @State private var shuffleTask: Task<Void, Never>?
+    @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var pendingCompletion: TVPlaybackStateRefreshEvent?
     @State private var pendingContext: TVSeriesDetailNavigationContextStore.Context?
@@ -55,16 +53,13 @@ struct TVItemDetailView: View {
             .environment(\.tvQueueActions, TVQueueActions(add: enqueue, show: { showsQueue = true }))
             .sheet(isPresented: $showsQueue, onDismiss: {
                 guard let selection = queueSelection else { return }
-                let stamp = queueSelectionStamp
                 queueSelection = nil
-                queueSelectionStamp = nil
-                PlaybackQueue.shared.present(selection, router: router, viewerStart: stamp)
+                PlaybackQueue.shared.present(selection.entry, router: router, viewerStart: selection.pickedAt)
             }) {
                 VStack(spacing: 24) {
                     Text("Queue").font(.title)
                     TVPlaybackQueueList { entry in
-                        queueSelection = entry
-                        queueSelectionStamp = VividPlaybackHold.shared.viewerStamp()
+                        queueSelection = PlaybackQueueSelection(entry)
                         showsQueue = false
                     }
                     Button("Done") { showsQueue = false }
@@ -212,7 +207,7 @@ struct TVItemDetailView: View {
             actions: pageActions,
             selectSeason: { selectSeriesSeason($0) },
             playEpisode: { id, fileId, fromBeginning in
-                shuffleTask?.cancel()
+                shuffleTask?.task.cancel()
                 shuffleTask = nil
                 activateEpisode(id)
                 playSeriesEpisode(id, fileId: fileId, fromBeginning: fromBeginning)
@@ -229,7 +224,7 @@ struct TVItemDetailView: View {
             Text(verbatim: problem.message)
         }
         .onDisappear {
-            shuffleTask?.cancel()
+            shuffleTask?.task.cancel()
             shuffleTask = nil
         }
         .task(id: target?.contentId) {
@@ -697,8 +692,8 @@ extension TVItemDetailView {
     private func shuffleSeries(_ series: ItemDetail) {
         guard shuffleTask == nil else { return }
         // Shuffle was pressed now; gathering the episodes can take a while.
-        let pressedAt = VividPlaybackHold.shared.viewerStamp()
-        shuffleTask = Task { @MainActor in
+        let start = VividPlaybackHold.shared.waitingStart()
+        let task = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
             guard let result = await EpisodeShuffleQueue.gather(seriesId: series.contentId, seriesTitle: series.title)
             else { return }
@@ -709,12 +704,13 @@ extension TVItemDetailView {
                 shuffleProblem = problem
                 return
             }
-            guard let first = queue.episodes.first else { return }
+            guard !Task.isCancelled, let pressedAt = shuffleTask?.start, let first = queue.episodes.first else { return }
             pendingCompletion = nil
             EpisodeShuffleHandoff.shared.stage(queue)
             navigateToPlayer(contentId: first.contentId, fileId: nil, audio: nil, subtitle: nil,
                              fromBeginning: true, resume: nil, pressedAt: pressedAt)
         }
+        shuffleTask = (task, start)
     }
 
     /// Selects a season from the shelf. A newer request always wins, and a

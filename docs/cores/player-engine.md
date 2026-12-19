@@ -365,7 +365,10 @@ An automatic load records the hold generation before it asks the server for cine
 If the viewer presses Play while the server prepares the title, the load checks that newer press when it opens.
 If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
 A later hold still keeps the title paused.
-A Play link counts as a waiting player from arrival through sign-in and presentation, until its controller takes over or the link is dropped.
+Series and season Play, Shuffle and a queue pick count as a waiting player while episodes load or the queue sheet closes, until the player takes over or the request is dropped.
+An external Play link counts as a waiting player from arrival through sign-in and presentation, but delivery of the link is automatic and never ends a hold.
+The title opens paused if a hold is still in place or a new hold began after the link arrived.
+The first picture reports the actual playback state to Now Playing, so a paused load reports a rate of zero.
 On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
 With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.
@@ -374,7 +377,8 @@ A player page appearing on screen is never the viewer's action.
 Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
 A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end, Skip on a cinema intro or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
 The hold's pause had dropped the play intent the title ended with, so when Keep Watching's seek back can't stay on the loaded stream, the reload or reanchor it causes takes the viewer's Play (`VividPlaybackController.playWhenSeekReloads`) and opens playing.
-A call that ends while an intro is being prepared still leaves the movie paused if the intro fails.
+A call that ends while an intro is being prepared still leaves the movie paused if the intro fails, unless the viewer pressed Play after the call.
+That Play carries through to the movie even if the intro fails to open.
 Skip ends the hold before the next intro is prepared, so a film that takes the place of an intro that then can't load isn't held back, while a hold that begins after the Skip still keeps that film paused.
 
 Everything else waits during a hold:
@@ -383,6 +387,7 @@ Everything else waits during a hold:
   A replan's replacement keeps the play or pause the viewer last chose, so it opens paused while held.
 - Next Up doesn't advance: a countdown that is running stops at its next second, even after a call that began and ended within that second, none starts, and the end of the episode leaves Next Up showing without a count.
   Nothing brings a count back when the hold ends; Play Now plays on, and after the viewer's Play the episode's own end plays on as usual.
+  If the next episode arrives after a call that came and went while the postroll was open, it stays available for Play Now without a countdown.
   Next Up doesn't reserve or load a queued title meanwhile.
 - A cinema intro that ends or fails still moves on, and the next intro or the movie loads paused.
 - The automatic intro and credits skips wait: an intro countdown stops without skipping and starts again once the viewer plays, and credits are skipped at the first time report after that.

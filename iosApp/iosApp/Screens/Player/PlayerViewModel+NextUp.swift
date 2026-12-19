@@ -428,6 +428,10 @@ extension PlayerViewModel {
         if !wasShowing {
             nextUpPresentationSource = source
         }
+        if videoEnded, !wasShowing || wasShowingBeforeEnd {
+            let hold = VividPlaybackHold.shared
+            nextUpPostrollGeneration = hold.isHeld ? nil : hold.generation
+        }
         showNextUpScreen = true
         nextUpScreenVideoEnded = videoEnded
         setControlsVisible(false, cause: .nextUp)
@@ -481,7 +485,8 @@ extension PlayerViewModel {
         // No timed count starts during a playback hold. Nothing brings it
         // back when the hold ends: the viewer plays on with Play Now, or
         // their Play lets the credits run to the end.
-        guard !playbackHoldDefersNextUpAutoplay else { return }
+        guard !playbackHoldDefersNextUpAutoplay,
+              !nextUpScreenVideoEnded || nextUpPostrollGeneration == VividPlaybackHold.shared.generation else { return }
 
         nextUpCountdownTotalSeconds = Self.nextUpCountdownDefaultSeconds
         nextUpCountdownSeconds = Self.nextUpCountdownDefaultSeconds
