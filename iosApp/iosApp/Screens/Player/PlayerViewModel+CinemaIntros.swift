@@ -139,7 +139,7 @@ extension PlayerViewModel {
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
             return false
         }
-        let startOrigin = startOrigin ?? presentationStartOrigin
+        let start = vividPlaybackController.pendingStart(startOrigin ?? presentationStartOrigin)
         let source = cinemaIntroSource
         let provider = source.provider()
         cinemaIntroLookupTask?.cancel()
@@ -149,7 +149,7 @@ extension PlayerViewModel {
             guard let self, !Task.isCancelled, !self.isDisposed else { return }
             self.cinemaIntroLookupTask = nil
             self.startAfterCinemaIntroLookup(plan, request: request, resumePositionOverride: resumePositionOverride,
-                                             startOrigin: startOrigin)
+                                             startOrigin: self.vividPlaybackController.resolvedStart(start))
         }
         return true
     }

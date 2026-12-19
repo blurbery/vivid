@@ -361,7 +361,8 @@ Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happ
 An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
 A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
 That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
-An automatic load records the hold generation when it starts opening, so it too stays paused if a call begins and ends while it loads.
+An automatic load records the hold generation before it asks the server for cinema intros or prepares the session, so it stays paused if a call begins and ends during either wait.
+If the viewer presses Play while the server prepares the title, the load checks that newer press when it opens.
 If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
 A later hold still keeps the title paused.
 A Play link counts as a waiting player from arrival through sign-in and presentation, until its controller takes over or the link is dropped.

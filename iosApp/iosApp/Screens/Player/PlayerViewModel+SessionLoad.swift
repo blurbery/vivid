@@ -132,6 +132,7 @@ extension PlayerViewModel {
         #if DEBUG
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
+        let start = vividPlaybackController.pendingStart(startOrigin)
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -143,7 +144,7 @@ extension PlayerViewModel {
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
                                     allowNearEndResume: allowNearEndResume, origin: origin,
-                                    startOrigin: startOrigin)
+                                    startOrigin: self.vividPlaybackController.resolvedStart(start))
             }
             return
         }
@@ -404,7 +405,7 @@ extension PlayerViewModel {
                     shouldPlayWhenReady: preservePlayIntent || origin == .recovery
                         ? self.vividPlaybackController.shouldPlayWhenReady
                         : self.consumeSleepTimerHoldForLoad(),
-                    startOrigin: startOrigin
+                    startOrigin: self.vividPlaybackController.resolvedStart(start)
                 )
                 await self.sessionBridge.reportNativePlaybackStarted(prepared)
                 if prepared.protocolV3 != nil {
@@ -469,7 +470,7 @@ extension PlayerViewModel {
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
-                                                       startOrigin: startOrigin) {
+                                                       startOrigin: self.vividPlaybackController.resolvedStart(start)) {
                     return
                 }
                 self.handleBeginFreshLoadFailure(error: error, origin: origin)
@@ -490,6 +491,11 @@ extension PlayerViewModel {
         allowNearEndResume: Bool,
         origin: LoadOrigin
     ) async throws -> FreshPreparation {
+        #if DEBUG
+        if let prepare = testRecorder?.prepareFreshPlayback {
+            return FreshPreparation(prepared: try await prepare(resumePositionOverride))
+        }
+        #endif
         guard let downloadId = request.offlineDownloadId else {
             // Autoplay and recovery loads have a time limit on starting the
             // session; a user's own pick doesn't. A slow manual pick is only

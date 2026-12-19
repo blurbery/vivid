@@ -246,6 +246,8 @@ final class PlayerTestRecorder {
         case offlineProgress(position: Double, completed: Bool)
     }
 
+    /// Supply a local file in place of the server's async session start.
+    var prepareFreshPlayback: (@MainActor (Double?) async throws -> PreparedPlayback)?
     private(set) var entries: [Entry] = []
     /// The starts Next Up asked to have prepared for the next episode. With
     /// a recorder installed they're kept here and never sent to the server.

@@ -128,6 +128,25 @@ final class VividPlaybackController {
     private(set) var playOrigin: PlaybackStartOrigin?
     var shouldPlayWhenReady: Bool { playOrigin != nil }
 
+    /// A Play on the outgoing title must not count as a Play during preparation.
+    private var viewerPlayCount: UInt64 = 0
+
+    struct PendingStart {
+        fileprivate let origin: PlaybackStartOrigin
+        fileprivate let viewerPlayCount: UInt64
+    }
+
+    func pendingStart(_ origin: PlaybackStartOrigin) -> PendingStart {
+        PendingStart(origin: stampedOrigin(origin), viewerPlayCount: viewerPlayCount)
+    }
+
+    func resolvedStart(_ start: PendingStart) -> PlaybackStartOrigin {
+        if viewerPlayCount != start.viewerPlayCount, case .viewer(let stamp) = playOrigin {
+            return .viewer(stamp)
+        }
+        return start.origin
+    }
+
     /// Stamp an automatic request once. A retry keeps the original generation.
     private func stampedOrigin(_ origin: PlaybackStartOrigin) -> PlaybackStartOrigin {
         origin == .automatic ? .automaticLoad(holdGeneration: hold.generation) : origin
@@ -388,6 +407,7 @@ final class VividPlaybackController {
 
     private func play(endingHoldBy cause: String, origin: PlaybackStartOrigin? = nil) {
         playOrigin = origin.map(stampedOrigin) ?? .viewer(hold.viewerStamp())
+        if case .viewer = playOrigin { viewerPlayCount &+= 1 }
         endHold(by: cause)
         #if os(iOS)
         if handOffEngaged {
