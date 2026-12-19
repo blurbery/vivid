@@ -215,7 +215,7 @@ private struct DuoStripBackButtonModifier: ViewModifier {
             .navigationBarBackButtonHidden(active || backHidden)
             .background {
                 if active, let corner {
-                    DuoSwipeBackEnabler().frame(width: 0, height: 0)
+                    VividSwipeBackEnabler().frame(width: 0, height: 0)
                     DuoNavigationCornerButton(
                         corner: corner,
                         top: corner.top,
@@ -409,8 +409,8 @@ private struct DuoNavigationCornerButton: UIViewControllerRepresentable {
 }
 
 /// Hiding a page's back button also turns off the edge swipe back. Keep the
-/// swipe for pages whose back button moved into the Duo's strip.
-private struct DuoSwipeBackEnabler: UIViewControllerRepresentable {
+/// swipe when the Duo strip or detail controls supply Back.
+struct VividSwipeBackEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 

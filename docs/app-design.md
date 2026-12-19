@@ -259,7 +259,11 @@ Under Play, the action icons sit in equal columns with stacked captions for Save
 The icons stay in place when Save for Later changes to Saved.
 Reset hidden titles in Filter clears those choices.
 Each suggestion uses the usual detail artwork, genre, runtime and Play button.
-Another keeps the filters and skips titles already tried in this search.
+Swiping up reveals the same artwork glass as movie and series details on iPhone, Duo and iPad.
+On iPhone the suggested title fades into the glass bar as you scroll.
+Swipe inward from the leading edge to return to Library.
+On Duo the actions leave room for the fixed Back button as they scroll past it.
+Another keeps the filters, skips titles already tried in this search and opens the next suggestion at the top.
 Save for Later adds the movie or series to Watchlist.
 The filter menu offers Library, Unwatched, Watchlist or Favourites, a server genre and a maximum of 30, 60, 90 or 120 minutes.
 The first pick has no time or genre limit.
