@@ -242,4 +242,50 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(layout.orderedSectionIds, ["new"])
         XCTAssertNil(HomeLayoutSync.afterSignIn(previous, reset: reset, signIn: .distantPast, writer: "phone"))
     }
+
+    func testATrendingFilterChangedAfterCaptureBeatsTheVaultsCopy() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let other = "defaults|vivid.libraryRowOrder.v1.server.profile"
+        let captured = [
+            name: VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone"),
+            other: VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone"),
+        ]
+        let remote = [
+            name: VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv"),
+            other: VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv"),
+        ]
+        let now = Date(timeIntervalSince1970: 300)
+        func merged(_ current: Data?) -> [String: VividCloudPreference] {
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                captured, captured: captured, keys: [key, String(other.dropFirst(9))], writer: "phone", now: now
+            ) { _ in current }
+            return VividCloudPreferencePolicy.merge(local, remote)
+        }
+        // Changed while the sync waited: the edit wins, dated now.
+        XCTAssertEqual(merged(Data([3]))[name], VividCloudPreference(value: Data([3]), modifiedAt: now, writer: "phone"))
+        // Cleared while the sync waited: the clear wins too.
+        XCTAssertEqual(merged(nil)[name], VividCloudPreference(value: nil, modifiedAt: now, writer: "phone"))
+        // Untouched since the capture: the vault's newer filter still wins.
+        XCTAssertEqual(merged(Data([1]))[name], remote[name])
+        // Only the Trending filter is read again.
+        XCTAssertEqual(merged(Data([3]))[other], remote[other])
+    }
+
+    func testAStoreIsToldWhatChangedEvenWhenALaterStepThrows() {
+        var told = 0
+        XCTAssertThrowsError(try VividCloudPreferencePolicy.notifying({ told += 1 }) { changed in
+            changed = true
+            throw ServerRegistryError.persistenceFailed
+        })
+        XCTAssertEqual(told, 1)
+        XCTAssertThrowsError(try VividCloudPreferencePolicy.notifying({ told += 1 }) { _ in
+            throw ServerRegistryError.persistenceFailed
+        })
+        XCTAssertEqual(told, 1)
+        XCTAssertEqual(VividCloudPreferencePolicy.notifying({ told += 1 }) { changed in changed = true; return 7 }, 7)
+        XCTAssertEqual(told, 2)
+        XCTAssertEqual(VividCloudPreferencePolicy.notifying({ told += 1 }) { _ in 7 }, 7)
+        XCTAssertEqual(told, 2)
+    }
 }
