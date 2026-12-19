@@ -2423,6 +2423,7 @@ struct fake_watch {
     // The player's getters, counted. on_query runs once, straight after
     // getter number query_at has read its value: whatever can change while
     // the player is being asked.
+    bool lose_item_after_read;
     int queries;
     int query_at;
     void (*on_query)(void);
@@ -2468,6 +2469,8 @@ static bool wx_timebase(void *ctx, int64_t *ns)
 static bool wx_current(void *ctx, int64_t *ns)
 {
     bool valid = cx_current(ctx, ns);
+    if (W.lose_item_after_read)
+        P.current_valid = false;
     wx_query();
     return valid;
 }
@@ -3299,11 +3302,14 @@ static void test_stall(void)
 
     vector_begin("9.3.10 S8 the park is timed from when a second is queued again");
     stall_begin(&s);
-    stall_run(SEC(60), MS(200), false);
-    // The source recovers; the last evaluation without a second queued was
-    // the one before, so the request comes 2 s after that one.
-    stall_expect(SEC(2), -1, SEC(1));
-    CHECK(count_prefix(STALL_WARN) == 1, "lines");
+    stall_held_back = MS(7800);
+    stall_run(SEC(60), SEC(8), false);
+    int64_t before_recovery = CX.delivered;
+    // The first recovered delivery restarts the park one evaluation later.
+    stall_held_back = SEC(7);
+    stall_expect(MS(2050), -1, SEC(8));
+    CHECK(CX.delivered > before_recovery && count_prefix(STALL_WARN) == 1,
+          "expected one request after the delivered offset grew");
     cx_finish();
     vector_end();
 
@@ -3367,6 +3373,32 @@ static void test_stall(void)
     stall_run(t0 + SEC(19) - stall_t, SEC(8), false);
     CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "the next window: %d requests",
           count_prefix(STALL_WARN));
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S9c a pause before engagement after a seek preserves the spent route window");
+    stall_begin(&s);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "no first request");
+    avfao_cx_reset(&CX);
+    stall_c = P.timebase_ns = 0;
+    F.read_limit = 0;
+    avfao_cx_start(&CX);
+    stall_run(MS(200), SEC(1), false);
+    CHECK(CX.st.rate_requested && !CX.st.deadline_cleared, "expected start-up");
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += SEC(60);
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    stall_run(MS(50), SEC(8), true);
+    stall_run(MS(2150), SEC(8), false);
+    CHECK(CX.st.deadline_cleared && count_prefix(STALL_WARN) == 1 && !CX.fallback,
+          "requests after 5.4 active seconds: %d", count_prefix(STALL_WARN));
+    stall_run(MS(11550), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "early second request");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "next window missed its request");
     cx_finish();
     vector_end();
 
@@ -5458,7 +5490,7 @@ static void test_stall(void)
         W.on_log = on_log_arm_query;
         stall_run(SEC(2), SEC(8), false);
         int getters = W.rate_at - commit_logged_at;
-        CHECK(CX.fallback && getters >= 5, "getters in the fallback's commit: %d", getters);
+        CHECK(CX.fallback && getters >= 4, "getters in the fallback's commit: %d", getters);
         cx_finish();
         for (int c = 0; c < 5; c++) {
             for (int k = 1; k <= getters; k++) {
@@ -5484,7 +5516,7 @@ static void test_stall(void)
         W.on_log = on_log_arm_query;
         stall_run(SEC(2), SEC(8), false);
         getters = W.rate_at - commit_logged_at;
-        CHECK(P.rate_one == 2 && getters >= 5, "getters in the request's commit: %d", getters);
+        CHECK(P.rate_one == 2 && getters >= 4, "getters in the request's commit: %d", getters);
         cx_finish();
         for (int c = 0; c < 5; c++) {
             for (int k = 1; k <= getters; k++) {
@@ -5599,6 +5631,54 @@ static void test_stall(void)
     stall_run(SEC(3), SEC(8), false);
     CHECK(CX.fallback && F.reloads == 1, "no fallback once the clocks answered again: fallback %d",
           CX.fallback);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 N14 the recovering item clock disappears after its first read");
+    stall_begin(&s);
+    P.current_valid = true;
+    P.current_ns = SEC(1);
+    stall_run(MS(3950), SEC(8), false);
+    W.lose_item_after_read = true;
+    P.current_ns = MS(1050);
+    stall_run(MS(50), SEC(8), false);
+    CHECK(!P.current_valid && CX.st.watch_clock_ns == MS(1050) &&
+          !CX.st.watch_requested && !CX.fallback && !F.reloads && !count_text(STALL_ERR),
+          "item recovery lost: fallback %d", CX.fallback);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 N15 a returning item clock answers 300 ms after its last comparison");
+    stall_begin(&s);
+    P.current_valid = true;
+    P.current_ns = SEC(1);
+    stall_tick(SEC(8)); // Align both clocks on the 100 ms comparison boundary.
+    stall_run(MS(3800), SEC(8), false);
+    CHECK(CX.st.watch_item_time.last_at_ns == MS(5100), "last comparison");
+    P.current_valid = false;
+    stall_run(MS(150), SEC(8), false);
+    P.current_valid = true;
+    W.query_at = W.queries + 1;
+    W.on_query = change_read_takes_100ms;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(stall_t == MS(5400) && !CX.fallback && !count_text(STALL_ERR),
+          "fallback across a gap: %d", CX.fallback);
+    stall_run(MS(1950), SEC(8), false);
+    CHECK(!CX.fallback, "getter time counted as still");
+    stall_run(MS(50), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2, "no fallback after fresh evidence");
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 N16 large forward and reverse clock jumps restart the park");
+    stall_begin(&s);
+    stall_run(MS(3950), SEC(8), false);
+    const int64_t jumps[] = {SEC(1000000000), INT64_MIN, INT64_MAX, -1};
+    for (int i = 0; i < 4; i++) {
+        tick_c(stall_t += MS(50), SEC(9), jumps[i]);
+        CHECK(CX.st.watch_moving && !CX.st.watch_requested && !CX.fallback,
+              "jump %d missed", i);
+    }
     cx_finish();
     vector_end();
 

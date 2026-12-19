@@ -1249,7 +1249,7 @@ So every rule leans towards leaving passthrough alone, and there are three level
 
 | Input | Where it comes from | Why |
 | --- | --- | --- |
-| The two clocks | The item's timebase and its `currentTime`, each as the player gives it and each with its own validity (numeric or not). | Each clock is compared with its own earlier reading and never with the other, so that a switch between two clocks that differ is never taken for movement. A timebase that stands still under an advancing item time is not parked: the item time changes, as it does for the feed. |
+| The two clocks | The item's timebase and its `currentTime`, each read once per evaluation with its own validity (numeric or not). Start-up, pacing and movement use those same readings. | Each clock is compared with its own earlier reading and never with the other, so that a switch between two clocks that differ is never taken for movement. A timebase that stands still under an advancing item time is not parked: the item time changes, as it does for the feed. |
 | Pacing clock, with its validity | The feed position of 3.4.8: the later of those two, clamped to 0 to the fed duration. It is unknown when neither is numeric (the feed position reads 0 then). | The position the delivered duration is compared with, and the one the stall line prints. Start-up supervision and the feed read what they read before. |
 | Delivered offset and delivered duration | The delivered offset is the end of the stream's contiguous prefix that the resource loader has responded with for this item (3.4.4). Responses past a gap are remembered as stretches, at most eight, and join the prefix when the gap is filled. The delivered duration is one burst period for each whole burst that ends at or below that offset, counted from the stream window's burst index (3.4.6); it is exactly the fed duration when everything written has been delivered. | The fed duration is what the sink holds, not what `AVPlayer` holds, and a stream's bytes do not map to time at a fixed rate. Part of a burst cannot be played, and bytes past a gap are no use to a player that is missing the bytes before them. |
 | Source dry | mpv's AO input queue holds fewer frames than one read (3.4.5), the measure the prefetch guard uses (3.4.9). | A slow source: a reload would have nothing to start from. |
@@ -1263,7 +1263,7 @@ So every rule leans towards leaving passthrough alone, and there are three level
 **State.**
 Per item, for each of the two clocks: the reading the next one is compared with (its earlier reading) and when it was read, since when the clock has been still, and the host time of its unbroken run of forward comparisons (all below).
 Per item: the last valid pacing clock reading; whether the park is still to be timed from the first comparison that shows a clock standing (after a comparison that showed a change, after an event and after engagement); whether the player was waiting at the last evaluation; when the park or its rate-1 request began; when the last evaluation ran; the delivered offset at the last evaluation; whether rate 1 was requested in this park (the park's request, forgotten whenever the park is timed again); and whether rate 1 was requested while the stream was ending (the end-of-stream request, "The end of a title" below).
-Per AO: the system pause latch, when mpv last asked for playback itself (a `start`, an unpause or a `reset`), the event wait with the start of its current window and whether that window's request has been made, and the hold as the last evaluation saw it.
+Per AO: the system pause latch, when mpv last asked for playback itself (a `start`, an unpause or a `reset`), the event wait with the start of its current window, its last update time and whether its request has been made, and the hold as the last evaluation saw it.
 Engagement (row 4 of 3.4.10), every unpause after rate 1 was requested, and every `start` on an item whose rate 1 was requested, time the park from that moment with no request made, start both clocks' records afresh and clear the end-of-stream request.
 Each of the three is also an event.
 At engagement the clocks' readings are recorded as their first, and the park is timed again from the first comparison that shows a clock standing.
@@ -1274,14 +1274,18 @@ Item creation and teardown clear the per-item state.
 Each clock is followed by itself: a valid reading is judged against that clock's own earlier reading, and the two clocks are never compared with each other.
 An unknown reading is skipped: it is not a change and it does not restart the park.
 The first valid reading after a clock's record was started afresh only records where the clock is; the clock's still run starts there.
-Every later valid reading is taken through these steps, where the difference is how far the reading is from the earlier one, in either direction, and the host time is the time between the two:
+Every later valid reading is taken through these steps, where the difference is how far the reading is from the earlier one, in either direction, and the host time for movement and coalescing runs between the starts of the two evaluations.
+The watch widens the readings to signed 128-bit integers before subtracting, taking the magnitude or scaling the difference.
+For the gap test it uses the longest possible interval, from the start of the earlier comparison sample to the return of the current evaluation's last player getter.
+It checks that interval before replacing the earlier timestamp or coalescing a reading.
+A new still run starts when the getters finish, so time spent waiting for them cannot count as evidence.
 
 1. A difference of 1 ms or more ends the clock's still run, which starts again at this reading.
 2. The reading shows a **change** when the difference is at least 1 ms and at least a tenth of the host time.
-3. A reading that shows no change and comes less than 100 ms after the earlier reading is **coalesced**: nothing more is done with it, and the earlier reading stays where it is.
+3. A reading that shows no change, has no gap and comes less than 100 ms after the earlier reading is **coalesced**: nothing more is done with it, and the earlier reading stays where it is.
 4. Any other reading is **compared**, and becomes the earlier reading for the next one.
    A reading that shows a change is always compared, however soon it comes.
-5. A comparison across more than 250 ms of host time is a **gap**: unknown readings in between, a hold, or a sink that was not running.
+5. A possible interval over 250 ms is a **gap**, including time spent in a slow getter.
    It ends the clock's still run and its moving run, and shows neither a standing clock nor a moving one.
    If the clock reads differently across it (step 2), that is still a change.
 
@@ -1357,7 +1361,9 @@ Five things come before the table at every evaluation, in this order:
 1. A player that reports waiting to play, at the first evaluation after one whose player did not, is an event (below).
 2. A stream is ending when the sink has read mpv's end of file or the end of file is the newest frame in mpv's queue.
    When the stream is not ending, the end-of-stream request is cleared.
-3. An event window does not run while the hold is set, at the first evaluation after it was, while the system pause is latched, or while the sink is not running (mpv has the output paused or stopped, or the app was suspended: more than 1 s since the last evaluation): the window's start is moved on by the time since the last evaluation, or since the window began when an event began it after that evaluation, at that evaluation or at mpv's `start` or unpause (after an mpv pause or a latched pause, however short it was; a new item, which has had no evaluation yet, has no gap to add), so the window has as long left afterwards as it had before.
+3. The event window stops during a hold, on release, during a system or mpv pause and across a gap longer than 1 s.
+   Each evaluation, including start-up, and each explicit mpv request advances the window's last update time and shifts its start forward by any stopped interval.
+   The window keeps both timestamps and its spent request through a seek, so even a pause before the new item engages leaves the same active time to run.
 4. The hold is an event at every evaluation that finds it set, and at the first one that finds it cleared.
 5. If the event wait is on and its window has run out, the next window begins at this evaluation, with its own request unmade.
 
@@ -3698,9 +3704,10 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | S6f | as S6c up to the request; then the clock plays for 50, 150, 250, 350 or 450 ms and stands; 2.5 s later the queue stops ending with the end of file (a following file's audio), still parked. And: the same with 100 ms of play, and then the queue ending with an end of file again | the play times the park again and leaves the stream's request standing; no second request in the 2.5 s; at the first evaluation after the stream goes on, the park's own request, with a second warning and no fallback; the fallback 2 s after that request and not 50 ms earlier, in all five. And, when the stream then ends again a second after that request and the clock stirs for 100 ms: the first end's request no longer stands, so the park at the second end gets one request, and no fallback in 60 s more |
 | S6d | end of file, one route change, parked 50 s, hold for 5 s, parked 50 s more; and the same 50 s with the end of file only queued | one request in all, across the event windows and the hold; no fallback |
 | S7 | parked 60 s at the delivered duration, then 60 s with 1 s − 1 ns delivered past the clock | nothing |
-| S8 | parked 60 s with 0.2 s delivered past the clock, then with exactly 1 s | nothing until 2 s after the last evaluation with less than 1 s; then one request |
+| S8 | parked 60 s with 0.2 s delivered past the clock, then the delivered offset grows to give exactly 1 s | one request 2 s after the offset grows (row 3), 2.05 s after the last evaluation below 1 s |
 | S9 | parked 3 s (request made), then `reset` and `start`; the new item's clock stays at 0 for 1.9 s, engages, then parks | the watch's state is cleared; the new item gets rate 1 once when primed, no seek and no fallback before it engages; its own request 2 s into its park |
 | S9b | half an hour into the process, a route change, parked 2.15 s (request made), a seek (`reset`, `start`), the new item engages and parks | the window still ends 15 s after the route change, not half an hour later: a new item has no last evaluation, so the seek adds no gap to it; the next window's request comes about 2 s after the window ends |
+| S9c | route change, parked 3 s, seek, 200 ms of start-up, pause 60 s before engagement, resume and park | still one request at 5.4 s of active time, the second at 17 s |
 | S10 | parked 3 s (request made), then `reset` and the AO is closed, as a speed change away from 1x does; a new AO plays 30 s and parks 1.95 s | the old AO never falls back and leaves no block; the new AO: nothing |
 | S11 | parked; evaluations 1 s + 1 ns apart ten times, then at 600 s and 3600 s; then at 3601 s and 3602 s | nothing until 3602 s, which is 2 s of evaluations no more than 1 s apart; then one request |
 | S12 | ordinary grace 5; parked | request at 5 s, fallback at 10 s |
@@ -3768,6 +3775,9 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | N11 | parked for good, with the number of player getter calls noted whenever the hold, mpv's queued end of file and the pending notifications are sampled, and at each rate call. And, for each player getter that the last commit before the fallback calls, each of these happening during it: the hold set, the end of file queued, an interruption pending, a route change pending, a time jump pending. And the same for the last commit before the request | at the request and at the fallback, the three samples were taken after the commit's last player getter: no getter lies between them and the rate call. And: the error line and no fallback, no reload and no rate 0, for every getter and every change. And: the warning and no request, for every getter and every change but the end of file, with which the request is made and is the stream's one |
 | N12 | parked; the player reports waiting from inside the watch's rate-1 call and paused again before the next evaluation; parked 10 s. And: the hold set from inside the rate call and cleared before the next evaluation; parked 10 s. And: the clock gains 50 ms straight after the request and stands | the evaluation straight after the request takes the wait in as an event: the event wait on and the park's request forgotten; no fallback and no error line in 10 s, and one more request, the window's. And: the same for the hold. And: a change against the reading from before the request, so a new park with no request of its own: its request 2 s after it is timed, with a second warning, and the fallback 2 s after that |
 | N13 | parked, request made; in the last commit before the fallback, the player's first getter takes 300 ms; parked on. And: both clocks stop answering 200 ms before the fallback is due, and the last commit's first getter takes 100 ms | the error line and no fallback on that reading; the 300 ms left a gap between comparisons, so no fallback in the next second; the fallback once the clock has been seen still for the stall time again, with no second request. And: no fallback, because the clocks were last compared 300 ms before the getters answered; the fallback once they answer again |
+| N14 | both clocks at 1 s until the fallback is due, then the item reads 1.05 s once and becomes unreadable | pacing and movement both see the recovery, the park restarts and there is no error or reload |
+| N15 | last item comparison at 5.1 s, three unreadable evaluations, then a 100 ms getter at 5.3 s before the item answers | the 300 ms gap restarts the still run at 5.4 s, with one fallback at 7.4 s and no second request |
+| N16 | timebase jumps from 1 s to a billion seconds, then to the signed 64-bit nanosecond limits and back to −1 ns | each jump restarts the park without overflow or fallback |
 | E1 | feed steps: 20 s of play, then parked for good; mpv holds less than one read (1000 frames) and its queue ends with an end of file | no request before 2 s, one at 2 s; in 60 s more no read from mpv (its 1000 frames and its end of file untouched), no end-of-file state, no stop of streaming, no request, no reload and no fallback: one warning and no error line |
 | Feed steps | feed steps: park after 20 s of play | the delivered offset equals the write head; no read in the second second of the park; one request at 2 s; with the clock moving again, it gains 10 s in the next 10 s and reads resume; one request, no seek, no rate 0, no reload |
 | Feed steps | feed steps: parked for good | no fallback 50 ms before 4 s; at 4 s one fallback, with the warning before the error, no standalone `falling back to PCM` line and the block recorded for this mpv instance; over the next 60 s no step counts a heartbeat, reads, serves or logs |
@@ -4782,7 +4792,10 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 Checks 76 to 88 are for mpv patch `0017` (3.4.16, 3.2.3), and check 89 is for mpv patch `0018` (3.4.15); no released engine carries either yet.
 Run them once with the app as it is, which pauses mpv for an interruption or a lost route through the player's ordinary pause and waits for the viewer's Play, but never sets `compressed-hold`, and again once the app also sets the hold.
-Vivid's adapter drops the `compressed clock stalled` warning, the error line and the time-control line, because they match none of its patterns or fault substrings, in a Debug build as in a Release build. So for every one of these checks, capture the raw `MPV_EVENT_LOG_MESSAGE` events at warning level before the adapter filters them, with an instrumented build, in the foreground.
+Vivid's adapter drops the `compressed clock stalled` warning and the time-control line.
+It matches `falling back to PCM` in the stall error and records `pcm_fallback` even if the final check cancels the action after logging.
+Record the fault label separately and confirm a reload from mpv's output reinitialisation and the new audio format.
+For each check, capture raw `MPV_EVENT_LOG_MESSAGE` events at warning level before filtering with an instrumented build in the foreground.
 
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
     In a debug session, print the attachments of a decoded buffer where the VO enqueues it: expect `HDR10PlusData` whose first bytes are `B5 00 3C 00 01 04`, changing from scene to scene.
