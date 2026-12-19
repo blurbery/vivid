@@ -1092,8 +1092,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
     /// While Vivid stays open, a loss during a run is put right by a retry
     /// rather than waiting for Vivid to come to the front again.
     func testLossDuringARunIsReplacedByARetry() async throws {
-        // Long enough to see the retry waiting before it fires.
-        let harness = try Harness(removalRetryDelays: [.milliseconds(100)])
+        let harness = try Harness(holdRetry: true)
         defer { harness.tearDown() }
         let lost = EventLog()
         harness.index.afterIndex = { [index = harness.index] in
@@ -1110,6 +1109,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertTrue(harness.indexer.isRetryScheduled)
 
         harness.index.clearCalls()
+        harness.releaseRetry()
         await harness.indexer.waitForRetry()
         XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 1, indexed: 1, deleteCalls: 0, deleted: 0))
         XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
@@ -1151,15 +1151,15 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
     /// doesn't clear the record of the loss, and a retry adds the library
     /// again.
     func testLossNotedAsARunEndsIsNotClearedByThatRun() async throws {
-        let harness = try Harness(removalRetryDelays: [.milliseconds(100)])
+        let harness = try Harness(holdRetry: true)
         defer { harness.tearDown() }
         let noted = EventLog()
-        harness.index.afterIndex = { [indexer = harness.indexer!] in
+        harness.index.afterIndex = { [index = harness.index] in
             // Only during the first run, and only the part that doesn't
             // wait for the main actor.
             guard noted.all.isEmpty else { return }
             noted.add("noted")
-            indexer.noteItemsLost()
+            index.noteItemsLost()
         }
         harness.indexer.revalidate()
         await harness.indexer.waitUntilIdle()
@@ -1171,11 +1171,41 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertTrue(harness.indexer.isRetryScheduled)
 
         // Now the main actor hears of it.
-        XCTAssertTrue(harness.indexer.forgetSnapshot())
+        XCTAssertTrue(harness.index.finishLoss())
         XCTAssertTrue(harness.indexer.isRetryScheduled)
         harness.index.clearCalls()
+        harness.releaseRetry()
         await harness.indexer.waitForRetry()
         XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 1, indexed: 1, deleteCalls: 0, deleted: 0))
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+    }
+
+    /// Deliver a loss after the stamp is saved but before the run can
+    /// publish its marker. The main actor hasn't processed the request yet.
+    func testLossWhileSavingTheStampPreventsCompletion() async throws {
+        let harness = try Harness(holdRetry: true)
+        defer { harness.tearDown() }
+        let stampKey = LibrarySpotlightIndexer.snapshotKey
+        harness.defaults.didSetValue = { [index = harness.index] key in
+            if key == stampKey { index.noteItemsLost() }
+        }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        harness.defaults.didSetValue = nil
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertNil(harness.defaults.string(forKey: stampKey))
+        XCTAssertFalse(harness.snapshotExists)
+        XCTAssertTrue(harness.lossRecorded)
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+        XCTAssertTrue(harness.index.finishLoss())
+
+        harness.index.clearCalls()
+        harness.releaseRetry()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 1, indexed: 1))
         XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
         XCTAssertFalse(harness.lossRecorded)
         XCTAssertFalse(harness.indexer.isRetryScheduled)
@@ -1188,7 +1218,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         let titles: [StudioLibraryDatabase.SearchTitle] = (0..<501).map {
             .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
         }
-        let harness = try Harness(titles: titles, removalRetryDelays: [.milliseconds(100)])
+        let harness = try Harness(titles: titles, holdRetry: true)
         defer { harness.tearDown() }
         let lost = EventLog()
         harness.index.afterIndex = { [index = harness.index] in
@@ -1207,6 +1237,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertTrue(harness.indexer.isRetryScheduled, "not left for the next check")
 
         harness.index.clearCalls()
+        harness.releaseRetry()
         await harness.indexer.waitForRetry()
         XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 2, indexed: 501, deleteCalls: 0, deleted: 0))
         XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
@@ -1215,7 +1246,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
 
         // With no request from Spotlight, a run that stops and removes what
         // it added still waits for the next check.
-        let plain = try Harness(titles: titles, removalRetryDelays: [.milliseconds(100)])
+        let plain = try Harness(titles: titles, holdRetry: true)
         defer { plain.tearDown() }
         plain.index.queueIndexResults([true, false])
         plain.indexer.revalidate()
@@ -1352,6 +1383,26 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertNil(LibrarySpotlightIndexer.loadLibraryTitles(url), "part of a library is never returned as all of it")
     }
 
+    /// Neither callback can defer counting until the main actor is free.
+    func testBothDelegateRequestsCountBeforeReturning() {
+        let observer = CoreSpotlightLibraryIndex.LossObserver()
+        let index = CSSearchableIndex(name: "VividTestsLossObserver")
+        let events = EventLog()
+        observer.setHandler {
+            events.add("received")
+            return {
+                events.add("invalidated")
+                return true
+            }
+        }
+        observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: { events.add("acknowledged") })
+        XCTAssertEqual(events.all, ["received"])
+        observer.searchableIndex(index, reindexSearchableItemsWithIdentifiers: ["domain|id"], acknowledgementHandler: {
+            events.add("acknowledged")
+        })
+        XCTAssertEqual(events.all, ["received", "received"])
+    }
+
     /// The object Core Spotlight calls: a request is acknowledged only after
     /// the handler has returned and said the loss is recorded, and never
     /// before there is a handler.
@@ -1365,10 +1416,10 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertEqual(events.all, [], "left for Spotlight to ask again")
 
         observer.setHandler {
-            // Long enough for an acknowledgement that didn't wait to show.
-            try? await Task.sleep(for: .milliseconds(50))
-            events.add("noted")
-            return true
+            return {
+                events.add("noted")
+                return true
+            }
         }
         let all = XCTestExpectation(description: "the whole index was asked for and acknowledged")
         observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: {
@@ -1389,9 +1440,11 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         // A loss that couldn't be recorded isn't acknowledged.
         let unrecorded = XCTestExpectation(description: "the handler ran and said the loss wasn't recorded")
         observer.setHandler {
-            events.add("not recorded")
-            unrecorded.fulfill()
-            return false
+            return {
+                events.add("not recorded")
+                unrecorded.fulfill()
+                return false
+            }
         }
         observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: { events.add("acknowledged") })
         await fulfillment(of: [unrecorded], timeout: 10)
@@ -1571,7 +1624,8 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
     private var recorded: [Call] = []
     private var stored: [LibrarySpotlightEntry] = []
     private var hook: (@Sendable () async -> Void)?
-    private var lostHandler: (@Sendable () async -> Bool)?
+    private var lostHandler: LibrarySpotlightLossHandler?
+    private var pendingLoss: (@MainActor @Sendable () -> Bool)?
 
     var calls: [Call] { lock.withLock { recorded } }
     var items: [LibrarySpotlightEntry] { lock.withLock { stored } }
@@ -1674,8 +1728,24 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         completion(succeeds)
     }
 
-    func onItemsLost(_ handler: @escaping @Sendable () async -> Bool) {
+    func onItemsLost(_ handler: @escaping LibrarySpotlightLossHandler) {
         lock.withLock { lostHandler = handler }
+    }
+
+    /// Hold back the main-actor step so a run can finish in between.
+    func noteItemsLost() {
+        let handler = lock.withLock { lostHandler }
+        let invalidate = handler?()
+        lock.withLock { pendingLoss = invalidate }
+    }
+
+    @MainActor
+    func finishLoss() -> Bool {
+        let invalidate = lock.withLock {
+            defer { pendingLoss = nil }
+            return pendingLoss
+        }
+        return invalidate?() == true
     }
 
     /// Spotlight loses its items, apart from any in `keeping`, and asks for
@@ -1687,7 +1757,7 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
             stored.removeAll { !kept.contains($0.uniqueIdentifier) }
             return lostHandler
         }
-        if await handler?() == true { await acknowledged() }
+        if let invalidate = handler?(), await invalidate() { await acknowledged() }
     }
 }
 
@@ -1742,6 +1812,16 @@ private final class TitleBox: @unchecked Sendable {
     }
 }
 
+/// Lets a test deliver a request at the exact point the stamp is saved.
+private final class SpotlightDefaults: UserDefaults {
+    var didSetValue: (@Sendable (String) -> Void)?
+
+    override func set(_ value: Any?, forKey key: String) {
+        super.set(value, forKey: key)
+        didSetValue?(key)
+    }
+}
+
 /// An indexer with its viewer, library and defaults in the test's hands.
 @MainActor
 private final class Harness {
@@ -1758,7 +1838,7 @@ private final class Harness {
 
     let index = RecordingSpotlightIndex()
     let suiteName: String
-    let defaults: UserDefaults
+    let defaults: SpotlightDefaults
     let preferences: LibrarySpotlightPreferences
     private let titleBox: TitleBox
     /// What the library file holds now.
@@ -1767,6 +1847,12 @@ private final class Harness {
         set { titleBox.value = newValue }
     }
     let removalRetryDelays: [Duration]
+    private let retryGate: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)?
+
+    func releaseRetry() {
+        retryGate?.continuation.finish()
+    }
+
     /// The list of what the last complete run left, in a folder of its own
     /// rather than the app's Caches.
     let snapshotURL: URL
@@ -1786,10 +1872,11 @@ private final class Harness {
     /// next check.
     init(enabled: Bool = true, titles: [StudioLibraryDatabase.SearchTitle] = [
         .init(contentId: "movie-1", type: "Movie", title: "Interstellar", year: 2014),
-    ], removalRetryDelays: [Duration] = []) throws {
-        self.removalRetryDelays = removalRetryDelays
+    ], removalRetryDelays: [Duration] = [], holdRetry: Bool = false) throws {
+        retryGate = holdRetry ? AsyncStream<Void>.makeStream() : nil
+        self.removalRetryDelays = holdRetry ? [.zero] : removalRetryDelays
         let suiteName = "vivid.tests.spotlight.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(SpotlightDefaults(suiteName: suiteName))
         let preferences = LibrarySpotlightPreferences(defaults: defaults)
         preferences.setEnabled(enabled)
         self.suiteName = suiteName
@@ -1818,7 +1905,14 @@ private final class Harness {
             loadTitles: { _ in titleBox.value },
             indexToken: indexToken,
             snapshotURL: snapshotURL,
-            removalRetryDelays: removalRetryDelays
+            removalRetryDelays: removalRetryDelays,
+            waitForRetryDelay: { [retryGate] delay in
+                if let retryGate {
+                    for await _ in retryGate.stream {}
+                } else {
+                    try? await Task.sleep(for: delay)
+                }
+            }
         )
     }
 
@@ -1857,6 +1951,7 @@ private final class Harness {
     }
 
     func tearDown() {
+        releaseRetry()
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: snapshotURL.deletingLastPathComponent())
     }

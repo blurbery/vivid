@@ -325,7 +325,9 @@ Vivid starts nothing on the request itself, so a request that keeps coming can't
 While the record is there, the next check, as when Vivid comes to the front, replaces everything whatever the marker says, or asks Spotlight to remove everything when Search is off or the rules refuse the viewer, because a request for some items doesn't mean Spotlight lost the rest.
 The record is deleted once a run has replaced everything and saved its marker, or once Spotlight confirms a removal and the list is gone.
 A run that Spotlight interrupts with such a request isn't counted as done, whether it finished or stopped at a later batch, and is run again by the retries described below, which also limit how often that can repeat.
-The request counts against a run from the moment it arrives, so a run that ends just as it comes in isn't marked done either.
+Vivid counts each request in Spotlight's callback, before waiting for the main actor.
+The callback and the run take the same lock, so a request recorded before the run saves its marker prevents it from marking the run done or clearing the loss record.
+A request after that point waits for the next check.
 It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
 It asks Spotlight to remove everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
 Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.
