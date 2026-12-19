@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreSpotlight
+import CryptoKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import Vivid
@@ -394,12 +395,647 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         await relaunched.waitUntilIdle()
         XCTAssertEqual(harness.index.calls, [])
 
-        // A library read that replaces the file indexes it again.
+        // A library read that replaces the file with the same titles is
+        // checked again, and changes nothing.
         harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
         harness.indexer.libraryDidChange()
         await harness.indexer.waitUntilIdle()
-        XCTAssertEqual(harness.index.calls.first, .deleteAll)
-        XCTAssertEqual(harness.index.calls.count, 2)
+        XCTAssertEqual(harness.index.calls, [])
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+    }
+
+    // MARK: Updating
+
+    /// A library read changes Spotlight only for the titles that were added,
+    /// changed or removed since the last complete run.
+    func testLibraryReadChangesOnlyTheTitlesThatChanged() async throws {
+        let harness = try Harness(titles: [
+            .init(contentId: "kept", type: "Movie", title: "Kept", year: 2001),
+            .init(contentId: "renamed", type: "Movie", title: "Old Name", year: 2002),
+            .init(contentId: "redated", type: "Movie", title: "Redated", year: 2003),
+            .init(contentId: "retyped", type: "Movie", title: "Retyped", year: 2004),
+            .init(contentId: "removed", type: "Series", title: "Removed", year: 2005),
+        ])
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls.first, .deleteAll, "the first run replaces whatever is there")
+        XCTAssertEqual(harness.index.batchSizes, [5])
+
+        harness.titles = [
+            .init(contentId: "kept", type: "Movie", title: "Kept", year: 2001),
+            .init(contentId: "renamed", type: "Movie", title: "New Name", year: 2002),
+            .init(contentId: "redated", type: "Movie", title: "Redated", year: 2013),
+            .init(contentId: "retyped", type: "Series", title: "Retyped", year: 2004),
+            .init(contentId: "added", type: "Series", title: "Added", year: 2020),
+        ]
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+
+        let domain = LibrarySpotlightPlan.domain(for: Harness.viewer)
+        XCTAssertEqual(harness.index.calls, [
+            .index(["renamed", "redated", "retyped", "added"].map { "\(domain)|\($0)" }),
+            .delete(["\(domain)|removed"]),
+        ])
+        XCTAssertEqual(harness.index.items.map(\.title), ["Kept", "New Name", "Redated", "Retyped", "Added"])
+        XCTAssertEqual(harness.index.items.map(\.description),
+                       ["Movie · 2001", "Movie · 2002", "Movie · 2013", "Series · 2004", "Series · 2020"])
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+
+        // The list this run saved is what the next read is compared with.
+        harness.titles = Array(harness.titles.dropLast())
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 3_000_000))
+        harness.index.clearCalls()
+        let relaunched = harness.makeIndexer()
+        relaunched.revalidate()
+        await relaunched.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.delete(["\(domain)|added"])], "a later launch updates too")
+    }
+
+    /// A read that only replaced the file leaves Spotlight and the saved
+    /// list alone, and marks the new file done.
+    func testUnchangedLibraryWithANewDateChangesNothing() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let saved = try Data(contentsOf: harness.snapshotURL)
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [])
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertEqual(try Data(contentsOf: harness.snapshotURL), saved, "the list isn't written again")
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey), stamp)
+
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [], "the new file is marked done")
+
+        harness.titles.append(.init(contentId: "movie-2", type: "Movie", title: "Arrival", year: 2016))
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 3_000_000))
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.batchSizes, [1], "the list still stands for what's there")
+        XCTAssertFalse(harness.index.calls.contains(.deleteAll))
+    }
+
+    /// The counts behind the change: a read that touched 20 of 10,000 titles
+    /// used to remove everything and add all 10,000 again.
+    func testTwentyChangesInTenThousandTitles() async throws {
+        func title(_ number: Int, name: String? = nil) -> StudioLibraryDatabase.SearchTitle {
+            .init(contentId: "id-\(number)", type: "Movie", title: name ?? "Title \(number)", year: 2000)
+        }
+        let harness = try Harness(titles: (0..<10_000).map { title($0) })
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        // What every library read cost before, and the first one still does.
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 20, indexed: 10_000, deleteCalls: 0, deleted: 0))
+        print("Spotlight full run, 10,000 titles: \(harness.index.counts)")
+
+        // 7 renamed, 5 removed, 8 added.
+        var titles = harness.titles
+        for number in stride(from: 100, to: 800, by: 100) { titles[number] = title(number, name: "Renamed \(number)") }
+        titles.removeAll { ["id-1500", "id-2500", "id-3500", "id-4500", "id-5500"].contains($0.contentId) }
+        titles.append(contentsOf: (10_000..<10_008).map { title($0) })
+        harness.titles = titles
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 0, indexCalls: 1, indexed: 15, deleteCalls: 1, deleted: 5))
+        print("Spotlight update, 20 changes in 10,000 titles: \(harness.index.counts)")
+        XCTAssertEqual(harness.index.items.count, 10_003)
+        XCTAssertEqual(Set(harness.index.items.map(\.title)), Set(titles.map(\.title)))
+    }
+
+    /// An update that fails partway removes everything, and the next check
+    /// starts from nothing rather than from a mix of two libraries.
+    func testUpdateThatFailsPartwayIsFollowedByAFullReindex() async throws {
+        let harness = try Harness(titles: (0..<1_200).map {
+            .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        })
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        harness.titles = (0..<1_200).map { .init(contentId: "id-\($0)", type: "Movie", title: "Renamed \($0)", year: nil) }
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        // The first batch goes in and the second fails.
+        harness.index.queueIndexResults([true, false])
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.batchSizes, [500, 500])
+        XCTAssertEqual(harness.index.calls.last, .deleteAll)
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.snapshotExists, "a run that failed leaves no list")
+
+        try await harness.assertNextRunReplacesEverything()
+    }
+
+    /// Defaults reach the disk some time after they're set, so a crash can
+    /// bring back the marker and stamp of the last complete run. After an
+    /// update that changed part of Spotlight and then removed everything,
+    /// those would still match each other. The list's file is what's gone.
+    func testStaleDefaultsAfterAPartialUpdateDoNotStandForSpotlight() async throws {
+        let harness = try Harness(titles: (0..<1_200).map {
+            .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        })
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertEqual(LibrarySpotlightSnapshot.load(from: harness.snapshotURL)?.stamp, stamp)
+
+        harness.titles = (0..<1_200).map { .init(contentId: "id-\($0)", type: "Movie", title: "Renamed \($0)", year: nil) }
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.queueIndexResults([true, false])
+        let seen = SavedState()
+        harness.index.afterIndex = { [harness] in await MainActor.run { seen.record(harness) } }
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false)],
+                       "the list is gone by the first change to Spotlight")
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertFalse(harness.snapshotExists)
+
+        // What a crash before the defaults were saved would leave.
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.defaults.removeObject(forKey: LibrarySpotlightIndexer.removalPendingKey)
+        harness.index.afterIndex = nil
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        XCTAssertEqual(harness.index.items.count, 1_200)
+    }
+
+    /// Removing the titles that left the library can fail too.
+    func testFailedRemovalOfTitlesRemovesEverythingAndIsFollowedByAFullReindex() async throws {
+        let harness = try Harness(titles: [
+            .init(contentId: "kept", type: "Movie", title: "Kept", year: 2001),
+            .init(contentId: "added-to", type: "Movie", title: "Old Name", year: 2002),
+            .init(contentId: "removed", type: "Movie", title: "Removed", year: 2003),
+        ])
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+
+        harness.titles = [
+            .init(contentId: "kept", type: "Movie", title: "Kept", year: 2001),
+            .init(contentId: "added-to", type: "Movie", title: "New Name", year: 2002),
+        ]
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.index.queueDeleteIdentifiersResults([false])
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        let domain = LibrarySpotlightPlan.domain(for: Harness.viewer)
+        XCTAssertEqual(harness.index.calls, [.index(["\(domain)|added-to"]), .delete(["\(domain)|removed"]), .deleteAll])
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.snapshotExists)
+
+        // Even with the defaults a crash would bring back.
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        XCTAssertEqual(harness.index.items.map(\.title), ["Kept", "New Name"])
+    }
+
+    func testRemovedTitlesAreRemovedInBatches() async throws {
+        let harness = try Harness(titles: (0..<1_201).map {
+            .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        })
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        harness.titles = [harness.titles[0]]
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls.map { call -> Int in
+            if case .delete(let ids) = call { return ids.count }
+            return -1
+        }, [500, 500, 200])
+        XCTAssertEqual(harness.index.items.map(\.title), ["Title 0"])
+        XCTAssertEqual(LibrarySpotlightSnapshot.load(from: harness.snapshotURL)?.items.count, 1)
+    }
+
+    /// While an update changes Spotlight, nothing on the device says it's
+    /// complete: no marker, no stamp and no list. So if Vivid quits partway,
+    /// the next launch replaces everything, even if the defaults come back
+    /// as they were before the update.
+    func testUpdateCutShortByQuittingIsFollowedByAFullReindex() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertTrue(harness.snapshotExists)
+
+        harness.titles.append(.init(contentId: "movie-2", type: "Movie", title: "Arrival", year: 2016))
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        let seen = SavedState()
+        harness.index.afterIndex = { [harness] in await MainActor.run { seen.record(harness) } }
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false)],
+                       "nothing is marked while the update runs")
+
+        // A launch that ended there never saved a list, and its defaults
+        // may be the ones from before the update.
+        try FileManager.default.removeItem(at: harness.snapshotURL)
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.index.afterIndex = nil
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+    }
+
+    /// A profile that gets a PIN during an update loses everything, the
+    /// saved list included.
+    func testViewerChangeDuringAnUpdateRemovesEverything() async throws {
+        let harness = try Harness(titles: (0..<1_200).map {
+            .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        })
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: harness.snapshotURL.path))
+
+        harness.titles = (0..<1_200).map { .init(contentId: "id-\($0)", type: "Movie", title: "Renamed \($0)", year: nil) }
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.index.afterIndex = { [harness] in
+            await MainActor.run { harness.viewerResult = .failure(.savedProfileLocked) }
+        }
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.batchSizes, [500], "the next batch checks the viewer first")
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.snapshotExists, "a run that was cancelled leaves no list")
+    }
+
+    func testTurningOffDiscardsTheSavedList() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: harness.snapshotURL.path))
+
+        harness.indexer.setEnabled(false)
+        // Before the removal has been awaited, as the removal itself starts.
+        XCTAssertFalse(harness.snapshotExists)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        await harness.indexer.waitUntilIdle()
+        XCTAssertFalse(harness.snapshotExists)
+    }
+
+    /// Signing in again keeps the viewer's domain but not their key, so the
+    /// library is added from scratch.
+    func testSigningInAgainReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        let again = HomeScreenViewer(serverID: Harness.viewer.serverID, savedAccountID: Harness.viewer.savedAccountID,
+                                     profileID: Harness.viewer.profileID, accountEpoch: "epoch-2")
+        XCTAssertEqual(LibrarySpotlightPlan.domain(for: again), LibrarySpotlightPlan.domain(for: Harness.viewer))
+        harness.viewerResult = .success(again)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+    }
+
+    /// A marker from before `LibrarySpotlightPlan.markerVersion` was bumped.
+    func testNewItemVersionReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let version = LibrarySpotlightPlan.markerVersion
+        XCTAssertTrue(marker.hasPrefix("\(version)|"))
+        harness.defaults.set("v0" + marker.dropFirst(version.count), forKey: LibrarySpotlightIndexer.markerKey)
+        // Even for the same library file.
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+    }
+
+    /// Another copy of the index, as on a restored device, starts empty.
+    func testAnotherIndexTokenReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        harness.indexToken = "another-device"
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+    }
+
+    func testMissingSnapshotReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        try FileManager.default.removeItem(at: harness.snapshotURL)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        // As on a device that updated from a build that kept no list.
+        harness.defaults.removeObject(forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 3_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        // Each of those runs saved a list, so the one after updates.
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 4_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [])
+    }
+
+    func testUnreadableSnapshotReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        var data = try Data(contentsOf: harness.snapshotURL)
+        data[data.count / 2] ^= 0x01
+        try data.write(to: harness.snapshotURL)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        try Data(contentsOf: harness.snapshotURL).dropLast(3).write(to: harness.snapshotURL)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 3_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        // Larger than any list Vivid saves.
+        try Data(count: LibrarySpotlightSnapshot.maximumBytes + 1).write(to: harness.snapshotURL)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 4_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        // Claiming more items than any list Vivid saves, with the right
+        // stamp and a checksum that holds.
+        let saved = try Data(contentsOf: harness.snapshotURL)
+        let valid = try XCTUnwrap(LibrarySpotlightSnapshot(encoded: saved))
+        let countOffset = 5 + 2 + valid.stamp.utf8.count + 2 + valid.scope.utf8.count
+        XCTAssertEqual(Array(saved[countOffset..<countOffset + 4]), [1, 0, 0, 0], "one item, where the count is kept")
+        var claiming = Data(saved.dropLast(32))
+        claiming.replaceSubrange(countOffset..<countOffset + 4, with: [0x41, 0x42, 0x0F, 0x00])
+        try resealed(claiming).write(to: harness.snapshotURL)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 5_000_000))
+        try await harness.assertNextRunReplacesEverything()
+    }
+
+    /// A list that isn't the one the marked run saved, as a run that was
+    /// replaced before it could be marked leaves behind.
+    func testSnapshotOfAnotherRunReindexesInFull() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        let saved = try XCTUnwrap(LibrarySpotlightSnapshot.load(from: harness.snapshotURL))
+        XCTAssertEqual(saved.stamp, harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertTrue(LibrarySpotlightSnapshot(stamp: "another-run", scope: saved.scope, items: [:]).save(to: harness.snapshotURL))
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+
+        let next = try XCTUnwrap(LibrarySpotlightSnapshot.load(from: harness.snapshotURL))
+        XCTAssertTrue(LibrarySpotlightSnapshot(stamp: next.stamp, scope: "another-scope", items: next.items)
+            .save(to: harness.snapshotURL))
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 3_000_000))
+        try await harness.assertNextRunReplacesEverything()
+    }
+
+    /// A removal still owed means Spotlight isn't known to be clean, even
+    /// when the marker says this library is done.
+    func testPendingRemovalIsNeverCountedAsClean() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+
+        // The same library, on this launch and on a later one.
+        harness.defaults.set(true, forKey: LibrarySpotlightIndexer.removalPendingKey)
+        try await harness.assertNextRunReplacesEverything()
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        harness.defaults.set(true, forKey: LibrarySpotlightIndexer.removalPendingKey)
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+
+        // A new library isn't compared with the saved list either.
+        harness.defaults.set(true, forKey: LibrarySpotlightIndexer.removalPendingKey)
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+    }
+
+    /// Spotlight loses its index and asks for the items again. Vivid deletes
+    /// its list and stops counting the last run as done before it
+    /// acknowledges, starts nothing on the request itself, and the next
+    /// check puts everything back, without waiting for a library read.
+    func testLostIndexIsReplacedInFullAtTheNextCheck() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.snapshotExists)
+
+        harness.index.clearCalls()
+        let seen = SavedState()
+        await harness.index.loseItems(acknowledged: { [harness] in await MainActor.run { seen.record(harness) } })
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false)],
+                       "the list and marker are gone before the request is acknowledged")
+        XCTAssertEqual(harness.index.calls, [], "nothing starts on the request, so a request that keeps coming can't loop")
+
+        // The same library, at the next check.
+        try await harness.assertNextRunReplacesEverything()
+        XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
+        XCTAssertTrue(harness.snapshotExists)
+    }
+
+    /// A run that was under way when Spotlight asked doesn't leave a list
+    /// to update from, or count as done, either.
+    func testSpotlightAskingDuringARunLeavesNoListToUpdateFrom() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.index.afterIndex = { [index = harness.index] in await index.loseItems() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), "nor counted as done")
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.snapshotExists)
+
+        harness.index.afterIndex = nil
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        try await harness.assertNextRunReplacesEverything()
+    }
+
+    /// The object Core Spotlight calls: a request is acknowledged only after
+    /// the handler has returned, and never before there is a handler.
+    nonisolated func testLossIsNotedBeforeItIsAcknowledged() async {
+        let observer = CoreSpotlightLibraryIndex.LossObserver()
+        let index = CSSearchableIndex(name: "VividTestsLossObserver")
+        let events = EventLog()
+
+        observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: { events.add("acknowledged") })
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(events.all, [], "left for Spotlight to ask again")
+
+        observer.setHandler {
+            // Long enough for an acknowledgement that didn't wait to show.
+            try? await Task.sleep(for: .milliseconds(50))
+            events.add("noted")
+        }
+        let all = XCTestExpectation(description: "the whole index was asked for and acknowledged")
+        observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: {
+            events.add("acknowledged")
+            all.fulfill()
+        })
+        await fulfillment(of: [all], timeout: 10)
+        XCTAssertEqual(events.all, ["noted", "acknowledged"])
+
+        let some = XCTestExpectation(description: "some items were asked for and acknowledged")
+        observer.searchableIndex(index, reindexSearchableItemsWithIdentifiers: ["domain|id"], acknowledgementHandler: {
+            events.add("acknowledged")
+            some.fulfill()
+        })
+        await fulfillment(of: [some], timeout: 10)
+        XCTAssertEqual(events.all, ["noted", "acknowledged", "noted", "acknowledged"])
+    }
+
+    func testFingerprintCoversNameDescriptionAndType() {
+        func entry(_ title: String, _ description: String?, _ kind: LibrarySpotlightEntry.Kind) -> LibrarySpotlightEntry {
+            LibrarySpotlightEntry(uniqueIdentifier: "domain|id", domainIdentifier: "domain",
+                                  title: title, description: description, kind: kind)
+        }
+        let fingerprint = LibrarySpotlightPlan.fingerprint(of: entry("Dune", "Movie · 2021", .movie))
+        XCTAssertEqual(fingerprint, LibrarySpotlightPlan.fingerprint(of: entry("Dune", "Movie · 2021", .movie)))
+        // The first eight bytes of the SHA-256 of `Dune`, 0xFF, `Movie · 2021`,
+        // 0xFF, 0x00, worked out apart from the app. A saved list is compared
+        // with this on later launches, so it must never change by accident.
+        XCTAssertEqual(fingerprint, 0xBA5F_911B_12DF_1D60)
+        let others = [
+            entry("Dune 2", "Movie · 2021", .movie), entry("Dune", "Movie · 1984", .movie),
+            entry("Dune", "Movie · 2021", .other), entry("Dune", nil, .movie), entry("Dune", "", .movie),
+            entry("DuneMovie · 2021", nil, .movie),
+        ].map(LibrarySpotlightPlan.fingerprint(of:))
+        XCTAssertEqual(Set(others + [fingerprint]).count, others.count + 1)
+    }
+
+    /// A list past the limits, or with bytes that aren't text, reads as
+    /// nothing, and a file past the size limit isn't opened.
+    func testSnapshotPastTheLimitsOrWithInvalidTextReadsAsNothing() throws {
+        let snapshot = LibrarySpotlightSnapshot(stamp: "stamp", scope: "v1|viewer|token",
+                                                items: ["movie-1": 1, "movie-2": 2, "0a0b": 3])
+        let encoded = try XCTUnwrap(snapshot.encoded())
+        XCTAssertEqual(LibrarySpotlightSnapshot(encoded: resealed(encoded.dropLast(32))), snapshot,
+                       "a checksum worked out here is the one the list carries")
+
+        XCTAssertEqual(LibrarySpotlightSnapshot(encoded: encoded, maximumItems: 3), snapshot)
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: encoded, maximumItems: 2))
+        XCTAssertEqual(LibrarySpotlightSnapshot(encoded: encoded, maximumBytes: encoded.count), snapshot)
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: encoded, maximumBytes: encoded.count - 1))
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vivid.tests.spotlight.\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("SpotlightLibrarySnapshot")
+        XCTAssertNil(LibrarySpotlightSnapshot.load(from: url), "no file")
+        XCTAssertTrue(snapshot.save(to: url))
+        XCTAssertEqual(LibrarySpotlightSnapshot.load(from: url), snapshot)
+        XCTAssertEqual(LibrarySpotlightSnapshot.load(from: url, maximumBytes: encoded.count), snapshot)
+        XCTAssertNil(LibrarySpotlightSnapshot.load(from: url, maximumBytes: encoded.count - 1))
+        XCTAssertTrue(LibrarySpotlightSnapshot.discard(at: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(LibrarySpotlightSnapshot.discard(at: url), "already gone")
+
+        // 0xFF is never part of UTF-8. The checksum is made to hold, so only
+        // the text is wrong.
+        for text in ["movie-1", "stamp", "viewer"] {
+            var body = Data(encoded.dropLast(32))
+            let range = try XCTUnwrap(body.range(of: Data(text.utf8)))
+            body[range.lowerBound] = 0xFF
+            XCTAssertNil(LibrarySpotlightSnapshot(encoded: resealed(body)), "invalid text in \(text)")
+        }
+    }
+
+    /// The saved list reads back as it was written, anything damaged reads
+    /// as nothing, and a very large library's list stays a few megabytes.
+    func testSnapshotRoundTripsAndStaysSmall() throws {
+        let small = LibrarySpotlightSnapshot(stamp: "stamp", scope: "v1|viewer|token", items: [
+            "0123456789abcdef0123456789abcdef": 1, "00ff": .max, "123456": 3, "12345": 4, "ABCDEF": 5,
+            "movie-1": 6, "a|b/c é": 7, "": 8,
+        ])
+        let encoded = try XCTUnwrap(small.encoded())
+        XCTAssertEqual(LibrarySpotlightSnapshot(encoded: encoded), small)
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: Data()))
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: encoded.dropLast()))
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: encoded + [0]))
+        var damaged = encoded
+        damaged[encoded.count - 40] ^= 0x80
+        XCTAssertNil(LibrarySpotlightSnapshot(encoded: damaged))
+        XCTAssertNil(LibrarySpotlightSnapshot(stamp: "stamp", scope: "scope", items: [String(repeating: "x", count: 40_000): 1])
+            .encoded(), "too long for the format, so no list is kept")
+
+        // 150,000 titles, with IDs shaped as each kind of server's are.
+        let count = 150_000
+        func hex(_ number: Int) -> String {
+            // Multiplying by an odd number never gives two numbers the same ID.
+            [UInt64(number) &* 0x9E37_79B9_7F4A_7C15, UInt64(number) &* 0xC2B2_AE3D_27D4_EB4F].map {
+                let digits = String($0, radix: 16)
+                return String(repeating: "0", count: 16 - digits.count) + digits
+            }.joined()
+        }
+        let shapes: [(name: String, id: (Int) -> String)] = [
+            ("32 hex characters", { hex($0) }),
+            ("numbers", { String(1_000 + $0 * 3) }),
+            ("UUIDs with dashes", { number in
+                let digits = hex(number)
+                return [digits.prefix(8), digits.dropFirst(8).prefix(4), digits.dropFirst(12).prefix(4),
+                        digits.dropFirst(16).prefix(4), digits.dropFirst(20)].joined(separator: "-")
+            }),
+        ]
+        for shape in shapes {
+            var items = [String: UInt64](minimumCapacity: count)
+            for number in 0..<count { items[shape.id(number)] = UInt64(number) &* 0x9E37_79B9_7F4A_7C15 }
+            XCTAssertEqual(items.count, count)
+            let scope = "v1|\(LibrarySpotlightPlan.hash(["viewer"]))|\(UUID().uuidString)"
+            let snapshot = LibrarySpotlightSnapshot(stamp: UUID().uuidString, scope: scope, items: items)
+            let started = Date()
+            let data = try XCTUnwrap(snapshot.encoded())
+            let written = Date()
+            XCTAssertEqual(LibrarySpotlightSnapshot(encoded: data), snapshot)
+            print("Spotlight snapshot, \(count) titles, \(shape.name): \(data.count) bytes, "
+                + "encoded in \(Int(written.timeIntervalSince(started) * 1_000)) ms, "
+                + "decoded in \(Int(Date().timeIntervalSince(written) * 1_000)) ms")
+            XCTAssertLessThan(data.count, 8_000_000)
+        }
     }
 
     // MARK: Opening
@@ -432,6 +1068,12 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
     }
 }
 
+/// `body` with the checksum a saved list ends with, so a test can change
+/// one thing in a list and leave the checksum right.
+private func resealed(_ body: Data) -> Data {
+    body + Data(SHA256.hash(data: body))
+}
+
 // MARK: Test doubles
 
 /// Records what reaches Spotlight and keeps the items as Spotlight would.
@@ -439,12 +1081,26 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
     enum Call: Equatable {
         case deleteAll
         case index([String])
+        /// Sorted, because the order isn't part of the behaviour.
+        case delete([String])
     }
+
+    /// How much work Spotlight was given.
+    struct Counts: Equatable {
+        var deleteAll = 0
+        var indexCalls = 0
+        var indexed = 0
+        var deleteCalls = 0
+        var deleted = 0
+    }
+
+    struct Failure: Error {}
 
     private let lock = NSLock()
     private var recorded: [Call] = []
     private var stored: [LibrarySpotlightEntry] = []
     private var hook: (@Sendable () async -> Void)?
+    private var lostHandler: (@Sendable () async -> Void)?
 
     var calls: [Call] { lock.withLock { recorded } }
     var items: [LibrarySpotlightEntry] { lock.withLock { stored } }
@@ -452,6 +1108,21 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         calls.compactMap { call in
             if case .index(let ids) = call { return ids.count }
             return nil
+        }
+    }
+
+    var counts: Counts {
+        calls.reduce(into: Counts()) { counts, call in
+            switch call {
+            case .deleteAll:
+                counts.deleteAll += 1
+            case .index(let ids):
+                counts.indexCalls += 1
+                counts.indexed += ids.count
+            case .delete(let ids):
+                counts.deleteCalls += 1
+                counts.deleted += ids.count
+            }
         }
     }
 
@@ -465,12 +1136,49 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         lock.withLock { recorded = [] }
     }
 
+    private var queuedIndexResults: [Bool] = []
+    /// Whether the next batches go in, in order. Those after them do.
+    func queueIndexResults(_ results: [Bool]) {
+        lock.withLock { queuedIndexResults = results }
+    }
+
     func index(_ entries: [LibrarySpotlightEntry]) async throws {
-        lock.withLock {
+        let succeeds = lock.withLock {
             recorded.append(.index(entries.map(\.uniqueIdentifier)))
-            stored.append(contentsOf: entries)
+            guard queuedIndexResults.isEmpty || queuedIndexResults.removeFirst() else { return false }
+            // An item takes the place of one with the same identifier.
+            var positions: [String: Int] = [:]
+            for (position, entry) in stored.enumerated() { positions[entry.uniqueIdentifier] = position }
+            for entry in entries {
+                if let position = positions[entry.uniqueIdentifier] {
+                    stored[position] = entry
+                } else {
+                    positions[entry.uniqueIdentifier] = stored.count
+                    stored.append(entry)
+                }
+            }
+            return true
         }
+        guard succeeds else { throw Failure() }
         await afterIndex?()
+    }
+
+    private var queuedDeleteIdentifiersResults: [Bool] = []
+    /// Whether the next removals of some items work, in order. Those after
+    /// them do.
+    func queueDeleteIdentifiersResults(_ results: [Bool]) {
+        lock.withLock { queuedDeleteIdentifiersResults = results }
+    }
+
+    func delete(identifiers: [String]) async throws {
+        let succeeds = lock.withLock {
+            recorded.append(.delete(identifiers.sorted()))
+            guard queuedDeleteIdentifiersResults.isEmpty || queuedDeleteIdentifiersResults.removeFirst() else { return false }
+            let gone = Set(identifiers)
+            stored.removeAll { gone.contains($0.uniqueIdentifier) }
+            return true
+        }
+        guard succeeds else { throw Failure() }
     }
 
     private var deleteResult = true
@@ -494,6 +1202,72 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         }
         completion(succeeds)
     }
+
+    func onItemsLost(_ handler: @escaping @Sendable () async -> Void) {
+        lock.withLock { lostHandler = handler }
+    }
+
+    /// Spotlight loses every item and asks for them again. As Core
+    /// Spotlight's delegate does, it waits for the handler and only then
+    /// acknowledges.
+    func loseItems(acknowledged: @Sendable () async -> Void = {}) async {
+        let handler = lock.withLock {
+            stored = []
+            return lostHandler
+        }
+        await handler?()
+        await acknowledged()
+    }
+}
+
+/// What happened, in order, from any thread.
+private final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [String] = []
+
+    var all: [String] { lock.withLock { events } }
+
+    func add(_ event: String) {
+        lock.withLock { events.append(event) }
+    }
+}
+
+/// What the device held each time it was asked: the marker and stamp in
+/// the defaults, and whether the list's file was there.
+private final class SavedState: @unchecked Sendable {
+    struct State: Equatable {
+        let marker: String?
+        let snapshot: String?
+        let fileExists: Bool
+    }
+
+    private let lock = NSLock()
+    private var states: [State] = []
+
+    var recorded: [State] { lock.withLock { states } }
+
+    @MainActor
+    func record(_ harness: Harness) {
+        let state = State(marker: harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey),
+                          snapshot: harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey),
+                          fileExists: harness.snapshotExists)
+        lock.withLock { states.append(state) }
+    }
+}
+
+/// The library's titles, read off the main actor by a run.
+private final class TitleBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var titles: [StudioLibraryDatabase.SearchTitle]
+
+    init(_ titles: [StudioLibraryDatabase.SearchTitle]) {
+        self.titles = titles
+    }
+
+    var value: [StudioLibraryDatabase.SearchTitle] {
+        get { lock.withLock { titles } }
+        set { lock.withLock { titles = newValue } }
+    }
 }
 
 /// An indexer with its viewer, library and defaults in the test's hands.
@@ -514,8 +1288,19 @@ private final class Harness {
     let suiteName: String
     let defaults: UserDefaults
     let preferences: LibrarySpotlightPreferences
-    let titles: [StudioLibraryDatabase.SearchTitle]
+    private let titleBox: TitleBox
+    /// What the library file holds now.
+    var titles: [StudioLibraryDatabase.SearchTitle] {
+        get { titleBox.value }
+        set { titleBox.value = newValue }
+    }
     let removalRetryDelays: [Duration]
+    /// The list of what the last complete run left, in a folder of its own
+    /// rather than the app's Caches.
+    let snapshotURL: URL
+    var snapshotExists: Bool { FileManager.default.fileExists(atPath: snapshotURL.path) }
+    /// This device's copy of the index. A new one stands for another device.
+    var indexToken = "this-device"
     var viewerResult: Result<HomeScreenViewer, TopShelfAccess.Refusal>
     var library: LibrarySpotlightPlan.LibraryFile?
     private(set) var indexer: LibrarySpotlightIndexer!
@@ -533,27 +1318,65 @@ private final class Harness {
         self.suiteName = suiteName
         self.defaults = defaults
         self.preferences = preferences
-        self.titles = titles
+        titleBox = TitleBox(titles)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vivid.tests.spotlight.\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        snapshotURL = folder.appendingPathComponent("SpotlightLibrarySnapshot")
         viewerResult = .success(Harness.viewer)
         library = Harness.libraryFile()
         indexer = makeIndexer()
     }
 
+    /// A new indexer over the same Spotlight, defaults and files, as a later
+    /// launch has.
     func makeIndexer() -> LibrarySpotlightIndexer {
-        let titles = titles
+        let titleBox = titleBox
         return LibrarySpotlightIndexer(
             index: index,
             defaults: defaults,
             preferences: preferences,
             viewer: { [unowned self] in self.viewerResult },
             libraryFile: { [unowned self] in self.library },
-            loadTitles: { _ in titles },
+            loadTitles: { _ in titleBox.value },
+            indexToken: indexToken,
+            snapshotURL: snapshotURL,
             removalRetryDelays: removalRetryDelays
         )
     }
 
+    /// The marker a complete run saves for the viewer and library as they
+    /// are now.
+    func storedMarker(file: StaticString = #filePath, line: UInt = #line) -> String? {
+        guard case .index(let target) = LibrarySpotlightPlan.decide(isEnabled: true, viewer: viewerResult, library: library)
+        else {
+            XCTFail("the viewer is allowed", file: file, line: line)
+            return nil
+        }
+        return indexer.storedMarker(for: target)
+    }
+
+    /// Runs the next check and expects it to remove everything, add every
+    /// title and mark the library done.
+    func assertNextRunReplacesEverything(
+        relaunch: Bool = false, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        if relaunch { indexer = makeIndexer() }
+        index.clearCalls()
+        indexer.revalidate()
+        await indexer.waitUntilIdle()
+        XCTAssertEqual(index.calls.first, .deleteAll, file: file, line: line)
+        let batches = (titles.count + LibrarySpotlightPlan.batchSize - 1) / LibrarySpotlightPlan.batchSize
+        XCTAssertEqual(index.counts, .init(deleteAll: 1, indexCalls: batches, indexed: titles.count, deleteCalls: 0, deleted: 0),
+                       file: file, line: line)
+        XCTAssertEqual(defaults.string(forKey: LibrarySpotlightIndexer.markerKey), storedMarker(file: file, line: line),
+                       file: file, line: line)
+        XCTAssertNotNil(defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey), file: file, line: line)
+    }
+
     func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: snapshotURL.deletingLastPathComponent())
     }
 }
 #endif
