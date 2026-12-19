@@ -18,6 +18,9 @@ struct StudioNetworkResult: Codable, Equatable {
     /// Titles the Popular rows leave out: talk shows, and anime unless the
     /// brand keeps it. All in Your Library still lists them.
     var leftOutOfRows: Set<String>?
+    /// Rows are saved with refreshed links. Once a signed link becomes
+    /// unsigned or disappears, the row alone no longer shows it was signed.
+    var formerlySignedArtwork: Set<String>?
     /// The content IDs of every library title the server tags with the
     /// brand, plus every TMDb match, for the All in Your Library grid. It has
     /// no cap, so it holds IDs only: a brand page reads the titles from the
@@ -275,6 +278,11 @@ extension StudiosNetworksStore {
         }
         let leftOutOfRows = leftOut(lists.series + lists.recentSeries, seriesIndex)
             + leftOut(lists.movies + lists.recentMovies, movieIndex)
+        // Only rows kept from the last match can already have had their
+        // original signed links replaced by unsigned ones.
+        let retainedSeries = trendingSeries == nil ? previous?.trendingSeries ?? [] : []
+        let retainedMovies = trendingMovies == nil ? previous?.trendingMovies ?? [] : []
+        let history = previous?.formerlySignedArtwork?.intersection((retainedSeries + retainedMovies).map(\.contentId))
         return StudioNetworkResult(
             logoURL: lists.logoURL,
             movies: movies,
@@ -286,6 +294,7 @@ extension StudiosNetworksStore {
             trendingMovies: trendingMovies.map { trendingTitles($0, brandTitles: brandTitles, keepsAnime: keepsAnime) }
                 ?? previous?.trendingMovies,
             leftOutOfRows: Set(leftOutOfRows),
+            formerlySignedArtwork: history?.isEmpty == false ? history : nil,
             allIDs: all,
             matchCount: all.count
         )
@@ -310,7 +319,8 @@ extension StudiosNetworksStore {
     nonisolated static func replacingArtwork(
         in results: [String: StudioNetworkResult],
         with current: [String: BrowseItem],
-        tagged: [String: [String]]
+        tagged: [String: [String]],
+        reusingLibrary: Bool = false
     ) -> [String: StudioNetworkResult] {
         func refreshed(_ items: [BrowseItem]) -> [BrowseItem] { items.compactMap { current[$0.contentId] } }
         var updated = results
@@ -322,8 +332,38 @@ extension StudiosNetworksStore {
             result.recentMovies = refreshed(saved.recentMovies)
             result.trendingSeries = saved.trendingSeries.map(refreshed)
             result.trendingMovies = saved.trendingMovies.map(refreshed)
+            if !reusingLibrary { result.formerlySignedArtwork = nil }
             result.allIDs = libraryTitles(tagged: tagged[id] ?? [], matched: (result.movies + result.series).map(\.contentId))
             result.matchCount = result.allIDs.count
+            updated[id] = result
+        }
+        return updated
+    }
+
+    /// The results with a poster refresh's links swapped in. Which titles
+    /// they hold is left to the daily refresh, which reads the whole library:
+    /// a title a refresh didn't see may only have moved between pages while
+    /// it read.
+    nonisolated static func withArtwork(
+        _ fresh: StudioArtworkLinks, in results: [String: StudioNetworkResult]
+    ) -> [String: StudioNetworkResult] {
+        guard !fresh.links.isEmpty else { return results }
+        var updated = results
+        for (id, saved) in results {
+            var result = saved
+            var formerlySigned = saved.formerlySignedArtwork ?? []
+            func refreshed(_ items: [BrowseItem]) -> [BrowseItem] {
+                items.map { item in
+                    fresh.applied(to: item, formerlySigned: &formerlySigned)
+                }
+            }
+            result.movies = refreshed(saved.movies)
+            result.series = refreshed(saved.series)
+            result.recentSeries = refreshed(saved.recentSeries)
+            result.recentMovies = refreshed(saved.recentMovies)
+            result.trendingSeries = saved.trendingSeries.map(refreshed)
+            result.trendingMovies = saved.trendingMovies.map(refreshed)
+            result.formerlySignedArtwork = formerlySigned.isEmpty ? nil : formerlySigned
             updated[id] = result
         }
         return updated
