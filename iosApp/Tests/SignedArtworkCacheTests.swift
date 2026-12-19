@@ -919,9 +919,10 @@ final class SignedArtworkCacheTests: XCTestCase {
             refilled.withLock { $0 = true }
             // Removed, then stored again in the same second, identically.
             pipeline.cache.removeCachedData(for: original)
-            let token = pipeline.cache.writeToken(for: scope)
+            let token = pipeline.cache.beginSignedDownload(at: original.storageURL, scope: scope)
             pipeline.cache.storeSigned(body, headers: freshHeaders, at: original.storageURL, scope: scope,
                                        unlessRemovedSince: token)
+            pipeline.cache.endSignedDownload(token)
         }
         _ = try await pipeline.data(for: request(Self.signed(2)))
         XCTAssertTrue(refilled.withLock { $0 })
@@ -929,6 +930,113 @@ final class SignedArtworkCacheTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(pipeline.cache.containsData(for: request(Self.signed(3))),
                       "the old copy's no-store doesn't remove its replacement")
+    }
+
+    /// A download that lost its write to a removal doesn't take the copy
+    /// stored since with it, even when its answer says to keep nothing. The
+    /// copy it was asked over is still its to remove.
+    func testAnAnswerNotToStoreDoesNotRemoveACopyStoredSince() async throws {
+        let body = Self.bytes(4096)
+        SignedArtworkStub.setReply { request in
+            request.value(forHTTPHeaderField: "If-None-Match") == nil
+                ? .init(headers: ["Cache-Control": "private, no-cache", "ETag": "\"v1\""], body: body)
+                : .init(headers: ["Cache-Control": "no-store"], body: body)
+        }
+        let pipeline = makePipeline()
+        defer { pipeline.debugBeforeSignedStore = nil }
+        _ = try await pipeline.data(for: request(Self.signed(1)))
+        let replaced = OSAllocatedUnfairLock(initialState: false)
+        let original = request(Self.signed(1))
+        let scope = self.scope
+        pipeline.debugBeforeSignedStore = { [weak pipeline] in
+            guard let cache = pipeline?.cache, !replaced.withLock({ $0 }) else { return }
+            replaced.withLock { $0 = true }
+            cache.removeCachedData(for: original)
+            let token = cache.beginSignedDownload(at: original.storageURL, scope: scope)
+            cache.storeSigned(body, headers: ["Cache-Control": Self.month, "ETag": "\"v2\""], at: original.storageURL,
+                              scope: scope, unlessRemovedSince: token)
+            cache.endSignedDownload(token)
+        }
+        _ = try await pipeline.data(for: request(Self.signed(2)))
+        pipeline.debugBeforeSignedStore = nil
+        XCTAssertTrue(replaced.withLock { $0 })
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v2\"", "the answer about the removed copy leaves its replacement")
+        // An account switch stops the write too, but removes nothing, so the
+        // copy the download was asked over is still there for it to remove.
+        clock.advance(by: 30 * 24 * 3600 + 1)
+        pipeline.debugBeforeSignedStore = { [weak pipeline] in pipeline?.cache.invalidateWrites() }
+        _ = try await pipeline.data(for: request(Self.signed(3)))
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v2\"")
+        try await waitUntil("The copy the server said not to keep is gone") {
+            !pipeline.cache.containsData(for: self.request(Self.signed(4)))
+        }
+    }
+
+    /// Removing one poster while another downloads leaves the other's answer
+    /// to be kept, so its next signature reads it from disk.
+    func testRemovingOtherArtworkKeepsADownloadsAnswer() async throws {
+        let body = Self.bytes(4096)
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": Self.month], body: body) }
+        let pipeline = makePipeline()
+        defer { pipeline.debugBeforeSignedStore = nil }
+        let removed = request(Self.signed(1, of: "https://signed-artwork.invalid/removed.webp"))
+        _ = try await pipeline.data(for: removed)
+        let reached = OSAllocatedUnfairLock(initialState: false)
+        pipeline.debugBeforeSignedStore = { [weak pipeline] in
+            reached.withLock { $0 = true }
+            await pipeline?.removeCachedArtwork(for: [removed.url], scope: removed.cacheScope)
+        }
+        let data = try await pipeline.data(for: request(Self.signed(1)))
+        pipeline.debugBeforeSignedStore = nil
+        XCTAssertEqual(data, body)
+        XCTAssertTrue(reached.withLock { $0 })
+        // The removal reaches the disk a moment later.
+        try await waitUntil("The other poster's answer is kept, and the removed poster is gone") {
+            pipeline.cache.containsData(for: self.request(Self.signed(2))) && !pipeline.cache.containsData(for: removed)
+        }
+        _ = try await pipeline.data(for: request(Self.signed(2)))
+        XCTAssertEqual(SignedArtworkStub.requests.count, 2)
+    }
+
+    /// Two downloads of one poster can overlap, as when a signature the
+    /// server turned down is tried again beside a newer one. The answer to
+    /// the download that started later is the newer, whichever arrives first.
+    func testAnOlderDownloadsAnswerDoesNotReplaceANewerOne() async throws {
+        let older = Self.bytes(4096, seed: 1)
+        let newer = Self.bytes(4096, seed: 2)
+        func headers(_ tag: String) -> [String: String] { ["Cache-Control": Self.month, "ETag": tag] }
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": Self.month, "ETag": "\"v1\""], body: older) }
+        let pipeline = makePipeline()
+        defer { pipeline.debugBeforeSignedStore = nil }
+        let poster = request(Self.signed(1))
+        let scope = self.scope
+        let newerHeaders = headers("\"v2\"")
+        pipeline.debugBeforeSignedStore = { [weak pipeline] in
+            guard let cache = pipeline?.cache else { return }
+            // Started after the download under way, and answered before it.
+            let token = cache.beginSignedDownload(at: poster.storageURL, scope: scope)
+            cache.storeSigned(newer, headers: newerHeaders, at: poster.storageURL, scope: scope, unlessRemovedSince: token)
+            cache.endSignedDownload(token)
+        }
+        let data = try await pipeline.data(for: poster)
+        pipeline.debugBeforeSignedStore = nil
+        XCTAssertEqual(data, older, "the caller still gets what its own download fetched")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v2\"")
+        XCTAssertEqual(pipeline.cache.signedEntry(at: poster.storageURL, scope: scope)?.data, newer)
+        // Arriving in the order they started, each replaces the one before.
+        let cache = pipeline.cache
+        let first = cache.beginSignedDownload(at: poster.storageURL, scope: scope)
+        let second = cache.beginSignedDownload(at: poster.storageURL, scope: scope)
+        cache.storeSigned(older, headers: headers("\"v3\""), at: poster.storageURL, scope: scope, unlessRemovedSince: first)
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v3\"")
+        cache.storeSigned(newer, headers: headers("\"v4\""), at: poster.storageURL, scope: scope, unlessRemovedSince: second)
+        cache.endSignedDownload(first)
+        cache.endSignedDownload(second)
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v4\"")
+        XCTAssertEqual(cache.signedEntry(at: poster.storageURL, scope: scope)?.data, newer)
     }
 
     /// A comma inside a quoted directive value doesn't split it.
@@ -1027,6 +1135,31 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertEqual(one, body)
         XCTAssertEqual(two, body)
         XCTAssertEqual(SignedArtworkStub.requests.count, 1)
+    }
+
+    /// `Vary: *` also keeps an answer from a caller that joined the download
+    /// with another signature: that one asks the server itself.
+    func testAnAnswerThatVariesOnEverythingIsNotGivenToAnotherSignatureWaiting() async throws {
+        SignedArtworkStub.setReply { request in
+            let second = request.url?.absoluteString == Self.signed(2)
+            return .init(headers: ["Cache-Control": "max-age=3600", "Vary": "*"], body: Self.bytes(4096, seed: second ? 2 : 1))
+        }
+        SignedArtworkStub.holdResponses()
+        let pipeline = makePipeline()
+        let first = Task { [request = request(Self.signed(1))] in try await pipeline.data(for: request) }
+        let second = Task { [request = request(Self.signed(2))] in try await pipeline.data(for: request) }
+        defer { first.cancel(); second.cancel(); SignedArtworkStub.releaseResponses() }
+        try await waitUntil("Both signatures joined one download") {
+            await pipeline.debugDataFlightWaiterCount(for: self.request(Self.signed(3))) == 2
+        }
+        try await waitUntil("The one download reached the server") { SignedArtworkStub.requests.count == 1 }
+        SignedArtworkStub.releaseResponses()
+        let (one, two) = try await (first.value, second.value)
+        XCTAssertEqual(one, Self.bytes(4096, seed: 1))
+        XCTAssertEqual(two, Self.bytes(4096, seed: 2))
+        XCTAssertEqual(Set(SignedArtworkStub.requests.map(\.url.absoluteString)), [Self.signed(1), Self.signed(2)])
+        XCTAssertEqual(SignedArtworkStub.requests.count, 2)
+        XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(3))))
     }
 
     func testDiskWarmingUnderOneSignatureServesAnother() async throws {

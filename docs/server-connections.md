@@ -456,9 +456,12 @@ That covers the artwork cache only: Home's saved rows keep their full links, as 
 Vivid uses a signed link's entry for as long as the server's caching headers allow, or four hours when the response has none, and never longer than 30 days.
 After that it asks the server whether the artwork has changed, using the entry's `ETag` or `Last-Modified`, and downloads it again only if it has; a stale entry with neither is downloaded again.
 A response the server marks `no-store` or `Vary: *` is not kept, and one marked `no-cache` is checked with the server every time it is read from disk.
+A `Vary: *` response isn't given to a request that was waiting on the same download with another signature either: that request asks the server itself.
 A "not modified" answer that names a different `ETag` from the one Vivid asked about doesn't vouch for the saved image, so Vivid downloads the image instead.
 When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
-A removal from the artwork cache also stops a download already under way from putting the artwork back.
+A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
+An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
+When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.
 When Home's saved rows refresh, artwork whose link only changed its signature stays on disk.
 Every other link, including all Emby, Jellyfin and TMDb artwork, is cached under its full address as before.
 Saved account avatars use their own account scope even while another account is active.
