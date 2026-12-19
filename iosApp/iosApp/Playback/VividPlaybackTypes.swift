@@ -544,8 +544,10 @@ final class SampleBufferPiPSource {
 
     var isPaused: Bool { engine?.state != .playing }
 
+    /// The window's Play and Pause are the viewer's own, so the engine's
+    /// owner carries them out like the player's buttons.
     func setPlaying(_ value: Bool) {
-        if value { engine?.play() } else { engine?.pause() }
+        engine?.windowTransportRequested(playing: value)
     }
 
     /// The whole duration once it's known, otherwise an open range.
@@ -556,9 +558,11 @@ final class SampleBufferPiPSource {
         return CMTimeRange(start: .zero, duration: CMTime(seconds: engine.duration, preferredTimescale: 600))
     }
 
+    /// Only the player knows the source timeline and any pending seek.
+    var onSkip: ((Double) -> Void)?
+
     func skip(by seconds: Double) {
-        guard let engine else { return }
-        let end = engine.duration > 0 ? engine.duration : .greatestFiniteMagnitude
-        Task { await engine.seek(to: min(max(0, engine.currentTime + seconds), end)) }
+        guard seconds.isFinite, engine?.softwarePiPSource === self else { return }
+        onSkip?(seconds)
     }
 }

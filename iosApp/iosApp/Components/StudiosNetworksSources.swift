@@ -79,19 +79,109 @@ struct LegacyStudioNetworkResultsFile: Decodable {
 /// library index, so the page never searches the server.
 struct LibraryMovieLookup: Sendable {
     let library: StudioLibraryDatabase
+    /// Signed poster links newer than the saved library's.
+    var artwork: StudioArtworkLinks? = nil
 
     /// By TMDb ID first, then by exact title and year from a movie the server
     /// lists without a TMDb ID.
     func movie(tmdbId: Int, titles: [String], year: Int?) -> SimilarPosterItem? {
-        if let found = library.item(media: .movie, key: String(tmdbId)) { return SimilarPosterItem(item: found) }
+        if let found = library.item(media: .movie, key: String(tmdbId)) { return poster(found) }
         guard let year else { return nil }
         for title in titles {
             let key = StudiosNetworksStore.titleKey(title, year: year)
             if let found = library.lookup(media: .movie, key: key), found.tmdbId == nil {
-                return SimilarPosterItem(item: found.item)
+                return poster(found.item)
             }
         }
         return nil
+    }
+
+    private func poster(_ item: BrowseItem) -> SimilarPosterItem {
+        SimilarPosterItem(item: artwork?.applied(to: item) ?? item)
+    }
+}
+
+/// Artwork links from a library read that only refreshed them, used in
+/// place of the saved library's older signed ones, so a poster refresh never
+/// rewrites the library file. A few hundred bytes a title. The read only
+/// runs for a library with signed links, so nothing is held for Emby or
+/// Jellyfin. A title the server no longer signs, or whose artwork it
+/// removed, is held too, so its saved signed links, which have stopped
+/// working, don't outlast the refresh.
+struct StudioArtworkLinks: Codable, Sendable, Equatable {
+    struct Links: Codable, Sendable, Equatable {
+        let poster: String?
+        let backdrop: String?
+
+        var isSigned: Bool { StudioArtworkLinks.isSigned(poster) || StudioArtworkLinks.isSigned(backdrop) }
+    }
+
+    static func isSigned(_ link: String?) -> Bool {
+        link.flatMap(SiloAPICompatibility.artworkExpiry) != nil
+    }
+
+    var links: [String: Links] = [:]
+    /// Includes posters kept for titles the latest read missed.
+    var earliestExpiry: Date? {
+        links.values.lazy.compactMap { $0.poster.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
+    }
+
+    /// Only links returned by this read set the next refresh, even after a relaunch.
+    private(set) var refreshExpiry: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case links, librarySavedAt
+        case refreshExpiry = "earliestExpiry"
+    }
+
+    /// The `savedAt` of the library file these links are newer than, so
+    /// links saved for an older file are never used with a newer one.
+    var librarySavedAt: String?
+
+    /// Records one title's links from a library page. A title read twice,
+    /// as when it moves between pages during the read, keeps the later
+    /// links; `settleExpiry()` then drops the earlier ones' expiry.
+    mutating func note(_ item: BrowseItem) {
+        links[item.contentId] = Links(poster: item.posterUrl, backdrop: item.backdropUrl)
+    }
+
+    /// Settle the read’s expiry before bringing back any missed titles.
+    mutating func settleExpiry() {
+        refreshExpiry = earliestExpiry
+    }
+
+    /// Adds another type's read.
+    mutating func merge(_ other: StudioArtworkLinks) {
+        links.merge(other.links) { _, new in new }
+    }
+
+    /// A refresh can miss a title that moved between pages.
+    mutating func retainMissing(from previous: StudioArtworkLinks?) {
+        settleExpiry()
+        guard let librarySavedAt, let previous, previous.librarySavedAt == librarySavedAt else { return }
+        links.merge(previous.links) { incoming, _ in incoming }
+    }
+
+    /// The title with its fresh links, or as it was when the read didn't
+    /// see it. Fresh links that aren't signed, or artwork the server
+    /// removed, take the place of signed links only, which stop working; a
+    /// title that never had signed artwork is left as it was.
+    func applied(to item: BrowseItem) -> BrowseItem {
+        // Library lookups always start with the original database item.
+        var formerlySigned: Set<String> = []
+        return applied(to: item, formerlySigned: &formerlySigned)
+    }
+
+    func applied(to item: BrowseItem, formerlySigned: inout Set<String>) -> BrowseItem {
+        guard let fresh = links[item.contentId] else { return item }
+        if !fresh.isSigned, !formerlySigned.contains(item.contentId) {
+            guard Self.isSigned(item.posterUrl) || Self.isSigned(item.backdropUrl) else { return item }
+            formerlySigned.insert(item.contentId)
+        }
+        var item = item
+        item.posterUrl = fresh.poster
+        item.backdropUrl = fresh.backdrop
+        return item
     }
 }
 
@@ -122,12 +212,19 @@ struct JSONPieceWriter {
 
     /// Writes the object to a file beside `url` and moves it over `url` once
     /// it's whole, so a reader never sees half a file.
-    static func write(to url: URL, _ fields: (inout JSONPieceWriter) throws -> Void) throws {
+    static func write(
+        to url: URL, protecting write: StudiosNetworksStore.CacheWrite? = nil,
+        _ fields: (inout JSONPieceWriter) throws -> Void
+    ) throws {
         let partial = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).partial")
-        guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
+        // Deletion removes partials too. Don't create one after that sweep.
+        @Sendable func create() throws {
+            guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
         }
+        if let write { try write.publish(create) } else { try create() }
         do {
             let handle = try FileHandle(forWritingTo: partial)
             var writer = JSONPieceWriter(handle: handle)
@@ -140,7 +237,10 @@ struct JSONPieceWriter {
                 try? handle.close()
                 throw error
             }
-            guard rename(partial.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            @Sendable func publish() throws {
+                guard rename(partial.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            }
+            if let write { try write.publish(publish) } else { try publish() }
         } catch {
             try? FileManager.default.removeItem(at: partial)
             throw error
@@ -255,6 +355,48 @@ extension StudiosNetworksStore {
         into library: StudioLibraryDatabase,
         report: @MainActor (String, Int) -> Void
     ) async throws {
+        let offset = library.progress(media)?.offset ?? 0
+        if library.progress(media)?.isDone == true {
+            await report(media.rawValue, offset)
+            return
+        }
+        try await readLibraryPages(media, from: offset, report: report) { result, end, more in
+            try library.add(result.items.map { StudioLibraryDatabase.Entry(item: $0.item, tmdbId: $0.tmdbId) },
+                            media: media, progress: .init(offset: end, isDone: !more))
+        }
+    }
+
+    /// Reads every library title of one type again for its current signed
+    /// artwork links only, writing nothing to disk. Silo's links last a few
+    /// hours, and rebuilding the library file each time just to get them
+    /// wrote the whole library to disk several times a day, enough to pass
+    /// iOS's daily disk-write limit. Every title's signed links are kept,
+    /// since Search, brand grids and collection rows can show any of them.
+    /// A read that stops at the page limit throws, like a library read that
+    /// isn't saved as complete, so the titles it didn't reach don't keep
+    /// expired links behind a refresh counted as done.
+    nonisolated static func readArtwork(_ media: StudioLibraryDatabase.Media) async throws -> StudioArtworkLinks {
+        var links = StudioArtworkLinks()
+        var isComplete = false
+        try await readLibraryPages(media, from: 0, report: { _, _ in }) { result, _, more in
+            for entry in result.items { links.note(entry.item) }
+            isComplete = !more
+        }
+        guard isComplete else { throw IncompleteArtworkRead() }
+        return links
+    }
+
+    struct IncompleteArtworkRead: Error {}
+
+    /// Reads one type's library pages in title order from `start`, handing
+    /// each page to `save` in order with the offset it ends at and whether
+    /// more follow.
+    private nonisolated static func readLibraryPages(
+        _ media: StudioLibraryDatabase.Media,
+        from start: Int,
+        report: @MainActor (String, Int) -> Void,
+        save: (StudioNetworkIndexPage, _ endingAt: Int, _ more: Bool) throws -> Void
+    ) async throws {
         let type = media.rawValue
         // One four-hour allowance for the player across the whole read.
         let playerDeadline = Date().addingTimeInterval(playerWaitLimit)
@@ -264,21 +406,13 @@ extension StudiosNetworksStore {
                 "sort": "title", "order": "asc", "match": "all", "include_total": total ? "true" : "false",
             ], as: StudioNetworkIndexPage.self)
         }
-        func save(_ result: StudioNetworkIndexPage, endingAt offset: Int, more: Bool) throws {
-            try library.add(result.items.map { StudioLibraryDatabase.Entry(item: $0.item, tmdbId: $0.tmdbId) },
-                            media: media, progress: .init(offset: offset, isDone: !more))
-        }
 
-        var offset = library.progress(media)?.offset ?? 0
-        if library.progress(media)?.isDone == true {
-            await report(type, offset)
-            return
-        }
+        var offset = start
         try await waitWhilePlayerOpen(until: playerDeadline)
         let first = try await page(offset, total: true)
         offset += first.items.count
         var more = first.hasMore == true && !first.items.isEmpty
-        try save(first, endingAt: offset, more: more)
+        try save(first, offset, more)
         await report(type, offset)
 
         // With a total and a full first page, the rest load a few at a time
@@ -300,7 +434,7 @@ extension StudiosNetworksStore {
                 for (pageOffset, result) in pages {
                     let end = pageOffset + result.items.count
                     let pageHasMore = result.hasMore == true && !result.items.isEmpty
-                    try save(result, endingAt: end, more: pageHasMore)
+                    try save(result, end, pageHasMore)
                     offset = end
                     more = pageHasMore
                 }
@@ -315,7 +449,7 @@ extension StudiosNetworksStore {
             let result = try await page(offset, total: false)
             offset += result.items.count
             more = result.hasMore == true && !result.items.isEmpty
-            try save(result, endingAt: offset, more: more)
+            try save(result, offset, more)
             await report(type, offset)
         }
     }
@@ -510,10 +644,10 @@ extension StudiosNetworksStore {
     }
 
     /// Writes a saved file a piece at a time (see `JSONPieceWriter`).
-    nonisolated static func write<T: PiecewiseJSONFile>(_ value: T, _ url: URL?) async {
+    nonisolated static func write<T: PiecewiseJSONFile>(_ value: T, _ url: URL?, protecting write: CacheWrite? = nil) async {
         await Task.detached(priority: .utility) {
             guard let url else { return }
-            try? JSONPieceWriter.write(to: url) { try value.writeFields(to: &$0) }
+            try? JSONPieceWriter.write(to: url, protecting: write) { try value.writeFields(to: &$0) }
         }.value
     }
 

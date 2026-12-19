@@ -24,6 +24,7 @@ final class PlaybackSessionRecorder {
     private var report: PlaybackSessionReport?
     private var lastSave: TimeInterval = 0
     private var routeObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
     private var renderingModeObserver: NSObjectProtocol?
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
@@ -31,7 +32,13 @@ final class PlaybackSessionRecorder {
     private var pictureInPicture = false
     /// Changes with each session, so a late background read can't land on
     /// the next video's record.
-    private var sessionID = 0
+    private(set) var sessionID = 0
+    /// The record a reset's rebuild went on in, when its replacement began a
+    /// new one: outcomes recorded against `from` go to `to`.
+    private var rebuildContinuation: (from: Int, to: Int)?
+    /// The rebuild outcomes recorded for the latest reset, by the record
+    /// that saw it.
+    private var rebuildOutcomes: (resetSessionID: Int, outcomes: [String])?
     /// What the player last said it output, and the range of the picture
     /// under any Dolby Vision. Kept so the reported output can be worked out
     /// again when the display's formats arrive after the video format.
@@ -106,6 +113,8 @@ final class PlaybackSessionRecorder {
         accumulator?.ended(reason: reason, at: now)
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
         if let renderingModeObserver { NotificationCenter.default.removeObserver(renderingModeObserver) }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+        interruptionObserver = nil
         routeObserver = nil
         renderingModeObserver = nil
         save(force: true)
@@ -117,6 +126,7 @@ final class PlaybackSessionRecorder {
     func updateMedia(_ change: (inout PlaybackSessionReport.Media) -> Void) {
         guard report != nil else { return }
         change(&report!.media)
+        accumulator?.setAudioPassthrough(report?.media.audioPassthrough)
     }
 
     /// The dynamic range the player output. `output` is the player's own
@@ -181,6 +191,59 @@ final class PlaybackSessionRecorder {
     func audioFault(_ token: String) { accumulator?.audioFault(token, at: now) }
     func controlsChanged(visible: Bool, cause: String) {
         accumulator?.controlsChanged(visible: visible, cause: cause, at: now)
+    }
+
+    /// The playback controller began holding the player for an interruption
+    /// or a lost personal output, reported only when a hold begins. `pausing`
+    /// is whether Vivid meant to be playing (the play intent or Picture in
+    /// Picture's Play), which the engine's own state doesn't decide.
+    /// Recording only; nothing here reaches the player.
+    func localHold(began reason: String, pausing: Bool) {
+        accumulator?.localHoldBegan(reason: reason, pausing: pausing, at: now)
+    }
+
+    /// What ended that hold: play, window_play or interruption_ended.
+    /// The end of a hold that began before this record is ignored.
+    func localHold(ended cause: String) { accumulator?.localHoldEnded(by: cause, at: now) }
+
+    /// The system's media services restarted while a player was open.
+    /// Recording only, like the holds.
+    func mediaServicesReset() {
+        // A same-source rebuild can keep this recording for several resets.
+        // Keep its totals, but only carry the new reset into a replacement.
+        rebuildContinuation = nil
+        rebuildOutcomes = (sessionID, [])
+        accumulator?.mediaServicesReset(at: now)
+    }
+
+    /// A delayed outcome belongs only to the record that saw the reset, or
+    /// to the record the reset's own rebuild went on in
+    /// (`continueMediaServicesRebuild`).
+    func mediaServicesRebuild(_ outcome: String, sessionID: Int) {
+        let continued = rebuildContinuation.flatMap { $0.from == sessionID ? $0.to : nil }
+        guard (continued ?? sessionID) == self.sessionID else { return }
+        // Kept as well as counted: a replacement that begins a new record
+        // takes the reset's outcomes so far with it.
+        if rebuildOutcomes?.resetSessionID != sessionID { rebuildOutcomes = (sessionID, []) }
+        rebuildOutcomes?.outcomes.append(outcome)
+        accumulator?.mediaServicesRebuild(outcome, at: now)
+    }
+
+    /// The rebuild after the reset that record `sessionID` saw has opened
+    /// its replacement. That began a new record when the stream's address
+    /// changed (a Silo reanchor, a fresh session) or the old record had
+    /// ended with its engine, and a new record replaces the old one on
+    /// disk. The reset's outcomes so far are counted again in the new
+    /// record, and those still to come go to it. A replacement that kept
+    /// the same record changes nothing. The count of resets stays with the
+    /// record that saw the reset.
+    func continueMediaServicesRebuild(from sessionID: Int) {
+        guard accumulator != nil else { return }
+        let current = rebuildContinuation.flatMap { $0.from == sessionID ? $0.to : nil } ?? sessionID
+        guard current != self.sessionID else { return }
+        rebuildContinuation = (from: sessionID, to: self.sessionID)
+        guard let kept = rebuildOutcomes, kept.resetSessionID == sessionID else { return }
+        for outcome in kept.outcomes { accumulator?.mediaServicesRebuild(outcome, at: now) }
     }
 
     /// A once-a-second sample of the player's cumulative counters. Nil means
@@ -288,15 +351,34 @@ final class PlaybackSessionRecorder {
     // MARK: Environment
 
     private func observeAudioRoute() {
+        // `begin` calls this just after moving to the new session's ID. A
+        // notification or task still queued when the next video's record
+        // begins carries the old ID and is dropped.
+        let id = sessionID
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
         routeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { notification in
             let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                 .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            // The port type only: a port's name can be a room or a device.
+            let previous = (notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                as? AVAudioSessionRouteDescription)?.outputs.first
+                .map { PlaybackSessionRecorder.audioOutputToken($0.portType) } ?? "none"
+            // Category changes are Vivid's own. Recorded in the notification's
+            // own turn on the main queue, so its time is the change's.
+            if reason != .categoryChange {
+                let token = PlaybackSessionRecorder.routeChangeReasonToken(reason)
+                MainActor.assumeIsolated {
+                    let recorder = PlaybackSessionRecorder.shared
+                    guard recorder.sessionID == id else { return }
+                    recorder.recordRouteChange(reason: token, from: previous)
+                }
+            }
             Task { @MainActor in
                 let recorder = PlaybackSessionRecorder.shared
-                guard recorder.accumulator != nil else { return }
+                // This task can run after the next video's record has begun.
+                guard recorder.sessionID == id, recorder.accumulator != nil else { return }
                 // Category changes are Vivid's own; only count real output changes.
                 if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override {
                     recorder.accumulator?.audioOutputChanged(at: recorder.now)
@@ -304,11 +386,65 @@ final class PlaybackSessionRecorder {
                 recorder.refreshEnvironment(display: false)
             }
         }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { notification in
+            let info = notification.userInfo
+            guard let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:)) else { return }
+            let began = type == .began
+            let shouldResume = (info?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                .map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) } ?? false
+            #if os(iOS)
+            let reason: String? = PlaybackSessionRecorder.interruptionReasonToken(
+                info?[AVAudioSessionInterruptionReasonKey] as? UInt)
+            #else
+            // tvOS doesn't give a reason.
+            let reason: String? = nil
+            #endif
+            // In the notification's own turn on the main queue, like a route
+            // change, and only into the record this observer was added for.
+            MainActor.assumeIsolated {
+                let recorder = PlaybackSessionRecorder.shared
+                guard recorder.sessionID == id else { return }
+                recorder.accumulator?.audioInterruption(
+                    began: began, reason: reason, shouldResume: shouldResume, at: recorder.now)
+            }
+        }
         if let renderingModeObserver { NotificationCenter.default.removeObserver(renderingModeObserver) }
         renderingModeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.renderingModeChangeNotification, object: nil, queue: .main
         ) { _ in
             Task { @MainActor in PlaybackSessionRecorder.shared.refreshAudioRoute() }
+        }
+    }
+
+    /// One serial queue for reading the output a route changed to, so the
+    /// reads finish, and reach the list, in the order the changes arrived.
+    nonisolated private static let routeReadQueue = DispatchQueue(label: "vivid.playback-session.route", qos: .utility)
+
+    /// Counts a route change and keeps its time straight away. Only its
+    /// entry in the recent list waits, for the output the route changed to,
+    /// which is read off the main thread like the other audio session reads.
+    /// That read happens just after the change, so it can already show a
+    /// later change's output, and an entry whose read finishes after the
+    /// session has ended or been replaced is left out.
+    private func recordRouteChange(reason: String, from previous: String) {
+        guard accumulator != nil else { return }
+        let id = sessionID
+        let time = now
+        accumulator?.audioRouteChanged(reason: reason, at: time)
+        Self.routeReadQueue.async {
+            let current = AVAudioSession.sharedInstance().currentRoute.outputs.first
+                .map { Self.audioOutputToken($0.portType) } ?? "none"
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let recorder = PlaybackSessionRecorder.shared
+                    guard recorder.sessionID == id else { return }
+                    recorder.accumulator?.audioRouteChangeOutputs(reason: reason, from: previous, to: current, at: time)
+                }
+            }
         }
     }
 
@@ -397,6 +533,34 @@ final class PlaybackSessionRecorder {
         case .dolbyAudio: "dolby_audio"
         case .dolbyAtmos: "dolby_atmos"
         default: "not_applicable"
+        }
+    }
+
+    nonisolated static func routeChangeReasonToken(_ reason: AVAudioSession.RouteChangeReason?) -> String {
+        switch reason {
+        case .newDeviceAvailable: "new_device_available"
+        case .oldDeviceUnavailable: "old_device_unavailable"
+        case .categoryChange: "category_change"
+        case .override: "override"
+        case .wakeFromSleep: "wake_from_sleep"
+        case .noSuitableRouteForCategory: "no_suitable_route"
+        case .routeConfigurationChange: "configuration_change"
+        default: "unknown"
+        }
+    }
+
+    /// The raw `AVAudioSession.InterruptionReason`, by number so reasons
+    /// newer than the deployment target still get their own token.
+    nonisolated static func interruptionReasonToken(_ raw: UInt?) -> String {
+        switch raw {
+        case nil: "not_reported"
+        case 0: "default"
+        case 1: "app_was_suspended"
+        case 2: "built_in_mic_muted"
+        case 3: "scene_was_backgrounded"
+        case 4: "route_disconnected"
+        case 5: "device_unauthenticated"
+        default: "other"
         }
     }
 

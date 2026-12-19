@@ -25,6 +25,9 @@ struct MobileOfflineChoice: Equatable {
 @MainActor @Observable
 final class MobileDetailSession {
     let model = ItemDetailViewModel()
+    // A series may still be fetching its seasons before episode loading begins.
+    private var pageLoad: UUID?
+    var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
 
     /// The movie or episode page's choices. Nil follows the defaults.
     var movieVersionId: Int?
@@ -57,6 +60,9 @@ final class MobileDetailSession {
         resumeContext: AppRouter.ItemDetailResumeContext?,
         scrollState: PhoneDetailScrollState
     ) async {
+        let load = UUID()
+        pageLoad = load
+        defer { if pageLoad == load { pageLoad = nil } }
         movieVersionId = nil
         movieAudioIndex = nil
         nextUpVersionId = nil
@@ -358,7 +364,12 @@ final class MobileDetailSession {
 
     /// Plays an episode from a series or season page. Only the episode whose
     /// options are showing takes the chosen version and audio track.
-    func playEpisode(_ episodeId: String, fromBeginning: Bool, fileChoice: Int?, isSeries: Bool, router: AppRouter) {
+    /// `viewerStart` is when the viewer pressed Play, for a press that had
+    /// to wait for the episode to load; nil is a press happening now.
+    func playEpisode(
+        _ episodeId: String, fromBeginning: Bool, fileChoice: Int?, isSeries: Bool, router: AppRouter,
+        viewerStart: ViewerStartStamp? = nil
+    ) {
         let live = model.episodes.first { $0.contentId == episodeId }
         var fileId: Int?
         var audioTrackIndex: Int?
@@ -374,13 +385,16 @@ final class MobileDetailSession {
                 startFromBeginning: fromBeginning,
                 resumePosition: fromBeginning ? nil : Self.playerResumePosition(live?.userData)
             ),
-            router: router
+            router: router,
+            viewerStart: viewerStart
         )
     }
 
     /// Plays a downloaded copy directly when the server can't be reached,
-    /// asks when it can, and otherwise streams.
-    private func play(_ request: MobilePlayRequest, router: AppRouter) {
+    /// asks when it can, and otherwise streams. `viewerStart` is as in
+    /// `stream`. The answer to either question is a press of its own, and
+    /// is stamped when it is given.
+    private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         if let record = DownloadManager.shared.record(forContentId: request.contentId), record.isPlayableOffline {
             if !ConnectionMonitor.shared.isServerReachable {
                 refreshesWhenPlayerCloses = true
@@ -388,7 +402,8 @@ final class MobileDetailSession {
                     downloadId: record.id,
                     contentId: record.leafMediaItemId,
                     startFromBeginning: request.startFromBeginning,
-                    resumePosition: request.resumePosition
+                    resumePosition: request.resumePosition,
+                    viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()
                 )
             } else {
                 pendingOffline = MobileOfflineChoice(
@@ -404,10 +419,16 @@ final class MobileDetailSession {
             pendingUnreachable = request
             return
         }
-        stream(request, router: router)
+        stream(request, router: router, viewerStart: viewerStart)
     }
 
-    func stream(_ request: MobilePlayRequest, router: AppRouter) {
+    /// Opens the player on the server's copy. `viewerStart` is when the
+    /// viewer asked for it. Without one the request is stamped here, which
+    /// suits a press that calls straight in; a caller that got here after
+    /// waiting (Shuffle gathering its episodes, Play pressed before the next
+    /// episode was known) passes the stamp it took at the press, so a
+    /// playback hold that began in between keeps the title paused.
+    func stream(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         refreshesWhenPlayerCloses = true
         let ownItem = model.detail?.contentId == request.contentId ? model.detail : nil
         router.presentPlayer(
@@ -418,7 +439,8 @@ final class MobileDetailSession {
             startFromBeginning: request.startFromBeginning,
             resumePosition: request.resumePosition,
             posterURL: ownItem?.posterUrl,
-            backdropURL: ownItem?.backdropUrl
+            backdropURL: ownItem?.backdropUrl,
+            viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()
         )
     }
 
@@ -428,7 +450,8 @@ final class MobileDetailSession {
             downloadId: choice.downloadId,
             contentId: choice.leafContentId,
             startFromBeginning: choice.request.startFromBeginning,
-            resumePosition: choice.request.resumePosition
+            resumePosition: choice.request.resumePosition,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }
 

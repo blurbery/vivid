@@ -39,15 +39,25 @@ struct VividLoadingDots: View {
 }
 
 /// A progress view style: a bar when the fraction is known, otherwise the
-/// compact dots above the label.
+/// loading dots above the label. Apple TV uses the full-size dots, so every
+/// page loads with the dots Choose for me shows; iPhone and iPad use the
+/// compact ones.
 struct VividLoadingProgressStyle: ProgressViewStyle {
+    #if os(tvOS)
+    private static let compactDots = false
+    private static let labelSpacing: CGFloat = 12
+    #else
+    private static let compactDots = true
+    private static let labelSpacing: CGFloat = 6
+    #endif
+
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         if let fraction = configuration.fractionCompleted {
             ProgressView(value: fraction) { configuration.label }
                 .progressViewStyle(.linear)
         } else {
-            VStack(spacing: 6) {
-                VividLoadingDots(compact: true)
+            VStack(spacing: Self.labelSpacing) {
+                VividLoadingDots(compact: Self.compactDots)
                 configuration.label
             }
         }

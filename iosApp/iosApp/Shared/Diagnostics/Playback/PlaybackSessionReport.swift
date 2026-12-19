@@ -142,6 +142,88 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// The latest of those, oldest first, with how long the controls
         /// stayed, for example "video_tap>background_tap 120 ms".
         var recentEarlyControlsHides: [String]?
+        /// Audio session interruptions (a call, Siri, an alarm) that began
+        /// and ended during the session, and how many of the endings came
+        /// with the system's suggestion to resume. Vivid never resumes by
+        /// itself. These and the fields below are optional so older records
+        /// load; a record from a build that has them starts them at zero.
+        var interruptionsBegan: Int?
+        var interruptionsEnded: Int?
+        var interruptionsEndedShouldResume: Int?
+        /// iPhone and iPad only: the system's reason for each interruption
+        /// that began → count. Tokens: default, app_was_suspended,
+        /// built_in_mic_muted, scene_was_backgrounded, route_disconnected,
+        /// device_unauthenticated, other or not_reported.
+        var interruptionReasons: [String: Int]?
+        /// The latest of them, oldest first, with whole seconds since the
+        /// session opened, for example "began:default at 1325 s" and
+        /// "ended:should_resume at 1410 s".
+        var recentInterruptions: [String]?
+        /// Audio route changes by the system's reason → count. Vivid's own
+        /// category changes are left out. `audioOutputChanges` above counts
+        /// only a new device, a lost device and an override.
+        var routeChanges: [String: Int]?
+        /// The latest of them, oldest first, as "reason:old>new" with the
+        /// output port types before and after, for example
+        /// "old_device_unavailable:headphones>speaker at 1325 s". Port types
+        /// use the `audioOutput` tokens, or none; never a port's name. The
+        /// output after is read just after the change, so two changes close
+        /// together can show the same one, and a change right before
+        /// playback stopped can be missing here while `routeChanges` has it.
+        var recentRouteChanges: [String]?
+        /// Times the playback controller began holding the player, by why →
+        /// count: interruption or output_lost when Vivid meant to be playing
+        /// (the play intent or Picture in Picture's Play), and
+        /// interruption_while_paused when an interruption began without
+        /// either. Headphones lost without either, outside an interruption,
+        /// hold nothing, and lost during an interruption they keep the hold
+        /// already open, under its own name, until Play. A restart of the
+        /// system's media services holds an open player as
+        /// media_services_reset, or media_services_reset_while_paused when
+        /// nothing was playing. A hold that began before this record did
+        /// isn't in it.
+        var localHolds: [String: Int]?
+        /// What ended each hold → count: play, window_play (the Picture in
+        /// Picture window), interruption_ended or session_end. A hold
+        /// still open when the record was saved isn't here yet.
+        var localHoldEnds: [String: Int]?
+        /// Seconds spent in holds that have ended.
+        var localHeldSeconds: Double?
+        /// The latest ended holds, oldest first, as "why>ended_by" with how
+        /// long it lasted and when it began, for example
+        /// "interruption>play 42 s at 1325 s".
+        var recentLocalHolds: [String]?
+        /// Times the system's media services restarted while a player was
+        /// open. Each one holds the player (`localHolds` counts it as
+        /// media_services_reset, or media_services_reset_while_paused) and
+        /// kills its engine. This and the two fields below are left out of
+        /// a record that saw no reset.
+        var mediaServicesResets: Int?
+        /// Counts of started, rebuilt, failed, cancelled, deferred and
+        /// not_needed. A Silo reanchor records reanchor_requested when
+        /// requested and reanchored only on commit in the same record.
+        /// A rebuild whose load the engine failed
+        /// ends the record first, so it shows as started with a failed
+        /// `endReason` and no outcome here.
+        var mediaServicesRebuilds: [String: Int]?
+        /// The latest of those steps, oldest first, with whole seconds since
+        /// the session opened, for example "rebuilt at 1326 s".
+        var recentMediaServicesRebuilds: [String]?
+        /// The longest single stall, from when the playhead stopped to the
+        /// last position sample that still found it there.
+        var longestStallSeconds: Double?
+        /// What each stall followed → count. The key is worked out when the
+        /// stall is noticed, at least 2 seconds after the playhead stopped,
+        /// at the next position reading. It starts with the audio path at that moment
+        /// (passthrough, pcm or audio_unknown), then any of after_hold,
+        /// after_interruption and after_route_change that happened from 15
+        /// seconds before the playhead stopped up to that moment, for
+        /// example "passthrough,after_interruption".
+        var stallContexts: [String: Int]?
+        /// The latest stalls, oldest first, with that key, the stall's
+        /// length and when the playhead stopped, for example
+        /// "passthrough,after_interruption 12 s at 1325 s".
+        var recentStalls: [String]?
     }
 
     struct Minute: Codable, Equatable {

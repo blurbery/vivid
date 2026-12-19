@@ -11,6 +11,11 @@ extension PlayerViewModel {
     /// saved series preferences or Settings apply again. An audio track
     /// picked on the detail page carries its language to next episodes, as a
     /// pick in the player does.
+    ///
+    /// Whether the viewer asked for it is `presentationViewerStart`, set by
+    /// the presenting view before this call: being called isn't the viewer's
+    /// action. A transfer from another device is the same, and counts as
+    /// asked for from the moment the viewer accepted it here.
     func loadAndPlay(
         contentId: String,
         presentationID: UUID? = nil,
@@ -25,11 +30,15 @@ extension PlayerViewModel {
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
     ) {
+        let startOrigin = presentationStartOrigin
         if let transfer = incomingHandoff?.snapshot {
             guard transfer.contentId == contentId, offlineDownloadId == nil else {
                 abandonHandoff()
                 return
             }
+            // A transfer the viewer accepted ends a hold now, before its
+            // title is announced to a Prism group.
+            VividPlaybackHold.shared.acceptViewerStart(startOrigin)
             seriesProfileID = TVSavedAccountStore.shared.activeID
             viewingAudioSeedOrdinal = transfer.audioTrackIndex
             let request = LoadRequest(
@@ -39,7 +48,8 @@ extension PlayerViewModel {
                 preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
             )
             beginFreshLoad(request: request, progressPosition: nil,
-                           resumePositionOverride: transfer.position, allowNearEndResume: true)
+                           resumePositionOverride: transfer.position, allowNearEndResume: true,
+                           startOrigin: startOrigin)
             return
         }
         var request = LoadRequest(
@@ -61,6 +71,9 @@ extension PlayerViewModel {
             onQueueStartRejected?()
             return
         }
+        // A title the viewer started ends a hold now, before its title is
+        // announced to a Prism group; a request from before the hold doesn't.
+        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
@@ -74,8 +87,16 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            resumePositionOverride: resumePositionOverride
+            resumePositionOverride: resumePositionOverride,
+            startOrigin: startOrigin
         )
+    }
+
+    /// The start origin of the load a presentation asks for: the viewer's,
+    /// stamped at their action, or automatic when nobody at this device
+    /// asked for the title.
+    var presentationStartOrigin: PlaybackStartOrigin {
+        presentationViewerStart?.presentationOrigin ?? .automatic
     }
 
     /// Replaces whatever is loaded with `request`.
@@ -91,15 +112,32 @@ extension PlayerViewModel {
     /// Until the task exits it's the only handler of a failure of this load
     /// (`freshLoadOwnsFailureHandling`); `origin` decides how that failure is
     /// shown.
+    ///
+    /// `startOrigin` says whether the viewer asked for this load on this
+    /// device. While playback is held (a call, lost headphones) only such a
+    /// load, asked for after the hold began, starts playing; every other
+    /// load opens paused. `origin` doesn't say this: `.userInitiated` is also
+    /// the default of automatic callers.
     func beginFreshLoad(
         request: LoadRequest,
         progressPosition: Double?,
+        preservePlayIntent: Bool = false,
         finalizeCurrentSession: Bool = false,
         resumePositionOverride: Double? = nil,
         allowNearEndResume: Bool = false,
-        origin: LoadOrigin = .userInitiated
+        origin: LoadOrigin = .userInitiated,
+        startOrigin: PlaybackStartOrigin = .automatic,
+        resetSource: OpenedSource? = nil
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        #if DEBUG
+        testRecorder?.freshResumePosition = resumePositionOverride
+        if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
+        #endif
+        let start = vividPlaybackController.pendingStart(startOrigin)
+        // The outgoing episode can be committed and paused while its final
+        // report is in flight. Lost headphones must still hold the next one.
+        pendingReplacement = PendingPlayer()
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -107,13 +145,16 @@ extension PlayerViewModel {
                 _ = await publication.result
                 guard let self, !self.isDisposed, self.freshLoadGeneration == generation else { return }
                 self.beginFreshLoad(request: request, progressPosition: progressPosition,
+                                    preservePlayIntent: preservePlayIntent,
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
-                                    allowNearEndResume: allowNearEndResume, origin: origin)
+                                    allowNearEndResume: allowNearEndResume, origin: origin,
+                                    startOrigin: self.vividPlaybackController.resolvedStart(start), resetSource: resetSource)
             }
             return
         }
         if incomingHandoff != nil, lastLoadRequest != nil {
+            pendingReplacement = nil
             abandonHandoff()
             return
         }
@@ -198,6 +239,10 @@ extension PlayerViewModel {
             playbackFallbackGate = PlaybackFallbackGate()
             failedServerBurnIns = []
         }
+        let resetRecovery = origin == .resetReceiver || resetSource != nil
+        let resetSecondary = resetRecovery ? selectedSecondarySubtitleId : nil
+        resetRebuildInFlight = resetRecovery
+        if !resetRecovery { resetRouteCheckPending = false }
         lastLoadRequest = request
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
@@ -216,6 +261,8 @@ extension PlayerViewModel {
         // old item still passes `handleVividEvent`'s epoch filter and lands on
         // the item that's just starting.
         activeVividLoadEpoch = nil
+        // The outgoing pause will be ignored along with its other events.
+        isPlaying = false
         committedProtocolV3LoadEpoch = nil
         pendingProtocolV3FirstFrameEpoch = nil
         // The outgoing item's queued follow-ups don't apply to this one.
@@ -242,6 +289,8 @@ extension PlayerViewModel {
         // new item's reset position against an uncommitted candidate.
         progressTask?.cancel()
         progressTask = nil
+        staleSessionRecoveryTask?.cancel()
+        staleSessionRecoveryTask = nil
         freshLoadTask?.cancel()
         protocolV3ReplanTask?.cancel()
         protocolV3ReplanTask = nil
@@ -267,6 +316,7 @@ extension PlayerViewModel {
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
                 if self.freshLoadGeneration == freshGeneration {
+                    self.pendingReplacement = nil
                     self.freshLoadTask = nil
                     self.freshLoadOwnsFailureHandling = false
                 }
@@ -306,6 +356,8 @@ extension PlayerViewModel {
 
             do {
                 self.disposeVividPlayback(forReplacement: true)
+                // The controller itself now counts as a player still loading.
+                self.pendingReplacement = nil
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 // `init` started fetching the server's device settings. Wait
                 // for that request rather than sending a second one; if it has
@@ -339,7 +391,7 @@ extension PlayerViewModel {
                 if let artworkURL = preparation.offlineArtworkURL {
                     self.nowPlaying.setArtworkURL(artworkURL)
                 }
-                self.publishPreparedPlayback(prepared, request: request)
+                self.publishPreparedPlayback(prepared, request: request, start: start)
                 burnedInLoad = prepared.transcodeSubtitles?.burnedIndex.map {
                     ServerBurnInFailure(
                         contentId: prepared.watchDetail.contentId,
@@ -364,13 +416,19 @@ extension PlayerViewModel {
                     prepared: prepared,
                     streamRequest: streamRequest,
                     expectedStreamLoadGeneration: streamGeneration,
-                    // Recovery keeps the viewer's play or pause; anything else
+                    // Recovery and rewinds from the end keep the play intent. Anything else
                     // starts playing, unless the sleep timer ran out while it
                     // was being prepared.
-                    shouldPlayWhenReady: origin == .recovery
+                    shouldPlayWhenReady: preservePlayIntent || origin == .recovery || origin == .resetReceiver
                         ? self.vividPlaybackController.shouldPlayWhenReady
-                        : self.consumeSleepTimerHoldForLoad()
+                        : self.consumeSleepTimerHoldForLoad(),
+                    startOrigin: self.vividPlaybackController.resolvedStart(start), resetSource: resetSource
                 )
+                if let resetSecondary, prepared.selectedVersion.fileId == request.preferredFileId,
+                   prepared.watchDetail.contentId == request.contentId {
+                    self.selectedSecondarySubtitleId = resetSecondary
+                    self.applySecondarySubtitleTrackSelection(resetSecondary)
+                }
                 await self.sessionBridge.reportNativePlaybackStarted(prepared)
                 if prepared.protocolV3 != nil {
                     guard await self.sessionBridge.commitPendingProtocolV3Transition(prepared) else {
@@ -398,8 +456,15 @@ extension PlayerViewModel {
                 if let uncommittedPrepared {
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(uncommittedPrepared)
                 }
+                if resetRecovery, isCurrentLoad(), let resumePositionOverride {
+                    self.currentTime = resumePositionOverride
+                    self.handleBeginFreshLoadFailure(error: CancellationError(), origin: .userInitiated)
+                }
                 return
             } catch let error {
+                if resetRecovery, isCurrentLoad(), let resumePositionOverride {
+                    self.currentTime = resumePositionOverride
+                }
                 let loadFailure = Self.protocolV3LoadFailureRecovery(error)
                 if let uncommittedPrepared {
                     // The engine's failure may already be published for this
@@ -415,7 +480,23 @@ extension PlayerViewModel {
                         if self.attemptProtocolV3Replan(
                             position: self.currentTime,
                             classification: loadFailure.classification,
-                            message: loadFailure.message
+                            message: loadFailure.message,
+                            // A reset's fresh session keeps what it restores
+                            // on the next route too.
+                            resetSource: resetSource,
+                            onCommitted: resetSecondary.map { secondary in
+                                { [weak self] in
+                                    // Only for the file the pick was made
+                                    // in: the next route may be another
+                                    // version, with an unrelated track
+                                    // under the same id.
+                                    guard let self, let opened = self.openedSource?.prepared,
+                                          opened.selectedVersion.fileId == request.preferredFileId,
+                                          opened.watchDetail.contentId == request.contentId else { return }
+                                    self.selectedSecondarySubtitleId = secondary
+                                    self.applySecondarySubtitleTrackSelection(secondary)
+                                }
+                            }
                         ) {
                             return
                         }
@@ -433,10 +514,11 @@ extension PlayerViewModel {
                 guard isCurrentLoad() else { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
-                   self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {
+                   self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
+                                                       startOrigin: self.vividPlaybackController.resolvedStart(start)) {
                     return
                 }
-                self.handleBeginFreshLoadFailure(error: error, origin: origin)
+                self.handleBeginFreshLoadFailure(error: error, origin: resetRecovery ? .userInitiated : origin)
             }
         }
     }
@@ -454,6 +536,14 @@ extension PlayerViewModel {
         allowNearEndResume: Bool,
         origin: LoadOrigin
     ) async throws -> FreshPreparation {
+        #if DEBUG
+        if origin == .resetReceiver, let fixture = testRecorder?.resetPlayback {
+            return FreshPreparation(prepared: fixture)
+        }
+        if let prepare = testRecorder?.prepareFreshPlayback {
+            return FreshPreparation(prepared: try await prepare(resumePositionOverride))
+        }
+        #endif
         guard let downloadId = request.offlineDownloadId else {
             // Autoplay and recovery loads have a time limit on starting the
             // session; a user's own pick doesn't. A slow manual pick is only
@@ -497,7 +587,9 @@ extension PlayerViewModel {
 
     /// Publishes a prepared item: its session, title, metadata, tracks
     /// intent, quality choices, timeline and markers.
-    private func publishPreparedPlayback(_ prepared: PreparedPlayback, request: LoadRequest) {
+    private func publishPreparedPlayback(
+        _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
+    ) {
         let session = prepared.session
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
@@ -532,7 +624,7 @@ extension PlayerViewModel {
         // A Prism group never shares an intro: a session that arrives during
         // one loads the group's title over it.
         if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
-            PrismCenter.shared.playerPrepared(self)
+            PrismCenter.shared.playerPrepared(self, start: start)
         }
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
@@ -631,7 +723,8 @@ extension PlayerViewModel {
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
     /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. A recovery load stays on the player with a notice.
+    /// back. Recovery shows a notice unless a reset killed the receiver,
+    /// in which case only Retry can bring playback back.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
         let message: String = {
@@ -652,7 +745,7 @@ extension PlayerViewModel {
         }
 
         switch origin {
-        case .userInitiated:
+        case .userInitiated, .resetReceiver:
             finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(
@@ -759,7 +852,9 @@ extension PlayerViewModel {
     func attemptStaleSessionRenewal(reason: String, observedPosition: Double) -> Bool {
         guard !isDisposed, let lastLoadRequest else { return false }
 
-        let staleSessionId = activePlaybackSessionId ?? "unknown"
+        let generation = freshLoadGeneration
+        let sessionID = activePlaybackSessionId
+        let staleSessionId = sessionID ?? "unknown"
         if staleSessionRecoverySessionId == staleSessionId {
             return true
         }
@@ -786,18 +881,18 @@ extension PlayerViewModel {
 
         staleSessionRecoveryTask?.cancel()
         staleSessionRecoveryTask = Task { @MainActor [weak self] in
-            guard let self, !self.isDisposed else { return }
+            guard let self, !Task.isCancelled, !self.isDisposed else { return }
             // Silo ignores position 0 in session reports; a forced overwrite
             // would store it and clear the saved resume point.
-            if self.progressIsEligible, resumePosition > 0 {
-                _ = await self.sessionBridge.syncProgress(
-                    contentId: contentId,
-                    position: resumePosition,
-                    duration: durationHint,
-                    forceOverwrite: true
-                )
+            if self.activePlaybackSessionId == sessionID, self.progressIsEligible, resumePosition > 0 {
+                await self.syncRenewalProgress(contentId: contentId, position: resumePosition, duration: durationHint)
             }
-            guard !Task.isCancelled, !self.isDisposed else { return }
+            // A cancelled task no longer owns the handle. Release it before
+            // beginFreshLoad cancels outstanding renewals.
+            guard !Task.isCancelled else { return }
+            self.staleSessionRecoveryTask = nil
+            guard !self.isDisposed, self.freshLoadGeneration == generation,
+                  self.activePlaybackSessionId == sessionID else { return }
 
             self.progressTask?.cancel()
             self.beginFreshLoad(
@@ -807,11 +902,20 @@ extension PlayerViewModel {
                 allowNearEndResume: true,
                 origin: .recovery
             )
-            // The renewal is the load's from here. A newer renewal cancels
-            // this task before taking the handle, so only its owner clears it.
-            if !Task.isCancelled { self.staleSessionRecoveryTask = nil }
         }
         return true
+    }
+
+    private func syncRenewalProgress(contentId: String, position: Double, duration: Double) async {
+        #if DEBUG
+        if let sync = testRecorder?.syncRenewalProgress {
+            await sync()
+            return
+        }
+        #endif
+        _ = await sessionBridge.syncProgress(
+            contentId: contentId, position: position, duration: duration, forceOverwrite: true
+        )
     }
 
     func isPlaybackSessionMissingMessage(_ message: String) -> Bool {

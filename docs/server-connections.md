@@ -215,7 +215,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
     <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
-    <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
+    <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Vivid clears that profile's Studios &amp; Networks index, saved results and artwork links. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
     <tr><td>Rename Server</td><td>In Settings > Servers, select the Server row to name the server for the profile you're using. The name shows under that profile's picture, instead of “Emby”, “Jellyfin” or the Silo server's name, and in the Server row while that profile is active. Other profiles on the same server keep their own label. Leaving the name blank or choosing Use Server Name goes back to the usual labels: “Emby”, “Jellyfin” or the Silo server's name under the profile, and the server's own name in the Server row. The name is part of the saved profile, so it syncs with it through iCloud and stays through sign-ins. An older Vivid build that changes the profile drops it. Nothing changes on the actual server.</td></tr>
     <tr><td>Addresses</td><td>In Settings > Servers, select Addresses to see every address of the server for the profile you're using, with the one in use ticked. Add Address adds another address the same server answers at; remove an extra address by swiping it on iPhone and iPad or selecting it on Apple TV. On Apple TV, Menu while an address is being checked stops the check and goes back. The main address can't be removed. The list is part of the saved server, so it syncs through iCloud to every device with a profile on that server. See <a href="#extra-server-addresses">Extra server addresses</a>.</td></tr>
@@ -278,6 +278,8 @@ Vivid asks WidgetKit to reload only when something the widgets read has changed,
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
+A Play link counts as an automatic start from the time it arrives.
+It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
 
 The Upcoming widget shows the Calendar's Upcoming list.
 Until Upcoming has loaded once for the profile, it shows its placeholder rather than an empty list; a visit to Trending alone doesn't count.
@@ -289,16 +291,69 @@ Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search d
 Show Library in iPhone Search (Show Library in iPad Search on iPad), in the iPhone Search or iPad Search section of Settings > General, is on by default and is kept on the device only.
 It's Spotlight, the device's built-in search on the Home Screen, outside Vivid, and the setting is named after the device so it isn't mistaken for Home's spotlight.
 The setting is saved only once the switch is changed, so a device with nothing saved, including one updating from a build where it was off by default, has it on, and a device where it was turned off keeps it off.
-When it's on, Vivid adds the active viewer's [library index](#library-index) to Spotlight on this device, in its own index named `VividLibrary`: each title's name, a line with its type and year such as "Movie · 2024", and its content type, under a hash of the server, saved profile and profile IDs, with no artwork, link or server details.
-Nothing is added until a complete library read has been saved, and a completed read replaces the items with the new library.
-It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
-It removes everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
+When it's on, Vivid adds titles from the active viewer's [library index](#library-index) to a Spotlight index called `VividLibrary` on this device.
+Each entry has a name, a content type and, where available, a description such as “Movie · 2024”.
+Its identifier combines a hash of the server, saved account and viewing profile IDs with the item's ID so Vivid can open the right title.
+Vivid skips titles without a name or item ID and includes no artwork, links or server addresses.
+
+Nothing is added until a complete library read has been saved.
+If the scan of that file stops before the last title, Vivid discards the partial results, asks Spotlight to remove everything and leaves the run incomplete.
+A successful scan with no titles counts as an empty library.
+The first run asks Spotlight to remove whatever is there and adds the whole library.
+With a valid list from the previous run, Vivid updates only new, changed or removed titles.
+If nothing has changed, it leaves both Spotlight and the list alone.
+
+The list holds each title's item ID and a 64-bit fingerprint of its name, description and type.
+It contains no title names, artwork, links or server addresses.
+The list is one file in the app's Caches folder (`SpotlightLibrarySnapshot`), beside the token that names this device's copy of the index, so backups leave both out and a restored device, whose Spotlight starts empty, adds the library from scratch.
+Settings can take time to reach the disk, so a crash can bring back an old completion marker.
+Vivid clears the marker and the list's stamp in settings when a run or removal starts.
+Before changing any individual title it must delete the list on disk.
+If it can't, it stops the update, tries to record the loss as described below and asks Spotlight to remove everything.
+After changing Spotlight, Vivid writes the new list once, then saves its stamp and finally the completion marker.
+If it can't save the list, it can still mark the run complete.
+
+Before updating individual titles, Vivid checks the whole list, including its format, checksum, item count and UTF-8 text.
+It rejects files over 32 MiB, lists with more than 1,000,000 items, duplicate IDs, missing or trailing bytes and invalid text.
+In a test of 150,000 titles the list took 3.9 MB with 32-character hex IDs, 2.0 MB with numeric IDs and 6.9 MB with IDs that can't be packed, such as UUIDs with dashes.
+
+Vivid uses the list only for the same viewer and sign-in on this device, with no pending removal or recorded loss.
+The list must match the saved stamp (`vivid.spotlight.library.snapshot.v1`) and the viewer, version and device token from the completion marker (`vivid.spotlight.library.marker.v1`).
+A missing or invalid list, a different viewer or sign-in, a restored device or an unfinished removal means the next run replaces everything.
+On the first check after launch, Vivid can skip a run for an unchanged library only if the start of the file matches the saved stamp and scope.
+It reads up to 4,096 bytes for that check, so damage beyond the header can go unnoticed until a run needs the full list.
+If the list couldn't be saved, Vivid adds the library again on the next launch.
+The marker carries a version, now `v2`, which changed when the list was introduced.
+A build from before the list writes a `v1` marker and never updates the list, so a `v1` marker never vouches for one: the first library read after updating to a build with the list, or after going back to an older build and forward again, replaces everything.
+
+If a run stops partway through an update, Vivid asks Spotlight to remove everything so it doesn't keep a mix of two libraries.
+If Spotlight doesn't confirm that removal, it stays pending and Vivid retries as described below.
+
+Spotlight can ask for some or all items again.
+In the callback, before scheduling work on the main actor, Vivid counts the request, tries to write an empty file beside the list (`SpotlightLibrarySnapshot.lost`) and tries to delete the list.
+On the main actor, Vivid tries again to save the loss record, clears the saved stamp and completion marker and retries deleting the list.
+Vivid acknowledges the request only if it can record the loss, even if the list is still there.
+With no Caches folder there’s no list to distrust, so Vivid can acknowledge the request without a file.
+Even if the write fails, Vivid clears the marker in memory so the next check won't rely on it.
+The request itself starts no new run.
+At the next check, a recorded loss calls for a full replacement, or a full removal if Search is off or the viewer no longer qualifies.
+Vivid clears the record after saving the replacement's completion marker, or once Spotlight confirms a removal and the list is gone.
+
+Recording a loss and saving a run's completion marker use the same lock.
+If a request arrives during a run and Vivid counts it before the run takes that lock to finish, the run can't save its marker or clear the loss record, even if it already saved the stamp.
+Vivid retries that run within the limits below, even if it stopped partway through a batch.
+A request counted after completion waits for the next check.
+
+If the Keychain is temporarily unavailable while Search is on, Vivid waits for a later check.
+Vivid adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
+It asks Spotlight to remove everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
 Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.
 A removal that fails is also retried while Vivid stays open, after 5 seconds, 30 seconds, 2 minutes and 10 minutes.
 A retry that can't start anything, as when the Keychain can't answer yet, still counts as one of the four.
 Any check that starts a removal or a run gets its own four retries, whether the switch, a viewer change, a library read or Vivid coming to the front started it; only the checks the retries start count toward the same four.
 A removal doesn't count as done while a run it cancelled failed to remove what it had added.
-Indexing runs in the background in batches of 500 and checks the viewer before each one, so a change partway through stops it and removes what it added.
+Indexing runs in the background in batches of 500, for removed titles as for added ones, and checks the viewer before each one, so a change partway through stops it and asks Spotlight to remove everything, with the same retries if Spotlight doesn't confirm it.
+By then the list's saved stamp is gone, and Vivid tries to delete the list before it asks Spotlight to remove the items.
 Choosing a result opens `vivid://item/<id>`, and only for the viewer Vivid would open as now; an item left by another viewer does nothing.
 
 ### Extra server addresses
@@ -414,6 +469,7 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
 - In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
   Choosing one adds its card, and it leaves the list.
+  While it's being added, its picture dims under small loading dots, compact on Apple TV too so they fit inside the picture.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
@@ -447,6 +503,47 @@ Vivid doesn't restore the refused session by itself after that, including on rel
 The expiry isn't pushed to other devices, although an account update that hasn't uploaded yet can still carry the signed-out state with it.
 
 Artwork requests, decoded images, disk responses and Home snapshots are scoped by server, signed-in account and viewing profile.
+Each account and profile scope has up to 256 MiB of disk space for artwork.
+When Silo renews a signed link, Vivid can reuse one disk entry and one download across signatures.
+It recognises Silo's `exp` and `sig` pair, a complete Amazon S3 signature with a valid signing time, or a `verify` time and token in the form Silo uses.
+The same rules apply to HTTP and HTTPS artwork from any provider.
+Vivid drops the recognised signing parameters and fragment before hashing the address with SHA-256.
+The order and encoding of the remaining query items matter.
+The cache key includes the scheme, host, port and hash, keeping signed entries separate from unsigned ones.
+Other links use the full URL.
+Home's saved rows keep their full links.
+When only the signature changes, Home drops the old decoded image but keeps the bytes on disk.
+
+Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
+It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.
+A stale copy is checked with its `ETag` or `Last-Modified`, or downloaded again if it has neither.
+A `no-cache` response needs checking on every disk read.
+Vivid discards a response with no time left and no way to check it.
+If a `304 Not Modified` names a different version from the requested `ETag`, Vivid requests the image again without the condition.
+
+A reusable `304` lets waiting signatures share the checked image.
+With `no-store` or `Vary: *` on the image or its confirmation, Vivid keeps no copy for reuse and a different signature gets its own try.
+That separate try applies too if the server rejected the other link with 403, 404 or 410.
+Removing a poster stops its pending downloads and retries from putting it back, without invalidating other posters.
+Clearing a scope cancels its transfers.
+Switching accounts cancels all pending transfers.
+For a signed link, Vivid rejects an empty `200` response or one with a non-image content type, except for `application/octet-stream`.
+A missing content type is allowed.
+It evicts the copy it checked in that case, or the specific copy that later fails to open or produce a thumbnail.
+
+Each stored download has its own ID, receipt time and selected image and caching headers.
+A confirmation applies only to the body it checked.
+Vivid rewrites the disk entry when the confirmation gives it at least a day, shortens the stated lifetime, adds or drops a cache directive or changes a validator.
+Otherwise it remembers the confirmation in memory.
+A rewrite keeps the body ID and changes the revision, so even a late `304` forbidding reuse can remove that body without removing its replacement.
+For overlapping downloads, an older answer cannot overwrite a newer download's result.
+
+The system's `URLCache` can drop a write or removal while an earlier change is still pending.
+If another change arrives while Vivid is tracking the first, reads see the latest change straight away.
+Vivid checks the disk revision after one second and repeats the write or removal if it differs.
+It can try again after another two seconds and then another four.
+If Vivid quits before the changes reach disk, the earlier copy can remain until it goes stale and needs checking again.
+
 Saved account avatars use their own account scope even while another account is active.
 Older Home snapshots without account ownership are not reused; this does not remove saved sessions.
 
@@ -581,7 +678,8 @@ Search finds titles whatever their spacing and punctuation, and with a typo or t
 ### Library index
 
 Vivid first matches the query on the device, against every movie and series in the library index that [Studios & Networks](apple-tv-browsing.md#studios--networks) saves when it reads the library.
-It keeps only each title's name, year, type and ID in memory and reads the matches' details from the saved index, so a library of hundreds of thousands of titles fits.
+The search index in memory holds each title's name, year, type and ID.
+Vivid reads the matches' details from the saved library and applies any [refreshed artwork links](apple-tv-browsing.md#studios--networks) for that index.
 That read happens for every signed-in account and profile, whether or not the row is shown, and Emby and Jellyfin keep one per native user.
 The index ignores case, accents, spacing and punctuation, so a title split anywhere still matches, and "&" matches "and".
 A query of five to eight letters and digits can have one typo (a wrong, missing, extra or swapped letter) and a longer one two, measured from the start of a word in the title (`spidrman`).
@@ -696,14 +794,16 @@ The searches are in [OtherProfileSearch](../iosApp/iosApp/Screens/Search/OtherPr
 ### Recent searches
 
 Before anything is typed, Search shows the six most recent searches of the saved profile in use, newest first, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
-They're one row of searches with a bin at the end: on Apple TV just under the keyboard, above the Top Results, Movies and Series tabs, and on iPhone and iPad at the top of the page, where the tabs show once something is typed.
-A row too wide for the screen scrolls sideways.
-Choosing one fills the search field and runs it again with the All, Movies or Series choice currently selected.
+On Apple TV the searches and a bin sit in a row between the keyboard's divider and the Top Results, Movies and Series tabs, with about the same gap above and below.
+On iPhone and iPad they sit at the top of the page, where the tabs appear once something is typed.
+A row too wide for the screen scrolls sideways, except on the iPhone Duo, where it wraps onto centred lines.
+Choosing a search fills the field and runs it again with the current tab selected.
 A search is kept when it's submitted from the keyboard, or when a title, a person, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.
 Searching again for a kept search moves it to the top, and one that differs only in case or accents replaces the older spelling.
 A seventh search pushes out the oldest.
-The bin clears them all, and touching and holding a search (pressing and holding on Apple TV) removes only that one.
+The bin clears all recent searches.
+To remove one, touch and hold it (press and hold on Apple TV), then choose Remove from Recent Searches.
 
 Only the text is kept, up to 100 characters, in the app's standard defaults on this device (on Apple TV, for the native tvOS user).
 The list isn't synced through iCloud or sent anywhere, though running a saved search again sends it like any other search, and each saved profile only sees its own.
@@ -774,6 +874,11 @@ Shared preferences and connections belong to the matching server account and vie
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
+The Calendar's Trending filter syncs per server and profile, while the lists stay on the device.
+Before fetching iCloud records, Vivid notes each filter's local edit count.
+It captures the preferences again after each fetch, keeping the original counts through save conflicts.
+After applying account changes, Vivid reads each remaining filter again before merging.
+A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
@@ -1230,6 +1335,10 @@ Jellyfin's season lists, and a Jellyfin season's detail when the season may coun
 The one intended difference is that a field of the wrong type in a reply, such as a fractional `CriticRating`, now reads as missing instead of failing the whole page's decode.
 
 `ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
+At launch, `ServerRegistry.shared` can create the profile launch preferences and migrate remembered profiles.
+Saving those preferences can trigger a check of the same registry, so Vivid waits until the current main actor job finishes before notifying widgets and Spotlight on iPhone and iPad or Top Shelf on Apple TV.
+It sends one notice for changes saved together, so the check never tries to open the registry while it’s still being initialised.
+When Vivid saves the time it went into the background, it sends that notice immediately so the widgets can update before iOS suspends the app.
 `AuthService`'s network-only work, such as fetching the profile list and probing a server, stays off the main actor.
 Code off the main actor reads the registry's lock-protected snapshots instead.
 The request clients read only the active server ID from them; the address each request goes to comes from `TokenStore`, not from the registry's snapshots.

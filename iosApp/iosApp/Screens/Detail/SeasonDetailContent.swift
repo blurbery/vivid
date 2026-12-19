@@ -9,7 +9,9 @@ struct MobileSeasonPage: View {
     let session: MobileDetailSession
     let navigation: MobileDetailNavigation
 
-    @State private var playsWhenReady = false
+    /// Play was tapped before the next episode was known: when it was
+    /// tapped, which the start is judged by when the episode arrives.
+    @State private var pendingPlay: ViewerStartStamp?
     @State private var showsResumeAlert = false
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -57,10 +59,14 @@ struct MobileSeasonPage: View {
             await session.refreshNextUp(isSeries: false)
         }
         .onChange(of: nextUpEpisode?.contentId) { _, id in
-            guard playsWhenReady, id != nil, let episode = nextUpEpisode else { return }
-            playsWhenReady = false
-            playOrAskToResume(episode)
+            guard let pressedAt = pendingPlay, id != nil, let episode = nextUpEpisode else { return }
+            pendingPlay = nil
+            playOrAskToResume(episode, pressedAt: pressedAt)
         }
+        .onChange(of: session.waitingForEpisodes) { _, waiting in
+            if !waiting, nextUpEpisode == nil { pendingPlay = nil }
+        }
+        .onDisappear { pendingPlay = nil }
     }
 
     // MARK: Hero
@@ -197,27 +203,33 @@ struct MobileSeasonPage: View {
 
     private func playTapped() {
         guard let episode = nextUpEpisode else {
-            playsWhenReady = true
+            guard session.waitingForEpisodes else { return }
+            let pressedAt = VividPlaybackHold.shared.waitingStart()
+            pendingPlay = pressedAt
             return
         }
-        playOrAskToResume(episode)
+        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
     }
 
-    private func playOrAskToResume(_ episode: EpisodeListItem) {
+    /// `pressedAt` is the Play press that led here. Resume or Start Over in
+    /// the alert is a press of its own.
+    private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
         if episode.userData?.isInProgress == true {
             showsResumeAlert = true
         } else {
-            play(episode, fromBeginning: false)
+            play(episode, fromBeginning: false, viewerStart: pressedAt)
         }
     }
 
-    private func play(_ episode: EpisodeListItem, fromBeginning: Bool) {
+    /// `viewerStart` nil is a press happening now.
+    private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
         session.playEpisode(
             episode.contentId,
             fromBeginning: fromBeginning,
             fileChoice: session.nextUpVersionId,
             isSeries: false,
-            router: router
+            router: router,
+            viewerStart: viewerStart
         )
     }
 

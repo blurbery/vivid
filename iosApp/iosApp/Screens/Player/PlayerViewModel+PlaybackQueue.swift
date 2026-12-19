@@ -111,9 +111,28 @@ extension PlayerViewModel {
         loadNextUpCandidate(for: detail, refreshingQueue: true)
     }
 
-    func playQueuedItem(_ entry: PlaybackQueueEntry) {
-        guard canPlayQueuedItem, playbackQueue.entries.contains(where: { $0.id == entry.id }),
+    /// The viewer picked `entry` from the queue in the player: an explicit
+    /// action, which plays through a playback hold and ends it.
+    /// `viewerStart` is when they picked it. Without one the pick is stamped
+    /// here, which suits a press that calls straight in; a caller that
+    /// starts it later (iPhone and iPad, once the queue sheet has closed)
+    /// passes the stamp it took at the pick, so a hold that began in between
+    /// refuses it.
+    func playQueuedItem(_ entry: PlaybackQueueEntry, viewerStart: ViewerStartStamp? = nil) {
+        viewerStart?.pendingPlayer?.playerArrived()
+        playQueuedItem(entry, startOrigin: .viewer(viewerStart ?? VividPlaybackHold.shared.viewerStamp()))
+    }
+
+    /// Starts `entry` in place of the current item. `startOrigin` is the
+    /// viewer's pick, or `.automatic` for Next Up playing on. An origin a
+    /// playback hold refuses leaves the entry in the queue, unreserved.
+    func playQueuedItem(_ entry: PlaybackQueueEntry, startOrigin: PlaybackStartOrigin) {
+        guard VividPlaybackHold.shared.permitsPlay(startOrigin),
+              canPlayQueuedItem, playbackQueue.entries.contains(where: { $0.id == entry.id }),
               playbackQueue.reserve(entry.id) else { return }
+        // The viewer's pick ends a hold at the press, so the title is
+        // announced to a Prism group as playing.
+        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         pendingQueueEntry = entry
         failedQueueEntry = nil
         sleepTimer.itemEnded()
@@ -135,7 +154,8 @@ extension PlayerViewModel {
             request: request,
             progressPosition: completionProgressPositionForCurrentItem(),
             finalizeCurrentSession: true,
-            origin: showNextUpScreen ? .autoplay : .userInitiated
+            origin: showNextUpScreen ? .autoplay : .userInitiated,
+            startOrigin: startOrigin
         )
     }
 }

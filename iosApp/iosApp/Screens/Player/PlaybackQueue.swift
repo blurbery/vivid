@@ -18,6 +18,21 @@ struct QueueEditionSelection {
     }
 }
 
+/// An entry the viewer picked in the queue sheet, and when they picked it.
+/// It plays once the sheet has closed, and a playback hold that began in
+/// between is judged against the pick, not the sheet's closing.
+struct PlaybackQueueSelection: Equatable {
+    let entry: PlaybackQueueEntry
+    let pickedAt: ViewerStartStamp
+
+    /// Picked now.
+    @MainActor
+    init(_ entry: PlaybackQueueEntry) {
+        self.entry = entry
+        pickedAt = VividPlaybackHold.shared.waitingStart()
+    }
+}
+
 /// Two selections of the same title are independent, even with identical editions.
 struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     fileprivate(set) var id = UUID()
@@ -150,14 +165,21 @@ final class PlaybackQueue {
         if started { remove(id) }
     }
 
-    func present(_ entry: PlaybackQueueEntry, router: AppRouter) {
+    /// Opens the player on an entry the viewer picked from the queue.
+    /// `viewerStart` is when they picked it. Without one the pick is stamped
+    /// here, which suits a tap that calls straight in; a caller that
+    /// presents later (once its queue sheet has closed) passes the stamp it
+    /// took at the pick, so a playback hold that began in between still
+    /// keeps the title paused.
+    func present(_ entry: PlaybackQueueEntry, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         presentationChanged()
         let root = router.appRouter ?? router
         guard canPresent, root.authState == .authenticated,
               root.presentedPlayer == nil, router.presentedPlayer == nil,
               reserve(entry.id) else { return }
         router.presentPlayer(contentId: entry.contentId, queueEntryID: entry.id, fileId: entry.preferredFileId,
-                             audioTrackIndex: entry.audioTrackIndex, subtitleTrackIndex: entry.subtitleTrackIndex)
+                             audioTrackIndex: entry.audioTrackIndex, subtitleTrackIndex: entry.subtitleTrackIndex,
+                             viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp())
         presenter = router
         presentationID = router.presentedPlayer?.id
     }

@@ -223,7 +223,10 @@ extension PlayerViewModel {
     /// chapter, a marker, a remote command) is the viewer moving elsewhere,
     /// so it ends them.
     @discardableResult
-    func commitSeek(to target: Double, source: String = "unspecified", keepsReplaySubtitles: Bool = false) -> Bool {
+    func commitSeek(
+        to target: Double, source: String = "unspecified", keepsReplaySubtitles: Bool = false,
+        scrubResume: PlaybackStartOrigin? = nil
+    ) -> Bool {
         if let incomingHandoff {
             DeviceHandoff.shared.cancel(id: incomingHandoff.requestID)
             return false
@@ -266,15 +269,53 @@ extension PlayerViewModel {
         isScrubbing = false
         scrubPreviewProvider.endInteraction()
 
+        // A reset rebuild owns this target even when it has to wait
+        // for the Picture in Picture cover to return.
+        // A same-route replacement has no usable core until it opens.
+        // Queue these seeks too, including local seeks on downloads.
+        let awaitingReplacement = resetRebuildSeek?.generation == streamLoadGeneration
+            && (resetRebuildSeek?.awaitingReplan == true || !vividPlaybackController.hasCommittedActiveLoad)
+        // Keep Watching asks the replacement to play without playing the old engine.
+        let seekRequest = vividPlaybackController.seekRequest(playsFromTarget: source == "nextUpBack")
+        if (awaitingReplacement || mediaServicesRebuildPending), !vividPlaybackController.isAirPlayHandOffEngaged {
+            vividPlaybackController.preparePlayForSeek(seekRequest)
+        }
+        if awaitingReplacement {
+            // Once the replacement opens, its timeline decides whether
+            // to seek locally or request a new plan.
+            resetRebuildSeek?.target = clampedTarget
+            pendingProtocolV3SeekReanchorPosition = clampedTarget
+        }
+        if awaitingReplacement || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
+            seekReplanTask?.cancel()
+            seekReplanTask = nil
+            seekFilterTimeoutTask?.cancel()
+            seekFilterTimeoutTask = nil
+            seekOriginTime = nil
+            seekTargetTime = nil
+            return true
+        }
+        // The latest seek owns whatever an earlier one left waiting: a
+        // reanchor queued behind a replan or a reset rebuild takes this
+        // target instead of overtaking it once the new engine has opened,
+        // and so does a rebuild still on its way to opening.
+        if pendingProtocolV3SeekReanchorPosition != nil { pendingProtocolV3SeekReanchorPosition = clampedTarget }
+        if resetRebuildSeek?.generation == streamLoadGeneration {
+            resetRebuildSeek?.target = clampedTarget
+        }
+
         // Taken now, before the seek is issued. A `.requiresReplan` answer
         // that arrives after another item started loading would otherwise
         // restart that new item at this one's position.
+        // A seek outside the stream must not turn an expired scrub resume
+        // into a fresh automatic start. A later viewer Play still wins.
+        let pendingResume = scrubResume.map { vividPlaybackController.pendingStart($0) }
         let seekFreshLoadGeneration = freshLoadGeneration
         let seekLoadEpoch = vividPlaybackController.activeLoadEpoch
         seekReplanTask?.cancel()
         seekReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
-            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget)
+            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget, request: seekRequest)
             guard !Task.isCancelled,
                   !self.isDisposed,
                   self.freshLoadGeneration == seekFreshLoadGeneration,
@@ -283,7 +324,7 @@ extension PlayerViewModel {
             }
             self.seekReplanTask = nil
             if case .requiresReplan(let sourceSeconds) = result {
-                self.replanOrReloadForSeek(to: sourceSeconds)
+                self.replanOrReloadForSeek(to: sourceSeconds, pendingResume: pendingResume)
             }
         }
 
@@ -300,7 +341,11 @@ extension PlayerViewModel {
 
     /// A target outside the loaded stream: a Silo server that can re-anchor
     /// the stream does so, anything else reloads at that position.
-    private func replanOrReloadForSeek(to sourceSeconds: Double) {
+    ///
+    /// A seek is never a Play, whoever made it (the viewer, a Prism group, a
+    /// server), so neither starts playback that is held: the replan keeps
+    /// the paused play intent and the reload opens paused.
+    func replanOrReloadForSeek(to sourceSeconds: Double, pendingResume: VividPlaybackController.PendingStart? = nil) {
         if let protocolV3 = activePreparedProtocolV3,
            protocolV3.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature) {
             // `attemptProtocolV3Replan` raises the spinner once it commits to
@@ -324,8 +369,11 @@ extension PlayerViewModel {
             beginFreshLoad(
                 request: request.resumingInPlace(),
                 progressPosition: seekOriginTime,
+                preservePlayIntent: vividPlaybackController.engine.state == .ended
+                    || vividPlaybackController.engine.holdsPlayPressedAtEnd,
                 resumePositionOverride: sourceSeconds,
-                allowNearEndResume: true
+                allowNearEndResume: true,
+                startOrigin: pendingResume.map { vividPlaybackController.resolvedStart($0) } ?? .automatic
             )
         }
     }
@@ -356,9 +404,10 @@ extension PlayerViewModel {
 
     // MARK: - Scrubbing
 
-    func beginScrub(fraction: Double) {
+    func beginScrub(fraction: Double, holdGeneration: UInt64? = nil) {
         guard !hasReachedEndOfFile, duration > 0 else { return }
         cancelSkipDebounce()
+        scrubResumeOrigin = .automaticLoad(holdGeneration: holdGeneration ?? VividPlaybackHold.shared.generation)
         isScrubbing = true
         scrubPreviewTime = max(0, min(fraction, 1)) * duration
         scrubPreviewProvider.begin(atSourceTime: scrubPreviewTime)
@@ -384,6 +433,7 @@ extension PlayerViewModel {
         // or a focus change ends them early. They're still a skip.
         let commitsSkip = skipDebounceTask != nil && !skipBurstBeganMidScrub
         cancelSkipDebounce()
+        let resume = resumePlayback ? scrubResumeOrigin : nil
         let reloadsPlaybackPipeline: Bool
         if shouldSeek {
             Self.logger.info(
@@ -391,7 +441,7 @@ extension PlayerViewModel {
             )
             let origin = skipBurstOrigin
             reloadsPlaybackPipeline = commitSeek(
-                to: scrubPreviewTime, source: "scrub", keepsReplaySubtitles: commitsSkip)
+                to: scrubPreviewTime, source: "scrub", keepsReplaySubtitles: commitsSkip, scrubResume: resume)
             if commitsSkip {
                 replaySubtitlesAfterSkip(from: origin, to: currentTime, seekReloadsPlayback: reloadsPlaybackPipeline)
             }
@@ -411,11 +461,11 @@ extension PlayerViewModel {
             scheduleHideControls()
             return
         }
-        if resumePlayback, !reloadsPlaybackPipeline {
-            vividPlaybackController.play()
-        }
-        if resumePlayback {
-            // A reload resumes playback by itself, so the group plays too.
+        // The resume was decided when the scrub began. It isn't the viewer's
+        // Play, so playback held since then (a call, lost headphones) stays
+        // paused, and a Play that didn't happen isn't sent to the group.
+        if let resume, VividPlaybackHold.shared.permitsPlay(resume) {
+            if !reloadsPlaybackPipeline { vividPlaybackController.play(origin: resume) }
             prismNote(.play)
         }
         scheduleHideControls()

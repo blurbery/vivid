@@ -397,7 +397,7 @@ Requirements:
 
 - The host view and the window passed in are remembered weakly, for the core's whole life: they stay remembered after a failed `initialize` and after `dispose` (sections 6.17.2 and 14.1).
 - The container, holding the layer, is at subview index 0 of the host view before the mpv context is created.
-  Reason: the layer must already be in its final parent whenever the engine creates its video output (section 7.2), and the adapter's own content sits above the video.
+  Reason: the layer must already be in its final parent whenever the engine creates its video output (section 7.2, which gives the one exception while `dispose` is in progress), and the adapter's own content sits above the video.
 
 Creating the mpv context, as constraints:
 
@@ -857,10 +857,10 @@ Shared teardown:
   Left as they are (all harmless once disposed): width, height, the pause state, the epoch, the "early snapshot wanted" and "apply scheduled" flags, the visible mark and the remembered source id.
 - Under the liveness guard, the core is marked disposed and its handle and relay pointer are taken out of the state.
   The relay is then detached (its weak core reference cleared under its own guard), so no new drain can be scheduled even if mpv calls the wakeup callback again.
-- The destroy step is enqueued on the event queue: if there was a handle, clear its wakeup callback with `mpv_set_wakeup_callback(handle, nil, nil)` and then call `mpv_terminate_destroy`; if there was a relay, drop the manual retain; finally call the completion, if given.
+- The destroy step is enqueued on the event queue: if there was a handle, clear its wakeup callback with `mpv_set_wakeup_callback(handle, nil, nil)` and then call `mpv_terminate_destroy`; if there was a relay, drop the manual retain; then queue the release of the `wid` layer to main (section 7.2); finally call the completion, if given.
   Any drain already queued or running finishes first, and drains that run later find no handle.
   The completion therefore runs on the event queue, exactly once, even when no handle was ever created.
-- Capture rule: the destroy step and every block that disposal enqueues (including the request failures) capture only plain values: the handle, the relay pointer, the completion, the pending completions and their error.
+- Capture rule: the destroy step and every block that disposal enqueues (including the request failures) capture only plain values: the handle, the relay pointer, the completion, the hold on the `wid` layer, the pending completions and their error.
   Never the core, strongly or weakly.
   Reason: disposal can run inside the core's `deinit`, where enqueuing a block that refers to the core, even weakly, crashes the app.
 
@@ -868,7 +868,8 @@ UIKit teardown, as the end state once `dispose` returns: no layer (`sampleBuffer
 The remembered window and host view are kept (section 14.1).
 The host view is untouched and shows its black background until the next load's container arrives.
 On iOS, an adopted external window stays up.
-Removing the layer before mpv is destroyed is safe because the engine's video output keeps its own reference to the layer until its own teardown (section 7.2).
+Removing the layer from its parent before mpv is destroyed is safe because the layer itself stays alive: the core holds it until the destroy step has run, and the engine's video output keeps its own reference from its creation until its teardown (section 7.2).
+The core's own release of the layer happens on main, as does the video output's (engine 4.16.5); any other owner, such as Picture in Picture or Core Animation, releases its reference on its own schedule.
 
 #### 6.17.3 What happens to work in flight
 
@@ -918,7 +919,7 @@ Behaviour:
 What `vid=no` and `vid=auto` do in the engine: with `force-window` unset (mpv 0.41), deselecting video destroys the engine's video output and selecting it again creates a new one.
 Backgrounding without Picture in Picture is therefore a full teardown: the picture is removed (the layer shows its black background) and the engine's subtitle layer and its control of the layer's timing go with it.
 Returning builds a new video output with a new subtitle layer and new timing.
-That needs the layer still in its container (it always is) and main free to answer the engine (section 5.3).
+That needs the layer still in its container (it always is until `dispose` takes the container down; a video output created after that gets the fallback that section 7.2 describes) and main free to answer the engine (section 5.3).
 Audio continues while video is deselected, if playback was not paused.
 
 Did activate also fires on returns that never backgrounded (Control Centre, notification banners, alerts, an app-switcher peek).
@@ -978,15 +979,16 @@ What the bridge guarantees:
 
 | Guarantee | Reason |
 | --- | --- |
-| `wid` is the address of the core's `AVSampleBufferDisplayLayer` subclass, passed as a 64-bit integer with `mpv_set_option` and `MPV_FORMAT_INT64` before `mpv_initialize`, without the bridge retaining the layer for it. Any other object, or a released layer, crashes the engine; a retain taken for `wid` would leak the layer. | The engine reads the value as a pointer to the display layer and draws into it. |
-| The layer is in its final parent (the container's layer) before any file loads and every time the engine creates its video output, and only the parent ever moves, never the layer on its own. | The engine creates its video output when a file first selects video, and again whenever video is selected after `vid=no` (section 6.18). This includes audio-only loads with embedded cover art, which get a video output whenever `vid=auto` selects the artwork. Each time, it adds its own subtitle layer next to the video layer, in the same parent. |
+| `wid` is the address of the core's `AVSampleBufferDisplayLayer` subclass, passed as a 64-bit integer with `mpv_set_option` and `MPV_FORMAT_INT64` before `mpv_initialize`. Any other object, or a released layer, crashes the engine. | The engine reads the value as a pointer to the display layer and draws into it. |
+| The core keeps the `wid` layer alive from `initialize` until the destroy step's `mpv_terminate_destroy` has returned, then releases it on main. A failed `initialize` lets it go at once, because no context is left that could use the address. | mpv stores only the address, and the engine takes its own reference each time it creates its video output: at file start and after every `vid=auto`, on mpv's threads, at any moment until mpv is destroyed. A layer released earlier, for example by a `dispose` that runs while the app returns to the foreground, is used after it is freed. |
+| The layer is in its final parent (the container's layer) before any file loads and every time the engine creates its video output, and only the parent ever moves, never the layer on its own. | The engine creates its video output when a file first selects video, and again whenever video is selected after `vid=no` (section 6.18). This includes audio-only loads with embedded cover art, which get a video output whenever `vid=auto` selects the artwork. Each time, it adds its own subtitle layer next to the video layer, in the same parent. The one exception is a video output mpv creates after `dispose` has taken the container out of the view tree: it puts the subtitle layer inside the video layer and logs a warning, which is harmless because mpv is being destroyed. |
 | One new layer per core, never shared between two mpv contexts. | The engine takes control of the layer's contents and timing for its context. |
 | After creation, `bounds` and `contentsScale` are written only with their exact final values, with implicit animations disabled, and `bounds` and `position` are always set together (section 7.5). | The engine sizes its output, including subtitle resolution, from `bounds` and `contentsScale` only, and it visibly re-lays out separate-layer subtitles whenever either changes. It does not follow `position` on its own. |
 | The main thread never blocks waiting on mpv, and a stored context is never destroyed from main (section 5.3). | The engine waits synchronously for the main thread while creating, reconfiguring and tearing down the video output (creation happens at load and at every `vid=auto`), when reading geometry (including on the first frame after any subtitle-layer resynchronisation) and when recovering the layer, so a main thread blocked on mpv deadlocks playback. |
 | The bridge never sets `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x` or `video-scale-y`. | The engine never re-renders, scales or moves the picture for these options, so they have no effect on it. mpv still applies them to the rectangle that separate-layer subtitles are placed against, so subtitles would move away from the picture. Vivid has no viewer zoom (section 13), so nothing needs them. |
 | The bridge never sets `panscan` or `video-aspect-override`. | The engine handles these without re-rendering, but fitting the picture belongs to the adapter's `videoGravity` on the layer (section 7.4), and the previous bridge never set them. |
 | The bridge never touches the layer's `controlTimebase`. | The engine creates and drives it. |
-| The bridge may remove the layer from its parent before mpv is destroyed (section 6.17.2). | The engine keeps its own reference to the layer from creating its video output until tearing it down. |
+| The bridge may remove the layer from its parent before mpv is destroyed (section 6.17.2). | The core's hold above keeps the layer alive, and the engine keeps its own reference to the layer from creating its video output until tearing it down. |
 
 Engine options the bridge uses, and what they mean:
 
@@ -2116,7 +2118,8 @@ Lifetime and teardown:
 19a.
 A failed `initialize` keeps the remembered window and host view, so a later non-preserving `dispose` on tvOS can still clear the criteria (section 6.2).
 20. The tvOS clear in `dispose` is synchronous and happens before mpv teardown is queued and before the container leaves its window.
-21. UIKit teardown in `dispose` happens after the destroy step is queued, not after it runs; the engine's own reference to the layer makes this safe.
+21. UIKit teardown in `dispose` happens after the destroy step is queued, not after it runs; the core's hold on the `wid` layer, released on main only after the destroy step, makes this safe.
+    The engine's own reference is not enough: it exists only while a video output does, and mpv can create one at any moment before it is destroyed.
 
 Surfaces:
 

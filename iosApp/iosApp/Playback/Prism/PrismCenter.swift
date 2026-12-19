@@ -341,7 +341,10 @@ final class PrismCenter {
         } else {
             router?.presentPlayer(
                 contentId: resolution.item.itemID, fileId: fileId,
-                startFromBeginning: position == nil, resumePosition: position
+                startFromBeginning: position == nil, resumePosition: position,
+                // The group's title, not a start the viewer made here, so it
+                // opens paused while playback is held.
+                viewerStart: nil
             )
         }
     }
@@ -637,8 +640,17 @@ final class PrismCenter {
         return playerItem.title
     }
 
+    /// A call can end while the group title is being prepared, before the
+    /// engine even sees the load. Only the current group's Play is held.
+    func holdsAutoplay(for player: PlayerViewModel, contentId: String?) -> Bool {
+        guard self.player === player, let coordinator, coordinator.groupPlayHeld,
+              let group = coordinator.groupState, group.isPlaying,
+              let title = groupTitle(forContentId: contentId) else { return false }
+        return group.title.isSameContent(as: title)
+    }
+
     /// A player published a new item.
-    func playerPrepared(_ player: PlayerViewModel) {
+    func playerPrepared(_ player: PlayerViewModel, start: VividPlaybackController.PendingStart) {
         guard let coordinator, let watch = player.currentWatchDetail else {
             // Remember the open player so a session that arrives later
             // can use it instead of opening another.
@@ -680,18 +692,41 @@ final class PrismCenter {
             }
             self.playerItem = (contentId, title)
             self.resolution = Self.localResolution(for: watch, selected: player.currentSelectedVersion)
-            self.coordinator?.localIntent(.titleChanged(title, position: player.currentTime))
+            // A call may have come and gone during preparation or the title
+            // lookup. Only a later Play can replace the load's original start.
+            let origin = player.vividPlaybackController.resolvedStart(start)
+            self.coordinator?.localIntent(.titleChanged(
+                title, position: player.currentTime, permitsPlay: VividPlaybackHold.shared.permitsPlay(origin)
+            ))
         }
     }
 
     /// The player reached its first picture: a pending state applies now.
     /// Every new load starts playing, and a reload (a seek outside the
     /// loaded stream, a quality or track change) may come back playing while
-    /// the group is paused, so the group's state is applied again.
+    /// the group is paused, so the group's state is applied again. A load
+    /// that opened paused because playback is held stays paused: the group's
+    /// Play isn't applied to a held player.
     func playerStarted(_ player: PlayerViewModel) {
         guard player === self.player else { return }
         coordinator?.requestReapply()
     }
+
+    #if DEBUG
+    /// For XCTest, which can't hold a SharePlay session: runs `coordinator`
+    /// against `player` as a session would, with `title` as the group title
+    /// the player shows. Passing nil ends it.
+    func attachForTesting(_ coordinator: PrismSyncCoordinator?, player: PlayerViewModel?, title: PrismTitle?) {
+        self.coordinator = coordinator
+        self.player = player
+        coordinator?.target = player
+        if let contentId = player?.currentWatchDetail?.contentId, let title {
+            playerItem = (contentId, title)
+        } else {
+            playerItem = nil
+        }
+    }
+    #endif
 
     /// Closing the player leaves the session.
     func playerClosed(_ player: PlayerViewModel) {
@@ -717,17 +752,11 @@ final class PrismCenter {
     }
 
     #if os(iOS)
-    /// Picture in Picture's own play, pause and skip buttons drive the
-    /// engine directly, so they're reported here.
+    /// The window reports Play and Pause here. Its skips go through
+    /// commitSeek, which reports the accepted source position to Prism.
     func pictureInPictureSetPlaying(_ playing: Bool) {
         guard let player else { return }
         localIntent(playing ? .play : .pause, from: player)
-    }
-
-    func pictureInPictureSkipped(by seconds: Double) {
-        guard let player else { return }
-        let end = player.duration > 0 ? player.duration : .greatestFiniteMagnitude
-        localIntent(.seek(to: min(max(0, player.currentTime + seconds), end)), from: player)
     }
     #endif
 
@@ -776,8 +805,8 @@ final class PrismCenter {
         self.resolution = resolution
         let groupPosition = coordinator?.groupState?.position(atSenderTime: PrismSyncCoordinator.systemClock())
         player.prismLoad(contentId: contentId, fileId: fileId, position: groupPosition ?? player.currentTime)
-        // The reload starts playing; the group's play or pause, speed and
-        // position apply again once it's ready.
+        // The reload starts playing, unless playback is held; the group's
+        // play or pause, speed and position apply again once it's ready.
         coordinator?.requestReapply()
         return true
     }

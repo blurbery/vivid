@@ -135,6 +135,29 @@ final class StudiosNetworksSavingTests: XCTestCase {
         XCTAssertEqual(duringPlayback.record.interrupted, 0, "A close while the player was open isn't counted against the load")
     }
 
+    func testALaunchThatStartsNoLoadStillCountsTheLastOneCutShort() {
+        // A poster refresh crashed process 200, and process 250 starts no
+        // load because the saved cooldown is still running.
+        var crashed = Record(app: "1.1 (2)", running: "200")
+        crashed.artworkRefreshedAt = now
+        let settled = StudiosNetworksStore.reconciled(
+            crashed, app: "1.1 (2)", process: "250",
+            previousExit: AppHealthMonitor.PreviousExit(pid: 200, playerOpen: false), now: now
+        )
+        XCTAssertEqual(settled.interrupted, 1)
+        XCTAssertNil(settled.running)
+        XCTAssertEqual(settled.artworkRefreshedAt, now, "The cooldown is kept")
+        // Process 300 knows nothing of 200's crash, but the count survives.
+        let next = start(settled, exitPID: 250)
+        XCTAssertEqual(next.record.interrupted, 1)
+        // The load still running in this process is left alone.
+        let mine = StudiosNetworksStore.reconciled(
+            Record(app: "1.1 (2)", running: "250"), app: "1.1 (2)", process: "250",
+            previousExit: AppHealthMonitor.PreviousExit(pid: 200, playerOpen: false), now: now
+        )
+        XCTAssertEqual(mine.running, "250")
+    }
+
     // MARK: Waiting for the player
 
     func testTheLoadWaitsUntilThePlayerCloses() async throws {

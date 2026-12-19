@@ -13,6 +13,10 @@ import OSLog
 /// movie's. An intro that ends, fails or is skipped moves on to the next
 /// one, and the last one to the movie, so an intro can never keep the movie
 /// from playing.
+///
+/// During a playback hold (a call, lost headphones) the chain still moves
+/// on, but only the viewer's Skip starts what follows: an intro that ends or
+/// fails by itself loads the next one, or the movie, paused.
 extension PlayerViewModel {
     /// Where a movie's intros come from: the signed-in server. Tests replace
     /// it, so no server is asked.
@@ -36,6 +40,8 @@ extension PlayerViewModel {
         let featureResumePositionOverride: Double?
         let featureTitle: String?
         let intros: [CinemaIntro]
+        /// A failure or automatic advance must not renew an interrupted start.
+        var startGeneration: UInt64?
         /// The intro playing.
         var index = 0
     }
@@ -119,11 +125,21 @@ extension PlayerViewModel {
     /// has nothing loaded yet, and then starts them or the item itself.
     /// Returns false when this start has no intros to ask for, so the caller
     /// loads the item as usual.
-    func beginCinemaIntroLookup(for request: LoadRequest, resumePositionOverride: Double?) -> Bool {
+    ///
+    /// The first intro, or the item when there are none, starts with
+    /// `startOrigin`: who asked for the item, as the caller would pass it to
+    /// `beginFreshLoad`. Left out, it's the presentation's, as this only
+    /// runs for a presentation's first load.
+    func beginCinemaIntroLookup(
+        for request: LoadRequest,
+        resumePositionOverride: Double?,
+        startOrigin: PlaybackStartOrigin? = nil
+    ) -> Bool {
         guard !isDisposed, lastLoadRequest == nil, freshLoadTask == nil,
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
             return false
         }
+        let start = vividPlaybackController.pendingStart(startOrigin ?? presentationStartOrigin)
         let source = cinemaIntroSource
         let provider = source.provider()
         cinemaIntroLookupTask?.cancel()
@@ -132,15 +148,22 @@ extension PlayerViewModel {
             // A load that began meanwhile cancelled this one.
             guard let self, !Task.isCancelled, !self.isDisposed else { return }
             self.cinemaIntroLookupTask = nil
-            self.startAfterCinemaIntroLookup(plan, request: request, resumePositionOverride: resumePositionOverride)
+            self.startAfterCinemaIntroLookup(plan, request: request, resumePositionOverride: resumePositionOverride,
+                                             startOrigin: self.vividPlaybackController.resolvedStart(start))
         }
         return true
     }
 
-    private func startAfterCinemaIntroLookup(_ plan: CinemaIntroPlan?, request: LoadRequest, resumePositionOverride: Double?) {
+    private func startAfterCinemaIntroLookup(
+        _ plan: CinemaIntroPlan?,
+        request: LoadRequest,
+        resumePositionOverride: Double?,
+        startOrigin: PlaybackStartOrigin
+    ) {
         guard let plan, let first = plan.intros.first,
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
-            beginFreshLoad(request: request, progressPosition: currentTime, resumePositionOverride: resumePositionOverride)
+            beginFreshLoad(request: request, progressPosition: currentTime, resumePositionOverride: resumePositionOverride,
+                           startOrigin: startOrigin)
             return
         }
         Self.logger.info("Playing \(plan.intros.count, privacy: .public) cinema intros before the movie")
@@ -148,12 +171,13 @@ extension PlayerViewModel {
             feature: request,
             featureResumePositionOverride: resumePositionOverride,
             featureTitle: plan.featureTitle,
-            intros: plan.intros
+            intros: plan.intros,
+            startGeneration: startOrigin.holdGeneration ?? VividPlaybackHold.shared.generation
         )
-        beginCinemaIntroLoad(first, progressPosition: nil)
+        beginCinemaIntroLoad(first, progressPosition: nil, startOrigin: startOrigin)
     }
 
-    private func beginCinemaIntroLoad(_ intro: CinemaIntro, progressPosition: Double?) {
+    private func beginCinemaIntroLoad(_ intro: CinemaIntro, progressPosition: Double?, startOrigin: PlaybackStartOrigin) {
         // A detail-page audio pick names a track of the movie's file, so it
         // waits for the movie.
         viewingAudioSeedOrdinal = nil
@@ -163,18 +187,42 @@ extension PlayerViewModel {
             request: .cinemaIntro(intro),
             progressPosition: progressPosition,
             finalizeCurrentSession: true,
-            origin: .autoplay
+            origin: .autoplay,
+            startOrigin: startOrigin
         )
     }
 
     // MARK: Moving on
 
+    /// The viewer's Skip or Skip All. An explicit action, stamped here as it
+    /// happens, so what follows plays through a playback hold and ends it.
+    func skipCinemaIntro(all: Bool = false) {
+        leaveCinemaIntro(all: all, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
+    }
+
     /// Leaves the intro playing: for the next one, or for the movie after
     /// the last one or when `all` is set. The intro's session is stopped
     /// without a position. Called for a skip, a natural end and a failure
-    /// alike.
-    func skipCinemaIntro(all: Bool = false) {
+    /// alike. `startOrigin` is the viewer's Skip, or `.automatic` for an
+    /// intro that ended, failed or gave way to AirPlay by itself: what
+    /// follows then loads paused during a playback hold.
+    func leaveCinemaIntro(all: Bool = false, startOrigin: PlaybackStartOrigin) {
         guard !isDisposed, isPlayingCinemaIntro, var queue = cinemaIntroQueue else { return }
+        // The viewer's Skip ends a hold at the press, not when what follows
+        // opens: if the next intro then can't be prepared, the film it gives
+        // way to loads as automatic and would otherwise open paused.
+        let hold = VividPlaybackHold.shared
+        hold.acceptViewerStart(startOrigin)
+        var nextOrigin = startOrigin
+        if case .viewer(let stamp) = startOrigin {
+            queue.startGeneration = stamp.holdGeneration
+        } else if case .viewer(let stamp) = vividPlaybackController.playOrigin,
+                  activeVividLoadEpoch != nil, hold.permitsPlay(.viewer(stamp)) {
+            // Play during the intro renews the chain too.
+            queue.startGeneration = stamp.holdGeneration
+        } else if let generation = queue.startGeneration, generation != hold.generation {
+            nextOrigin = .automaticLoad(holdGeneration: generation)
+        }
         let position = completionProgressPositionForCurrentItem()
         // The intro's position is nothing the next item played. Left in
         // place, a Retry of a movie whose first load failed would start the
@@ -184,7 +232,7 @@ extension PlayerViewModel {
         queue.index += 1
         if !all, queue.intros.indices.contains(queue.index) {
             cinemaIntroQueue = queue
-            beginCinemaIntroLoad(queue.intros[queue.index], progressPosition: position)
+            beginCinemaIntroLoad(queue.intros[queue.index], progressPosition: position, startOrigin: nextOrigin)
             return
         }
         // The movie starts as a new viewing, whatever was picked during an
@@ -196,7 +244,8 @@ extension PlayerViewModel {
             request: queue.feature,
             progressPosition: position,
             finalizeCurrentSession: true,
-            resumePositionOverride: queue.featureResumePositionOverride
+            resumePositionOverride: queue.featureResumePositionOverride,
+            startOrigin: nextOrigin
         )
     }
 
@@ -207,7 +256,7 @@ extension PlayerViewModel {
     func skipFailedCinemaIntro(_ message: String) -> Bool {
         guard isPlayingCinemaIntro, cinemaIntroQueue != nil else { return false }
         Self.logger.warning("Cinema intro failed; playing the movie: \(MediaLogRedactor.sanitize(message), privacy: .public)")
-        skipCinemaIntro(all: true)
+        leaveCinemaIntro(all: true, startOrigin: .automatic)
         return true
     }
 }

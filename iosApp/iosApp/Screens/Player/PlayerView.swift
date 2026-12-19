@@ -28,6 +28,11 @@ struct PlayerView: View {
     /// server session), so it works without a network and progress waits for
     /// the next `/sync/progress` upload.
     let offlineDownloadId: String?
+    /// When the viewer asked for this title, from the router; nil when
+    /// nobody at this device did. Appearing on screen is never the viewer's
+    /// action: only this stamp lets the first load play while playback is
+    /// held.
+    let viewerStart: ViewerStartStamp?
     /// Artwork the presenting screen already has. With it, Now Playing
     /// doesn't fetch the catalogue item just for artwork; without it, the
     /// usual fetch while preparing runs.
@@ -50,7 +55,7 @@ struct PlayerView: View {
     @State var isOnScreen = false
     @State var showsTimelinePeek = false
     @State var timeReadout: TVPlayerTimeDisplayMode = .elapsedRemaining
-    @State var timelineFocusRequest: UUID?
+    @State var timelineFocusRequest: TVTimelineSelectionRequest?
     @State var peekHideTask: Task<Void, Never>?
     @State var touchMayToggleReadout = false
     #endif
@@ -68,6 +73,7 @@ struct PlayerView: View {
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
+        viewerStart: ViewerStartStamp? = nil,
         posterURLHint: String? = nil,
         backdropURLHint: String? = nil,
         onPlaybackStarted: (() -> Void)? = nil,
@@ -85,6 +91,7 @@ struct PlayerView: View {
         self.prefersLastUsedVersion = prefersLastUsedVersion
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
+        self.viewerStart = viewerStart
         self.posterURLHint = posterURLHint
         self.backdropURLHint = backdropURLHint
         self.onPlaybackStarted = onPlaybackStarted

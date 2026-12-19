@@ -49,6 +49,8 @@ It exposes the sample-buffer layer through the existing PiP coordinator, forward
 While Picture in Picture shows the software sample-buffer picture, the coordinator tells its window to read the play state and duration again whenever the engine's play state or duration changes, so its play and pause button matches the player.
 It does this on the next main-actor turn, once the change has landed.
 A native player's window follows the player itself and is unchanged.
+The controller sends a Picture in Picture skip to the current player with the load epoch and the interval.
+The player drops a stale skip and sends a current one through `commitSeek` on the source timeline, including while a [media services rebuild](../cores/player-engine.md#after-a-media-services-reset) waits for the full-screen player to return.
 The iOS bridge retains its media-time presentation path; the tvOS host-clock presentation configuration remains platform-specific.
 
 Credential changes use Vivid’s reload boundary on both platforms.
@@ -115,6 +117,8 @@ Recovery and buffering must not advance the automatic Next Up presentation.
 Pausing, scrubbing, seeking, quality changes and terminal errors also suspend automatic advancement.
 An EOF property is confirmed after 250 ms so a queued engine error can cancel it; replacement loads, seeks and withdrawn EOF signals invalidate that confirmation.
 The retained source remains available for rewinding from terminal Next Up, and a local rewind re-arms its next end notification.
+A rewind clears a Play left at the end even when a reset means reopening the engine.
+A Play made with the seek, including Keep Watching, still applies to the target.
 Fresh and provisional loads keep ownership of their failures.
 Premature EOF during a load is retained until that owner settles, scoped to the same episode and discarded on a new seek or load.
 A rejected recovery presents the existing Retry surface.

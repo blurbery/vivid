@@ -32,8 +32,8 @@ struct MobileDetailPage: View {
                 await model.setEpisodeWatched(contentId: episodeId, played: played)
             })
             .environment(session)
-            .mobileQueueSheet { entry in
-                PlaybackQueue.shared.present(entry, router: router)
+            .mobileQueueSheet { entry, pickedAt in
+                PlaybackQueue.shared.present(entry, router: router, viewerStart: pickedAt)
                 if router.presentedPlayer?.contentId == entry.contentId {
                     session.refreshesWhenPlayerCloses = true
                 }
