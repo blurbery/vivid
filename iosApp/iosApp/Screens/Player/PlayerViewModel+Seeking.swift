@@ -268,20 +268,22 @@ extension PlayerViewModel {
 
         // A reset rebuild owns this target even when it has to wait
         // for the Picture in Picture cover to return.
-        let awaitingReplan = resetRebuildSeek?.generation == streamLoadGeneration
-            && resetRebuildSeek?.awaitingReplan == true
+        // A same-route replacement has no usable core until it opens.
+        // Queue these seeks too, including local seeks on downloads.
+        let awaitingReplacement = resetRebuildSeek?.generation == streamLoadGeneration
+            && (resetRebuildSeek?.awaitingReplan == true || !vividPlaybackController.hasCommittedActiveLoad)
         // Keep Watching asks the replacement to play without playing the old engine.
         let seekRequest = vividPlaybackController.seekRequest(playsFromTarget: source == "nextUpBack")
-        if (awaitingReplan || mediaServicesRebuildPending), !vividPlaybackController.isAirPlayHandOffEngaged {
+        if (awaitingReplacement || mediaServicesRebuildPending), !vividPlaybackController.isAirPlayHandOffEngaged {
             vividPlaybackController.preparePlayForSeek(seekRequest)
         }
-        if awaitingReplan {
-            // The replacement decides which positions it can reach.
-            // A seek after startup begins drains once the plan commits.
+        if awaitingReplacement {
+            // Once the replacement opens, its timeline decides whether
+            // to seek locally or request a new plan.
             resetRebuildSeek?.target = clampedTarget
             pendingProtocolV3SeekReanchorPosition = clampedTarget
         }
-        if awaitingReplan || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
+        if awaitingReplacement || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
             seekReplanTask?.cancel()
             seekReplanTask = nil
             seekFilterTimeoutTask?.cancel()

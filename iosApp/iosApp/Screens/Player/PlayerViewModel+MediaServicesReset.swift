@@ -264,8 +264,8 @@ extension PlayerViewModel {
                         self.handlePlaybackError(failure.message, failure: failure)
                     } else {
                         self.drainQueuedProtocolV3Work(
-                            seekSource: "queuedMediaServicesRebuildReanchor",
-                            canIssue: self.activePreparedProtocolV3 != nil
+                            seekSource: "queuedMediaServicesRebuildSeek",
+                            canIssue: self.isVividLoadEstablished
                         )
                     }
                 }

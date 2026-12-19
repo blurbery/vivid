@@ -13,11 +13,11 @@ extension PlayerViewModel {
         guard !isDisposed, scopedEvent.epoch == activeVividLoadEpoch else { return }
         // The pending flag clears as soon as a rebuild starts. Until the
         // replacement takes over, the invalidated engine can still report
-        // time and EOF for this epoch. Leave any already confirmed end alone.
+        // startup, time and EOF. Leave any already confirmed milestones alone.
         if scopedEvent.epoch == vividPlaybackController.invalidatedEngineEpoch,
            vividPlaybackController.activeLoadPredatesMediaServicesReset {
             switch scopedEvent.event {
-            case .failure, .transportRestoreFailed, .playerTime, .ended: return
+            case .firstFrame, .state(.playing), .failure, .transportRestoreFailed, .playerTime, .ended: return
             default: break
             }
         }

@@ -96,6 +96,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     let surface = VividMPVHostView()
 
     #if DEBUG
+    /// Simulates an audio session refusal before a core exists.
+    var debugBeforeAudioActivation: (@MainActor () throws -> Void)?
+
     /// A read-only snapshot for tests that verify settings across loads.
     var debugAppliedSettings: (audio: VividAudioEnhancement, audioDelayMs: Int,
                                appearance: SubtitleAppearance?, subtitleDelay: Double) {

@@ -573,6 +573,9 @@ extension PlayerViewModel {
             }
         }
         while ProcessInfo.processInfo.systemUptime < giveUpAt {
+            #if DEBUG
+            await testRecorder?.beforeRecoveryReadinessCheck?()
+            #endif
             try requireStillRecovering()
             if let failure = engine.errorInfo { throw failure }
             let ready: Bool
@@ -798,6 +801,8 @@ extension PlayerViewModel {
             var nextRoute: (position: Double, classification: String, message: String)?
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
+                let latestSeek = self.resetRebuildSeek?.generation == generation
+                    ? self.resetRebuildSeek?.target : nil
                 if self.resetRebuildSeek?.generation == generation { self.resetRebuildSeek = nil }
                 // A new load or a teardown that has moved the generation on
                 // owns the handle, the quality-switch flag and the queues.
@@ -805,8 +810,11 @@ extension PlayerViewModel {
                     self.protocolV3ReplanTask = nil
                     if completesQualitySwitch { self.isQualitySwitching = false }
                     if let nextRoute {
+                        // The failed candidate may have consumed the queued
+                        // seek. Check it against the next route's window too.
+                        if let latestSeek { self.pendingProtocolV3SeekReanchorPosition = latestSeek }
                         self.attemptProtocolV3Replan(
-                            position: nextRoute.position,
+                            position: latestSeek ?? nextRoute.position,
                             classification: nextRoute.classification,
                             message: nextRoute.message,
                             // A failed candidate may have retired openedSource.
@@ -929,10 +937,15 @@ extension PlayerViewModel {
                     // committed. Report that exact plan and step down the
                     // limited route ladder, without any realtime, first-frame
                     // or success event for it.
-                    if recovery.shouldAdvanceRoute,
-                       await self.sessionBridge.promotePendingProtocolV3TransitionForRecovery(candidate) {
-                        nextRoute = (position, recovery.classification, recovery.message)
-                        return
+                    if recovery.shouldAdvanceRoute {
+                        var promoted = await self.sessionBridge.promotePendingProtocolV3TransitionForRecovery(candidate)
+                        #if DEBUG
+                        if resetSource != nil, self.testRecorder?.promoteResetCandidate == true { promoted = true }
+                        #endif
+                        if promoted {
+                            nextRoute = (position, recovery.classification, recovery.message)
+                            return
+                        }
                     }
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(candidate)
                 }

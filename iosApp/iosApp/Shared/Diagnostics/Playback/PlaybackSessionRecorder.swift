@@ -208,7 +208,13 @@ final class PlaybackSessionRecorder {
 
     /// The system's media services restarted while a player was open.
     /// Recording only, like the holds.
-    func mediaServicesReset() { accumulator?.mediaServicesReset(at: now) }
+    func mediaServicesReset() {
+        // A same-source rebuild can keep this recording for several resets.
+        // Keep its totals, but only carry the new reset into a replacement.
+        rebuildContinuation = nil
+        rebuildOutcomes = (sessionID, [])
+        accumulator?.mediaServicesReset(at: now)
+    }
 
     /// A delayed outcome belongs only to the record that saw the reset, or
     /// to the record the reset's own rebuild went on in

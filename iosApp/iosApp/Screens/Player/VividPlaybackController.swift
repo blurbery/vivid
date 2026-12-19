@@ -198,7 +198,7 @@ final class VividPlaybackController {
         var engineStarted = false
         /// How many media services resets this controller had seen when the
         /// load's engine was last built.
-        var engineBuiltAfterResets: UInt64 = 0
+        var engineBuiltAfterResets: UInt64?
         var firstFrameSent = false
         var endSent = false
     }
@@ -231,7 +231,7 @@ final class VividPlaybackController {
     /// an engine built before it dead.
     private(set) var mediaServicesResets: UInt64 = 0
     /// The load the last reset invalidated. A replacement gets a new epoch
-    /// before finishLoad records the reset count of its new engine.
+    /// before the adapter builds its new core.
     private(set) var invalidatedEngineEpoch: LoadEpoch?
     private var transport = Transport()
     private var airPlay = AirPlayTracking()
@@ -308,6 +308,7 @@ final class VividPlaybackController {
         let epoch = LoadEpoch(rawValue: load.number)
         syncBackgroundPlaybackSetting()
         activeLoadEpoch = epoch
+        load.engineBuiltAfterResets = nil
         load.committed = false
         activeSpec = spec
         applyAirPlayRules()
@@ -319,7 +320,7 @@ final class VividPlaybackController {
     }
 
     #if DEBUG
-    /// Holds startup after the epoch and reset count are known, before
+    /// Holds startup after the epoch is known, before
     /// the new engine can publish a clock sample.
     var debugBeforeEngineLoad: (@MainActor () async -> Void)?
 
@@ -335,9 +336,6 @@ final class VividPlaybackController {
         guard epoch == activeLoadEpoch, let spec = activeSpec else { throw CancellationError() }
         do {
             load.engineStarted = true
-            // `load` builds a new core, so this engine belongs to the resets
-            // seen so far and to none that comes later.
-            load.engineBuiltAfterResets = mediaServicesResets
             #if DEBUG
             if let debugBeforeEngineLoad {
                 await debugBeforeEngineLoad()
@@ -349,7 +347,8 @@ final class VividPlaybackController {
                 url: spec.sourceURL,
                 startPosition: spec.vividStartPosition,
                 options: spec.options,
-                audioSourceStreamIndex: spec.audioSourceStreamIndex
+                audioSourceStreamIndex: spec.audioSourceStreamIndex,
+                onCoreBuilt: { self.coreBuilt(for: epoch) }
             )
             #if DEBUG
             try debugBeforeLoadCommit?()
@@ -470,9 +469,9 @@ final class VividPlaybackController {
             guard let self, let epoch = self.activeLoadEpoch, self.activeSpec != nil else { return }
             if self.load.committed, self.sessionNeedsRestore {
                 do {
-                    // The restore builds a new core, like a load.
-                    self.load.engineBuiltAfterResets = self.mediaServicesResets
-                    try await self.engine.reloadAtCurrentPosition()
+                    try await self.engine.reloadAtCurrentPosition {
+                        self.coreBuilt(for: epoch)
+                    }
                 } catch is CancellationError {
                     return
                 } catch {
@@ -511,6 +510,14 @@ final class VividPlaybackController {
         engine.videoRoute == .none && !engine.isSessionReady
     }
 
+    /// A reset during audio session activation precedes the new core.
+    /// A reset while that core opens the file invalidates it.
+    private func coreBuilt(for epoch: LoadEpoch) {
+        guard activeLoadEpoch == epoch else { return }
+        load.engineBuiltAfterResets = mediaServicesResets
+        invalidatedEngineEpoch = nil
+    }
+
     /// True when the active load's engine was built before the latest media
     /// services reset, so it is dead and only a new load brings it back.
     ///
@@ -519,8 +526,8 @@ final class VividPlaybackController {
     /// viewer's Play already builds one. A load still opening counts when
     /// its engine began before the reset.
     var activeLoadPredatesMediaServicesReset: Bool {
-        guard hasActiveLoad, load.engineStarted,
-              load.engineBuiltAfterResets != mediaServicesResets else { return false }
+        guard hasActiveLoad, let builtAfter = load.engineBuiltAfterResets,
+              builtAfter != mediaServicesResets else { return false }
         return !(load.committed && sessionNeedsRestore)
     }
 

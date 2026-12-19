@@ -37,7 +37,7 @@ extension VividMPVPlayer {
     ]
 
     func load(url: URL, startPosition: Double = 0, options: LoadOptions = LoadOptions(),
-              audioSourceStreamIndex: Int32? = nil) async throws {
+              audioSourceStreamIndex: Int32? = nil, onCoreBuilt: @MainActor () -> Void = {}) async throws {
         // A reload of the same source (audio recovery, header refresh)
         // continues the latest-playback session; a different source starts
         // a new one and replaces the previous session.
@@ -93,6 +93,7 @@ extension VividMPVPlayer {
         delegateProxy = proxy
         instance.delegate = proxy
         core = instance
+        onCoreBuilt()
         guard instance.initialize(in: window, hostView: surface) else {
             throw failure(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid could not initialise."))
         }
@@ -235,6 +236,9 @@ extension VividMPVPlayer {
         var delays = Self.audioSessionActivationRetryDelays[...]
         while true {
             do {
+                #if DEBUG
+                try debugBeforeAudioActivation?()
+                #endif
                 // The active route is kept across episode changes and audio-output reloads.
                 if session.category != .playback || session.mode != .moviePlayback
                     || session.routeSharingPolicy != Self.routeSharingPolicy {

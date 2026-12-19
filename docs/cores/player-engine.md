@@ -419,7 +419,8 @@ Vivid answers in two steps, and neither of them plays anything.
   An accepted hand-off counts as an open player while the receiving device waits for the sender, so an earlier press cannot start playback after a reset.
   With no open or expected player it does nothing.
 - Each `VividPlaybackController` counts the reset and tells its player, and `PlayerViewModel` then opens what was open again on a new engine (`PlayerViewModel+MediaServicesReset.swift`).
-  A new load builds a new Lucid core, sets the audio session's category and activates the session, so loading the same source at the same position is the rebuild.
+  A new load sets the audio session's category and activates the session before building a new Lucid core.
+  A load or background restore counts the resets seen when it builds that core, so a reset during an activation retry leaves the new core alone.
   Nobody asked for that load, so the hold opens it paused, and only the viewer's own Play resumes.
   Play during startup ends the hold, but a later Pause still leaves the new engine paused.
 
@@ -427,9 +428,10 @@ The rebuild works like the reopen after a dropped connection: one at a time, beh
 It has no allowance to spend and waits for no network.
 The position is the player's own, read again just before the new load starts, and never the dead engine's.
 A seek the rebuild was given, and any made while it runs, is kept apart from that engine's clock (`PlayerViewModel.resetRebuildSeek`): a late clock sample from the dead engine is dropped instead of moving the player off the target, and the new engine opens there.
+If the viewer seeks while the replacement opens, Vivid queues the latest target and seeks once the engine is ready, including on downloads.
 A seek made while Silo prepares a replacement plan is checked against the new stream's window.
 If it falls outside that window, Vivid asks for another plan after the first commits.
-If the replacement cannot commit, Retry keeps the latest seek.
+If the replacement fails, the next route or Retry keeps the latest seek.
 With no reset, none of this code does anything.
 
 - A Silo plan opens the committed plan again with the credential the account holds now.
@@ -467,6 +469,8 @@ What it leaves alone, and what it waits for:
   A load that finishes on an engine started after the reset needs no further rebuild.
   An early end the dead engine reported in the meantime is dropped with it.
   Until the replacement takes over, Vivid ignores the dead engine's clock and any new end it reports.
+  A late first frame or audio-only start from that engine cannot start progress reporting.
+  A start already recorded still counts.
   Even near the end, the title stays incomplete and Next Up waits for the replacement to reach the end.
   An end the player had already taken before the reset stays as it is.
   A rewind that rebuilds the engine drops a Play left at the end, but keeps a Play pressed with the seek, including Keep Watching.
@@ -506,6 +510,7 @@ A reanchor or next-route replan made for a reset that is abandoned with nothing 
 
 Vivid releases the saved source and its headers when the load ends or another load replaces it.
 The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record, and follow the rebuild into the new record its replacement begins when the stream's address changes or the earlier record had ended.
+If several resets share a recording, its totals include them all, but only the latest reset's steps follow it into a new recording.
 The simulator can't restart its media services, so the tests post the notification to an engine that still works.
 What a real reset does to Lucid's teardown, to Picture in Picture and to an AirPlay receiver has not been tested on devices.
 
