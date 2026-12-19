@@ -134,7 +134,7 @@ The player retains Vivid’s controls across both Lucid platform integrations.
 On Apple TV, its slim timeline has round subtitle and sliders controls above it, remaining time below, and no separate rewind/play/forward button cluster.
 Loading uses four staggered white bouncing dots at screen centre, with static dots for Reduce Motion.
 On Apple TV, detail pages, grids, Calendar, Settings and sign-in use the same 12-point loading dots as Choose for me.
-When you pull to refresh Home, the pill above the rows uses 6-point dots.
+On iPhone and iPad, the Home and Calendar refresh pills use 6-point dots.
 The dots inside a first-run button and over a profile picture while the profile is being added stay compact so they fit.
 Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on Apple TV.
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.
@@ -142,6 +142,19 @@ Menu on Next Up closes the player.
 For an episode with another one after it, whose credits marker runs to the end of the file, Next Up opens as the credits begin, in place of Skip Credits, with a short countdown to the next episode when Auto-play is on; see [Playback](playback/README.md).
 
 ## iPhone and iPad layout
+
+Full-page loading and buffering use the same four-dot animation as Apple TV.
+The dots are 6 points across in compact layouts and 9 points in regular layouts, with spacing and bounce scaled to match.
+The bounce travels equally above and below the centre line, and Reduce Motion keeps the dots still.
+Downloads and the episode picker place their loading captions below the centred dots.
+
+On Home and Calendar, pulling down 90 points shows four dots in a glass pill centred across the screen.
+On supported devices, a selection tick marks the threshold and a firmer tap confirms that releasing started the refresh.
+Ease the pull back to less than 90 points before letting go to cancel.
+Calendar refreshes the selected page, Upcoming or Trending.
+Switching pages or changing the Trending filters dismisses the previous refresh pill.
+Collections uses the system refresh indicator alone during a pull.
+VoiceOver offers a Refresh action on both screens.
 
 The iPhone and iPad Settings overview keeps the Apple TV-style Settings heading and separate Profiles and Settings sections.
 Categories share one native inset group, using the same row colour, separators and selected page background as the secondary settings pages.
@@ -920,6 +933,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   Beside the strip the tabs' pill is capped to the open tab bar's length (308 points with four tabs), so the two pills are the same size while the bar is open.
   The tabs float over the page there, so the whole of each tab takes a tap and the gaps between them pass nothing to the posters behind.
   There the page tabs are 50 points tall, as tall as the tab bar is wide, and end 20 points above the bottom of the screen, level with the tab bar.
+  On the cover screen, the Home and Calendar refresh pills and the system refresh indicators on other pages centre on the whole screen while the list stays beside the status strip.
   The scrolling glass strip at the top of Home, Library and library pages is off there.
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
   The spotlight's slides run under the strip too: the logo, metadata and page dots are centred on the whole screen rather than beside the strip, and a swiped slide comes in from the screen's edge.

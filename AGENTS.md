@@ -114,7 +114,11 @@ App Store Connect is configured for iOS and tvOS TestFlight, but Apple signing a
 
 - From `iosApp/`, use `xcodegen generate --spec project-ios.yml` for iOS or `xcodegen generate --spec project.yml` for tvOS.
   Both write `Vivid.xcodeproj`; regenerate after switching platforms or changing target/source layout.
-- `cd iosApp && xcodebuild build -project Vivid.xcodeproj -scheme Vivid -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO` builds iOS without local signing.
+- For a simulator run, use `cd iosApp && xcodebuild build -project Vivid.xcodeproj -scheme Vivid -destination 'platform=iOS Simulator,name=iPhone Duo'` or select the intended existing simulator.
+  Keep Xcode’s local simulator signing enabled.
+  Use `CODE_SIGNING_ALLOWED=NO` only for compile checks, never for a build you install.
+  Without the simulated CloudKit entitlements, Vivid can trap in `CKContainer(identifier:)` at launch.
+  Rebuild with local signing and install over the existing app to preserve the login.
 - Use scheme `VividTV` with a tvOS simulator destination for tvOS builds.
 
 Use the configured Xcode and an available destination.

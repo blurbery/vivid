@@ -109,6 +109,24 @@ extension View {
             strip?.centresOnScreen == true ? strip?.width ?? 0 : 0
         )
     }
+
+    /// Give the native refresh control the full cover width. Only the
+    /// scroll content keeps the margin for the status strip.
+    func duoRefreshLayout() -> some View {
+        onDuo { $0.modifier(DuoRefreshLayout()) }
+    }
+}
+
+private struct DuoRefreshLayout: ViewModifier {
+    @Environment(\.duoSideStrip) private var strip
+
+    func body(content: Content) -> some View {
+        let edge: Edge.Set = strip?.isInnerScreen == false
+            ? (strip?.edge == .leading ? .leading : .trailing) : []
+        content
+            .contentMargins(edge, strip?.width, for: .scrollContent)
+            .ignoresSafeArea(.container, edges: edge)
+    }
 }
 
 private struct DuoPageHeaderModifier<Header: View>: ViewModifier {

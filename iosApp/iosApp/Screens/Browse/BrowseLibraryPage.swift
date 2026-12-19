@@ -70,11 +70,12 @@ struct BrowseView: View {
                     .padding(.horizontal, 16)
                 }
             }
+            .duoRefreshLayout()
             .reportsPageChromeScroll()
         } else if let error = model.error {
             ErrorView(state: error, onRetry: { Task { await model.load(reset: true) } })
         } else if model.isLoading {
-            Color.clear
+            MobilePageLoadingDots()
         } else {
             ScrollView(.vertical) {
                 VStack(spacing: 16) {
@@ -85,6 +86,7 @@ struct BrowseView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            .duoRefreshLayout()
             .reportsPageChromeScroll()
         }
     }

@@ -93,7 +93,7 @@ struct MovieChoicePage: View {
         #if os(tvOS)
         VividLoadingDots()
         #else
-        ProgressView()
+        MobilePageLoadingDots()
         #endif
     }
 

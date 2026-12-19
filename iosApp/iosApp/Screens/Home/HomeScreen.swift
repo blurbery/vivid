@@ -123,12 +123,7 @@ struct HomeView: View {
     @State private var hiddenSince: Date?
     #else
     @State private var chromeScroll = PageChromeScrollState()
-    @State private var isShowingRefreshStatus = false
-    @State private var isPullArmed = false
-    @State private var refreshRequest = 0
-    @State private var scrollPhase: ScrollPhase = .idle
-    @State private var refreshStartedAt: Date?
-    @State private var refreshHideTask: Task<Void, Never>?
+    @State private var refreshState = PageRefreshState.idle
     #endif
 
     init(
@@ -198,8 +193,12 @@ struct HomeView: View {
                 Task { await model.loadSections() }
             }
         } else if model.isLoading {
+            #if os(iOS)
+            MobilePageLoadingDots()
+            #else
             VividLoadingDots()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #endif
         } else if !model.regularSections.isEmpty || layout.editorSections([]).contains(where: { !$0.items.isEmpty }) {
             hiddenSectionsState
         } else {
@@ -238,7 +237,7 @@ struct HomeView: View {
         Task { await model.dismissContinueWatchingItem(item) }
     }
 
-    // Rows get this, and `pullToRefresh` gets `performRefresh`, through a
+    // Rows get this through a
     // `@concurrent` closure rather than the bare method. Under complete
     // concurrency checking a bare reference would start on the main actor
     // instead of making the same hop through the concurrent pool as before.
@@ -334,7 +333,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             statusPill
         }
-        .animation(.easeInOut(duration: 0.18), value: isShowingRefreshStatus)
+        .animation(.easeInOut(duration: 0.18), value: refreshState != .idle)
         .animation(.easeInOut(duration: 0.18), value: ConnectionMonitor.shared.isOffline)
         .toolbar(.hidden, for: .navigationBar)
         .onDisappear { isOnScreen = false }
@@ -353,11 +352,8 @@ struct HomeView: View {
 
     @ViewBuilder
     private var statusPill: some View {
-        if isShowingRefreshStatus {
-            RefreshStatusPill(compactGlass: true)
-                .padding(.top, 64)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(2)
+        if refreshState != .idle {
+            RefreshStatusPill(state: refreshState)
         } else if ConnectionMonitor.shared.isOffline, !model.sections.isEmpty {
             ServerUnreachablePill()
                 .padding(.top, 64)
@@ -404,7 +400,7 @@ struct HomeView: View {
                 .padding(.bottom, 96)
             }
             .reportsPageChromeScroll(to: chromeScroll)
-            .modifier(pullToRefresh)
+            .modifier(PagePullToRefresh(state: $refreshState, onRequest: performRefresh))
             .modifier(MobileTopScrollEdgeModifier())
             .coordinateSpace(.named(Self.scrollSpace))
             .ignoresSafeArea(.container, edges: .top)
@@ -419,39 +415,11 @@ struct HomeView: View {
 
     // MARK: Pull to refresh
 
-    private var pullToRefresh: HomePullToRefresh {
-        HomePullToRefresh(
-            isArmed: $isPullArmed,
-            phase: $scrollPhase,
-            request: $refreshRequest,
-            isShowingStatus: isShowingRefreshStatus,
-            onRequest: { @concurrent in await performRefresh() }
-        )
-    }
-
     private func performRefresh() async {
-        refreshHideTask?.cancel()
-        refreshHideTask = nil
-        refreshStartedAt = Date()
-        isShowingRefreshStatus = true
-
         async let rows: Void = model.loadSections()
         async let libraries: Void = loadLibrariesIgnoringErrors()
         async let collections: Void = HomeCollectionsStore.shared.loadIfNeeded(force: true)
         _ = await (rows, libraries, collections)
-
-        let elapsed = refreshStartedAt.map { Date().timeIntervalSince($0) } ?? 0
-        let remaining = RefreshStatusPill.minimumVisibleDuration - elapsed
-        refreshHideTask?.cancel()
-        refreshHideTask = Task { @MainActor in
-            if remaining > 0 {
-                try? await Task.sleep(for: .seconds(remaining))
-            }
-            guard !Task.isCancelled else { return }
-            isShowingRefreshStatus = false
-            refreshStartedAt = nil
-            refreshHideTask = nil
-        }
     }
 
     private func loadLibrariesIgnoringErrors() async {
@@ -461,48 +429,6 @@ struct HomeView: View {
 }
 
 #if os(iOS)
-/// Home's own pull to refresh: a 90-point pull, released while dragging,
-/// asks for one refresh. VoiceOver gets a Refresh action instead.
-private struct HomePullToRefresh: ViewModifier {
-    @Binding var isArmed: Bool
-    @Binding var phase: ScrollPhase
-    @Binding var request: Int
-    let isShowingStatus: Bool
-    let onRequest: () async -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                -(geometry.contentOffset.y + geometry.contentInsets.top) >= 90
-            } action: { _, pulledFarEnough in
-                guard phase == .interacting, !isShowingStatus else { return }
-                isArmed = pulledFarEnough
-            }
-            .onScrollPhaseChange { oldPhase, newPhase in
-                phase = newPhase
-                if newPhase == .tracking {
-                    isArmed = false
-                }
-                if oldPhase == .interacting, newPhase != .interacting, newPhase != .tracking {
-                    if isArmed, !isShowingStatus {
-                        request += 1
-                    }
-                    isArmed = false
-                }
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: isArmed) { _, armed in armed }
-            .sensoryFeedback(.impact(weight: .light), trigger: request)
-            .task(id: request) {
-                guard request > 0 else { return }
-                await onRequest()
-            }
-            .accessibilityAction(named: Text("Refresh")) {
-                guard !isShowingStatus else { return }
-                request += 1
-            }
-    }
-}
-
 // MARK: - Spotlight
 
 /// The full-width carousel at the top of iPhone and iPad Home. It wraps

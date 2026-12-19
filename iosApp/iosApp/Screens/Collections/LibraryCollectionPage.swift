@@ -67,10 +67,17 @@ struct LibraryCollectionDetailView: View {
                 .padding(.top, VividTheme.smallPadding)
                 .padding(.bottom, VividTheme.largePadding)
             }
+            #if os(iOS)
+            .duoRefreshLayout()
+            #endif
         } else if let error {
             ErrorView(state: error, onRetry: { Task { await load(reset: true) } })
         } else if isLoading {
+            #if os(iOS)
+            MobilePageLoadingDots()
+            #else
             Color.clear
+            #endif
         } else if kind == .playlist {
             EmptyStateView(
                 icon: "square.stack.3d.up.fill",

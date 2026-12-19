@@ -23,10 +23,7 @@ struct RequestDetailView: View {
                 #else
                 // Just the loading dots, in the middle of the whole screen,
                 // over the black the page's surface starts from.
-                ProgressView()
-                    .progressViewStyle(VividLoadingProgressStyle())
-                    .tint(Color.vividOnSurface)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                MobilePageLoadingDots()
                     .background(Color.black)
                     .ignoresSafeArea()
                 #endif

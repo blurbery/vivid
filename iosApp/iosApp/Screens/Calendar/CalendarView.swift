@@ -19,6 +19,7 @@ struct CalendarView: View {
     @State private var tmdb = TVTMDbStore.shared
     @State private var filters = CalendarTrendingFilterStore.shared
     @State private var page: Page = .upcoming
+    @State private var refreshState = PageRefreshState.idle
     @State private var trendingFilter: TrendingFilter = .all
     @State private var selectedTitle: TrendingTitle?
     /// What a Trending title's sheet was asked to open, used once it closes.
@@ -108,6 +109,25 @@ struct CalendarView: View {
         .buttonStyle(.plain)
     }
 
+    private var loadKey: String {
+        "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")"
+    }
+
+    private var showsLoadingDots: Bool {
+        switch page {
+        case .upcoming: return store.isLoadingUpcoming && days.isEmpty
+        case .trending:
+            guard store.isLoadingTrending else { return false }
+            if store.hasNoTrendingTitles { return true }
+            guard trendingDay == nil else { return false }
+            switch trendingFilter {
+            case .all: return false
+            case .movies: return store.popularMovies.isEmpty && store.trendingMovies.isEmpty
+            case .series: return store.popularSeries.isEmpty && store.trendingSeries.isEmpty
+            }
+        }
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -131,6 +151,12 @@ struct CalendarView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 32)
             }
+            .modifier(PagePullToRefresh(state: $refreshState) {
+                switch page {
+                case .upcoming: await store.loadUpcoming(force: true)
+                case .trending: await store.loadTrending(force: true)
+                }
+            })
             .reportsPageChromeScroll()
             .onDuo {
                 $0.duoBottomPageTabs(isActive: usesDuoSideTabBar) {
@@ -154,17 +180,20 @@ struct CalendarView: View {
                 if shown { router.tabSheetDidPresent() }
             }
         }
+        .overlay(alignment: .top) {
+            if refreshState != .idle {
+                RefreshStatusPill(state: refreshState)
+            } else if showsLoadingDots {
+                MobilePageLoadingDots()
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: refreshState != .idle)
         .modifier(MobileTopScrollEdgeModifier())
         .environment(chromeScrollState)
         .background(VividAppBackdrop())
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable {
-            switch page {
-            case .upcoming: await store.loadUpcoming(force: true)
-            case .trending: await store.loadTrending(force: true)
-            }
-        }
-        .task(id: "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")") {
+        .onChange(of: loadKey) { refreshState = .idle }
+        .task(id: loadKey) {
             switch page {
             case .upcoming: await store.loadUpcoming()
             case .trending: await store.loadTrendingAfterFilterChange()
@@ -279,7 +308,7 @@ struct CalendarView: View {
         weekStrip(days: Set(days.map(\.day)), proxy: proxy)
         if days.isEmpty {
             if store.isLoadingUpcoming {
-                ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+                Color.clear.frame(height: 240)
             } else if store.upcomingFailed {
                 EmptyStateView(icon: "wifi.exclamationmark", title: "Couldn't load your calendar", subtitle: "Pull down to try again.")
                     .frame(minHeight: 320)
@@ -394,7 +423,7 @@ struct CalendarView: View {
             let state = Self.trendingEmptyState(for: trendingFilter, filter: contentFilter,
                                                 seriesFailed: store.seriesFailed, moviesFailed: store.moviesFailed)
             if store.isLoadingTrending {
-                ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+                Color.clear.frame(height: 240)
             } else if state == .clearFilters {
                 EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
                     .action("Clear filters", systemImage: "xmark.circle") { filters.filter = CalendarTrendingFilter() }
@@ -520,7 +549,7 @@ struct CalendarView: View {
     @ViewBuilder
     private func filteredTrending(_ titles: [TrendingTitle], failed: Bool) -> some View {
         if titles.isEmpty, store.isLoadingTrending {
-            ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+            Color.clear.frame(height: 240)
         } else if titles.isEmpty, !failed, filters.filter.isActive {
             EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
                 .action("Clear filters", systemImage: "xmark.circle") { filters.filter = CalendarTrendingFilter() }

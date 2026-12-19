@@ -85,13 +85,16 @@ struct DownloadsView: View {
                 Task { await manager.onAppActive() }
             }
         } else if !manager.downloadsEnabled {
-            VStack(spacing: 14) {
-                ProgressView()
-                Text("Checking Downloads")
-                    .vividFont(.subheadline)
-                    .foregroundStyle(Color.vividOnSurface)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VividLoadingDots()
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottom) {
+                    Text("Checking Downloads")
+                        .vividFont(.subheadline)
+                        .foregroundStyle(Color.vividOnSurface)
+                        .alignmentGuide(.bottom) { $0[.top] - 14 }
+                }
+                .frame(maxHeight: .infinity)
+                .ignoresSafeArea(.container)
         } else if manager.records.isEmpty && manager.waitingDownloads.isEmpty && manager.monitoredSeries.isEmpty {
             messageState(
                 symbol: "arrow.down.circle",

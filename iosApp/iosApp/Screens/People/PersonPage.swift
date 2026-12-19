@@ -64,10 +64,15 @@ struct PersonDetailView: View {
         } else if let error = model.error {
             ErrorView(state: error, onRetry: retry)
         } else if model.isLoadingPerson || model.isLoadingFilmography {
+            #if os(iOS)
+            MobilePageLoadingDots()
+                .vividPageBackground()
+            #else
             ProgressView()
                 .tint(Color.vividOnSurface)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .vividPageBackground()
+            #endif
         } else {
             EmptyStateView(icon: "person", title: "Person not found")
                 .vividPageBackground()

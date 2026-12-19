@@ -64,6 +64,7 @@ struct ForYouCollectionsGrid: View {
     @State private var personal = PersonalCollectionsLoader()
     @State private var entries: [Entry] = []
     @State private var isLoading = true
+    @State private var isRefreshing = false
     @State private var error: ErrorState?
     /// Emby and Jellyfin loads: the newest started, and the newest on screen.
     @State private var latestNativeLoad = 0
@@ -86,7 +87,7 @@ struct ForYouCollectionsGrid: View {
                 ForEach(sections) { section in
                     sectionView(section)
                 }
-                if isLoading {
+                if isLoading && !isRefreshing && !sections.isEmpty {
                     ProgressView().tint(.white)
                 }
                 if let error {
@@ -109,7 +110,11 @@ struct ForYouCollectionsGrid: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
             .padding(16)
         }
+        .duoRefreshLayout()
         .reportsPageChromeScroll()
+        .overlay {
+            if isLoading && !isRefreshing && sections.isEmpty && error == nil { MobilePageLoadingDots() }
+        }
         .vividBackground()
         .refreshable { await refresh() }
         .task(id: Self.reloadKey(
@@ -386,6 +391,8 @@ struct ForYouCollectionsGrid: View {
     /// A pull to refresh. On Silo's Collections it also looks for libraries
     /// added on the server.
     private func refresh() async {
+        isRefreshing = true
+        defer { isRefreshing = false }
         if showsPlaylists || MediaServerProvider.active.usesNativeUser {
             await load()
         } else {
