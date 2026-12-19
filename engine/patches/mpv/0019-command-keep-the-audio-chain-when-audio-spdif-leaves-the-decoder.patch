@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] command: keep the audio chain when audio-spdif leaves the
+ decoder as it is
+
+audio-spdif is an UPDATE_AD option: every write that changes its value
+tears down the audio decoder and filter chain and builds them again,
+whatever the track. When the active track is decoded to PCM before and
+after the write (AAC, DTS, TrueHD with a list of ac3,eac3, for example),
+the new chain selects the same decoder, builds the same filters and gives
+the same output format, so the audio output is kept with everything it
+has queued.
+
+The rebuild still costs the picture. reinit_audio_chain_src() calls
+reset_audio_state(), which sets mpctx->delay to 0, while the kept output
+goes on playing the audio queued before the write. The new decoder reads
+on from where the old one stopped, so the sound is continuous, but
+update_avsync_before_frame() now computes
+time_frame = ao_get_delay() - mpctx->delay / video_speed with a count that
+has forgotten the queue: video waits until all of it has played and then
+runs fast until it has caught up. With an output that queues 0.2 s this
+is a blip. The AVFoundation output queues 2 s and its renderer takes more
+ahead of its clock, and the picture stood for 3.4 to 3.7 s.
+
+mp_option_run_callback() now skips the rebuild for a write of audio-spdif
+when it cannot change the decoder: the active track has a decoder, that
+decoder is not a passthrough one (its name does not begin "spdif_"), the
+chain is not on the PCM fallback of a failed passthrough attempt
+(spdif_failed, which a rebuild retries), and select_spdif_codec() finds
+no passthrough decoder for the track's codec in the new list. It logs one
+verbose line instead. Nothing is reset, so nothing is lost: the decoder,
+the filters, the output, its queue and the A/V sync count all stay.
+
+Everything else rebuilds as before: a write that adds the track's codec
+to the list or removes it, any write while the passthrough decoder runs
+or after a fallback, the other UPDATE_AD options (ad, the ad-lavc
+options), a chain without a track (lavfi-complex), and an update that was
+coalesced with others (config files and input commands), which may stand
+for another UPDATE_AD option. A later track switch, file or output reload
+builds its decoder from the option's current value, as always.
+
+Applies to mpv v0.41.0.
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+---
+diff --git a/player/command.c b/player/command.c
+index 0000000000..0000000000 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -7893,6 +7893,37 @@
+         struct mp_option_callback callback = {.co = co, .flags = flags};
+         MP_TARRAY_APPEND(mpctx, mpctx->option_callbacks, mpctx->num_option_callbacks, callback);
+     }
++}
++
++// Whether a write of audio-spdif leaves the playing audio decoder as it is.
++// That is the case when the active track is decoded to PCM, not as the
++// fallback from a failed passthrough attempt, and the new list does not name
++// its codec: a rebuilt chain would select the same decoder, build the same
++// filters and keep the same AO. Rebuilding it anyway zeroes mpctx->delay
++// while the kept AO still holds the audio queued before the write, and video
++// then waits for all of it to play. An update that was coalesced with others
++// may stand for another UPDATE_AD option, so it always rebuilds.
++static bool audio_spdif_keeps_decoder(struct MPContext *mpctx,
++                                      struct m_config_option *co)
++{
++    if (!co || co->coalesce || !co->data || strcmp(co->name, "audio-spdif") != 0)
++        return false;
++
++    struct ao_chain *ao_c = mpctx->ao_chain;
++    struct track *track = ao_c ? ao_c->track : NULL;
++    if (!track || !track->dec || !track->stream || ao_c->spdif_failed)
++        return false;
++
++    struct mp_codec_params *c = track->stream->codec;
++    const char *decoder = c ? c->decoder : NULL;
++    if (!decoder || !c->codec || strncmp(decoder, "spdif_", 6) == 0)
++        return false;
++
++    struct mp_decoder_list *spdif =
++        select_spdif_codec(c->codec, *(char **)co->data);
++    bool keeps = !spdif->num_entries;
++    talloc_free(spdif);
++    return keeps;
+ }
+ 
+ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *callback)
+@@ -8005,8 +8036,13 @@
+         mpctx->demuxer_changed = true;
+ 
+     if (flags & UPDATE_AD && mpctx->ao_chain) {
+-        uninit_audio_chain(mpctx);
+-        reinit_audio_chain(mpctx);
++        if (audio_spdif_keeps_decoder(mpctx, co)) {
++            MP_VERBOSE(mpctx, "audio-spdif leaves the audio decoder as it is; "
++                       "keeping the audio chain\n");
++        } else {
++            uninit_audio_chain(mpctx);
++            reinit_audio_chain(mpctx);
++        }
+     }
+ 
+     if (flags & UPDATE_VD && mpctx->vo_chain) {

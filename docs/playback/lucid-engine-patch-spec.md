@@ -221,11 +221,12 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   Every change of rate writes both `speed` and `audio-spdif`: towards 1x, `speed` first and then `audio-spdif` `ac3,eac3`; away from 1x, `audio-spdif` empty first and then `speed`.
   So `audio-spdif` changes value on every crossing of 1x, whatever the audio codec.
   The exception is while Volume Boost, Enhanced Dialogue or Night Mode is on: `audio-spdif` is empty and every speed write keeps it empty, so no crossing changes it and the adapter queues no seek for it.
-  It is an `UPDATE_AD` option, so each crossing that changes it tears down and rebuilds the audio decoder and filter chain, for every codec.
-  Whether the AO is replaced depends on the track:
-  - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so mpv closes the AO and opens a new one, which starts again from `init` (3.1);
-  - on any other track (DTS, TrueHD, AAC and the rest, decoded to PCM either way) the output format does not change, so mpv's default weak gapless handling keeps the same AO: it gets no `init`, no driver `reset`, no fresh sink and no `start-fresh` edge. mpv's queued audio is kept and the AO keeps pulling through the rebuild.
-    If that queue runs dry before the new chain refills it, mpv later starts the AO again with a plain `start` (on bounded tvOS PCM, at most one `start` edge, with the renderer and its enqueued end kept).
+  It is an `UPDATE_AD` option: upstream mpv answers every write that changes it by tearing down and rebuilding the audio decoder and filter chain, for every codec.
+  What the engine does depends on the track:
+  - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so the chain is rebuilt and mpv closes the AO and opens a new one, which starts again from `init` (3.1);
+  - on any other track (DTS, TrueHD, AAC and the rest, decoded to PCM either way) the write changes nothing since mpv patch `0019` (6.9): the decoder, the filters, the AO and everything it has queued stay, with no rebuild, no `audio-reconfig` event, no `init`, no driver `reset`, no fresh sink and no `start` or `start-fresh` edge.
+    In releases up to `0.3.0` the chain is rebuilt there too, on the same AO (mpv's default weak gapless handling keeps it, since the output format does not change), and the picture then stands until the audio queued before the write has played (6.9).
+  - on an AC-3 or E-AC-3 track that mpv decodes because passthrough failed (3.4.13), the chain is rebuilt as upstream does, to try passthrough again.
 
   Only when the active track is AC-3 or E-AC-3 and the change crosses 1x does the adapter queue `seek 0 relative+exact` just before the `audio-spdif` write.
   On iOS, touch-and-hold 2x makes two crossings in quick succession.
@@ -234,7 +235,7 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   After a change that stopped part-way, on a failed write or because an AirPlay video hand-off began between its writes, the next change writes all three, with the seek in place on an AC-3 or E-AC-3 track, and a speed change that returns to passthrough first clears `af` and `volume-gain`.
   During a hand-off the adapter writes none of them, a change already queued included.
   At 1x, turning the first of them on writes `audio-spdif` empty first and then `af` and `volume-gain`; turning the last one off clears `af` (the empty string) and `volume-gain` (`0.00`) first and then writes `audio-spdif` `ac3,eac3`.
-  That `audio-spdif` write follows the speed-change rule above: the adapter queues `seek 0 relative+exact` just before it only when the active track is AC-3 or E-AC-3, where the AO is replaced, and on any other track the decoder and filters are rebuilt and the AO is kept.
+  That `audio-spdif` write follows the speed-change rule above: the adapter queues `seek 0 relative+exact` just before it only when the active track is AC-3 or E-AC-3, where the AO is replaced, and on any other track the write changes nothing (6.9; up to release `0.3.0` the decoder and filters are rebuilt and the AO is kept).
   At any other speed, with another of them already on, or when only the level changes, `audio-spdif` keeps its value and is not written, and nothing seeks.
   These writes run in the same serial task as speed changes, after any that is pending, and a failed write stops the rest of that change.
   An `af` write rebuilds mpv's filter chain and keeps the AO.
@@ -2726,6 +2727,72 @@ The answer keeps the fallback away from a stream that is ending, limits it to on
 Upstream has `eof_count` in the queue for its own draining, but no way to read it; an accessor in the queue's own file is the smallest change that reads it under the right lock.
 LGPL-2.1-or-later, like the file.
 
+### 6.9 mpv: an `audio-spdif` write that leaves the decoder as it is (`player/command.c`)
+
+Added with mpv patch `0019`, after measurements of Vivid's live audio changes: on a track the engine decodes, every speed change across 1x and every first or last enhancement toggle froze the picture for 3.4 to 3.7 s while the sound played on, and lip sync then took 5 to 10 s or more to settle.
+
+**Cause, in upstream mpv `v0.41.0`.**
+`audio-spdif` carries `UPDATE_AD` (`filters/f_decoder_wrapper.c`), and `mp_option_run_callback` answers that flag with `uninit_audio_chain` and `reinit_audio_chain`, whatever the track.
+On a decoded track the new chain selects the same decoder and gives the same output format, so `reinit_audio_filters_and_output` keeps the AO, with everything it has queued, and the new decoder reads on from where the old one stopped: the sound is continuous.
+But `reinit_audio_chain_src` calls `reset_audio_state`, which sets `mpctx->delay` to 0.
+That count is the audio written ahead of the picture, and `update_avsync_before_frame` (`player/video.c`) schedules each frame at `ao_get_delay() - mpctx->delay / video_speed`.
+With the count zeroed and the AO still holding its queue, the next frame waits until all of that queue has played, and the frames after it then come early until the count is true again.
+An upstream output queues about 0.2 s, so upstream shows a blip.
+The AVFoundation output's device buffer is 2 s and its renderer takes more ahead of its clock (3.3), so the wait was 3.4 to 3.7 s in the iPhone simulator and 3.8 s on a Mac.
+
+**The change.**
+`mp_option_run_callback` skips the rebuild for a write of `audio-spdif` when all of these hold, and logs one verbose `cplayer` line, `audio-spdif leaves the audio decoder as it is; keeping the audio chain`, instead:
+
+1. the update is for `audio-spdif` alone and runs as its own write. An update that mpv coalesced with others (options from a configuration file or from `input-commands`) may stand for another `UPDATE_AD` option, so it rebuilds;
+2. the audio chain has a track with a decoder (a chain without a track, as with `lavfi-complex`, rebuilds);
+3. the chain is not on mpv's PCM fallback from a failed passthrough attempt (`spdif_failed`), which a rebuild tries again;
+4. the playing decoder is not a passthrough one: its name does not begin `spdif_`;
+5. `select_spdif_codec` finds no passthrough decoder for the track's codec in the new list.
+
+Then a rebuild would select the same decoder, with the same `ad` options, build the same filters from the same `af` and speed, and keep the same AO, so skipping it loses nothing: the decoder, the filters, the AO, its queue, `mpctx->delay` and the audio status all stay as they are.
+The write itself still lands: the property reads the new value and its observers are told.
+
+**Unchanged.**
+Everything else rebuilds exactly as upstream:
+
+- a write that adds the active track's codec to the list or removes it (Vivid: every crossing on an AC-3 or E-AC-3 track), including `dts` against `dts-hd`;
+- any write while the passthrough decoder runs or after a fallback to PCM;
+- the other `UPDATE_AD` options (`ad` and the `ad-lavc-*` options), which Vivid never writes;
+- every later selection: a track switch, a new title, an output reload and mpv's own passthrough fallback build or reinitialise the decoder from the option's current value, as before, so a list written while a decoded track played applies in full to whatever plays next.
+
+The skipped rebuild also sent three `audio-reconfig` events; nothing in the engine waits for them, and the adapter must not wait for one after an `audio-spdif` write on a decoded track.
+The line is a `cplayer` line at verbose level and contains none of the fault substrings of 2.8.
+
+**Not changed by this patch: `speed` on a deep AO queue.**
+A `speed` write alone still moves the picture, in upstream and here.
+Audio already in the AO plays at the speed it was written at, while `update_avsync_before_frame` divides the whole of `mpctx->delay` by the new video speed.
+With a queue of `B` seconds written at the old speed, the next frame waits `B * (1 - old/new)` when the speed rises (measured: 1.1 to 1.3 s from 1x to 1.5x, 1.9 s to 2x), and when it falls the frames come early by `B * (old/new - 1)` (measured `avsync`: 1.8 s from 1.5x, 3.7 s from 2x), until that queue has played.
+Neither is a fault in the arithmetic: the audio in the queue cannot change speed, so only dropping it makes a speed change immediate and in sync.
+A `seek 0 relative+exact` queued before the `speed` write does that (hold 0.05 to 0.07 s, `avsync` 0.000 in the host measurements).
+The adapter owns that choice (1.7); the engine does not seek on a speed change.
+
+**Proof.**
+A macOS host build of libmpv from the series with and without `0019` (`ao=avfoundation` muted, `vo=null`), driven over a 30 fps stereo AAC title and 10 fps AC-3 and E-AC-3 titles with the adapter's writes, measuring the longest time `time-pos` kept one value in the 9 s after each change and the largest `avsync`:
+
+| Change | Without `0019` | With `0019` |
+| --- | --- | --- |
+| none, AAC, four windows each | 0.050 to 0.103 s; 0.000 to 0.010 | 0.050 to 0.062 s; 0.000 |
+| AAC, `audio-spdif` alone | three writes: 3.756, 3.811 and 3.811 s; 3.747 to 3.991 | 21 writes: 0.050 to 0.215 s, 18 of them at most 0.063 s; 0.000 to 0.081 |
+| AAC, Night Mode on and off (`audio-spdif`, `af`) | 3.759 and 3.798 s; 3.747 and 3.952 | 0.082 and 0.050 s; 0.000 and 0.005 |
+| AAC, speed 1x to 1.5x and back (`audio-spdif`, `speed`) | 3.784 and 3.763 s; 3.780 and 5.653 | 1.277 and 0.060 s; 0.000 and 1.840, the `speed` effect above |
+| AAC, `speed` alone 1.5x and back | 1.267 and 0.063 s; 0.000 and 1.840 | 1.269 and 0.060 s; 0.000 and 1.840 |
+| AAC, seek in place then `speed` | 0.070 and 0.051 s; 0.000 | 0.070 and 0.059 s; 0.000 |
+| AC-3 and E-AC-3, speed and Night Mode with the adapter's seek | 0.075 to 0.194 s | 0.075 to 0.193 s |
+
+The holds above 0.063 s with `0019` are the host's own noise, as in the windows with no write: in the twelve writes where the client also recorded when the longest hold began, it never began at the write (1.9 to 7.9 s after it).
+On the passthrough titles both builds rebuilt the chain, replaced the AO and restarted once per change, with the same events and the same decoders.
+In both builds the return to 1x on a passthrough title sometimes showed one `avsync` reading of 1.8 s and a desynchronisation warning (3 of 16 runs), from the `speed` write reaching mpv a moment before the seek that follows it; with the seek queued first, none of 4 runs did.
+A two-track title showed the later selections: after `audio-spdif` writes on its AAC track, a switch to its AC-3 track opened passthrough with `ac3,eac3` and the decoder with the empty list, and a write that then named `ac3` rebuilt into passthrough.
+`vo=null` takes each frame when mpv schedules it, so these are mpv's own scheduling without a display or the AVFoundation video output's re-anchoring; nothing here ran on a device (check 88 of 14.2).
+
+Upstream mpv does not contain this change.
+LGPL-2.1-or-later, like the file.
+
 ## 7. Dropped patches, omissions and deliberate differences
 
 ### 7.1 Third-party patches not carried over
@@ -2855,14 +2922,14 @@ Retiring the old workflows and scripts that embed or extract the old engine's so
 Each library's `engine/patches/<library>/series` lists its patches in order, one line per patch with the patch's SHA-256 and file name.
 The pipeline applies them in order with `patch -p1` and zero fuzz, refuses a patch whose hash differs, and fails if the files a series changes differ from the files its patches name.
 Each new patch is written against the tree that the patches before it in the series produce, and is listed with its hash.
-A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017` and `0018` sit after `0016` and before `0020`.
+A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017`, `0018` and `0019` sit after `0016` and before `0020`.
 Every prefix of a series must apply with no offsets and no fuzz.
 
 The series as they stand once the integration, the libass work and the library work are merged into the pipeline branch (13):
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
@@ -4596,7 +4663,7 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 ### 14.2 Device checks added to 9.5
 
-Checks 76 to 86 are for mpv patch `0017` (3.4.16, 3.2.3), and check 87 is for mpv patch `0018` (3.4.15); no released engine carries either yet.
+Checks 76 to 86 are for mpv patch `0017` (3.4.16, 3.2.3), check 87 is for mpv patch `0018` (3.4.15) and check 88 is for mpv patch `0019` (6.9); no released engine carries any of them yet.
 Run them once with today's app, which never sets `compressed-hold` and does not pause mpv for an interruption, and again once the app does both.
 
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
@@ -4658,6 +4725,11 @@ Run them once with today's app, which never sets `compressed-hold` and does not 
     Expect a handful of lines for each title (the host measurement of 3.4.15 logged six), no line while nothing changes, every line matching the pattern of 2.9, and no fault recorded for any of them.
     Record what the line says at each park of checks 76 to 83: the state, and the reason while the player waits.
     Record any stretch that logs more than a few lines a second, with what the player was doing.
+88. **Live audio changes on a decoded track** (6.9): a stereo AAC title and a DTS or TrueHD title, on the built-in speaker, HDMI and Bluetooth, and on Apple TV over AirPlay, with no enhancement on.
+    Turn Night Mode on, wait 15 s and turn it off; the same for Volume Boost and Enhanced Dialogue.
+    The picture never stands and lips stay with the sound: the statistics overlay's A/V sync stays under 100 ms, the log has no `Audio/Video desynchronisation detected!` and the video output no `Re-anchoring` line with an error of a second or more, and with verbose logs each `audio-spdif` write shows `audio-spdif leaves the audio decoder as it is; keeping the audio chain`.
+    Then change speed from 1x to 1.5x, wait 15 s and return to 1x: record the hold and the A/V sync, which 6.9 expects from the `speed` write alone (about a third of the output's queue on the way up) unless the adapter seeks in place first.
+    The same four changes on an AC-3 and an E-AC-3 title must behave as with release `0.3.0`: one short seek each, passthrough at 1x with no enhancement and PCM otherwise.
 
 ### 14.3 Earlier sections this supersedes
 
@@ -4666,3 +4738,4 @@ Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbl
 In releases up to `0.3.0`, supervision (3.4.10) does nothing once an item's deadline is cleared, the passthrough block is two process-wide flags, and `ao-avfoundation-compressed-hold` does not exist; mpv patch `0017` adds the stall watch, its read at the end of a stream, the audio session and time-jumped observers and the option (3.4.16), and scopes the block (3.2.3).
 Up to mpv patch `0016` the sink logs the player's `timeControlStatus` at verbose level only and never its reason for waiting.
 The mpv patch `0017` adds both, as numbers, to its stall warning only (3.4.16); mpv patch `0018` adds the warning-level time-control line (3.4.15).
+In releases up to `0.3.0`, every `audio-spdif` write that changes the value rebuilds the audio chain, as upstream does; mpv patch `0019` keeps the chain when the write leaves the active track's decoder as it is (6.9).

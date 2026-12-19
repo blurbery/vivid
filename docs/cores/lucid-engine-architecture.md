@@ -337,9 +337,10 @@ flowchart LR
 - **Speed changes.**
   Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the crossing swaps nothing and seeks nothing.
   Otherwise, on an AC-3 or E-AC-3 track that swaps passthrough and PCM, so mpv opens a new audio output, and the adapter first seeks `0 relative+exact` so audio queued for the old output is dropped.
-  On any other track the same output is kept (engine 1.7, bridge 17.11).
+  On any other track the write changes nothing: mpv `0019` keeps the decoder, the filters and the output with its queue, where releases up to `0.3.0` rebuild the decoder and filters on the kept output and hold the picture for about as long as that queue (3.4 to 3.7 s in the iPhone simulator) (engine 1.7, 6.9, bridge 17.11).
+  The `speed` write itself still holds the picture on a decoded track, for about a third of the queue from 1x to 1.5x, because the audio already queued plays at the old speed; only a seek in place before it avoids that (engine 6.9).
 - **Enhancement changes.**
-  Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only.
+  Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only; on any other track that write changes nothing since mpv `0019`, and only `af` and `volume-gain` take effect.
   The adapter empties `audio-spdif` before it writes `af` and `volume-gain`, and clears those two before it restores `ac3,eac3`.
   Any other enhancement change writes only `af` or `volume-gain`, which keeps the output (the change after one that failed part-way writes all three again), and Audio Delay writes only `audio-delay`, which the output never reads ([player engine](player-engine.md#changing-audio-settings-during-playback)).
 - **Audio session.**
