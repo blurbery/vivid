@@ -287,6 +287,48 @@ final class PrismHoldTests: XCTestCase {
         XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
     }
 
+    func testCallEndingDuringSelectionPreventsResumeWithOrWithoutMovement() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let session = joinGroup(model, mayStartGroup: true)
+        session.coordinator.tick()
+        for moved in [true, false] {
+            try await beginTimelineSelection(player)
+            player.controller.audioSessionChanged(.interruptionBegan)
+            player.controller.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(player.controller.isLocallyHeld)
+            if moved { model.updateScrub(fraction: 12 / model.duration) }
+            session.transport.clear()
+            model.endScrub(resumePlayback: true, shouldSeek: moved)
+            XCTAssertEqual(session.transport.states.map(\.isPlaying), moved ? [false] : [])
+            try await settle()
+            try await assertStaysPaused(player, "Select isn't a new Play")
+            model.togglePlayPause()
+            try await wait("A new Play still works") { model.isPlaying }
+        }
+    }
+
+    func testScrubReloadKeepsTheGenerationFromSelect() async throws {
+        let model = try makePlayerWithNothingLoaded()
+        let session = joinGroup(model, mayStartGroup: true)
+        model.lastLoadRequest = model.nextEpisodeLoadRequest(contentId: "scrub", offlineDownloadId: nil)
+        let hold = VividPlaybackHold.shared
+        let generation = hold.generation
+        hold.audioSessionChanged(.interruptionBegan)
+        hold.audioSessionChanged(.interruptionEnded)
+        // The controls may receive the request after Select paused the player.
+        model.beginScrub(fraction: 0.5, holdGeneration: generation)
+        var reload: PlaybackStartOrigin?
+        model.debugFreshLoadInterceptor = { _, origin in
+            reload = origin
+            return true
+        }
+        model.endScrub(resumePlayback: true)
+        await model.seekReplanTask?.value
+        XCTAssertFalse(hold.permitsPlay(try XCTUnwrap(reload)))
+        XCTAssertEqual(session.transport.states.map(\.isPlaying), [false])
+    }
+
     func testCommittingAScrubThatBeganWhilePlayingResumesAsBeforeWithoutAHold() async throws {
         let player = try await openPlayer()
         let model = player.model
@@ -335,6 +377,43 @@ final class PrismHoldTests: XCTestCase {
 
     // MARK: The group's title, loaded during a hold
 
+    func testOutgoingPlaybackCannotReleaseGroupPlayWhileTheNextTitleLoads() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let session = joinGroup(model, mayStartGroup: false)
+        let coordinator = session.coordinator
+        coordinator.receive(groupState(1, playing: true, position: model.currentTime), from: peer)
+        let detail = try nextEpisode()
+        let title = await PrismTitleBuilder.title(for: detail, durationSeconds: 2)
+        coordinator.receive(PrismWireMessage(.state(PrismPlaybackState(
+            revision: PrismRevision(counter: 2, origin: peer), title: try XCTUnwrap(title),
+            isPlaying: true, position: 0, anchorTime: PrismSyncCoordinator.systemClock(), rate: 1
+        ))), from: peer)
+        let prepared = try preparedVideo(detail)
+        model.testRecorder?.prepareFreshPlayback = { [weak model] _ in
+            let model = try XCTUnwrap(model)
+            XCTAssertFalse(model.prismSnapshot.isReady)
+            XCTAssertFalse(model.isPlaying)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.interruptionBegan)
+            hold.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(hold.isHeld)
+            coordinator.tick()
+            XCTAssertTrue(coordinator.groupPlayHeld)
+            return prepared
+        }
+        model.prismLoad(contentId: detail.contentId, fileId: nil, position: 0)
+        XCTAssertFalse(model.isPlaying)
+        await model.freshLoadTask?.value
+        try await wait("The group's new title is ready") { model.prismSnapshot.isReady }
+        XCTAssertEqual(model.prismSnapshot.title?.episodeNumber, 2)
+        coordinator.requestReapply()
+        try await settle()
+        try await assertStaysPaused(player, "The old title's Play expired during the call")
+        XCTAssertTrue(coordinator.groupPlayHeld)
+        XCTAssertEqual(session.transport.states, [])
+    }
+
     /// `prismLoad`, a renewal and a seek's reload all end in a fresh load
     /// that isn't the viewer's (`startOrigin: .automatic`). A fresh load
     /// needs a server, so this opens the title through `loadVivid`, the
@@ -345,6 +424,24 @@ final class PrismHoldTests: XCTestCase {
 
     func testGroupPlayStaysHeldWhenTheCallEndsBeforeEngineStartup() async throws {
         try await checkGroupTitleLoad(callEnded: true)
+    }
+
+    private func preparedVideo(_ detail: WatchDetail) throws -> PreparedPlayback {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "v3_h264_aac", withExtension: "mp4"))
+        let version = FileVersion(
+            fileId: 42, fileName: "v3_h264_aac.mp4", resolution: "160x90", codecVideo: "h264",
+            codecAudio: "aac", hdr: false, container: "mp4", fileSize: 1_000, duration: 2,
+            bitrate: 40_000, videoTracks: nil, audioTracks: nil, subtitleTracks: nil, chapters: nil,
+            intro: nil, credits: nil, recap: nil
+        )
+        return PreparedPlayback(
+            watchDetail: detail, selectedVersion: version,
+            session: PlaybackSessionResponse(
+                sessionId: "prism-hold-session", userId: nil, profileId: nil, mediaFileId: 42,
+                playMethod: "DirectPlay", position: 0, isPaused: false, streamUrl: url.absoluteString,
+                audioTrackIndex: nil, durationSeconds: 2, subtitleUrls: nil, playbackInfo: nil
+            )
+        )
     }
 
     private func checkGroupTitleLoad(callEnded: Bool) async throws {
@@ -359,24 +456,11 @@ final class PrismHoldTests: XCTestCase {
         }
         controller.setMuted(true)
         let detail = try XCTUnwrap(model.currentWatchDetail)
-        let version = FileVersion(
-            fileId: 42, fileName: "v3_h264_aac.mp4", resolution: "160x90", codecVideo: "h264",
-            codecAudio: "aac", hdr: false, container: "mp4", fileSize: 1_000, duration: 2,
-            bitrate: 40_000, videoTracks: nil, audioTracks: nil, subtitleTracks: nil, chapters: nil,
-            intro: nil, credits: nil, recap: nil
-        )
-        let prepared = PreparedPlayback(
-            watchDetail: detail, selectedVersion: version,
-            session: PlaybackSessionResponse(
-                sessionId: "prism-hold-session", userId: nil, profileId: nil, mediaFileId: 42,
-                playMethod: "DirectPlay", position: 0, isPaused: false, streamUrl: url.absoluteString,
-                audioTrackIndex: nil, durationSeconds: 2, subtitleUrls: nil, playbackInfo: nil
-            )
-        )
+        let prepared = try preparedVideo(detail)
         // A downloaded file, so no server is asked for anything.
         model.offlinePlaybackContext = .init(downloadId: "prism-hold-download", mediaItemId: detail.contentId)
         model.activePlaybackSessionId = "offline-prism-hold-download"
-        model.currentSelectedVersion = version
+        model.currentSelectedVersion = prepared.selectedVersion
         model.duration = 0
         model.currentTime = 0
 
@@ -437,7 +521,7 @@ final class PrismHoldTests: XCTestCase {
     /// The group hears of it a moment later, once the title has been worked
     /// out, so `betweenPreparingAndAnnouncing` runs with it still unsent.
     private func announcedNextTitle(
-        betweenPreparingAndAnnouncing: () -> Void = {}
+        betweenPreparingAndAnnouncing: (PlayerViewModel) -> Void = { _ in }
     ) async throws -> (announced: PrismPlaybackState, session: Session) {
         let model = try makePlayerWithNothingLoaded()
         let session = joinGroup(model, mayStartGroup: false)
@@ -445,9 +529,10 @@ final class PrismHoldTests: XCTestCase {
         session.transport.clear()
 
         model.currentWatchDetail = try nextEpisode()
-        PrismCenter.shared.playerPrepared(model)
+        let start = model.vividPlaybackController.pendingStart(.automatic)
+        PrismCenter.shared.playerPrepared(model, start: start)
         XCTAssertEqual(session.transport.states, [], "Not announced yet")
-        betweenPreparingAndAnnouncing()
+        betweenPreparingAndAnnouncing(model)
 
         try await wait("The title is announced") { !session.transport.states.isEmpty }
         XCTAssertEqual(session.transport.states.count, 1)
@@ -458,7 +543,7 @@ final class PrismHoldTests: XCTestCase {
         // A Next Up countdown ran out with nothing held, and a call began
         // while the next episode was on its way: it opens paused here, so
         // the group mustn't be told it plays.
-        let (announced, session) = try await announcedNextTitle {
+        let (announced, session) = try await announcedNextTitle { _ in
             XCTAssertFalse(VividPlaybackHold.shared.isHeld)
             VividPlaybackHold.shared.holdUntilPlay()
         }
@@ -466,6 +551,27 @@ final class PrismHoldTests: XCTestCase {
         XCTAssertFalse(announced.isPlaying, "Or every other device would start it")
         XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
         XCTAssertTrue(VividPlaybackHold.shared.isHeld, "Announcing it doesn't end the hold")
+    }
+
+    func testCallEndingBeforeTheTitleAnnouncementStillAnnouncesPaused() async throws {
+        let (announced, session) = try await announcedNextTitle { model in
+            model.vividPlaybackController.audioSessionChanged(.interruptionBegan)
+            model.vividPlaybackController.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(VividPlaybackHold.shared.isHeld)
+        }
+        XCTAssertEqual(announced.title.episodeNumber, 2)
+        XCTAssertFalse(announced.isPlaying)
+        session.coordinator.requestReapply()
+        XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
+    }
+
+    func testPlayAfterACallSupersedesTheStartWaitingForItsTitle() async throws {
+        let (announced, _) = try await announcedNextTitle { model in
+            model.vividPlaybackController.audioSessionChanged(.interruptionBegan)
+            model.vividPlaybackController.audioSessionChanged(.interruptionEnded)
+            model.togglePlayPause()
+        }
+        XCTAssertTrue(announced.isPlaying)
     }
 
     func testATitlePreparedDuringAHoldIsAnnouncedToTheGroupPaused() async throws {

@@ -39,7 +39,7 @@ enum PrismLocalIntent: Equatable, Sendable {
     case seek(to: Double)
     case rate(Double)
     /// The player moved on to another title, such as the next episode.
-    case titleChanged(PrismTitle, position: Double)
+    case titleChanged(PrismTitle, position: Double, permitsPlay: Bool)
 }
 
 /// A change Prism asks the local player to make. Applying one must never
@@ -357,7 +357,7 @@ struct PrismSyncEngine: Sendable {
             next.position = pauseOrRatePosition
             next.rate = rate
             positionIsBehindGroup = behind
-        case .titleChanged(let title, let position):
+        case .titleChanged(let title, let position, let permitsPlay):
             let shared = title.sanitised()
             guard !shared.isSameContent(as: base.title) else { return [] }
             next.title = shared
@@ -366,7 +366,7 @@ struct PrismSyncEngine: Sendable {
             // to the film, Next Up, a queue), so the group isn't told it
             // plays: every other device would start it. The viewer's Play
             // here is sent as usual once it ends the hold.
-            next.isPlaying = !snapshot.isLocallyHeld
+            next.isPlaying = permitsPlay && !snapshot.isLocallyHeld
             requestedTitle = shared
             hasPendingApply = false
             positionIsBehindGroup = false
@@ -588,7 +588,11 @@ struct PrismSyncEngine: Sendable {
         // Playing with no hold is the viewer's doing (their Play in the
         // Picture in Picture window or on the Lock Screen, say), so the
         // group's state applies to this player again.
-        if !snapshot.isLocallyHeld, snapshot.isPlaying { groupPlayHeld = false }
+        // A previous title can still be playing while this one loads.
+        if !snapshot.isLocallyHeld, snapshot.isReady, snapshot.isPlaying,
+           let group = groupState, snapshot.title?.isSameContent(as: group.title) == true {
+            groupPlayHeld = false
+        }
         var effects: [PrismEffect] = []
         for peer in peers.sorted() {
             effects.append(contentsOf: pingIfDue(peer, now: now))

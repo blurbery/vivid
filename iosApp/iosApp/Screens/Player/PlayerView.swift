@@ -55,7 +55,7 @@ struct PlayerView: View {
     @State var isOnScreen = false
     @State var showsTimelinePeek = false
     @State var timeReadout: TVPlayerTimeDisplayMode = .elapsedRemaining
-    @State var timelineFocusRequest: UUID?
+    @State var timelineFocusRequest: TVTimelineSelectionRequest?
     @State var peekHideTask: Task<Void, Never>?
     @State var touchMayToggleReadout = false
     #endif

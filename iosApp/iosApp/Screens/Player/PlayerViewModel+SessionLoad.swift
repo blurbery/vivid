@@ -135,6 +135,9 @@ extension PlayerViewModel {
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
         let start = vividPlaybackController.pendingStart(startOrigin)
+        // The outgoing episode can be committed and paused while its final
+        // report is in flight. Lost headphones must still hold the next one.
+        pendingReplacement = PendingPlayer()
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -151,6 +154,7 @@ extension PlayerViewModel {
             return
         }
         if incomingHandoff != nil, lastLoadRequest != nil {
+            pendingReplacement = nil
             abandonHandoff()
             return
         }
@@ -257,6 +261,8 @@ extension PlayerViewModel {
         // old item still passes `handleVividEvent`'s epoch filter and lands on
         // the item that's just starting.
         activeVividLoadEpoch = nil
+        // The outgoing pause will be ignored along with its other events.
+        isPlaying = false
         committedProtocolV3LoadEpoch = nil
         pendingProtocolV3FirstFrameEpoch = nil
         // The outgoing item's queued follow-ups don't apply to this one.
@@ -310,6 +316,7 @@ extension PlayerViewModel {
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
                 if self.freshLoadGeneration == freshGeneration {
+                    self.pendingReplacement = nil
                     self.freshLoadTask = nil
                     self.freshLoadOwnsFailureHandling = false
                 }
@@ -349,6 +356,8 @@ extension PlayerViewModel {
 
             do {
                 self.disposeVividPlayback(forReplacement: true)
+                // The controller itself now counts as a player still loading.
+                self.pendingReplacement = nil
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 // `init` started fetching the server's device settings. Wait
                 // for that request rather than sending a second one; if it has
@@ -382,7 +391,7 @@ extension PlayerViewModel {
                 if let artworkURL = preparation.offlineArtworkURL {
                     self.nowPlaying.setArtworkURL(artworkURL)
                 }
-                self.publishPreparedPlayback(prepared, request: request)
+                self.publishPreparedPlayback(prepared, request: request, start: start)
                 burnedInLoad = prepared.transcodeSubtitles?.burnedIndex.map {
                     ServerBurnInFailure(
                         contentId: prepared.watchDetail.contentId,
@@ -578,7 +587,9 @@ extension PlayerViewModel {
 
     /// Publishes a prepared item: its session, title, metadata, tracks
     /// intent, quality choices, timeline and markers.
-    private func publishPreparedPlayback(_ prepared: PreparedPlayback, request: LoadRequest) {
+    private func publishPreparedPlayback(
+        _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
+    ) {
         let session = prepared.session
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
@@ -613,7 +624,7 @@ extension PlayerViewModel {
         // A Prism group never shares an intro: a session that arrives during
         // one loads the group's title over it.
         if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
-            PrismCenter.shared.playerPrepared(self)
+            PrismCenter.shared.playerPrepared(self, start: start)
         }
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)

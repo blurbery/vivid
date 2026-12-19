@@ -16,6 +16,12 @@ enum TVPlayerTimeDisplayMode: Equatable {
     }
 }
 
+/// Select can pause playback before the controls appear.
+struct TVTimelineSelectionRequest: Equatable {
+    let id = UUID()
+    let holdGeneration: UInt64
+}
+
 /// Everything the Apple TV player draws over the picture.
 ///
 /// At rest it's a slim transport along the bottom: the title, the Subtitles
@@ -28,7 +34,7 @@ struct TVPlayerControls: View {
     let viewModel: PlayerViewModel
     let showsTimelinePreview: Bool
     let timeDisplayMode: TVPlayerTimeDisplayMode
-    let timelineSelectionRequest: UUID?
+    let timelineSelectionRequest: TVTimelineSelectionRequest?
     let onToggleTimeDisplayMode: () -> Void
     let onDismiss: () -> Void
 
@@ -179,12 +185,12 @@ struct TVPlayerControls: View {
             }
         }
         .onChange(of: timelineSelectionRequest) { _, token in
-            if token == nil { return }
+            guard let token else { return }
             touchMayToggleClock = false
             // PlayerView only sends this from its Select-while-playing path,
             // straight after pausing.
             selectionResumesPlayback = true
-            startTimeSelection()
+            startTimeSelection(holdGeneration: token.holdGeneration)
         }
         .onChange(of: viewModel.showControls) { _, shown in
             touchMayToggleClock = false
@@ -742,7 +748,7 @@ struct TVPlayerControls: View {
 
     /// Starts a time selection for PlayerView's Select-while-playing path. A
     /// title with no known length only focuses the timeline.
-    private func startTimeSelection() {
+    private func startTimeSelection(holdGeneration: UInt64) {
         scrubCancelsOnBlur = false
         focusedHUDPill = nil
         focusedShortcut = nil
@@ -750,7 +756,10 @@ struct TVPlayerControls: View {
         viewModel.pinControlsVisible()
 
         if hasKnownLength {
-            viewModel.beginScrub(fraction: TVTimelineScrubMath.fraction(of: viewModel.currentTime, duration: viewModel.duration))
+            viewModel.beginScrub(
+                fraction: TVTimelineScrubMath.fraction(of: viewModel.currentTime, duration: viewModel.duration),
+                holdGeneration: holdGeneration
+            )
             isSelectingTime = true
         } else {
             isSelectingTime = false

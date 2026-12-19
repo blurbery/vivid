@@ -970,7 +970,7 @@ final class PrismSyncCoordinatorTests: XCTestCase {
             coordinator.localIntent(.seek(to: 5))
             coordinator.localIntent(.rate(3))
             coordinator.localIntent(.titleChanged(
-                PrismTitle(mediaType: .movie, tmdbId: "27205", title: "Inception"), position: 0
+                PrismTitle(mediaType: .movie, tmdbId: "27205", title: "Inception"), position: 0, permitsPlay: true
             ))
         }
         coordinator.start(tickInterval: nil)

@@ -287,7 +287,7 @@ final class PrismSyncEngineTests: XCTestCase {
 
         // On to another title.
         let moved = engine.handleLocalIntent(
-            .titleChanged(otherMovie, position: 0),
+            .titleChanged(otherMovie, position: 0, permitsPlay: true),
             snapshot: snapshot(title: otherMovie, position: 0, rate: 1.5), now: 130
         )
         let movedState = state(counter: 6, origin: "A", title: otherMovie, position: 0, anchor: 130, rate: 1.5)
@@ -301,7 +301,7 @@ final class PrismSyncEngineTests: XCTestCase {
         var engine = seededEngine(position: 30, playing: false, now: 101)
 
         let effects = engine.handleLocalIntent(
-            .titleChanged(otherMovie, position: 5), snapshot: snapshot(title: otherMovie, position: 5), now: 110
+            .titleChanged(otherMovie, position: 5, permitsPlay: true), snapshot: snapshot(title: otherMovie, position: 5), now: 110
         )
 
         XCTAssertEqual(
@@ -317,7 +317,7 @@ final class PrismSyncEngineTests: XCTestCase {
         var engine = seededEngine(position: 30, now: 101)
         let held = snapshot(title: otherMovie, position: 0, playing: false, held: true)
 
-        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0), snapshot: held, now: 110)
+        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0, permitsPlay: true), snapshot: held, now: 110)
 
         let announced = state(counter: 2, origin: "A", title: otherMovie, playing: false, position: 0, anchor: 110)
         XCTAssertEqual(effects, [.broadcast(message(announced))])
@@ -348,7 +348,7 @@ final class PrismSyncEngineTests: XCTestCase {
         var announcedAt = prepared
         announcedAt.isLocallyHeld = true
 
-        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0), snapshot: announcedAt, now: 110)
+        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0, permitsPlay: true), snapshot: announcedAt, now: 110)
 
         XCTAssertEqual(broadcastStates(effects).map(\.isPlaying), [false])
         XCTAssertEqual(broadcastStates(effects).map(\.title), [otherMovie])
@@ -362,7 +362,7 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertTrue(engine.positionIsBehindGroup)
 
         let held = snapshot(title: otherMovie, position: 0, playing: false, held: true)
-        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0), snapshot: held, now: 111)
+        let effects = engine.handleLocalIntent(.titleChanged(otherMovie, position: 0, permitsPlay: true), snapshot: held, now: 111)
 
         XCTAssertEqual(
             effects,
@@ -472,9 +472,9 @@ final class PrismSyncEngineTests: XCTestCase {
             .seek(to: 39.6),
             .rate(1),
             .rate(1.005),
-            .titleChanged(movie, position: 0),
+            .titleChanged(movie, position: 0, permitsPlay: true),
             // The same movie as another server knows it.
-            .titleChanged(PrismTitle(mediaType: .movie, imdbId: "tt0113277", title: "Heat (1995)"), position: 700),
+            .titleChanged(PrismTitle(mediaType: .movie, imdbId: "tt0113277", title: "Heat (1995)"), position: 700, permitsPlay: true),
         ]
         for intent in noOps {
             let effects = engine.handleLocalIntent(intent, snapshot: playing, now: 111)
@@ -1670,6 +1670,10 @@ final class PrismSyncEngineTests: XCTestCase {
         var engine = engineInAGroupPlayingFrom100()
         engine.holdBegan(snapshot: snapshot(position: 150, playing: false, held: true))
         XCTAssertTrue(engine.groupPlayHeld)
+        _ = engine.tick(snapshot: snapshot(title: otherMovie, playing: true), now: 158)
+        XCTAssertTrue(engine.groupPlayHeld, "The previous title is still playing")
+        _ = engine.tick(snapshot: snapshot(position: 160, playing: true, ready: false), now: 159)
+        XCTAssertTrue(engine.groupPlayHeld, "The current title hasn't started")
         _ = engine.tick(snapshot: snapshot(position: 160, playing: true), now: 160)
         XCTAssertFalse(engine.groupPlayHeld)
     }

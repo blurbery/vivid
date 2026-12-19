@@ -345,7 +345,8 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
   AirPlay, HDMI and the built-in speaker don't count.
   An output that goes away during an interruption holds playback until Play even when it was already paused.
   So does one that goes away while a player is open with nothing committed yet (its title still being prepared or opened), or while a hand-off the viewer accepted is on its way: the title then opens paused instead of starting on the speaker.
-  A title the viewer had paused is committed and has nothing to pause, so losing the output over it holds nothing.
+  The next episode counts as waiting from the start of the change, even while the previous episode is paused and Vivid is still sending its final progress and stopping its session.
+  Losing the output over a paused title with no replacement on the way holds nothing.
 - The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`) before the engine starts.
   A refusal doesn't stop the Play, and the next Play asks again, from whichever player makes it.
 - Play and Pause in the Picture in Picture window go through the controller's `play()` and `pause()`, like the player's own.
@@ -395,6 +396,8 @@ Everything else waits during a hold:
 - A Silo server's or administrator's `unpause`, and `play_pause` on a paused player, are refused with `player_not_ready`, with no "resumed" notice and no Play sent to a Prism group.
   Pause, seek, stop and terminate work as before.
 - Committing a timeline scrub that began while playing seeks but doesn't resume, on iPhone, iPad and Apple TV.
+  Apple TV remembers the hold generation at selection, so a call that ends before the viewer presses Select again still cancels the automatic resume.
+  This applies whether the viewer moves the playhead, seeks outside the loaded stream or leaves the timeline without moving.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
 None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
@@ -403,7 +406,9 @@ The group's Play is checked against the hold again as it is carried out, and a P
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
 A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
 The group title itself opens paused even if the call ended before the engine started opening it.
-The viewer's Play there, an action of theirs that changes the group's state, the player being seen playing with no hold, or a new state from the group ends that.
+When Next Up or Play Now changes the title here, Prism checks the original start again after looking up the title for the group.
+If a call came and went during preparation or the lookup, Prism announces the title paused unless the viewer pressed Play again.
+The viewer's Play there, an action of theirs that changes the group's state, the ready player playing the group's current title with no hold, or a new state from the group ends that.
 A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.
 Prism sees a hold the moment it begins (`VividPlaybackHold.holdBeganNotification`), not at its next tick.

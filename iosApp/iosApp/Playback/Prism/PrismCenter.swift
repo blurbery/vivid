@@ -650,7 +650,7 @@ final class PrismCenter {
     }
 
     /// A player published a new item.
-    func playerPrepared(_ player: PlayerViewModel) {
+    func playerPrepared(_ player: PlayerViewModel, start: VividPlaybackController.PendingStart) {
         guard let coordinator, let watch = player.currentWatchDetail else {
             // Remember the open player so a session that arrives later
             // can use it instead of opening another.
@@ -692,7 +692,12 @@ final class PrismCenter {
             }
             self.playerItem = (contentId, title)
             self.resolution = Self.localResolution(for: watch, selected: player.currentSelectedVersion)
-            self.coordinator?.localIntent(.titleChanged(title, position: player.currentTime))
+            // A call may have come and gone during preparation or the title
+            // lookup. Only a later Play can replace the load's original start.
+            let origin = player.vividPlaybackController.resolvedStart(start)
+            self.coordinator?.localIntent(.titleChanged(
+                title, position: player.currentTime, permitsPlay: VividPlaybackHold.shared.permitsPlay(origin)
+            ))
         }
     }
 
