@@ -31,6 +31,13 @@ Diagnostics only: nothing in the sink reads what the line remembers. The
 binding now tells the two reasons of iOS and tvOS 15 apart, behind an
 availability check, because the engine's minimum is 14. The stall line
 goes on printing them as 4, any other reason, as before.
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
 ---
 diff --git a/audio/out/ao_avfoundation_compressed.c b/audio/out/ao_avfoundation_compressed.c
 index 0000000000..0000000000 100644
