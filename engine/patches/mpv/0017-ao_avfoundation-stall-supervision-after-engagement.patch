@@ -67,7 +67,8 @@ What the watch reads, and why:
   host time or more, one after another for half a second, all read after
   the event. Engagement does not end it. A window does not run while the
   hold is set, a system pause is latched or mpv has the output paused,
-  however briefly;
+  however briefly, and a window an event begins during such a pause runs
+  from that event, not from before it;
 - audio session interruptions and a lost route (old device unavailable),
   observed on iOS and tvOS, latch a system pause: no request at all until
   mpv's own start, unpause or reset, which are events. Each observer stamps
@@ -1460,7 +1461,7 @@ index 0000000000..0000000000 100644
  }
  
  void avfao_startup_cfg_init(struct avfao_startup_cfg *cfg, double lead,
-@@ -67,6 +79,439 @@
+@@ -67,6 +79,451 @@
      st->deadline_ns = when;
  }
  
@@ -1487,6 +1488,18 @@ index 0000000000..0000000000 100644
 +    st->watch_requested = false;
 +}
 +
++// A window does not run while mpv has the output paused or stopped, the
++// app is held or suspended, or the system pause is latched: its start moves
++// on by the time it stood still. That time begins at the last evaluation,
++// or at the window's own start when an event began it meanwhile, so the
++// time before the window never counts.
++static void window_stood_still(struct avfao_startup *st, int64_t now)
++{
++    int64_t from = st->watch_seen_ns > st->route_ns ? st->watch_seen_ns : st->route_ns;
++    if (now > from)
++        st->route_ns += now - from;
++}
++
 +void avfao_startup_system_pause(struct avfao_startup *st)
 +{
 +    st->system_pause = true;
@@ -1502,7 +1515,7 @@ index 0000000000..0000000000 100644
 +    if (st->route_wait && st->watch_seen_ns > 0 &&
 +        (st->system_pause || st->mpv_paused ||
 +         now_ns - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
-+        st->route_ns += now_ns - st->watch_seen_ns;
++        window_stood_still(st, now_ns);
 +    st->system_pause = false;
 +    st->mpv_paused = false;
 +    st->explicit_ns = now_ns;
@@ -1680,7 +1693,7 @@ index 0000000000..0000000000 100644
 +    if (st->route_wait && st->watch_seen_ns > 0 &&
 +        (view->hold || hold_released || st->system_pause ||
 +         now - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
-+        st->route_ns += now - st->watch_seen_ns;
++        window_stood_still(st, now);
 +
 +    // The hold, and its release, are events.
 +    if (view->hold || hold_released)
@@ -1900,7 +1913,7 @@ index 0000000000..0000000000 100644
  void avfao_supervise(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
                       const struct avfao_startup_view *view,
                       const struct avfao_host *host,
-@@ -74,6 +519,17 @@
+@@ -74,6 +531,17 @@
  {
      int64_t now = view->now_ns;
  
@@ -1918,7 +1931,7 @@ index 0000000000..0000000000 100644
      if (!st->rate_requested) {
          bool primed = view->fed_ns >= AVFAO_PRIMED_NS || view->eof;
          if (!primed) {
-@@ -84,6 +540,7 @@
+@@ -84,6 +552,7 @@
          ops->request_rate(ctx);
          st->rate_requested = true;
          st->rate1_ns = now;
@@ -1926,7 +1939,7 @@ index 0000000000..0000000000 100644
          st->anchor_pacing_ns = 0;
          st->anchors = 0;
          set_deadline(st, now + (st->initial_mode ? cfg->initial_grace_ns
-@@ -91,19 +548,38 @@
+@@ -91,19 +560,38 @@
          return;
      }
  
@@ -1966,7 +1979,7 @@ index 0000000000..0000000000 100644
      // A slow source keeps extending the deadline after the seek, as long as
      // the stream keeps growing towards the start-up lead.
      if (st->seek_attempted && view->fed_ns > st->watermark_ns &&
-@@ -120,7 +596,7 @@
+@@ -120,7 +608,7 @@
      // Before a title's first engagement, give an item that is not ready yet
      // up to the ordinary grace.
      if (!st->seek_attempted && st->initial_mode && !view->item_ready &&
@@ -1975,7 +1988,7 @@ index 0000000000..0000000000 100644
          return;
  
      if (!st->seek_attempted) {
-@@ -145,6 +621,7 @@
+@@ -145,6 +633,7 @@
  void avfao_startup_pause(struct avfao_startup *st)
  {
      st->resume_pending = false;
@@ -1983,7 +1996,7 @@ index 0000000000..0000000000 100644
  }
  
  void avfao_startup_unpause(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
-@@ -161,6 +638,8 @@
+@@ -161,6 +650,8 @@
      st->resume_ns = now_ns;
      st->anchor_pacing_ns = 0;
      st->anchors = 0;
