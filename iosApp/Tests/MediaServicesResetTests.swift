@@ -571,6 +571,33 @@ final class MediaServicesResetTests: XCTestCase {
                               plan: plan))
     }
 
+    func testMissingSessionDuringResetReanchorRenewsAtTheLaterSeek() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: false, reanchors: true)
+        let model = player.model
+        let original = try XCTUnwrap(model.openedSource?.prepared)
+        player.recorder.resetReplanError = .http(statusCode: 404, body: "Playback session not found")
+        player.recorder.prepareFreshPlayback = { position in
+            var session = original.session
+            session.position = try XCTUnwrap(position)
+            return PreparedPlayback(watchDetail: original.watchDetail, selectedVersion: original.selectedVersion,
+                                    session: session)
+        }
+        hold.mediaServicesWereReset()
+        XCTAssertTrue(model.resetRebuildSeek?.awaitingReplan == true)
+        XCTAssertTrue(model.commitSeek(to: 5))
+        await settleRebuild(model)
+        await model.staleSessionRecoveryTask?.value
+        await model.freshLoadTask?.value
+
+        XCTAssertEqual(replanClassifications(player.recorder), ["seek_reanchor"])
+        XCTAssertEqual(player.recorder.replanPosition, 10)
+        XCTAssertEqual(player.recorder.freshResumePosition, 5)
+        XCTAssertEqual(model.openedSource?.prepared.session.position, 5)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertNil(model.error)
+        try await assertStaysPaused(player.controller)
+    }
+
     func testResetReanchorOpensAtTheLaterSeekInsideTheOldWindow() async throws {
         let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, hlsOffset: 12)
         let model = player.model

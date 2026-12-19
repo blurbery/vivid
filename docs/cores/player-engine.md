@@ -437,6 +437,7 @@ With no reset, none of this code does anything.
   If either check fails, stream recovery handles the failure without reusing the old request.
   Silo starts a progressive remux at the playback position because reopening its URL would rewind playback.
   If the server can't reanchor the stream, Vivid starts a fresh session at the saved position with the current file and track choices.
+  If Silo reports the session missing, the new session starts at the latest seek made while the reanchor was waiting.
 - An Emby, Jellyfin or other URL stream opens the same URL again with the same headers and the same server session.
 - A download opens its file again.
 

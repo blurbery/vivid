@@ -837,7 +837,10 @@ extension PlayerViewModel {
                     outputRouteSnapshot: outputRouteSnapshot
                 )
                 #if DEBUG
-                if resetSource != nil, answer == nil { answer = self.testRecorder?.resetPlayback }
+                if resetSource != nil, answer == nil {
+                    if let error = self.testRecorder?.resetReplanError { throw error }
+                    answer = self.testRecorder?.resetPlayback
+                }
                 #endif
                 guard let replacement = answer else {
                     // Silo refused: that ends the item, if it's still the
@@ -935,7 +938,8 @@ extension PlayerViewModel {
                 }
                 guard generation == self.streamLoadGeneration else { return }
                 undo.apply(to: self)
-                if resetSource != nil, let target = self.resetRebuildSeek?.target {
+                let resetTarget = resetSource == nil ? nil : self.resetRebuildSeek?.target
+                if let target = resetTarget {
                     self.currentTime = target
                     self.pendingProtocolV3SeekReanchorPosition = target
                 }
@@ -948,7 +952,10 @@ extension PlayerViewModel {
                     return
                 }
                 if PlaybackSessionBridge.isPlaybackSessionMissing(error),
-                   self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session", observedPosition: position) {
+                   self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session",
+                                                   observedPosition: resetTarget ?? position) {
+                    // The fresh session owns this seek. Don't drain it against the missing session.
+                    if resetTarget != nil { self.pendingProtocolV3SeekReanchorPosition = nil }
                     return
                 }
                 if !answered, let failureFallback {

@@ -256,6 +256,7 @@ final class PlayerTestRecorder {
     var replanPosition: Double?
     /// A local session in place of the server's fresh start or replan and commit.
     var resetPlayback: PreparedPlayback?
+    var resetReplanError: HTTPError?
     var afterReplanBridgeCommit: (@MainActor () -> Void)?
     /// The starts Next Up asked to have prepared for the next episode. With
     /// a recorder installed they're kept here and never sent to the server.
