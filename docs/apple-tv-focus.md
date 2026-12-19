@@ -361,6 +361,10 @@ The playback timeline and Info/subtitle shortcuts share one directional boundary
 Up from an idle timeline enters the shortcut row; Down returns to the timeline.
 Closing a panel restores its shortcut.
 An active scrub keeps ownership until committed or cancelled.
+Select during playback records the hold generation before pausing and requesting timeline focus.
+If a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones) begins before the viewer commits, the player stays paused even if the interruption has ended.
+Moving the playhead still commits the seek.
+Leaving it in place skips the seek.
 Remote Play/Pause remains available without a separate on-screen transport cluster.
 
 Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.

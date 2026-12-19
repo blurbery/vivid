@@ -26,7 +26,12 @@ Reports are built on the device and contain no media titles, item IDs, account d
 A playback record covers the app version, device model and system version, the server type and play method, the audio output and display setup, the video and audio formats, totals such as dropped frames, buffering, audio faults, sync drift and time spent paused or waiting to load, audio interruptions, audio output changes, the player's holds and stalls (as counts, with the times of the most recent ones and output port types, never device names), on iPhone and iPad how the player controls were shown and hidden, and a per-minute timeline with Vivid's memory use in each minute.
 On a Silo server, in a build that carries the direct-connection engine, it also holds the [direct connection record](app-design.md#silo-direct-connections) inside its setup, which the relay doesn't inspect.
 A problem report covers the same app details, the report kind, technical details such as call stacks, whether the app was launching, browsing or playing, and a short trail of recent app events with addresses, file names and identifiers removed; a download failure also notes the failed step, server type, error code and chosen quality.
-Settings > Diagnostics on iPhone and iPad shows exactly what is sent, Apple TV shows a summary of the latest playback record, and the in-app Privacy Policy describes it for users.
+The record includes interruption and output change reasons where available, suggestions to resume, hold durations and how holds ended.
+For stalls it records the audio path and nearby interruptions, output changes and holds.
+It counts media services resets and recovery steps by outcome and includes the times of recent steps.
+Settings > Diagnostics on iPhone and iPad shows exactly what is sent.
+Apple TV shows stall counts and total time but omits the detailed event history, stall context and reset and recovery fields.
+Sending the record includes those details on every platform.
 Because a report carries no account, user or device identifier and the relay keeps no address, the app's privacy manifest and App Store Connect declare this data as not linked to the person (see [App Privacy answers](release/distribution.md#app-privacy-answers)).
 Adding an identifier to a report would change that, so update the manifest, App Store Connect and the privacy policy with it.
 

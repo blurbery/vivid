@@ -1063,7 +1063,8 @@ Delete All Reports is on both platforms.
 ### Latest playback
 
 Settings → Diagnostics also keeps one record of the latest playback, for problems that don't end in a failure, such as choppy video, audio dropouts or lip-sync drift.
-Each new video replaces it; reloading the same video (audio recovery, a sign-in refresh) continues it.
+A reload continues the record only while it is still open and the source URL is unchanged.
+Opening a different URL starts a new record, even for the same title.
 It records the setup (audio output and channels, display HDR formats and refresh rate, Match Content, server type and play method), the media as decoded and as output (codecs, resolution, dynamic range, frame rate, passthrough or decoded audio), totals for dropped, decoder-dropped and late frames, worst A/V sync, rebuffering, seeks, display switches, reloads, audio output changes, audio session interruptions, route changes, the player's holds, media services resets and audio faults, how playback ended (including the failure type), and a per-minute timeline covering every played minute, with the app's memory use and anything that went wrong in it.
 Apple TV's When it happened list shows only the minutes that had a problem.
 
@@ -1098,8 +1099,10 @@ The first token is the audio path at that moment (`passthrough`, `pcm` or `audio
 Resuming starts 5 seconds of warm-up, when a stall can't begin, so a freeze straight after Play is timed from the last warm-up reading and still names the hold it followed.
 Times written as `at 1325 s` are whole seconds since the session opened, paused time included.
 
-To show what sets off a freeze, the record also keeps the audio session's events and the player's own holds, as counts and fixed tokens.
-None of them changes played time, warm-up, the other totals or the timeline, and none is shown in the summary yet, so they are read in the sent file.
+The record keeps counts and fixed tokens for audio session events and local holds.
+They show what happened around a stall without establishing its cause.
+The Apple TV summary shows the stall count and total duration, and When it happened gives the time stalled in each affected minute.
+The full record adds the longest stall, recent stalls and their context, interruption and route details, holds, resets and recovery steps.
 
 - Interruptions: how many began and ended, how many endings came with the system's suggestion to resume, and the last 10, such as `began:default at 1325 s` and `ended:should_resume at 1410 s`.
   On iPhone and iPad each beginning is also counted by the system's reason: `default`, `app_was_suspended`, `built_in_mic_muted`, `scene_was_backgrounded`, `route_disconnected`, `device_unauthenticated`, `other` or `not_reported`.
@@ -1113,28 +1116,36 @@ None of them changes played time, warm-up, the other totals or the timeline, and
   Vivid's own category changes are left out, and the audio output changes total still counts only a new device, a lost device and an override.
 - Holds: each time the playback controller holds the player for an [interruption or a lost personal output](cores/player-engine.md#interruptions-and-lost-headphones), counted once when the hold begins, as `interruption` or `output_lost` when Vivid meant to be playing (the play intent or Picture in Picture's Play) and `interruption_while_paused` when an interruption began without either.
   The engine's own state doesn't decide this: Picture in Picture's Pause clears the play intent like the player's own Pause, so an interruption after it counts as `interruption_while_paused`.
-  Headphones lost outside an interruption when Vivid didn't mean to be playing hold nothing, so they aren't counted.
+  Losing headphones over a paused title alone starts no hold.
+  If a title is still on its way, including between episodes, losing headphones can start a hold without pausing a committed player.
+  An active recording counts that as `output_lost_while_paused`.
   Headphones lost during an interruption keep the hold that is already open, under the name it began with, until Play.
   A hold that a replacement load carries into a new record isn't counted there, and nor is its end, unless a later interruption or lost output pauses playback under it.
   What ended each hold is counted as `play`, `window_play` (the Picture in Picture window), `interruption_ended` or `session_end`, with the total seconds held and the last 10 ended holds, such as `interruption>play 42 s at 1325 s`.
   A hold still open when the record was saved is in the first count only.
   The app's hold reports these to the recorder at the places it sets and clears a hold, and the report changes nothing in the player.
-  Stopping, reloading or replacing a player doesn't end the app's hold, so that isn't counted as an end, but when the record itself ends (the player closes or another title starts) an open hold is closed in it as `session_end`; a reload of the same title continues the record.
+  Stopping, reloading or replacing a player doesn't end the app's hold.
+  When the record itself ends, it closes any hold it has been counting as `session_end`.
   A restart of the system's media services holds an open player too, counted as `media_services_reset`, or as `media_services_reset_while_paused` when nothing was playing.
 - Media services resets: how many times the system's media services restarted while a player was open (`mediaServicesResets`), and what the player then did about its [dead engine](cores/player-engine.md#after-a-media-services-reset), as a count for each step (`mediaServicesRebuilds`) and the last 10 with their times (`recentMediaServicesRebuilds`), such as `started at 1325 s` and `rebuilt at 1326 s`.
-  A reopen records `started`, then `rebuilt`, `failed` or `cancelled`.
+  A reopen records `started`, then `rebuilt`, `failed`, `cancelled` or `deferred` if the title ended before it reopened.
   If a reset interrupts startup and the engine fails to open, `started` records the retry for either an ordinary load or a rebuild.
   A reset that has to wait records `deferred`, and a player with nothing to rebuild records `not_needed`.
   For a Silo stream that has to start again at the playback position, `reanchor_requested` means Vivid asked Silo to reanchor the stream.
   Only a committed plan records `reanchored`.
   A fresh session on a server without reanchoring support records neither step.
   A new recording never receives another recording's delayed results, with one exception: the recording the reset's own rebuild goes on in.
-  When the replacement's stream has another address (a reanchor, a fresh session), or the earlier recording had ended with its engine, the replacement begins a new recording, which counts the reset's steps so far again and takes the later ones, such as `reanchored` or `rebuilt`.
+  When the replacement starts a new recording, it takes the later steps, such as `reanchored` or `rebuilt`.
+  It counts the latest reset's steps so far again at the time it adds them to the new recording.
+  Earlier resets contribute to the old totals only.
   `mediaServicesResets` stays with the recording that saw the reset.
   A rebuild whose load the engine failed ends the record first, so with no retry it shows as `started` with a failed ending and no later step.
-  All three fields are left out of a record that saw no reset, so such a record reads exactly as it did before they existed.
+  A replacement can therefore have rebuild steps without a reset count.
+  A record with neither resets nor recovery steps omits all three fields.
 
-Lucid's passthrough `AVPlayer` has a `timeControlStatus` and a reason for waiting, which would say directly that its clock is parked, but the engine only writes the status to its verbose log, which release builds don't request, so the record doesn't have them yet.
+The playback record doesn't include the passthrough `AVPlayer`'s `timeControlStatus` or reason for waiting.
+The pinned engine writes the status only to its verbose log.
+To confirm a parked clock, compare successive positions even when the player reports playing.
 Startup is split into the time to the first frame and the time until the playhead first moves; until then a shown first frame is held and isn't played time.
 Each audio route is recorded with its reported output latency, Apple's reported rendering mode and the channels the output port negotiated, as counts and tokens only, never port or device names.
 On iPhone and iPad it also notes whether video is on an external screen.

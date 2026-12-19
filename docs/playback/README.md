@@ -50,7 +50,11 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
-During a call, Siri or an alarm, or after lost headphones, the countdown stops and Next Up stays up until Play Now or Keep Watching; see [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
+A [playback hold](../cores/player-engine.md#interruptions-and-lost-headphones) stops automatic advancement.
+The remaining-time count follows playback again after Play.
+The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
+Ending the hold or finding the next episode late cannot restart the postroll timer.
+The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
 Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
 Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
@@ -81,7 +85,8 @@ On a series or season page, the queue actions in More apply to the episode shown
 On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
-A queued title isn't started by Next Up while playback is held after a call or lost headphones; picking it from the queue still starts it.
+Next Up leaves queued titles alone during a hold.
+A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
 Queued audio choices apply only to the file on which you chose them.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
@@ -355,9 +360,11 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   The group's new title still loads on a held device, but it opens paused and the hold stays.
   The group's Play isn't applied to that title even if the call ends before its first picture, until the viewer's own action there or a new state from the group.
   That is so whether the group asked for the title during the call or just before it began.
-  So does a renewal after a stopped session, and any reload a seek causes on a stream that can't reach the target, such as a Silo stream outside its seek window, whoever made the seek.
+  Playback of the outgoing title while the new one loads cannot release the group's held Play.
+  A renewal or a reload to reach a seek outside the current stream opens paused during a hold.
   Keep Watching after the end, Play Now and a pick from the queue are the viewer's own and end the hold at the press, so what follows runs as with no hold.
-  A title a held device moves on to by itself (an intro's film, say) is announced to the group paused, even when the hold began after the title was prepared and before it was announced, and the viewer's Play there then starts the group.
+  When Next Up or Play Now changes the title here, Prism checks the start again after looking up the title.
+  If a hold began during preparation or the lookup, even one that has since ended, Prism announces the title paused unless the viewer pressed Play again.
   A Play refused because the device is held, such as the resume after committing a timeline selection that began while playing, or a Silo remote command, isn't sent to the group; the seek of that selection still is.
   A pause or a speed change the viewer makes there while it is held is sent at the group's position, so the stale position of the held player doesn't rewind everyone.
   The viewer's next Play there resumes a paused group from the group's position too and asks the device to seek there.
@@ -481,7 +488,9 @@ Keep Watching plays the last ten seconds, while a seek alone leaves the player p
 A transfer awaiting acceptance holds up the sender’s rebuild, and an earlier acceptance on the receiving device cannot start playback after a reset.
 If Picture in Picture closed the player, the rebuild waits for the full-screen player to return and uses the latest position requested during that wait.
 Vivid checks for audio output changes again after the rebuild if the route changed while it waited or opened the stream.
-If Silo cannot reanchor a progressive remux, Vivid starts a fresh session at the saved position.
+If Silo lacks reanchoring support for a progressive remux, Vivid starts a fresh session at the saved position.
+If a route fails or Silo reports the session missing during a replan, the next route or renewal uses the latest seek.
+A newer load cancels a pending renewal.
 If a committed AirPlay receiver loses its session in a reset and local playback fails to open, Retry resumes at the saved position.
 See [After a media services reset](../cores/player-engine.md#after-a-media-services-reset).
 

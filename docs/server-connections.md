@@ -278,6 +278,8 @@ Vivid asks WidgetKit to reload only when something the widgets read has changed,
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
+A Play link counts as an automatic start from the time it arrives.
+It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
 
 The Upcoming widget shows the Calendar's Upcoming list.
 Until Upcoming has loaded once for the profile, it shows its placeholder rather than an empty list; a visit to Trending alone doesn't count.

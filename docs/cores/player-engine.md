@@ -325,7 +325,8 @@ These changes have not been tested on devices yet.
 
 ### Interruptions and lost headphones
 
-Lucid's E-AC-3 passthrough output plays through an `AVPlayer`, and once it has started nothing restarts its clock if the system parks it while mpv still counts as playing.
+In the pinned Lucid Engine 0.3.0, E-AC-3 passthrough uses an `AVPlayer` whose clock can stop while mpv still counts as playing.
+The sink has no stall recovery after the clock starts in that release.
 The picture then froze until the viewer paused and played, or sought.
 A call, Siri or an alarm is the likely cause, so Vivid pauses for them, because any pause followed by Play restarts that clock.
 
@@ -356,14 +357,18 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
 - What the engine reports never ends a hold.
   Stopping, reloading or replacing a player keeps it, so a reload or the next player opens paused.
 
-Only the viewer's own action on this device ends a hold and plays.
+Only the viewer's own action on this device can end a hold and start playback in one step.
 That is the player's Play, its gestures and keyboard, the Siri Remote, Play on the Lock Screen, in Control Centre or from a Bluetooth accessory, the Picture in Picture window's Play, Play Now and Keep Watching on Next Up, Retry, Skip on a cinema intro, and picking a title or a queued item.
-Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happened after the hold began and after anything added to it, so a request made before a call that is delivered during it, such as a hand-off, a link waiting for sign-in or Choose for me, opens paused.
+Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happened after the hold began and after anything added to it, so a request made before a call that is delivered during it, such as a hand-off or Choose for me, opens paused.
 An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
 A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
 That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
-An automatic load records the hold generation before it asks the server for cinema intros or prepares the session, so it stays paused if a call begins and ends during either wait.
-If the viewer presses Play while the server prepares the title, the load checks that newer press when it opens.
+`VividPlaybackController.playOrigin` holds the current request to play, or is nil after Pause.
+At the start of `beginFreshLoad` and before the Cinema Intros lookup, `pendingStart` records the hold generation for an automatic start and remembers how many times the viewer has pressed Play.
+A call that begins and ends during either wait invalidates that start.
+An automatic retry keeps the original generation unless a later viewer Play replaces it.
+When preparation finishes, `resolvedStart` takes a newer viewer Play still in force.
+A Play left over from the outgoing title cannot replace the pending start.
 If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
 A later hold still keeps the title paused.
 Series and season Play, Shuffle and a queue pick count as a waiting player while episodes load or the queue sheet closes, until the player takes over or the request is dropped.
@@ -372,7 +377,8 @@ The title opens paused if a hold is still in place or a new hold began after the
 The first picture reports the actual playback state to Now Playing, so a paused load reports a rate of zero.
 On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
-With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.
+With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, and the old start stays invalid afterwards.
+With no open or expected player and no existing hold, an interruption or lost output holds nothing.
 A player page appearing on screen is never the viewer's action.
 `VividPlaybackController.beginLoad(_:shouldPlayWhenReady:origin:)` takes the origin, automatic by default, and `PlayerViewModel.beginFreshLoad` and `loadVivid` pass it on: an automatic load opens paused while held and asks the hold again once the engine has opened.
 Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
@@ -386,8 +392,10 @@ Everything else waits during a hold:
 
 - Recovery reloads, same-route reopens, credential and session renewals, replans, and quality, track and burn-in reloads open paused.
   A replan's replacement keeps the play or pause the viewer last chose, so it opens paused while held.
-- Next Up doesn't advance: a countdown that is running stops at its next second, even after a call that began and ended within that second, none starts, and the end of the episode leaves Next Up showing without a count.
-  Ending the hold alone doesn't restart the count.
+- Next Up cannot advance during a hold.
+  The fixed timer during credits or after the end stops at its next tick, even if the call ended between ticks.
+  The count based on remaining playback time pauses with the episode and follows it again when the viewer plays.
+  Ending the hold alone doesn't restart the fixed timer.
   The viewer can turn autoplay back on after the hold or choose Play Now, and after the viewer's Play the episode's own end plays on as usual.
   If the next episode arrives after a call that came and went while the postroll was open, it stays available for Play Now without a countdown.
   Next Up doesn't reserve or load a queued title meanwhile.
@@ -395,9 +403,10 @@ Everything else waits during a hold:
 - The automatic intro and credits skips wait: an intro countdown stops without skipping and starts again once the viewer plays, and credits are skipped at the first time report after that.
 - A Silo server's or administrator's `unpause`, and `play_pause` on a paused player, are refused with `player_not_ready`, with no "resumed" notice and no Play sent to a Prism group.
   Pause, seek, stop and terminate work as before.
-- Committing a timeline scrub that began while playing seeks but doesn't resume, on iPhone, iPad and Apple TV.
+- A scrub that began while playing cannot automatically resume across a hold on iPhone, iPad or Apple TV.
   Apple TV remembers the hold generation at selection, so a call that ends before the viewer presses Select again still cancels the automatic resume.
-  This applies whether the viewer moves the playhead, seeks outside the loaded stream or leaves the timeline without moving.
+  Moving the playhead still commits the seek, including one outside the loaded stream.
+  Leaving the Apple TV timeline without moving sends no seek.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
 None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
@@ -406,9 +415,12 @@ The group's Play is checked against the hold again as it is carried out, and a P
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
 A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
 The group title itself opens paused even if the call ended before the engine started opening it.
+Playback of the outgoing title cannot clear `groupPlayHeld`.
+Prism checks that the player is ready, playing the group's current title and no longer held before it clears the flag on a tick.
 When Next Up or Play Now changes the title here, Prism checks the original start again after looking up the title for the group.
 If a call came and went during preparation or the lookup, Prism announces the title paused unless the viewer pressed Play again.
-The viewer's Play there, an action of theirs that changes the group's state, the ready player playing the group's current title with no hold, or a new state from the group ends that.
+The viewer's Play, a local action that changes the group's state or a new state from the group also clears the flag.
+If the device is still held when a new group Play arrives, the hold applies again.
 A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.
 Prism sees a hold the moment it begins (`VividPlaybackHold.holdBeganNotification`), not at its next tick.
@@ -428,10 +440,12 @@ Vivid answers in two steps, and neither of them plays anything.
   It does this before any player hears of the reset, so a Prism group and every automatic path find the hold already in place.
   A player that was already paused is held as well.
   An accepted hand-off counts as an open player while the receiving device waits for the sender, so an earlier press cannot start playback after a reset.
+  Other pending starts, including an external Play link waiting for sign-in, count too.
   With no open or expected player it does nothing.
 - Each `VividPlaybackController` counts the reset and tells its player, and `PlayerViewModel` then opens what was open again on a new engine (`PlayerViewModel+MediaServicesReset.swift`).
   A new load sets the audio session's category and activates the session before building a new Lucid core.
-  A load or background restore counts the resets seen when it builds that core, so a reset during an activation retry leaves the new core alone.
+  A load or background restore records the reset count when it builds that core (`coreBuilt(for:)`).
+  A reset during an activation retry leaves the new core alone, while one during file opening can invalidate it.
   Nobody asked for that load, so the hold opens it paused, and only the viewer's own Play resumes.
   Play during startup ends the hold, but a later Pause still leaves the new engine paused.
 
@@ -442,14 +456,16 @@ A seek the rebuild was given, and any made while it runs, is kept apart from tha
 If the viewer seeks while the replacement opens, Vivid queues the latest target and seeks once the engine is ready, including on downloads.
 A seek made while Silo prepares a replacement plan is checked against the new stream's window.
 If it falls outside that window, Vivid asks for another plan after the first commits.
-If the replacement fails, the next route or Retry keeps the latest seek.
+If a Silo route fails, Vivid carries the latest target into the next route and checks it against that route's window too, even if the failed load already took the queued seek.
+If there is no next route, Retry keeps the target.
 With no reset, none of this code does anything.
 
 - A Silo plan opens the committed plan again with the credential the account holds now.
   If the plan requires fresh headers, Vivid checks the committed session and rebuilds the request.
   If either check fails, stream recovery handles the failure without reusing the old request.
   Silo starts a progressive remux at the playback position because reopening its URL would rewind playback.
-  If the server can't reanchor the stream, Vivid starts a fresh session at the saved position with the current file and track choices.
+  If the server lacks reanchoring support or Vivid cannot start the replan, Vivid requests a fresh session at the saved position with the current file and track choices.
+  If Silo explicitly ends the session, Vivid honours that decision without trying another route or renewing it.
   If Silo reports the session missing, the new session starts at the latest seek made while the reanchor was waiting.
 - An Emby, Jellyfin or other URL stream opens the same URL again with the same headers and the same server session.
 - A download opens its file again.
@@ -479,7 +495,8 @@ What it leaves alone, and what it waits for:
   A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset, and checks once more when its 12 seconds run out, so a reset during the last moment isn't taken for a readiness timeout.
   A load that finishes on an engine started after the reset needs no further rebuild.
   An early end the dead engine reported in the meantime is dropped with it.
-  Until the replacement takes over, Vivid ignores the dead engine's clock and any new end it reports.
+  Events from any other load epoch are discarded.
+  While the active load still has the invalidated engine, Vivid ignores its first frame, playing state, failures, restore failures, clock and end events, even after the pending rebuild flag clears.
   A late first frame or audio-only start from that engine cannot start progress reporting.
   A start already recorded still counts.
   Even near the end, the title stays incomplete and Next Up waits for the replacement to reach the end.
@@ -488,7 +505,8 @@ What it leaves alone, and what it waits for:
 - A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
   If Silo has lost the session, starting a new load cancels the renewal even while Vivid is saving the old title’s progress.
   Vivid checks that the same load and session are still active before it renews them.
-- A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
+- A second reset during a rebuild is checked when that rebuild ends.
+  Only an engine built before the latest reset needs another rebuild.
   If the second reset stops the new engine opening, Vivid tries the same source and position again.
   Nothing rebuilds a second time without a new reset.
 - A title that has ended keeps showing its end, with Next Up as it was, and nothing runs the end of the item again.
@@ -509,7 +527,8 @@ What it leaves alone, and what it waits for:
   A probe or a receiver session still being prepared is dropped by the rebuilt load, as by any load.
 - If Picture in Picture has closed the full-screen player, the rebuild waits for the player to return so Lucid has a window to draw in.
   A seek during that wait sets the position for the rebuild, including when the latest seek needs a new plan.
-  Skips in the Picture in Picture window use the same source timeline as the player, so consecutive skips build on the last target and each goes to Prism once.
+  The player ignores Picture in Picture skips from a previous load epoch.
+  It adds each current skip to the player's source time and calls `commitSeek`, so consecutive skips build on the latest target and each goes to Prism once.
   Playback stays held until the viewer presses Play.
 - While a transfer to another device awaits acceptance, the sender keeps its load and withholds progress reports.
   A cancelled transfer lets it rebuild, while an accepted transfer retires it.
@@ -523,10 +542,12 @@ Retry then resumes there, and the resume point saved on the way out, the final p
 A reanchor or next-route replan made for a reset that is abandoned with nothing taking its place ends at Retry as well, because the engine the reset killed can't be gone back to.
 
 Vivid releases the saved source and its headers when the load ends or another load replaces it.
-The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record, and follow the rebuild into the new record its replacement begins when the stream's address changes or the earlier record had ended.
+The [latest playback](../app-design.md#latest-playback) record counts each reset it sees.
+If the stream address changes or the old record has closed, recovery starts a new record and leaves the reset count in the old one.
 The record includes reset counts, recovery outcomes and the times of recent steps.
 Apple TV omits these details from its summary but includes them when the viewer sends the record.
-If several resets share a recording, its totals include them all, but only the latest reset's steps follow it into a new recording.
+If several resets share a recording, its totals include them all.
+Only the latest reset's steps follow it into a new recording, timed from when the recorder adds them there.
 The simulator can't restart its media services, so the tests post the notification to an engine that still works.
 What a real reset does to Lucid's teardown, to Picture in Picture and to an AirPlay receiver has not been tested on devices.
 
