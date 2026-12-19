@@ -1444,7 +1444,7 @@ index 0000000000..0000000000 100644
  }
  
  void avfao_startup_cfg_init(struct avfao_startup_cfg *cfg, double lead,
-@@ -65,8 +77,431 @@
+@@ -65,8 +77,433 @@
  {
      st->deadline_set = true;
      st->deadline_ns = when;
@@ -1482,9 +1482,10 @@ index 0000000000..0000000000 100644
 +{
 +    // No evaluation ran while mpv had the output paused or stopped: a
 +    // running window keeps what it had left, before the park is timed
-+    // afresh from this request.
-+    if (st->route_wait && (st->system_pause ||
-+                           now_ns - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
++    // afresh from this request. A new item has no last evaluation (0), and
++    // a gap from nothing is not a pause.
++    if (st->route_wait && st->watch_seen_ns > 0 &&
++        (st->system_pause || now_ns - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
 +        st->route_ns += now_ns - st->watch_seen_ns;
 +    st->system_pause = false;
 +    st->explicit_ns = now_ns;
@@ -1659,8 +1660,9 @@ index 0000000000..0000000000 100644
 +    // paused the player, or the sink is not running (mpv paused the output,
 +    // or the app was suspended): it has as long left afterwards as it had
 +    // before.
-+    if (st->route_wait && (view->hold || hold_released || st->system_pause ||
-+                           now - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
++    if (st->route_wait && st->watch_seen_ns > 0 &&
++        (view->hold || hold_released || st->system_pause ||
++         now - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
 +        st->route_ns += now - st->watch_seen_ns;
 +
 +    // The hold, and its release, are events.
@@ -1876,7 +1878,7 @@ index 0000000000..0000000000 100644
  void avfao_supervise(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
                       const struct avfao_startup_view *view,
                       const struct avfao_host *host,
-@@ -74,6 +509,17 @@
+@@ -74,6 +511,17 @@
  {
      int64_t now = view->now_ns;
  
@@ -1894,7 +1896,7 @@ index 0000000000..0000000000 100644
      if (!st->rate_requested) {
          bool primed = view->fed_ns >= AVFAO_PRIMED_NS || view->eof;
          if (!primed) {
-@@ -84,6 +530,7 @@
+@@ -84,6 +532,7 @@
          ops->request_rate(ctx);
          st->rate_requested = true;
          st->rate1_ns = now;
@@ -1902,7 +1904,7 @@ index 0000000000..0000000000 100644
          st->anchor_pacing_ns = 0;
          st->anchors = 0;
          set_deadline(st, now + (st->initial_mode ? cfg->initial_grace_ns
-@@ -91,19 +538,38 @@
+@@ -91,19 +540,38 @@
          return;
      }
  
@@ -1942,7 +1944,7 @@ index 0000000000..0000000000 100644
      // A slow source keeps extending the deadline after the seek, as long as
      // the stream keeps growing towards the start-up lead.
      if (st->seek_attempted && view->fed_ns > st->watermark_ns &&
-@@ -120,7 +586,7 @@
+@@ -120,7 +588,7 @@
      // Before a title's first engagement, give an item that is not ready yet
      // up to the ordinary grace.
      if (!st->seek_attempted && st->initial_mode && !view->item_ready &&
@@ -1951,7 +1953,7 @@ index 0000000000..0000000000 100644
          return;
  
      if (!st->seek_attempted) {
-@@ -161,6 +627,8 @@
+@@ -161,6 +629,8 @@
      st->resume_ns = now_ns;
      st->anchor_pacing_ns = 0;
      st->anchors = 0;
