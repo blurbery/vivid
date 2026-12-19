@@ -291,6 +291,7 @@ It's Spotlight, the device's built-in search on the Home Screen, outside Vivid, 
 The setting is saved only once the switch is changed, so a device with nothing saved, including one updating from a build where it was off by default, has it on, and a device where it was turned off keeps it off.
 When it's on, Vivid adds the active viewer's [library index](#library-index) to Spotlight on this device, in its own index named `VividLibrary`: each title's name, a line with its type and year such as "Movie · 2024", and its content type, under a hash of the server, saved profile and profile IDs, with no artwork, link or server details.
 Nothing is added until a complete library read has been saved.
+A saved library that can't be read through to its last title counts as unreadable: nothing is added or removed from part of it, and the run isn't counted as done.
 The first run asks Spotlight to remove whatever is there and adds the whole library.
 After each later read Vivid changes only the titles that were added, changed or removed since the last complete run, and a read that changed none of them changes nothing in Spotlight.
 To tell which those are, a complete run saves a list of what it left in Spotlight: each title's item ID and a 64-bit fingerprint of its name, description and type, with no title, artwork, link or server detail.
@@ -298,7 +299,8 @@ The list is one file in the app's Caches folder (`SpotlightLibrarySnapshot`), be
 The file is the proof that Spotlight holds what the list says, because settings saved on the device reach the disk some time after they're set and a crash can bring old ones back.
 So Vivid removes the stamp saved with the marker and tries to delete the file before a run's first change to Spotlight, before any removal starts, and before it acknowledges a request from Spotlight for its items again, and the file is written only once a run has finished, then its stamp, then the marker.
 A run adds, changes or removes single titles only once the file is gone: if it can't be deleted, the run stops and asks Spotlight to remove everything.
-A removal of everything, and the acknowledgement, go ahead whether or not the file could be deleted, because a list without its saved stamp isn't used.
+A removal of everything, and the acknowledgement, go ahead whether or not the file could be deleted.
+A list that couldn't be deleted is recorded as a loss, in the file described below, so no later check trusts it, even if a crash brings its stamp back.
 A run that fails, is cancelled or is cut short after changing Spotlight leaves no list, and the next run that changes Spotlight with the list missing replaces everything.
 It is written at most once per library read, and not at all when nothing changed.
 When a run loads the list, a file over 32 MB isn't opened, and a list of more than 1,000,000 titles, a damaged one or one with invalid text is treated as missing.
@@ -321,8 +323,9 @@ The one exception is a device with no Caches folder to keep the list in: with no
 Either way, Vivid no longer counts Spotlight as clean for the rest of that launch, so turning Search off asks Spotlight to remove whatever it kept.
 Vivid starts nothing on the request itself, so a request that keeps coming can't loop.
 While the record is there, the next check, as when Vivid comes to the front, replaces everything whatever the marker says, or asks Spotlight to remove everything when Search is off or the rules refuse the viewer, because a request for some items doesn't mean Spotlight lost the rest.
-The record is deleted once a run has replaced everything and saved its marker, or once Spotlight confirms a removal.
-A run that Spotlight interrupts with such a request isn't counted as done, and is run again by the retries described below, which also limit how often that can repeat.
+The record is deleted once a run has replaced everything and saved its marker, or once Spotlight confirms a removal and the list is gone.
+A run that Spotlight interrupts with such a request isn't counted as done, whether it finished or stopped at a later batch, and is run again by the retries described below, which also limit how often that can repeat.
+The request counts against a run from the moment it arrives, so a run that ends just as it comes in isn't marked done either.
 It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
 It asks Spotlight to remove everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
 Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.

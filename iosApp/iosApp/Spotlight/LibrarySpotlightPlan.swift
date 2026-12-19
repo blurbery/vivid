@@ -207,11 +207,13 @@ enum LibrarySpotlightPlan {
     }
 }
 
-/// A note on the device that Spotlight asked for items again, so what it
-/// holds isn't what any marker or list says. A file rather than a default,
-/// because it must be on the disk before the request is acknowledged, and
-/// defaults get there some time after they're set. It's kept beside the
-/// saved list until a run has replaced everything or a removal is confirmed.
+/// A note on the device that Spotlight asked for items again, or that the
+/// saved list couldn't be deleted before Spotlight was changed or emptied,
+/// so what Spotlight holds isn't what any marker or list says. A file rather
+/// than a default, because it must be on the disk before the request is
+/// acknowledged, and defaults get there some time after they're set. It's
+/// kept beside the saved list until a run has replaced everything, or a
+/// removal is confirmed and the list is gone.
 enum LibrarySpotlightLossRecord {
     /// Beside the saved list, so there is none where no list is kept.
     static func url(beside snapshotURL: URL?) -> URL? {

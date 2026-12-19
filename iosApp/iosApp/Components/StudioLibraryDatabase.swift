@@ -364,20 +364,32 @@ final class StudioLibraryDatabase: @unchecked Sendable {
         }) ?? []
     }
 
-    /// Every title, with only what Search ranks by.
+    /// Every title, with only what Search ranks by. Empty when they can't
+    /// all be read.
     func searchTitles() -> [SearchTitle] {
-        (try? locked {
+        everySearchTitle() ?? []
+    }
+
+    /// Every title, or nil when the read fails or stops before the end, so
+    /// part of the library is never returned as all of it. A library with
+    /// no titles is an empty list.
+    func everySearchTitle() -> [SearchTitle]? {
+        try? locked {
             let query = try statement("SELECT content_id, type, title, year FROM titles ORDER BY id")
             defer { sqlite3_reset(query) }
             var titles: [SearchTitle] = []
             titles.reserveCapacity(Int(count(in: "titles")))
-            while sqlite3_step(query) == SQLITE_ROW {
-                guard let id = text(query, 0), let type = text(query, 1), let title = text(query, 2) else { continue }
-                let year = sqlite3_column_type(query, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(query, 3))
-                titles.append(SearchTitle(contentId: id, type: type, title: title, year: year))
+            var result = sqlite3_step(query)
+            while result == SQLITE_ROW {
+                if let id = text(query, 0), let type = text(query, 1), let title = text(query, 2) {
+                    let year = sqlite3_column_type(query, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(query, 3))
+                    titles.append(SearchTitle(contentId: id, type: type, title: title, year: year))
+                }
+                result = sqlite3_step(query)
             }
+            guard result == SQLITE_DONE else { throw Failure.statement(String(cString: sqlite3_errmsg(connection))) }
             return titles
-        }) ?? []
+        }
     }
 
     /// When the first signed poster link in the library stops working, or

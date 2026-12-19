@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreSpotlight
 import CryptoKit
+import SQLite3
 import UniformTypeIdentifiers
 import XCTest
 @testable import Vivid
@@ -1144,6 +1145,213 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertFalse(harness.lossRecorded)
     }
 
+    /// A request from Spotlight counts against a run from the moment it
+    /// arrives, on whatever thread, though the main actor hears of it a
+    /// moment later. A run that ends in between isn't marked done and
+    /// doesn't clear the record of the loss, and a retry adds the library
+    /// again.
+    func testLossNotedAsARunEndsIsNotClearedByThatRun() async throws {
+        let harness = try Harness(removalRetryDelays: [.milliseconds(100)])
+        defer { harness.tearDown() }
+        let noted = EventLog()
+        harness.index.afterIndex = { [indexer = harness.indexer!] in
+            // Only during the first run, and only the part that doesn't
+            // wait for the main actor.
+            guard noted.all.isEmpty else { return }
+            noted.add("noted")
+            indexer.noteItemsLost()
+        }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(noted.all, ["noted"])
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), "not counted as done")
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.snapshotExists)
+        XCTAssertTrue(harness.lossRecorded, "the run that ended didn't clear it")
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+
+        // Now the main actor hears of it.
+        XCTAssertTrue(harness.indexer.forgetSnapshot())
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+        harness.index.clearCalls()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 1, indexed: 1, deleteCalls: 0, deleted: 0))
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+    }
+
+    /// A run that Spotlight interrupts with a request and that then stops at
+    /// a later batch is still run again by a retry, though removing what it
+    /// had added worked.
+    func testLossDuringARunThatThenStopsIsStillRetried() async throws {
+        let titles: [StudioLibraryDatabase.SearchTitle] = (0..<501).map {
+            .init(contentId: "id-\($0)", type: "Movie", title: "Title \($0)", year: nil)
+        }
+        let harness = try Harness(titles: titles, removalRetryDelays: [.milliseconds(100)])
+        defer { harness.tearDown() }
+        let lost = EventLog()
+        harness.index.afterIndex = { [index = harness.index] in
+            guard lost.all.isEmpty else { return }
+            lost.add("lost")
+            await index.loseItems()
+        }
+        // The first batch goes in, Spotlight asks, and the second fails.
+        harness.index.queueIndexResults([true, false])
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls.last, .deleteAll)
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertTrue(harness.lossRecorded)
+        XCTAssertTrue(harness.indexer.isRetryScheduled, "not left for the next check")
+
+        harness.index.clearCalls()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 2, indexed: 501, deleteCalls: 0, deleted: 0))
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+
+        // With no request from Spotlight, a run that stops and removes what
+        // it added still waits for the next check.
+        let plain = try Harness(titles: titles, removalRetryDelays: [.milliseconds(100)])
+        defer { plain.tearDown() }
+        plain.index.queueIndexResults([true, false])
+        plain.indexer.revalidate()
+        await plain.indexer.waitUntilIdle()
+        XCTAssertTrue(plain.index.items.isEmpty)
+        XCTAssertFalse(plain.indexer.isRetryScheduled)
+        XCTAssertFalse(plain.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+    }
+
+    /// A list that can't be deleted is recorded as a loss, in a file, so a
+    /// crash that brings the old settings back can't make it stand for a
+    /// Spotlight that was emptied since. The record stays until the list is
+    /// gone.
+    func testListThatCannotBeDeletedIsNotTrustedAfterARemoval() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        try harness.setSnapshotLocked(true)
+        defer { try? harness.setSnapshotLocked(false) }
+
+        harness.indexer.setEnabled(false)
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertTrue(harness.snapshotExists)
+        XCTAssertTrue(harness.lossRecorded, "kept while the list is there, though the removal worked")
+
+        // A crash brings back the settings from before Search was turned off.
+        harness.preferences.setEnabled(true)
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.defaults.removeObject(forKey: LibrarySpotlightIndexer.removalPendingKey)
+        XCTAssertEqual(marker, harness.storedMarker(), "the marker says this library is done")
+        harness.index.clearCalls()
+        let relaunched = harness.makeIndexer()
+        relaunched.revalidate()
+        await relaunched.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll], "not taken as done, and nothing is added over a list that can't go")
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertTrue(harness.lossRecorded)
+
+        try harness.setSnapshotLocked(false)
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
+        XCTAssertFalse(harness.lossRecorded)
+    }
+
+    /// The same for a run that stops because it can't delete its list: it
+    /// empties Spotlight, and the list it leaves is never updated from.
+    func testUpdateThatCannotDeleteItsListIsFollowedByAFullReindex() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        try harness.setSnapshotLocked(true)
+        defer { try? harness.setSnapshotLocked(false) }
+
+        harness.titles.append(.init(contentId: "movie-2", type: "Movie", title: "Arrival", year: 2016))
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
+        harness.index.clearCalls()
+        harness.indexer.libraryDidChange()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll], "nothing is changed while the list is there")
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertTrue(harness.lossRecorded)
+
+        // A crash brings back the settings of the last complete run, which
+        // match the list still on disk.
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.defaults.removeObject(forKey: LibrarySpotlightIndexer.removalPendingKey)
+        try harness.setSnapshotLocked(false)
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar", "Arrival"])
+        XCTAssertFalse(harness.lossRecorded)
+    }
+
+    /// A library file that can only be read partway isn't taken for the
+    /// library, or the titles past that point would be removed from
+    /// Spotlight and the rest saved as all of it.
+    func testLibraryThatCannotBeReadToTheEndIsNotRead() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vivid.tests.spotlight.\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ count: Int, to url: URL) throws {
+            let library = try StudioLibraryDatabase(url: url, writable: true)
+            let entries = try (0..<count).map { number in
+                let fields: [String: Any] = [
+                    "contentId": "m\(number)", "type": "movie", "title": "Film \(number) " + String(repeating: "x", count: 200),
+                ]
+                let item = try JSONDecoder().decode(BrowseItem.self, from: JSONSerialization.data(withJSONObject: fields))
+                return StudioLibraryDatabase.Entry(item: item, tmdbId: nil)
+            }
+            try library.add(entries, media: .movie, progress: .init(offset: count, isDone: true))
+            try library.setMeta("revision", value: String(StudiosNetworksStore.indexRevision))
+            try library.commit()
+            library.close()
+        }
+        let empty = folder.appendingPathComponent("empty.sqlite")
+        try write(0, to: empty)
+        XCTAssertEqual(LibrarySpotlightIndexer.loadLibraryTitles(empty)?.count, 0, "a library with no titles is still read")
+
+        let url = folder.appendingPathComponent("library.sqlite")
+        try write(3_000, to: url)
+        XCTAssertEqual(LibrarySpotlightIndexer.loadLibraryTitles(url)?.count, 3_000)
+
+        // The last third of the file is overwritten, so a read in order
+        // reaches some titles and then fails.
+        var bytes = try Data(contentsOf: url)
+        let start = bytes.count * 2 / 3 / 4_096 * 4_096
+        bytes.replaceSubrange(start..<bytes.count, with: Data(repeating: 0xA5, count: bytes.count - start))
+        try bytes.write(to: url)
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        var query: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(connection, "SELECT content_id FROM titles ORDER BY id", -1, &query, nil), SQLITE_OK)
+        var read = 0
+        var result = sqlite3_step(query)
+        while result == SQLITE_ROW {
+            read += 1
+            result = sqlite3_step(query)
+        }
+        sqlite3_finalize(query)
+        XCTAssertGreaterThan(read, 0, "some titles can still be read")
+        XCTAssertLessThan(read, 3_000)
+        XCTAssertNotEqual(result, SQLITE_DONE)
+
+        XCTAssertNil(LibrarySpotlightIndexer.loadLibraryTitles(url), "part of a library is never returned as all of it")
+    }
+
     /// The object Core Spotlight calls: a request is acknowledged only after
     /// the handler has returned and said the loss is recorded, and never
     /// before there is a handler.
@@ -1641,6 +1849,11 @@ private final class Harness {
         XCTAssertEqual(defaults.string(forKey: LibrarySpotlightIndexer.markerKey), storedMarker(file: file, line: line),
                        file: file, line: line)
         XCTAssertNotNil(defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey), file: file, line: line)
+    }
+
+    /// Makes the list's file one that can't be deleted, or lets it go again.
+    func setSnapshotLocked(_ locked: Bool) throws {
+        try FileManager.default.setAttributes([.immutable: locked], ofItemAtPath: snapshotURL.path)
     }
 
     func tearDown() {
