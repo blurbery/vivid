@@ -242,6 +242,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   When there are 5,000 titles' links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
   They're dropped once a library read replaces the index, or when the profile's files are removed.
   A poster refresh that's still reading when a library read replaces the index, or when the profile is switched, changes nothing, and so does one that stops at the page limit before reading every title.
+  Removing a profile invalidates any poster refresh in progress before deleting its files, so the refresh cannot put the saved links or results back.
   A poster refresh only swaps links: titles the server has tagged or removed since reach the rows and All in Your Library with the daily refresh.
   The daily refresh doesn't reuse a library index saved before server tags were read, but it does reuse one from the last day whose posters have lapsed, and a poster refresh then fetches their links.
   When the saved posters have expired or are about to by the daily refresh, they take the fresh library read's links as soon as it finishes, before TMDb is matched, so they don't stay blurred if matching is slow or fails.

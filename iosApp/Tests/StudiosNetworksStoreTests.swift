@@ -436,6 +436,31 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertEqual(restored.refreshExpiry, incoming.refreshExpiry)
     }
 
+    func testProfileRemovalBetweenEncodingAndPublicationDiscardsPosterRefresh() async throws {
+        let scope = StudiosNetworksStore.Scope(server: UUID().uuidString, profile: "test")
+        let url = try XCTUnwrap(scope.cacheURL("artwork"))
+        defer { try? FileManager.default.removeItem(at: url) }
+        var links = StudioArtworkLinks()
+        links.note(try item("a", "A", year: 2020, poster: siloPoster))
+        let write = StudiosNetworksStore.CacheWrite(scope)
+        let first = await StudiosNetworksStore.saveArtwork(links, write)
+        XCTAssertTrue(first)
+        let saved = await StudiosNetworksStore.saveArtwork(links, write) {
+            StudiosNetworksStore.removeCache(server: scope.server, profile: scope.profile)
+        }
+        XCTAssertFalse(saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let results = try XCTUnwrap(scope.cacheURL("results"))
+        XCTAssertThrowsError(try JSONPieceWriter.write(to: results, protecting: write) { _ in
+            XCTFail("An invalidated refresh should not start another results file")
+        }) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: results.path))
+        let next = await StudiosNetworksStore.saveArtwork(links, .init(scope))
+        XCTAssertTrue(next)
+        await StudiosNetworksStore.saveArtwork(nil, write)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testLargeLibrariesRefreshPostersStraightAfterARelaunch() {
         let most = StudiosNetworksStore.maxSavedArtworkLinks
         XCTAssertEqual(most, 5_000)

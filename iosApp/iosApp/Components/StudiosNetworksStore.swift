@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 /// Loads, matches, caches and remembers the pinned Studios & Networks row.
@@ -241,7 +242,44 @@ final class StudiosNetworksStore {
 
     // MARK: Profile scope and preferences
 
-    struct Scope: Equatable {
+    // A refresh can outlive the profile, including while its detached save
+    // encodes the links. Only publication and removal need the same lock.
+    struct CacheWrite: Sendable {
+        private static let locks = OSAllocatedUnfairLock(initialState: [Scope: OSAllocatedUnfairLock<UInt64>]())
+        let scope: Scope
+        private let lock: OSAllocatedUnfairLock<UInt64>
+        private let generation: UInt64
+
+        init(_ scope: Scope) {
+            self.scope = scope
+            let lock = Self.locks.withLock { locks in
+                if let existing = locks[scope] { return existing }
+                let created = OSAllocatedUnfairLock(initialState: UInt64(0))
+                locks[scope] = created
+                return created
+            }
+            self.lock = lock
+            generation = lock.withLock { $0 }
+        }
+
+        var isCurrent: Bool { lock.withLock { $0 == generation } }
+
+        func publish<T: Sendable>(_ body: @Sendable () throws -> T) throws -> T {
+            try lock.withLock {
+                guard $0 == generation else { throw CancellationError() }
+                return try body()
+            }
+        }
+
+        func invalidate(_ remove: @Sendable () -> Void) {
+            lock.withLock {
+                $0 &+= 1
+                remove()
+            }
+        }
+    }
+
+    struct Scope: Hashable, Sendable {
         let server: String
         let profile: String
 
@@ -632,6 +670,7 @@ final class StudiosNetworksStore {
     /// progress stay as they are, so this runs unseen behind the current
     /// results.
     private func refreshArtwork(_ scope: Scope) async {
+        let write = CacheWrite(scope)
         noteArtworkRefresh(scope)
         guard beginGuardedLoad(scope) else { return }
         // Never counted as finished: a poster refresh working says nothing
@@ -659,7 +698,7 @@ final class StudiosNetworksStore {
             // replaced the file meanwhile has newer links than these. Either
             // way they're dropped and nothing changes.
             try Task.checkCancellation()
-            guard loadedScope == scope, openLibrary(scope)?.meta("savedAt") == librarySavedAt else { return }
+            guard write.isCurrent, loadedScope == scope, openLibrary(scope)?.meta("savedAt") == librarySavedAt else { return }
             freshArtwork = (scope, links)
             results = refreshed
             artworkExpiresAt = links.refreshExpiry
@@ -671,15 +710,15 @@ final class StudiosNetworksStore {
             let count = links.links.count
             noteArtworkRefresh(scope, stalled: stalled,
                                persists: Self.artworkCooldownPersists(stalled: stalled, linkCount: count, saved: false))
-            let saved = await Self.saveArtwork(links, scope)
+            let saved = await Self.saveArtwork(links, write)
             try Task.checkCancellation()
-            guard loadedScope == scope else { return }
+            guard write.isCurrent, loadedScope == scope else { return }
             // Only links actually saved serve the next launch, so only then
             // does the cooldown hold across it.
             if saved, !stalled { noteArtworkRefresh(scope) }
             await Self.write(StudioNetworkResultsFile(savedAt: resultsSavedAt ?? Date(), results: refreshed,
                                                       revision: resultsSavedRevision, missesTrending: resultsMissTrending),
-                             scope.cacheURL("results"))
+                             scope.cacheURL("results"), protecting: write)
         } catch {
             // Keep the current results. The next visit after the cooldown
             // tries again, and the daily refresh reads the library anyway.
@@ -749,21 +788,26 @@ final class StudiosNetworksStore {
     /// there are few enough to be a small write, or with nil or too many
     /// removes the saved ones.
     @discardableResult
-    private nonisolated static func saveArtwork(_ links: StudioArtworkLinks?, _ scope: Scope) async -> Bool {
-        guard let url = scope.cacheURL("artwork") else { return false }
+    nonisolated static func saveArtwork(
+        _ links: StudioArtworkLinks?, _ write: CacheWrite, beforePublish: (@Sendable () -> Void)? = nil
+    ) async -> Bool {
+        guard let url = write.scope.cacheURL("artwork") else { return false }
         return await Task.detached(priority: .utility) {
-            guard let links, savesArtworkLinks(count: links.links.count),
-                  let data = try? JSONEncoder().encode(links) else {
-                try? FileManager.default.removeItem(at: url)
-                return false
-            }
-            do {
-                try data.write(to: url, options: .atomic)
-                return true
-            } catch {
-                try? FileManager.default.removeItem(at: url)
-                return false
-            }
+            let data = links.flatMap { savesArtworkLinks(count: $0.links.count) ? try? JSONEncoder().encode($0) : nil }
+            beforePublish?()
+            return (try? write.publish {
+                guard let data else {
+                    try? FileManager.default.removeItem(at: url)
+                    return false
+                }
+                do {
+                    try data.write(to: url, options: .atomic)
+                    return true
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    return false
+                }
+            }) ?? false
         }.value
     }
 
@@ -903,6 +947,7 @@ final class StudiosNetworksStore {
         guard let buildingURL = scope.buildingLibraryURL, let libraryURL = scope.libraryURL else {
             throw CocoaError(.fileNoSuchFile)
         }
+        let write = CacheWrite(scope)
         let building = try await Self.openBuilding(buildingURL)
         if reportsProgress { titlesRead = [:] }
         let report: @MainActor (String, Int) -> Void = { [weak self] type, count in
@@ -939,7 +984,7 @@ final class StudiosNetworksStore {
         if library?.scope == scope { library = nil }
         // The new file has the newest links.
         if freshArtwork?.scope == scope { freshArtwork = nil }
-        await Self.saveArtwork(nil, scope)
+        await Self.saveArtwork(nil, write)
         if artworkRefreshStalled, loadedScope == scope { noteArtworkRefresh(scope, stalled: false) }
         movieLookupRevision &+= 1
         #if os(iOS)
@@ -1104,6 +1149,11 @@ final class StudiosNetworksStore {
     /// for a profile, used when its account is removed.
     nonisolated static func removeCache(server: String, profile: String) {
         let scope = Scope(server: server, profile: profile)
+        CacheWrite(scope).invalidate { removeFiles(scope) }
+        Task { @MainActor in shared.forgetLibrary(scope) }
+    }
+
+    private nonisolated static func removeFiles(_ scope: Scope) {
         // The results, the files older versions saved, and any unfinished
         // writes of them, whatever their age.
         for url in [scope.cacheURL("results"), scope.cacheURL("artwork")].compactMap({ $0 }) + scope.legacyCacheURLs {
@@ -1117,9 +1167,6 @@ final class StudiosNetworksStore {
         for url in [scope.libraryURL, scope.buildingLibraryURL].compactMap({ $0 }) { removeDatabase(at: url) }
         if let legacy = scope.cacheURL("results", version: 1) { try? FileManager.default.removeItem(at: carryingURL(legacy)) }
         UserDefaults.standard.removeObject(forKey: scope.loadRecordKey)
-        // The open handle would keep reading the removed file until the next
-        // scope switch, so it goes too.
-        Task { @MainActor in shared.forgetLibrary(scope) }
     }
 
     private func forgetLibrary(_ scope: Scope) {

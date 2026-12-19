@@ -212,12 +212,19 @@ struct JSONPieceWriter {
 
     /// Writes the object to a file beside `url` and moves it over `url` once
     /// it's whole, so a reader never sees half a file.
-    static func write(to url: URL, _ fields: (inout JSONPieceWriter) throws -> Void) throws {
+    static func write(
+        to url: URL, protecting write: StudiosNetworksStore.CacheWrite? = nil,
+        _ fields: (inout JSONPieceWriter) throws -> Void
+    ) throws {
         let partial = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).partial")
-        guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
+        // Deletion removes partials too. Don't create one after that sweep.
+        @Sendable func create() throws {
+            guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
         }
+        if let write { try write.publish(create) } else { try create() }
         do {
             let handle = try FileHandle(forWritingTo: partial)
             var writer = JSONPieceWriter(handle: handle)
@@ -230,7 +237,10 @@ struct JSONPieceWriter {
                 try? handle.close()
                 throw error
             }
-            guard rename(partial.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            @Sendable func publish() throws {
+                guard rename(partial.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            }
+            if let write { try write.publish(publish) } else { try publish() }
         } catch {
             try? FileManager.default.removeItem(at: partial)
             throw error
@@ -634,10 +644,10 @@ extension StudiosNetworksStore {
     }
 
     /// Writes a saved file a piece at a time (see `JSONPieceWriter`).
-    nonisolated static func write<T: PiecewiseJSONFile>(_ value: T, _ url: URL?) async {
+    nonisolated static func write<T: PiecewiseJSONFile>(_ value: T, _ url: URL?, protecting write: CacheWrite? = nil) async {
         await Task.detached(priority: .utility) {
             guard let url else { return }
-            try? JSONPieceWriter.write(to: url) { try value.writeFields(to: &$0) }
+            try? JSONPieceWriter.write(to: url, protecting: write) { try value.writeFields(to: &$0) }
         }.value
     }
 
