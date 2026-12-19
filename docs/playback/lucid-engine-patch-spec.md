@@ -3570,6 +3570,9 @@ All rows: rate 1 requested, no fallback, window space sufficient, start-up lead 
 | 1 s | 12, window space below the carry-over size | 0 | no | on | no |
 | none since rate 1 was requested (pacing time at mpv's clock origin), host time 30 s | 12 | 0 | no | on | yes |
 
+The feed-step vector requests rate 1 at 29 s with 19.5 s fed and start anchoring on.
+Steps at 29.9 s and 30 s give two anchors in all, with one read in the second step and pacing time 30 s.
+
 #### 9.3.3 Resume detection and anchoring
 
 All rows: a resume is pending and the option is on, unless the row says otherwise.
@@ -3641,7 +3644,10 @@ In the PCM feed, the bound and the prefetch guard are both checked before any `a
 | 4 | 0.2 | bounded, bound 4 s |
 | 0.1 | 0.2 | bounded, bound 0.2 s |
 | 4, timer creation fails | 0.2 | one warning, then unbounded |
-| iOS (option absent) | any | unbounded; setting the option fails with "option not found" |
+
+The five mode cases above run on the host.
+On iOS the sink is unbounded and setting the absent option fails with "option not found".
+The slice check looks for the absence of `max-lookahead` in Libmpv.
 
 **Fresh sink:**
 
@@ -3654,16 +3660,27 @@ In the PCM feed, the bound and the prefetch guard are both checked before any `a
 - With mpv's clock more than 2 s past its origin, the first tick with feeding on after `init` logs the `pcm:` line at once, with `fed 0.000`.
 - On iOS and tvOS, bounded or not, a restart notification's `notification name: ` line carries the notification's full name (for example `AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification`).
 
+**Bounded ticks:**
+
+- The transport line appears at 100 s and 100.25 s in the detail window, skipping 100.249 s, then at 110 s and 112 s, skipping 111 s.
+- A failed renderer logs the transport line and a warning, stops feeding and requests one reload without a read.
+- End of file stops feeding and streaming but keeps the renderer and enqueued end for the next ordinary start.
+- With a 4 s bound, a tick reads four times from empty and once with 3.95 s ahead, leaving no live buffers.
+
 #### 9.3.7 Audio session ownership
 
 - `manage-audio-session` off: repeated `init` and `uninit` calls on several AO instances, including `init` calls that fail, make no category, mode or activation call.
 - `manage-audio-session` off, a 6-channel PCM `init` with a maximum of 8 output channels: no category or mode, no activation, multichannel content declared, preferred output channel count 6. With a maximum of 2: preferred count 2.
+- Stereo PCM requests two channels without declaring multichannel content.
+- E-AC-3 declares multichannel content and logs the route once without requesting a preferred channel count.
 - An spdif `init` with `accept-compressed` off makes no session call at all.
 - `manage-audio-session` on: activation calls `setActive:YES` with options 0; deactivation calls `setActive:NO` with `AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation`; both the `init` error path and `uninit` deactivate; the option defaults to on.
+- A PCM open clears both passthrough blocks for its owner even if opening the sink fails.
 
 #### 9.3.8 End of file and restart
 
 - With the end-of-file state set and rate 1 already requested, `start` logs `resuming compressed feed after audio EOF`, clears the state before its feed step, keeps the item and the stream offsets, requests rate 1 again, and the feed step reads from mpv.
+- A first read that reports end of file stops filling and streaming, still serves the loader once and primes one rate-1 request.
 
 #### 9.3.9 Unwrapping
 
@@ -3671,6 +3688,7 @@ In the PCM feed, the bound and the prefetch guard are both checked before any `a
 | --- | --- |
 | Valid AC-3 bursts separated by zero padding | every payload reaches the window byte-swapped; the fed duration grows by one burst period per burst |
 | E-AC-3 stream with a preamble of data type 0x01 | one `skipping unexpected IEC 61937 data type 0x1` warning; scanning resumes one byte after the preamble start |
+| E-AC-3 stream with a type 0x02 preamble claiming 2000 bytes and a valid burst immediately after its eight bytes | one warning and the valid 100-byte payload reaches the window |
 | AC-3 preamble with byte 4 = 0x81 | accepted as data type 0x01 |
 | AC-3 Pd 100 (bits) | 12-byte payload (rounded down) |
 | AC-3 Pd 76 | 9-byte payload: one `discarding burst with odd payload length` warning, one burst period dropped |
@@ -3684,6 +3702,7 @@ In the PCM feed, the bound and the prefetch guard are both checked before any `a
 | A burst split across two reads | appended once, complete, after the second read |
 | A payload whose swapped start is not 0x0B 0x77 | one `discarding burst without syncframe` warning; one burst period dropped |
 | 19200 bytes (one 100 ms AC-3 read at 48 kHz) of bytes with no preamble | no warning, no fallback, the last 7 bytes kept |
+| AC-3 payload of 100 bytes with the window limited to 50 bytes | fallback with just the error `elementary stream window overflow; falling back to PCM` |
 
 #### 9.3.10 Stall supervision after engagement
 
@@ -3700,7 +3719,7 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 
 | Case | Set-up | Expected |
 | --- | --- | --- |
-| S1 | parked | nothing for 1.95 s; at 2 s one rate-1 request and the warning with `1.000s`, `delivered 9.000s`, `fed 9.000s`, `time control 0, waiting reason 0`; then the clock moves for 30 s: nothing more |
+| S1 | parked | nothing for 1.95 s; at 2 s one rate-1 request and the warning with `1.000s`, `delivered 9.000s`, `fed 9.000s`, `time control 0, waiting reason 0`; another 300 ms parked and then 30 s moving with no further action |
 | S2 | parked 2 s, moving 5 s, parked 2 s, moving 5 s | a request at the end of each park, two in all; no fallback |
 | S3 | parked for good | request at 2 s, fallback at 4 s: the warning, then the error, one reload, the E-AC-3 block recorded for this mpv instance and the AC-3 block not, rate 0 once, the feed timer idled; nothing more in the next 60 s |
 | S4 | parked 1 s, then paused for 60 s | nothing |
@@ -3715,7 +3734,7 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | S7 | parked 60 s at the delivered duration, then 60 s with 1 s − 1 ns delivered past the clock | nothing |
 | S8 | parked 60 s with 0.2 s delivered past the clock, then the delivered offset grows to give exactly 1 s | one request 2 s after the offset grows (row 3), 2.05 s after the last evaluation below 1 s |
 | S9 | parked 3 s (request made), then `reset` and `start`; the new item's clock stays at 0 for 1.9 s, engages, then parks | the watch's state is cleared; the new item gets rate 1 once when primed, no seek and no fallback before it engages; its own request 2 s into its park |
-| S9b | half an hour into the process, a route change, parked 2.15 s (request made), a seek (`reset`, `start`), the new item engages and parks | the window still ends 15 s after the route change, not half an hour later: a new item has no last evaluation, so the seek adds no gap to it; the next window's request comes about 2 s after the window ends |
+| S9b | half an hour into the process, a route change, parked 2.15 s to the request and 1 s more, then a seek (`reset`, `start`). The new item engages and parks | the output keeps the window and its last update time across the seek. By 19 s after the route change there have been two watch requests and no fallback |
 | S9c | route change, parked 3 s, seek, 200 ms of start-up, pause 60 s before engagement, resume and park | still one request at 5.4 s of active time, the second at 17 s |
 | S10 | parked 3 s (request made), then `reset` and the AO is closed, as a speed change away from 1x does; a new AO plays 30 s and parks 1.95 s | the old AO never falls back and leaves no block; the new AO: nothing |
 | S11 | parked; evaluations 1 s + 1 ns apart ten times, then at 600 s and 3600 s; then at 3601 s and 3602 s | nothing until 3602 s, which is 2 s of evaluations no more than 1 s apart; then one request |
@@ -3745,15 +3764,15 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | I3 | parked 1 s; the route's device goes away; parked 5 s; mpv pauses and unpauses; parked 77 s; 5 s of play; parked | nothing while latched; after the unpause a request at 2 s and no other inside the window, which begins at the unpause because no window runs while the pause is latched; another request 2 s into the next window, and one in each window after that; no fallback; after the play, request at 2 s and fallback at 4 s |
 | I4 | parked 1.95 s, and a system pause becomes pending between the 2 s evaluation's readings and its request; the same at the fallback's evaluation; a pause posted while the warning is being logged; one posted while the error is being logged; and pending from the start | the watch asks twice for each action, before its line and after it, and not while no action is due; no request, no line, and the pause not latched by the step (its block latches it when it runs); no fallback, no error line, not latched; the warning and no request, not latched, nothing in 60 s more while it is pending; the error line and no fallback, no reload, no rate 0, not latched; nothing; and a stale one counted after mpv's unpause, then dropped by its block: not latched, and the next park gets its request |
 | I5 | parked 3.95 s (request made), and a route change becomes pending before the fallback's line; the same, posted while the error is being logged; and one posted while the warning is being logged | no fallback, no error line, and nothing in 10 s more; the error line and no fallback; the warning stands and no request is made in that step; once its block runs, the route change starts the park afresh, so the request comes 2 s after the first comparison that shows the clock standing after it, with a second warning, and is the event window's one, with no other request in the next 12 s. And a route change posted before an unpause, still pending at the fallback's step after the clock moved and parked again: no fallback in that step; its block drops it as older than the unpause, so no event wait starts, and the fallback follows at the next step |
-| R1 | parked with time control waiting (reason: evaluating the buffering rate) for 137 s; then time control paused for 60 s; 5 s of play; parked | the wait is an event at the first evaluation that sees it, 50 ms into the park, and the park is timed from the first comparison after it that shows the clock standing, 100 ms on; request 2 s after that with `time control 1, waiting reason 2`; no second request inside the window, which began with the first waiting evaluation, and one 2 s into each later window; no fallback while waiting or after; after the play, request at 2 s and fallback at 4 s |
+| R1 | parked with time control waiting (reason: evaluating the buffering rate) for 137.05 s; then time control paused for 60 s; 5 s of play; parked | the wait is an event at the first evaluation that sees it, 50 ms into the park, and the park is timed from the first comparison after it that shows the clock standing, 100 ms on; request 2 s after that with `time control 1, waiting reason 2`; no second request inside the window, which began with the first waiting evaluation, and one 2 s into each later window; no fallback while waiting or after; after the play, request at 2 s and fallback at 4 s |
 | R1b | time control waiting throughout: parked 1 s, 1 s of play, parked 60 s | the play does not end the event wait while the player reports waiting; requests and no fallback |
 | R7 | not seen moving: engagement at 0.5 s with the clock at 1 s, then parked 62 s; and the same with a route change at 0.1 s and the clock 50 ms on at engagement. Then 1 s of play; parked | the event wait is still on after engagement, in both: request at 2 s, three to five requests in 62 s, no fallback and no error line; the play ends the wait; then request at 2 s and fallback at 4 s |
 | R2 | 30 s of play; a route change; parked 12 s; 60 s of play; parked 1.95 s | one request, 2 s into the park; no fallback; nothing after the clock moves again |
 | R3 | a route change, then parked 620 s; 5 s of play; parked | request 2.15 s after the route change, which is 2 s after the park is timed; no other before 15 s; request at 17 s; no fallback at 20 s, nor in 600 s more; after the play, request at 2 s and fallback at 4 s |
 | R5 | 5 s of play; the clock gains 50 ms more and stops, and a route change arrives before the next evaluation; parked 120 s; then play. At each of 10 phases 50 ms apart | the event wait is still on after the evaluation that reads the last 50 ms; eight requests, one in each 15 s window, and no fallback; 450 ms of play leaves the wait on, and 100 ms more ends it |
-| R6 | a route change, parked 2.15 s (request made), hold for 200 ms, parked 15 s more. And: a route change, then a little more delivered every 2.1 s for 12.6 s. And: ordinary grace 15, a route change, parked 74 s | no second request by 17.2 s after the route change, and one 50 ms later, 2 s into the next window: the window stood still for the 250 ms between the evaluations either side of the hold; no fallback. And: one request. And: request 15 s after the park is timed (15.15 s after the route change), none in the rest of the 16 s window, the next 15 s into the window that follows, four in all, no fallback |
+| R6 | a route change, parked 2.15 s (request made), hold for 200 ms, parked 14.9 s more. And: a route change, then a little more delivered every 2.1 s for 12.6 s. And: ordinary grace 15, a route change, parked 73 s | no second request by 17.2 s after the route change, and one 50 ms later, 2 s into the next window: the window stood still for the 250 ms between the evaluations either side of the hold; no fallback. And: one request. And: request 15 s after the park is timed (15.15 s after the route change), none in the rest of the 16 s window, the next 15 s into the window that follows, four in all, no fallback |
 | R8 | a route change, parked 2.15 s (request made), 5 s into the window mpv pauses the output for 15 s (once with an interruption latched first, once without), then unpauses; parked on | no second watch request in the 9 s after the unpause, because the window kept the 10 s it had left; the next window's request after it, and no fallback. And a pause of 0.9 s, shorter than the 1 s gap, once latched and once mpv's alone: the window still keeps its time, so the next window's request comes 0.9 s later. And a route change 600 s into an mpv pause, unpaused 1 s later: the window begins at the change, so the next window's request comes about 17 s after the unpause, not ten minutes later. And no evaluation for 60 s, then a player found waiting: the window opens at that evaluation and none of the 60 s is added to it, so the next window's request comes about 17 s later |
-| R4 | a route change every 10 s for a minute while parked; and the same while moving | five requests, 2 s into each 15 s window from the first change, and no fallback; and nothing, with the event wait off |
+| R4 | a route change every 10 s for a minute while parked; and the same while moving | four watch requests in four 15 s windows (five rate-1 calls including start-up), no fallback. While moving, no watch request and the event wait clears |
 | L1 | parked 60 s with 8 s fed past the clock but only 0.5 s of it delivered; then 2 s delivered | nothing; then request at 2 s and fallback at 4 s after the evaluation that saw the delivery, the warning with `delivered 3.000s, fed 9.000s` |
 | L2 | parked 60 s while the delivered offset grows at every evaluation; then it stops growing | nothing while it grows; request 2 s after it stops |
 | D1 | feed steps: a stream whose bursts change size every 2 s (2560, 1280, 768, 1792, 4096 and 512 bytes), with the loader taking a different amount at each step, often stopping inside a burst, sometimes nothing, for 60 s | at every step the delivered offset is what the loader took, and the delivered duration is one burst period for each whole burst below it, or the fed duration when it is at the write head; the burst index loses nothing |
@@ -3788,9 +3807,9 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | N15 | last item comparison at 5.1 s, three unreadable evaluations, then a 100 ms getter at 5.3 s before the item answers | the 300 ms gap restarts the still run at 5.4 s, with one fallback at 7.4 s and no second request |
 | N16 | timebase jumps from 1 s to a billion seconds, then to the signed 64-bit nanosecond limits and back to −1 ns | each jump restarts the park without overflow or fallback |
 | E1 | feed steps: 20 s of play, then parked for good; mpv holds less than one read (1000 frames) and its queue ends with an end of file | no request before 2 s, one at 2 s; in 60 s more no read from mpv (its 1000 frames and its end of file untouched), no end-of-file state, no stop of streaming, no request, no reload and no fallback: one warning and no error line |
-| Feed steps | feed steps: park after 20 s of play | the delivered offset equals the write head; no read in the second second of the park; one request at 2 s; with the clock moving again, it gains 10 s in the next 10 s and reads resume; one request, no seek, no rate 0, no reload |
+| Feed steps | feed steps: park after 20 s of play | the delivered offset equals the write head; no read from 0.95 s through 1.95 s of the park; one request at 2 s; with the clock moving again, it gains 10 s in the next 10 s and reads resume; one request, no seek, no rate 0, no reload |
 | Feed steps | feed steps: parked for good | no fallback 50 ms before 4 s; at 4 s one fallback, with the warning before the error, no standalone `falling back to PCM` line and the block recorded for this mpv instance; over the next 60 s no step counts a heartbeat, reads, serves or logs |
-| Feed steps | feed steps: park 1 s, pause, 60 s of feed steps (as loader requests cause), unpause; the clock moves 0.65 s later | no call and no read while paused; one rate-1 request at the unpause; `compressed clock resumed after 0.650 s`; no stall line |
+| Feed steps | feed steps: park 1 s, pause, 60 s of feed steps (as loader requests cause), unpause; the clock moves 0.65 s later | no rate call, seek, reload, stall line or read while paused; one rate-1 request at the unpause; `compressed clock resumed after 0.650 s`; no stall line |
 | Feed steps | feed steps: mpv has nothing more for 120 s and a loader request waits at the write head; the clock plays to the fed duration and stops; then the source comes back | nothing: no request, no fallback, no stall line, before or after |
 | Feed steps | feed steps: the loader request goes away; the clock plays what was delivered and stops 0.5 s short of it for 120 s, while the sink goes on filling | the delivered duration stays what it was and falls behind the fed duration; nothing |
 | Feed steps | feed steps: Vivid's AirPlay options: clock at 0 until 0.85 s after the recovery seek; 30 s of play; pause 60 s; unpause; the clock moves 1.95 s later | engaged line with `1.100 s, seeked 1` and anchors above 0; resumed line with `1.950 s`; three rate-1 requests and one seek in all; no stall line, no fallback |
