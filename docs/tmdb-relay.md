@@ -65,30 +65,39 @@ A trending block the relay hasn't cached makes 25 TMDb requests from the relay, 
 
 ### The Trending filter
 
-The Calendar's Trending filter sends its "Only show" choices to TMDb, so the rails fill with matching titles: `with_genres` for genres, and one request per country with `with_origin_country`, because TMDb takes one country at a time.
-Its "Hide" choices are matched on the device, and each list reads on, up to five pages, until 40 titles are left.
-TMDb’s movie lists omit the country of origin, so Vivid checks film IDs against each hidden country’s list for the same dates and Japan’s list for Hide anime.
-The relay caches each query separately, so the same film can rank lower on a country’s list than on the worldwide list.
-Vivid reads each separate lookup to the end or the five-page limit before counting the films left to show.
-Each "Only show" country reads its first page, and the lists are merged by popularity.
-After that a country reads on while the merged list is short of 40 checked titles or the last title it read is more popular than the 40th.
-It reads on at a tie too if the next page could tag a co-production at that popularity.
-So a title from a country's second page isn't missed, and co-productions that several countries share don't leave the list short.
-The count leaves out titles the filter hides, including co-productions identified as anime so far.
-When Japan is one of several "Only show" countries, its own read stands in for the Hide anime lookup.
-Each country lookup stops after five pages.
-If a later page could still identify a film on the rail that the filter would hide, the exclusion counts as unchecked and the app reads the lists again on the next visit.
-This applies even if the film ranks higher than the last title on page five.
-When Japan is among several “Only show” countries, Hide anime keeps reading Japan’s list while a displayed animated film could still be a Japanese co-production, up to the same limit.
-A filtered refresh can read up to five pages for each of the four lists, plus up to five per hidden country in each of the two movie lists.
-For "Only show", each list reads between one and five pages per selected country.
-Each list reads three countries at a time, so the four lists keep at most 12 country requests in flight however many countries are ticked.
-If a separate country lookup fails, the app keeps paging within the same limit instead of stopping at 40 unchecked titles.
-A list where a request that decides its titles failed, a page of the list or a hidden country's lookup, still shows what it read, and is read again on the next visit rather than kept for 6 hours.
-When the app's language isn't English, a page with an overview TMDb hasn't translated is asked for again in English to fill it in; that second request is best effort, so if it fails the page is used as translated and the list still counts as read.
-When a hidden country's lookup, or Japan's for Hide anime, fails, the films it would have tagged can't be told apart from the rest, so they stay in the list unless their original language marks the country.
-Trending then shows films from a country the viewer chose to hide, without saying the check failed, until the next visit reads the lists again.
-The store records that the exclusion went unchecked (`CalendarStore.trendingExclusionsUnchecked`), but nothing shows it yet.
+For "Only show", Vivid sends the selected genre IDs in `with_genres` and reads a separate list for each selected country, with one `with_origin_country` code per page.
+If none of the selected genres exists for movies or for series, Vivid skips both lists for that category.
+Vivid applies "Hide" on the device.
+Series already carry their countries of origin, but TMDb's movie lists omit them.
+
+Without "Only show" countries, each filtered list reads up to five pages, checking from the second page whether 40 titles remain.
+Vivid counts each ID once and skips titles without a name, poster or usable date.
+Before counting, it tags films by matching their IDs against each hidden country's list for the same dates and any "Only show" genres.
+Hide anime checks Japan's list too, reusing it if Japan is already selected.
+A separate country lookup reads to the end or page five regardless of popularity, because the relay caches each query separately and a film can rank lower on another list.
+These lookups need only IDs, so they skip translation.
+An empty or cancelled read makes no final country lookup.
+
+With "Only show" countries, Vivid starts with a page from each country, merges duplicate IDs and sorts by popularity.
+It counts the titles left after tagging and filtering, including the check for Japanese co-productions.
+Each country with more pages reads on while fewer than 40 titles remain or its least popular result outranks the 40th.
+At a tie it reads on only if a title kept at that popularity still lacks that country's tag.
+For Hide anime, Japan's own "Only show" list keeps going even below that cut-off while an animated film remains in the first 40.
+Each country stops at five pages per list.
+Each of the four lists reads up to three countries at once, giving at most 12 country requests in flight.
+
+If a separate lookup fails, Vivid keeps paging within the limit and resumes that lookup from the failed page when it next checks.
+If an "Only show" country fails, the others can continue with the results so far.
+A failed exclusion lookup leaves the check unresolved.
+Reaching page five with more pages left does too if adding that country could hide any of the first 40 matching films, whatever their popularity.
+Vivid records this in memory as `CalendarStore.trendingExclusionsUnchecked`.
+A film can still appear without a warning.
+If no country is known, Vivid can infer some countries from the original language.
+Hide anime always excludes Japanese-language animation.
+
+A failed or incomplete list can still show results, but Vivid reads Trending again on the next visit instead of waiting six hours.
+For a translated page missing an overview, Vivid tries the page again in English.
+If that request fails, Vivid keeps the translated page and still counts it as read.
 TMDb has no way to exclude a country or language, so the relay accepts no `without_` parameters.
 
 ## TVmaze
@@ -126,7 +135,8 @@ The in-app Privacy Policy and the [website privacy policy](../website/public/pri
 > The relay must be deployed, with the token set, and the privacy policy must be live, before an app build that uses the relay ships.
 > Without the relay, TMDb features in that build show nothing.
 > The same goes for a change to what the relay accepts: deploy the new `worker.mjs` before a build that sends the new requests ships.
-> The Trending filter's `with_genres` and `with_origin_country` are such a change: a relay deployed before them answers those requests `400`, and filtered Trending lists fail to load.
+> Deploy the relay with `with_genres` and `with_origin_country` before shipping Trending filters.
+> An older relay returns `400` for requests using either parameter, so an "Only show" list can fail and a hidden country or Hide anime can go unchecked.
 
 ## Setup
 

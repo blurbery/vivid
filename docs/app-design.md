@@ -341,7 +341,8 @@ Every visit still reads the profile's Continue Watching, Next Up and Watchlist a
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
-Trending is kept on the device too and refreshes after 6 hours, or about 0.7 seconds after its filter last changes.
+Trending is kept on the device too.
+It refreshes after six hours for a complete read, on the next visit after an incomplete read or about 0.7 seconds after the last change to the active filter.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
@@ -363,9 +364,13 @@ TMDb numbers movie and series genres separately, so each genre maps to both wher
 While a filter is on, a line under the row says what it does, such as "Hiding India and Japan · Hiding Horror".
 It applies to all four rails, the Movies and Series grids, the day view and the month's marked days, but not to Upcoming.
 A change shows at once from the titles already loaded, and Trending reads its lists again for it shortly after the last tick; how "Only show" and "Hide" read TMDb is in [the relay guide](tmdb-relay.md#the-trending-filter).
-When a filter leaves Trending with no titles at all, the page says "No titles match these filters" with Clear filters.
-With Series or Movies selected, only a failure for that category changes the empty page to a loading error.
-When titles remain but none comes out on the day picked in the month view, it says "Nothing coming out that day" as it does without a filter, and Show all goes back.
+After loading, an empty list with a filter on says "No titles match these filters" and offers Clear filters.
+Without a filter it says "Nothing coming soon".
+If either list for the selected category failed or was incomplete, the empty view says "Couldn't load what's coming" instead.
+All counts failures in either category.
+The prompt is "Pull down to try again." on iPhone and iPad and "Try again in a moment." on Apple TV.
+An empty day says "Nothing coming out that day" with Show all to go back.
+Apple TV keeps that day open even if all four lists are empty, while iPhone and iPad show the overall empty view in that case.
 The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
 If the viewer changes the filter while iCloud sync fetches records, applies account changes or retries a save after a conflict, the app counts that as an edit even if the viewer changes it back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
