@@ -1210,6 +1210,38 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(3))))
     }
 
+    func testANotModifiedAnswerThatVariesOnEverythingIsNotGivenToAnotherSignatureWaiting() async throws {
+        let stored = Self.bytes(4096, seed: 1)
+        let replacement = Self.bytes(4096, seed: 2)
+        let original = request(Self.signed(1))
+        let renewed = request(Self.signed(2))
+        let pipeline = makePipeline()
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": "no-cache", "ETag": "\"v1\""], body: stored) }
+        _ = try await pipeline.data(for: original)
+
+        SignedArtworkStub.setReply { request in
+            request.url == original.url
+                ? .init(status: 304, headers: ["Vary": "*"])
+                : .init(headers: ["Cache-Control": Self.month], body: replacement)
+        }
+        SignedArtworkStub.holdResponses()
+        let first = Task { try await pipeline.data(for: original) }
+        defer { first.cancel(); SignedArtworkStub.releaseResponses() }
+        try await waitUntil("The original link asked about the stored poster") { SignedArtworkStub.requests.count == 2 }
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
+        let second = Task { try await pipeline.data(for: renewed) }
+        defer { second.cancel() }
+        try await waitUntil("The renewed link joined the revalidation") {
+            await pipeline.debugDataFlightWaiterCount(for: renewed) == 2
+        }
+        SignedArtworkStub.releaseResponses()
+        let (one, two) = try await (first.value, second.value)
+        XCTAssertEqual(one, stored)
+        XCTAssertEqual(two, replacement)
+        XCTAssertEqual(SignedArtworkStub.requests.map(\.url), [original.url, original.url, renewed.url])
+        XCTAssertNil(SignedArtworkStub.requests.last?.ifNoneMatch)
+    }
+
     func testDiskWarmingUnderOneSignatureServesAnother() async throws {
         let body = Self.bytes(4096)
         SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": Self.month], body: body) }

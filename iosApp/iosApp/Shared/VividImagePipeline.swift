@@ -834,7 +834,7 @@ final class VividImageCache: @unchecked Sendable {
     /// answer, the usual few more hours, is remembered in memory, so artwork
     /// confirmed every few hours isn't rewritten each time.
     func confirmSigned(
-        _ entry: SignedEntry, by answer: HTTPURLResponse, at storageURL: URL, scope: String,
+        _ entry: SignedEntry, headers confirmed: [String: String], at storageURL: URL, scope: String,
         unlessRemovedSince token: WriteToken
     ) {
         writeLock.lock()
@@ -855,8 +855,7 @@ final class VividImageCache: @unchecked Sendable {
         func standing(_ headers: [String: String]) -> [String: String] {
             headers.filter { $0.key != "Age" && $0.key != "Date" }
         }
-        let headers = standing(entry.headers)
-            .merging(VividArtworkFreshness.headers(VividArtworkFreshness.confirmedHeaders, of: answer)) { $1 }
+        let headers = standing(entry.headers).merging(confirmed) { $1 }
         guard let lifetime = VividArtworkFreshness.lifetime(of: headers, receivedAt: now) else {
             discard(storageURL, scope: scope)
             return
@@ -1171,20 +1170,20 @@ final class VividImagePipeline: @unchecked Sendable {
         #if DEBUG
         await debugBeforeSignedStore?()
         #endif
+        let names = response.statusCode == 304 ? VividArtworkFreshness.confirmedHeaders : VividArtworkFreshness.keptHeaders
+        let headers = VividArtworkFreshness.headers(names, of: response)
+        // Vary: * restricts both a new image and a confirmation of the stored
+        // image to the signature that asked for it.
+        let onlyFor = VividArtworkFreshness.variesOnEverything(headers) ? request.url : nil
         if response.statusCode == 304, let stored {
             diagnostics.count("signed.notModified")
-            cache.confirmSigned(stored, by: response, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken)
-            return .init(data: stored.data)
+            cache.confirmSigned(stored, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken)
+            return .init(data: stored.data, onlyFor: onlyFor)
         }
         diagnostics.count("signed.download")
-        var onlyFor: URL?
         if response.statusCode == 200 {
-            let headers = VividArtworkFreshness.headers(VividArtworkFreshness.keptHeaders, of: response)
             cache.storeSigned(data, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken,
                               replacing: stored?.copy)
-            // Not kept, and not for a caller waiting with another signature
-            // either: that one asks the server itself.
-            if VividArtworkFreshness.variesOnEverything(headers) { onlyFor = request.url }
         }
         return .init(data: data, onlyFor: onlyFor)
     }
