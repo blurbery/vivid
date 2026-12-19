@@ -724,18 +724,33 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         try await harness.assertNextRunReplacesEverything()
     }
 
-    /// A marker from before `LibrarySpotlightPlan.markerVersion` was bumped.
-    func testNewItemVersionReindexesInFull() async throws {
+    /// A build from before the saved list writes a v1 marker and never
+    /// touches the list. Going back to one and forward again leaves that
+    /// marker beside a list and a stamp that still match each other, and
+    /// the marker mustn't vouch for them.
+    func testMarkerOfAnOlderBuildReindexesInFull() async throws {
         let harness = try Harness()
         defer { harness.tearDown() }
         harness.indexer.revalidate()
         await harness.indexer.waitUntilIdle()
 
+        XCTAssertEqual(LibrarySpotlightPlan.markerVersion, "v2")
         let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
-        let version = LibrarySpotlightPlan.markerVersion
-        XCTAssertTrue(marker.hasPrefix("\(version)|"))
-        harness.defaults.set("v0" + marker.dropFirst(version.count), forKey: LibrarySpotlightIndexer.markerKey)
-        // Even for the same library file.
+        XCTAssertTrue(marker.hasPrefix("v2|"))
+        let olderMarker = "v1" + marker.dropFirst(2)
+        func leaveOlderMarker() throws {
+            harness.defaults.set(olderMarker, forKey: LibrarySpotlightIndexer.markerKey)
+            let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+            XCTAssertEqual(LibrarySpotlightSnapshot.load(from: harness.snapshotURL)?.stamp, stamp, "the list looks valid")
+        }
+
+        // For the same library file.
+        try leaveOlderMarker()
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+
+        // And for a newer one, which a marker of this version would update.
+        try leaveOlderMarker()
+        harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
         try await harness.assertNextRunReplacesEverything(relaunch: true)
     }
 
@@ -851,16 +866,18 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
     }
 
-    /// Spotlight loses its index and asks for the items again. Vivid deletes
-    /// its list and stops counting the last run as done before it
-    /// acknowledges, starts nothing on the request itself, and the next
-    /// check puts everything back, without waiting for a library read.
+    /// Spotlight loses its index and asks for the items again. Vivid records
+    /// the loss on the device, deletes its list and stops counting the last
+    /// run as done before it acknowledges, starts nothing on the request
+    /// itself, and the next check puts everything back, without waiting for
+    /// a library read.
     func testLostIndexIsReplacedInFullAtTheNextCheck() async throws {
         let harness = try Harness()
         defer { harness.tearDown() }
         harness.indexer.revalidate()
         await harness.indexer.waitUntilIdle()
         XCTAssertTrue(harness.snapshotExists)
+        XCTAssertFalse(harness.lossRecorded)
 
         harness.index.clearCalls()
         let seen = SavedState()
@@ -868,14 +885,187 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         await harness.indexer.waitUntilIdle()
         XCTAssertTrue(harness.index.items.isEmpty)
         XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
-        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false)],
-                       "the list and marker are gone before the request is acknowledged")
+        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false, lossRecorded: true)],
+                       "the loss is recorded and the list and marker are gone before the request is acknowledged")
         XCTAssertEqual(harness.index.calls, [], "nothing starts on the request, so a request that keeps coming can't loop")
 
         // The same library, at the next check.
         try await harness.assertNextRunReplacesEverything()
         XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
         XCTAssertTrue(harness.snapshotExists)
+        XCTAssertFalse(harness.lossRecorded, "answered by the run that replaced everything")
+    }
+
+    /// Defaults reach the disk some time after they're set, so a crash just
+    /// after a loss was acknowledged can bring back the marker and stamp of
+    /// the last complete run. The record of the loss is a file, and it's
+    /// what the next launch goes by.
+    func testLossRecordOutlivesDefaultsACrashBringsBack() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+
+        await harness.index.loseItems()
+        XCTAssertTrue(harness.lossRecorded)
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        XCTAssertEqual(marker, harness.storedMarker(), "the marker says this library is done")
+
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
+        XCTAssertFalse(harness.lossRecorded)
+
+        harness.index.clearCalls()
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [], "and only once")
+    }
+
+    /// Spotlight asking for some items again doesn't mean it lost the rest.
+    /// With Search turned off, or a viewer the rules refuse, what it kept is
+    /// removed, though nothing else says anything is there.
+    func testTitleThatSurvivedALossIsRemovedWhenSearchIsTurnedOff() async throws {
+        let harness = try Harness(titles: [
+            .init(contentId: "movie-1", type: "Movie", title: "Interstellar", year: 2014),
+            .init(contentId: "movie-2", type: "Movie", title: "Arrival", year: 2016),
+        ])
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        let domain = LibrarySpotlightPlan.domain(for: Harness.viewer)
+        await harness.index.loseItems(keeping: ["\(domain)|movie-2"])
+        XCTAssertEqual(harness.index.items.map(\.title), ["Arrival"])
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertTrue(harness.lossRecorded)
+
+        harness.index.clearCalls()
+        harness.indexer.setEnabled(false)
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll])
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertFalse(harness.lossRecorded, "a confirmed removal answers the loss")
+
+        harness.index.clearCalls()
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [], "and nothing more is owed")
+    }
+
+    /// The record of a loss is kept until a removal is confirmed, not just
+    /// tried.
+    func testLossRecordIsKeptUntilARemovalIsConfirmed() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        await harness.index.loseItems(keeping: [harness.index.items[0].uniqueIdentifier])
+
+        harness.index.deleteSucceeds = false
+        harness.viewerResult = .failure(.savedProfileLocked)
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertFalse(harness.index.items.isEmpty)
+        XCTAssertTrue(harness.lossRecorded)
+
+        harness.index.deleteSucceeds = true
+        harness.index.clearCalls()
+        let relaunched = harness.makeIndexer()
+        relaunched.revalidate()
+        await relaunched.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll])
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertFalse(harness.lossRecorded)
+    }
+
+    /// A loss that can't be recorded on the device isn't acknowledged, so
+    /// Spotlight asks again.
+    func testLossThatCannotBeRecordedIsNotAcknowledged() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        // Nowhere to write the record.
+        try FileManager.default.removeItem(at: harness.snapshotURL.deletingLastPathComponent())
+        let seen = SavedState()
+        await harness.index.loseItems(acknowledged: { [harness] in await MainActor.run { seen.record(harness) } })
+        XCTAssertEqual(seen.recorded, [], "not acknowledged")
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), "still not counted as done")
+
+        // Asked again once there's somewhere to write it.
+        try FileManager.default.createDirectory(at: harness.snapshotURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        await harness.index.loseItems(acknowledged: { [harness] in await MainActor.run { seen.record(harness) } })
+        XCTAssertEqual(seen.recorded, [.init(marker: nil, snapshot: nil, fileExists: false, lossRecorded: true)])
+    }
+
+    /// Spotlight may keep some titles after asking for them again, so they
+    /// go when Search is turned off even if the loss couldn't be recorded.
+    func testUnrecordedLossStillRemovesSurvivorsWhenSearchIsTurnedOff() async throws {
+        let harness = try Harness(titles: [
+            .init(contentId: "movie-1", type: "Movie", title: "Interstellar", year: 2014),
+            .init(contentId: "movie-2", type: "Movie", title: "Arrival", year: 2016),
+        ])
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+
+        try FileManager.default.removeItem(at: harness.snapshotURL.deletingLastPathComponent())
+        let domain = LibrarySpotlightPlan.domain(for: Harness.viewer)
+        await harness.index.loseItems(keeping: ["\(domain)|movie-2"])
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertEqual(harness.index.items.map(\.title), ["Arrival"])
+
+        harness.index.clearCalls()
+        harness.indexer.setEnabled(false)
+        await harness.indexer.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [.deleteAll])
+        XCTAssertTrue(harness.index.items.isEmpty)
+    }
+
+    /// A crash during a viewer change can bring back the last viewer's
+    /// settings while Spotlight holds the new viewer's titles. The first
+    /// check of the next launch trusts the marker only with the list it
+    /// saved, which the new viewer's run deleted or replaced with its own.
+    func testCrashDuringAViewerChangeDoesNotTrustTheLastViewersMarker() async throws {
+        let harness = try Harness()
+        defer { harness.tearDown() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let marker = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        let stamp = try XCTUnwrap(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        let library = harness.library
+
+        let other = HomeScreenViewer(serverID: Harness.viewer.serverID, savedAccountID: "account-2",
+                                     profileID: "profile-2", accountEpoch: "epoch-2")
+        harness.viewerResult = .success(other)
+        harness.library = Harness.libraryFile(profile: "profile-2")
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        let otherDomain = LibrarySpotlightPlan.domain(for: other)
+        XCTAssertTrue(harness.index.items.allSatisfy { $0.uniqueIdentifier.hasPrefix("\(otherDomain)|") })
+
+        // The first viewer's settings come back, and so does that viewer.
+        harness.defaults.set(marker, forKey: LibrarySpotlightIndexer.markerKey)
+        harness.defaults.set(stamp, forKey: LibrarySpotlightIndexer.snapshotKey)
+        harness.viewerResult = .success(Harness.viewer)
+        harness.library = library
+        try await harness.assertNextRunReplacesEverything(relaunch: true)
+        let domain = LibrarySpotlightPlan.domain(for: Harness.viewer)
+        XCTAssertTrue(harness.index.items.allSatisfy { $0.uniqueIdentifier.hasPrefix("\(domain)|") })
+
+        // With its own list there, the next launch trusts the marker.
+        harness.index.clearCalls()
+        let relaunched = harness.makeIndexer()
+        relaunched.revalidate()
+        await relaunched.waitUntilIdle()
+        XCTAssertEqual(harness.index.calls, [])
     }
 
     /// A run that was under way when Spotlight asked doesn't leave a list
@@ -889,14 +1079,74 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), "nor counted as done")
         XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
         XCTAssertFalse(harness.snapshotExists)
+        XCTAssertTrue(harness.lossRecorded, "a run that didn't answer the loss doesn't clear its record")
+        XCTAssertFalse(harness.indexer.isRetryScheduled, "this harness has no retries")
 
         harness.index.afterIndex = nil
         harness.library = Harness.libraryFile(modified: Date(timeIntervalSince1970: 2_000_000))
         try await harness.assertNextRunReplacesEverything()
+        XCTAssertFalse(harness.lossRecorded)
+    }
+
+    /// While Vivid stays open, a loss during a run is put right by a retry
+    /// rather than waiting for Vivid to come to the front again.
+    func testLossDuringARunIsReplacedByARetry() async throws {
+        // Long enough to see the retry waiting before it fires.
+        let harness = try Harness(removalRetryDelays: [.milliseconds(100)])
+        defer { harness.tearDown() }
+        let lost = EventLog()
+        harness.index.afterIndex = { [index = harness.index] in
+            // Only during the first run.
+            guard lost.all.isEmpty else { return }
+            lost.add("lost")
+            await index.loseItems()
+        }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        XCTAssertTrue(harness.index.items.isEmpty)
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertTrue(harness.lossRecorded)
+        XCTAssertTrue(harness.indexer.isRetryScheduled)
+
+        harness.index.clearCalls()
+        await harness.indexer.waitForRetry()
+        XCTAssertEqual(harness.index.counts, .init(deleteAll: 1, indexCalls: 1, indexed: 1, deleteCalls: 0, deleted: 0))
+        XCTAssertEqual(harness.index.items.map(\.title), ["Interstellar"])
+        XCTAssertEqual(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey), harness.storedMarker())
+        XCTAssertNotNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey))
+        XCTAssertFalse(harness.lossRecorded)
+        XCTAssertFalse(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey))
+        XCTAssertFalse(harness.indexer.isRetryScheduled)
+        XCTAssertEqual(harness.indexer.retriesUsed, 0, "a clean run renews the retries")
+    }
+
+    /// A request that comes during every run is retried only as often as a
+    /// failed removal is, and then waits for the next check.
+    func testLossDuringEveryRunStopsAtTheRetryLimit() async throws {
+        let harness = try Harness(removalRetryDelays: [.milliseconds(1), .milliseconds(1)])
+        defer { harness.tearDown() }
+        harness.index.afterIndex = { [index = harness.index] in await index.loseItems() }
+        harness.indexer.revalidate()
+        await harness.indexer.waitUntilIdle()
+        // More waits than there are retries; one with nothing to wait for
+        // returns at once.
+        for _ in 0..<5 {
+            await harness.indexer.waitForRetry()
+        }
+        XCTAssertFalse(harness.indexer.isRetryScheduled, "no retries past the last delay")
+        XCTAssertEqual(harness.index.counts.deleteAll, 3, "the first run and one for each of the two retries")
+        XCTAssertNil(harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey))
+        XCTAssertTrue(harness.lossRecorded)
+        XCTAssertTrue(harness.defaults.bool(forKey: LibrarySpotlightIndexer.removalPendingKey), "so the next check tries again")
+
+        harness.index.afterIndex = nil
+        try await harness.assertNextRunReplacesEverything()
+        XCTAssertFalse(harness.lossRecorded)
     }
 
     /// The object Core Spotlight calls: a request is acknowledged only after
-    /// the handler has returned, and never before there is a handler.
+    /// the handler has returned and said the loss is recorded, and never
+    /// before there is a handler.
     nonisolated func testLossIsNotedBeforeItIsAcknowledged() async {
         let observer = CoreSpotlightLibraryIndex.LossObserver()
         let index = CSSearchableIndex(name: "VividTestsLossObserver")
@@ -910,6 +1160,7 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
             // Long enough for an acknowledgement that didn't wait to show.
             try? await Task.sleep(for: .milliseconds(50))
             events.add("noted")
+            return true
         }
         let all = XCTestExpectation(description: "the whole index was asked for and acknowledged")
         observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: {
@@ -926,6 +1177,18 @@ final class LibrarySpotlightIndexerTests: XCTestCase {
         })
         await fulfillment(of: [some], timeout: 10)
         XCTAssertEqual(events.all, ["noted", "acknowledged", "noted", "acknowledged"])
+
+        // A loss that couldn't be recorded isn't acknowledged.
+        let unrecorded = XCTestExpectation(description: "the handler ran and said the loss wasn't recorded")
+        observer.setHandler {
+            events.add("not recorded")
+            unrecorded.fulfill()
+            return false
+        }
+        observer.searchableIndex(index, reindexAllSearchableItemsWithAcknowledgementHandler: { events.add("acknowledged") })
+        await fulfillment(of: [unrecorded], timeout: 10)
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(events.all, ["noted", "acknowledged", "noted", "acknowledged", "not recorded"])
     }
 
     func testFingerprintCoversNameDescriptionAndType() {
@@ -1100,7 +1363,7 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
     private var recorded: [Call] = []
     private var stored: [LibrarySpotlightEntry] = []
     private var hook: (@Sendable () async -> Void)?
-    private var lostHandler: (@Sendable () async -> Void)?
+    private var lostHandler: (@Sendable () async -> Bool)?
 
     var calls: [Call] { lock.withLock { recorded } }
     var items: [LibrarySpotlightEntry] { lock.withLock { stored } }
@@ -1203,20 +1466,20 @@ private final class RecordingSpotlightIndex: LibrarySpotlightIndexing, @unchecke
         completion(succeeds)
     }
 
-    func onItemsLost(_ handler: @escaping @Sendable () async -> Void) {
+    func onItemsLost(_ handler: @escaping @Sendable () async -> Bool) {
         lock.withLock { lostHandler = handler }
     }
 
-    /// Spotlight loses every item and asks for them again. As Core
-    /// Spotlight's delegate does, it waits for the handler and only then
-    /// acknowledges.
-    func loseItems(acknowledged: @Sendable () async -> Void = {}) async {
+    /// Spotlight loses its items, apart from any in `keeping`, and asks for
+    /// them again. As Core Spotlight's delegate does, it waits for the
+    /// handler, and acknowledges only if the handler says the loss is
+    /// recorded.
+    func loseItems(keeping kept: Set<String> = [], acknowledged: @Sendable () async -> Void = {}) async {
         let handler = lock.withLock {
-            stored = []
+            stored.removeAll { !kept.contains($0.uniqueIdentifier) }
             return lostHandler
         }
-        await handler?()
-        await acknowledged()
+        if await handler?() == true { await acknowledged() }
     }
 }
 
@@ -1239,6 +1502,7 @@ private final class SavedState: @unchecked Sendable {
         let marker: String?
         let snapshot: String?
         let fileExists: Bool
+        var lossRecorded = false
     }
 
     private let lock = NSLock()
@@ -1250,7 +1514,7 @@ private final class SavedState: @unchecked Sendable {
     func record(_ harness: Harness) {
         let state = State(marker: harness.defaults.string(forKey: LibrarySpotlightIndexer.markerKey),
                           snapshot: harness.defaults.string(forKey: LibrarySpotlightIndexer.snapshotKey),
-                          fileExists: harness.snapshotExists)
+                          fileExists: harness.snapshotExists, lossRecorded: harness.lossRecorded)
         lock.withLock { states.append(state) }
     }
 }
@@ -1299,6 +1563,11 @@ private final class Harness {
     /// rather than the app's Caches.
     let snapshotURL: URL
     var snapshotExists: Bool { FileManager.default.fileExists(atPath: snapshotURL.path) }
+    /// Whether the record that Spotlight asked for its items again is on
+    /// the device, beside the list.
+    var lossRecorded: Bool {
+        FileManager.default.fileExists(atPath: snapshotURL.appendingPathExtension("lost").path)
+    }
     /// This device's copy of the index. A new one stands for another device.
     var indexToken = "this-device"
     var viewerResult: Result<HomeScreenViewer, TopShelfAccess.Refusal>

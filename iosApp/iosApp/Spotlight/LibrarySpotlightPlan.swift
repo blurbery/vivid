@@ -38,7 +38,12 @@ enum LibrarySpotlightPlan {
     static let batchSize = 500
 
     /// Bump when the items change shape, so every device reindexes in full.
-    static let markerVersion = "v1"
+    ///
+    /// v2 came with the saved list (`LibrarySpotlightSnapshot`). Builds
+    /// before it write a v1 marker and know nothing of the list, so going
+    /// back to one and forward again must not find a marker that vouches
+    /// for a list the older build never kept up to date.
+    static let markerVersion = "v2"
 
     /// The active profile's complete library file.
     struct LibraryFile: Equatable, Sendable {
@@ -202,6 +207,37 @@ enum LibrarySpotlightPlan {
     }
 }
 
+/// A note on the device that Spotlight asked for items again, so what it
+/// holds isn't what any marker or list says. A file rather than a default,
+/// because it must be on the disk before the request is acknowledged, and
+/// defaults get there some time after they're set. It's kept beside the
+/// saved list until a run has replaced everything or a removal is confirmed.
+enum LibrarySpotlightLossRecord {
+    /// Beside the saved list, so there is none where no list is kept.
+    static func url(beside snapshotURL: URL?) -> URL? {
+        snapshotURL?.appendingPathExtension("lost")
+    }
+
+    /// Writes the record, and says whether it's there. With nowhere to keep
+    /// one there's no list to distrust either, and that counts as written,
+    /// or Spotlight would ask for ever.
+    static func write(at url: URL?) -> Bool {
+        guard let url else { return true }
+        if FileManager.default.fileExists(atPath: url.path) { return true }
+        return (try? Data().write(to: url, options: .atomic)) != nil
+    }
+
+    static func exists(at url: URL?) -> Bool {
+        guard let url else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    static func remove(at url: URL?) {
+        guard let url else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 /// What the last complete run left in Spotlight: each item's content ID and
 /// the fingerprint of its entry. The next run compares a new library with
 /// it, and changes only the titles that were added, changed or removed.
@@ -277,6 +313,30 @@ struct LibrarySpotlightSnapshot: Equatable, Sendable {
         for fingerprint in fingerprints { append(fingerprint) }
         data.append(contentsOf: SHA256.hash(data: data))
         return data.count <= Self.maximumBytes ? data : nil
+    }
+
+    /// The stamp and scope at the start of the list saved at `url`, read
+    /// without the rest of the file, or nil when they can't be read. The
+    /// checksum isn't checked: these only decide whether to trust a marker,
+    /// and the stamp is random.
+    static func header(at url: URL) -> (stamp: String, scope: String)? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 4_096), data.count >= magic.count,
+              data.prefix(magic.count).elementsEqual(magic)
+        else { return nil }
+        var offset = magic.count
+        func text() -> String? {
+            guard data.count - offset >= 2 else { return nil }
+            let length = Int(data[data.startIndex + offset]) | Int(data[data.startIndex + offset + 1]) << 8
+            offset += 2
+            guard length & Int(packedFlag) == 0, data.count - offset >= length else { return nil }
+            defer { offset += length }
+            let start = data.startIndex + offset
+            return String(bytes: data[start..<start + length], encoding: .utf8)
+        }
+        guard let stamp = text(), let scope = text() else { return nil }
+        return (stamp, scope)
     }
 
     /// Nil for anything `encoded()` didn't write in full, and for anything

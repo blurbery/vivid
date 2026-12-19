@@ -47,8 +47,10 @@ protocol LibrarySpotlightIndexing: Sendable {
     /// they're gone (true) or the removal failed (false).
     func deleteAll(completion: @escaping @Sendable (Bool) -> Void)
     /// Sets what runs when Spotlight asks for items again because it no
-    /// longer has what it was given. `handler` returns once that's noted.
-    func onItemsLost(_ handler: @escaping @Sendable () async -> Void)
+    /// longer has what it was given. `handler` returns once that's noted,
+    /// and says whether the note is safely on the device. Only then is the
+    /// request acknowledged; otherwise Spotlight asks again.
+    func onItemsLost(_ handler: @escaping @Sendable () async -> Bool)
 }
 
 extension LibrarySpotlightIndexing {
@@ -103,7 +105,7 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
         searchableIndex.deleteAllSearchableItems { error in completion(error == nil) }
     }
 
-    func onItemsLost(_ handler: @escaping @Sendable () async -> Void) {
+    func onItemsLost(_ handler: @escaping @Sendable () async -> Bool) {
         lossObserver.setHandler(handler)
         // Only now can Spotlight ask, so a request that was waiting for
         // Vivid to open never arrives before there's a handler to note it.
@@ -116,9 +118,9 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
     /// stops trusting its list of what's there.
     final class LossObserver: NSObject, CSSearchableIndexDelegate, @unchecked Sendable {
         private let lock = NSLock()
-        private var handler: (@Sendable () async -> Void)?
+        private var handler: (@Sendable () async -> Bool)?
 
-        func setHandler(_ handler: @escaping @Sendable () async -> Void) {
+        func setHandler(_ handler: @escaping @Sendable () async -> Bool) {
             lock.withLock { self.handler = handler }
         }
 
@@ -145,10 +147,10 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
             struct Acknowledgement: @unchecked Sendable { let call: () -> Void }
             let acknowledgement = Acknowledgement(call: acknowledge)
             Task {
-                // Acknowledged only once the saved list is gone, so a crash
-                // before then gets the request again.
-                await handler()
-                acknowledgement.call()
+                // Acknowledged only once the loss is recorded on the device
+                // and the saved list is gone, so a crash before then, or a
+                // record that couldn't be written, gets the request again.
+                if await handler() { acknowledgement.call() }
             }
         }
     }
@@ -235,6 +237,9 @@ final class LibrarySpotlightIndexer {
     /// kept, in Caches like the index token. Nil keeps none, and every run
     /// then replaces everything.
     private let snapshotURL: URL?
+    /// Where a request from Spotlight for its items again is recorded until
+    /// a run has replaced everything or a removal is confirmed.
+    private let lossURL: URL?
 
     /// Bumped by every purge or run, so an older run knows it's been replaced.
     private var generation = 0
@@ -270,6 +275,8 @@ final class LibrarySpotlightIndexer {
     ) {
         self.indexToken = indexToken
         self.snapshotURL = snapshotURL
+        let lossURL = LibrarySpotlightLossRecord.url(beside: snapshotURL)
+        self.lossURL = lossURL
         self.removalRetryDelays = removalRetryDelays
         self.index = index
         self.defaults = defaults
@@ -278,9 +285,12 @@ final class LibrarySpotlightIndexer {
         self.libraryFile = libraryFile
         self.loadTitles = loadTitles
         index.onItemsLost { [weak self, snapshotURL] in
-            // The file goes first, on whatever thread Spotlight called from.
+            // The record first, then the list, on whatever thread Spotlight
+            // called from and whatever else is going on.
+            let recorded = LibrarySpotlightLossRecord.write(at: lossURL)
             LibrarySpotlightSnapshot.discard(at: snapshotURL)
-            await self?.forgetSnapshot()
+            guard let self else { return recorded }
+            return await self.forgetSnapshot()
         }
     }
 
@@ -301,16 +311,20 @@ final class LibrarySpotlightIndexer {
         if preferences.isEnabled, case .failure(.keychainUnavailable) = viewer() { return }
         switch currentDecision() {
         case .purge:
+            // A request for items again doesn't mean Spotlight is empty: it
+            // may have kept some, and those are removed too.
             if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil
-                || defaults.bool(forKey: Self.removalPendingKey) {
+                || defaults.bool(forKey: Self.removalPendingKey) || lossRecorded {
                 purge()
             }
         case .index(let target):
             if runningMarker == target.marker { return }
-            // A removal still owed means Spotlight isn't known to be clean,
+            // A removal still owed, or a request from Spotlight for its
+            // items again, means Spotlight isn't known to hold the library,
             // whatever the marker says.
-            if runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey),
-               defaults.string(forKey: Self.markerKey) == storedMarker(for: target) {
+            if runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey), !lossRecorded,
+               defaults.string(forKey: Self.markerKey) == storedMarker(for: target),
+               stateKnown || listOnDiskMatches(target) {
                 stateKnown = true
                 return
             }
@@ -349,22 +363,52 @@ final class LibrarySpotlightIndexer {
         revalidate()
     }
 
+    /// Whether Spotlight has asked for items again and nothing has replaced
+    /// or removed everything since. Read from the device each time: the
+    /// record is what a crash leaves, when the defaults may not be.
+    /// Whether the list on disk is the one the saved marker's run left. The
+    /// first check of a launch asks before it trusts the marker: settings
+    /// reach the disk some time after they're set, so a crash during a
+    /// viewer change can bring back the last viewer's marker while
+    /// Spotlight holds part of the new viewer's library. That run deleted
+    /// the list, and any list a run saves carries its own stamp and viewer,
+    /// so only the matching list counts. A library whose list couldn't be
+    /// saved is added again once a launch.
+    private func listOnDiskMatches(_ target: LibrarySpotlightPlan.Target) -> Bool {
+        guard let snapshotURL, let stamp = defaults.string(forKey: Self.snapshotKey),
+              let header = LibrarySpotlightSnapshot.header(at: snapshotURL)
+        else { return false }
+        return header.stamp == stamp
+            && header.scope == LibrarySpotlightPlan.snapshotScope(for: target, indexToken: indexToken)
+    }
+
+    private var lossRecorded: Bool {
+        LibrarySpotlightLossRecord.exists(at: lossURL)
+    }
+
     /// Spotlight asked for items again, so it no longer has everything the
-    /// list says. The list is deleted before the request is acknowledged,
-    /// and the run after the next library read replaces everything, as every
-    /// run did before there was a list. Nothing starts here, so a request
-    /// that keeps coming costs no more than that.
-    func forgetSnapshot() {
+    /// list says, and may still have some of it. The loss is recorded on the
+    /// device and the list deleted before the request is acknowledged.
+    /// Nothing starts here, so a request that keeps coming can't loop: the
+    /// next check adds the whole library again, or removes everything when
+    /// Spotlight may not show it. Returns whether the record is there.
+    @discardableResult
+    func forgetSnapshot() -> Bool {
+        // Written again here, in case a run that ended between the request
+        // and now took the first one for its own.
+        let recorded = LibrarySpotlightLossRecord.write(at: lossURL)
         defaults.removeObject(forKey: Self.snapshotKey)
         LibrarySpotlightSnapshot.discard(at: snapshotURL)
-        // Nor is the last run counted as done, so the next check, as when
-        // Vivid comes to the front, adds the whole library again instead of
-        // waiting for the next library read. Spotlight may have dropped any
-        // of the items, or kept one whose removal it couldn't finish.
+        // Nor is the last run counted as done. The record says so for good;
+        // this says so sooner, for a device with nowhere to keep one.
         defaults.removeObject(forKey: Self.markerKey)
         // A run in progress may be adding to items that are gone, so the
         // list it saves isn't kept either.
         snapshotForgotten = true
+        // Spotlight may still hold some items, whether or not the record
+        // could be kept, so a check that may not show them removes them.
+        stateKnown = false
+        return recorded
     }
 
     // MARK: Opening
@@ -476,7 +520,7 @@ final class LibrarySpotlightIndexer {
     /// The run then checks that the list's file is still there and carries
     /// this stamp, which no saved setting can stand in for.
     private func snapshotToUpdate(for target: LibrarySpotlightPlan.Target) -> String? {
-        guard runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey),
+        guard runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey), !lossRecorded,
               let marker = defaults.string(forKey: Self.markerKey),
               LibrarySpotlightPlan.marker(marker, isForViewerOf: target, indexToken: indexToken)
         else { return nil }
@@ -647,10 +691,21 @@ final class LibrarySpotlightIndexer {
             defaults.removeObject(forKey: Self.snapshotKey)
             LibrarySpotlightSnapshot.discard(at: snapshotURL)
         }
-        // A run Spotlight asked for items again during isn't counted as done
-        // either, so the next check adds everything again.
-        if let marker, !snapshotForgotten { defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey) }
+        if let marker, !snapshotForgotten {
+            defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey)
+            // The run replaced everything after any request from Spotlight
+            // for its items again, so that's answered, once the marker is
+            // set. A run that only stopped doesn't answer it.
+            LibrarySpotlightLossRecord.remove(at: lossURL)
+        }
         if leftItems {
+            scheduleRetry()
+        } else if marker != nil, snapshotForgotten {
+            // Spotlight asked for items again while this run finished, so it
+            // isn't counted as done and a removal stays owed. The library is
+            // added again by a retry rather than at the next check, and the
+            // retries, which only a clean run or removal renews, keep a
+            // request that comes during every run from repeating for ever.
             scheduleRetry()
         } else {
             // Nothing the run didn't mean to leave is there: it finished, or
@@ -663,6 +718,8 @@ final class LibrarySpotlightIndexer {
         guard token == generation else { return }
         if succeeded {
             removalConfirmed()
+            // Nothing is left, whatever Spotlight had lost or kept.
+            LibrarySpotlightLossRecord.remove(at: lossURL)
         } else {
             // A failed removal may have left items, so the next check
             // removes everything again, and a retry is scheduled.
