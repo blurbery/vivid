@@ -19,9 +19,11 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     let networks: [String]?
     let showStatus: String?
     let overview: String?
-    let posterUrl: String?
+    /// Settable so a saved title can take a fresh signed Silo link
+    /// (`StudioArtworkLinks`) without reading the whole title again.
+    var posterUrl: String?
     let posterThumbhash: String?
-    let backdropUrl: String?
+    var backdropUrl: String?
     let backdropThumbhash: String?
     let addedAt: String?
     let releaseDate: String?
