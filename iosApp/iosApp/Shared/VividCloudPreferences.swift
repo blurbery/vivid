@@ -94,11 +94,13 @@ enum VividCloudPreferencePolicy {
         let entries: [String: VividCloudPreference]
         let filterEdits: [String: Int]
 
-        init(entries: [String: VividCloudPreference], keys: Set<String>,
+        init(entries: [String: VividCloudPreference], keys: Set<String>, baseline: Capture? = nil,
              editCount: (String) -> Int = CalendarTrendingFilterStore.editCount(forKey:)) {
             self.entries = entries
             filterEdits = Dictionary(uniqueKeysWithValues: keys.filter(CalendarTrendingFilterStore.isDefaultsKey).map {
-                ($0, editCount($0))
+                // Keep the first count through fetches and conflict retries,
+                // while taking fresh entries and including new profiles.
+                ($0, baseline?.filterEdits[$0] ?? editCount($0))
             })
         }
     }
@@ -653,7 +655,7 @@ final class VividCloudPreferences {
         name.hasPrefix("keychain|vivid.opensubtitles.key.v1.")
     }
 
-    func capture(accounts: [TVSavedAccount]) throws -> VividCloudPreferencePolicy.Capture {
+    func capture(accounts: [TVSavedAccount], baseline: VividCloudPreferencePolicy.Capture? = nil) throws -> VividCloudPreferencePolicy.Capture {
         let started = DispatchTime.now()
         defer { Self.recordSlowCapture(milliseconds: LaunchTimeline.milliseconds(since: started)) }
         try load()
@@ -704,7 +706,7 @@ final class VividCloudPreferences {
         }
         capturedOnce = true
         if changed { try persist() }
-        return .init(entries: entries, keys: keys)
+        return .init(entries: entries, keys: keys, baseline: baseline)
     }
     /// Capture reads Keychain and both settings stores on the main thread, so
     /// a slow pass is logged where a freeze report will show it.

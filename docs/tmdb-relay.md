@@ -67,7 +67,9 @@ A trending block the relay hasn't cached makes 25 TMDb requests from the relay, 
 
 The Calendar's Trending filter sends its "Only show" choices to TMDb, so the rails fill with matching titles: `with_genres` for genres, and one request per country with `with_origin_country`, because TMDb takes one country at a time.
 Its "Hide" choices are matched on the device, and each list reads on, up to five pages, until 40 titles are left.
-TMDb's movie lists don't say where a film is from, so for each hidden country, and for Japan when Hide anime is on, the app reads that country's own list for the same dates, only as far down as the list being filtered goes, and hides the films it finds there; it tags them page by page, so the count of titles left is right before it decides to read on.
+TMDb’s movie lists omit the country of origin, so Vivid checks film IDs against each hidden country’s list for the same dates and Japan’s list for Hide anime.
+The relay caches each query separately, so the same film can rank lower on a country’s list than on the worldwide list.
+Vivid reads each separate lookup to the end or the five-page limit before counting the films left to show.
 Each "Only show" country reads its first page, and the lists are merged by popularity.
 After that a country reads on while the merged list is short of 40 checked titles or the last title it read is more popular than the 40th.
 It reads on at a tie too if the next page could tag a co-production at that popularity.
@@ -76,8 +78,10 @@ The count leaves out titles the filter hides, including co-productions identifie
 When Japan is one of several "Only show" countries, its own read stands in for the Hide anime lookup.
 Each country lookup stops after five pages.
 If a later page could still identify a film on the rail that the filter would hide, the exclusion counts as unchecked and the app reads the lists again on the next visit.
-This includes a film tied in popularity with the last one on page five.
-A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and for "Only show" one page per country plus a few more for the countries with the most popular titles, or up to five per country when hidden genres or Hide anime leave the list short.
+This applies even if the film ranks higher than the last title on page five.
+When Japan is among several “Only show” countries, Hide anime keeps reading Japan’s list while a displayed animated film could still be a Japanese co-production, up to the same limit.
+A filtered refresh can read up to five pages for each of the four lists, plus up to five per hidden country in each of the two movie lists.
+For "Only show", each list reads between one and five pages per selected country.
 Each list reads three countries at a time, so the four lists keep at most 12 country requests in flight however many countries are ticked.
 If a separate country lookup fails, the app keeps paging within the same limit instead of stopping at 40 unchecked titles.
 A list where a request that decides its titles failed, a page of the list or a hidden country's lookup, still shows what it read, and is read again on the next visit rather than kept for 6 hours.

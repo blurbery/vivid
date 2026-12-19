@@ -279,6 +279,27 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(merged(Data([3]))[other], remote[other])
     }
 
+    func testFilterEditDuringFetchSurvivesRecaptureAndAConflictRetry() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let original = VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone")
+        let remote = VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        let first = VividCloudPreferencePolicy.Capture(entries: [name: original], keys: [key], editCount: { _ in 3 })
+        // Two edits during the fetch returned the filter to its original bytes.
+        var entries = first.entries
+        for time in [300.0, 400.0] {
+            let captured = VividCloudPreferencePolicy.Capture(
+                entries: entries, keys: [key], baseline: first, editCount: { _ in 5 })
+            let now = Date(timeIntervalSince1970: time)
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                captured.entries, captured: captured, keys: [key], writer: "phone", now: now,
+                editCount: { _ in 5 }, read: { _ in original.value })
+            entries = VividCloudPreferencePolicy.merge(local, [name: remote])
+            XCTAssertEqual(entries[name]?.value, original.value)
+            XCTAssertEqual(entries[name]?.modifiedAt, now)
+        }
+    }
+
     func testBackgroundCaptureDoesNotConsumeAnEditBackToTheOriginalFilter() {
         let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
         let name = "defaults|" + key

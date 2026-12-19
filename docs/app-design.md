@@ -364,9 +364,10 @@ While a filter is on, a line under the row says what it does, such as "Hiding In
 It applies to all four rails, the Movies and Series grids, the day view and the month's marked days, but not to Upcoming.
 A change shows at once from the titles already loaded, and Trending reads its lists again for it shortly after the last tick; how "Only show" and "Hide" read TMDb is in [the relay guide](tmdb-relay.md#the-trending-filter).
 When a filter leaves Trending with no titles at all, the page says "No titles match these filters" with Clear filters.
+With Series or Movies selected, only a failure for that category changes the empty page to a loading error.
 When titles remain but none comes out on the day picked in the month view, it says "Nothing coming out that day" as it does without a filter, and Show all goes back.
 The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
-If the viewer changes the filter while iCloud sync applies account changes, the app counts that as an edit even if the viewer changes it back.
+If the viewer changes the filter while iCloud sync fetches records, applies account changes or retries a save after a conflict, the app counts that as an edit even if the viewer changes it back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.

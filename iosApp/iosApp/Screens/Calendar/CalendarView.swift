@@ -366,6 +366,15 @@ struct CalendarView: View {
 
     // MARK: Trending
 
+    enum TrendingEmptyState { case clearFilters, failed, empty }
+
+    static func trendingEmptyState(
+        for category: TrendingFilter, filter: CalendarTrendingFilter, seriesFailed: Bool, moviesFailed: Bool
+    ) -> TrendingEmptyState {
+        if category.failed(series: seriesFailed, movies: moviesFailed) { return .failed }
+        return filter.isActive ? .clearFilters : .empty
+    }
+
     @ViewBuilder
     private var trending: some View {
         let contentFilter = filters.filter
@@ -382,17 +391,19 @@ struct CalendarView: View {
                 .padding(.top, -6)
         }
         if store.hasNoTrendingTitles {
+            let state = Self.trendingEmptyState(for: trendingFilter, filter: contentFilter,
+                                                seriesFailed: store.seriesFailed, moviesFailed: store.moviesFailed)
             if store.isLoadingTrending {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
-            } else if store.filterHidesAllTrending {
+            } else if state == .clearFilters {
                 EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
                     .action("Clear filters", systemImage: "xmark.circle") { filters.filter = CalendarTrendingFilter() }
                     .frame(minHeight: 320)
             } else {
                 EmptyStateView(
-                    icon: store.trendingFailed ? "wifi.exclamationmark" : "sparkles",
-                    title: store.trendingFailed ? "Couldn't load what's coming" : "Nothing coming soon",
-                    subtitle: store.trendingFailed ? "Pull down to try again." : nil
+                    icon: state == .failed ? "wifi.exclamationmark" : "sparkles",
+                    title: state == .failed ? "Couldn't load what's coming" : "Nothing coming soon",
+                    subtitle: state == .failed ? "Pull down to try again." : nil
                 )
                 .frame(minHeight: 320)
             }

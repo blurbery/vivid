@@ -168,7 +168,7 @@ final class VividCloudAccountSync {
                 bootstrapFailed = status != .noAccount
                 return
             }
-            _ = try preferences.capture(accounts: store.accounts)
+            let baseline = try preferences.capture(accounts: store.accounts)
             // A media server outage must not block account restoration.
             try? await preferences.captureSharedSettings()
             var activeWasDeleted = false
@@ -187,7 +187,7 @@ final class VividCloudAccountSync {
                     main: try decodeVault(existingPayload),
                     profiles: profileState?.vault ?? VividCloudAccountVault()
                 )
-                let captured = try preferences.capture(accounts: store.accounts)
+                let captured = try preferences.capture(accounts: store.accounts, baseline: baseline)
                 let profileResets = vault.tombstones.merging(loadTombstones()) {
                     $0.deletedAt > $1.deletedAt ? $0 : $1
                 }

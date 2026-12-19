@@ -26,6 +26,19 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertFalse(TrendingFilter.all.failed(series: false, movies: false))
     }
 
+    #if os(iOS)
+    func testEmptySeriesOffersClearFiltersWhenOnlyMoviesFailed() {
+        var filter = CalendarTrendingFilter()
+        filter.genreMode = .only
+        filter.genres = [.horror]
+        XCTAssertTrue(filter.request(for: .series).isEmpty)
+        XCTAssertEqual(CalendarView.trendingEmptyState(for: .series, filter: filter, seriesFailed: false, moviesFailed: true),
+                       .clearFilters)
+        XCTAssertEqual(CalendarView.trendingEmptyState(for: .movies, filter: filter, seriesFailed: false, moviesFailed: true),
+                       .failed)
+    }
+    #endif
+
     func testNoFilterKeepsEverything() {
         let filter = CalendarTrendingFilter()
         XCTAssertFalse(filter.isActive)
@@ -366,6 +379,32 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "US#1"])
     }
 
+    func testJapanReadsPastALowerScoreForAnAnimatedCoProduction() async {
+        var american = films(from: 1, count: 40, top: 500)
+        american[0] = film(1, popularity: 500, genres: [16])
+        let japan = films(from: 101, count: 20, top: 100) + [film(1, popularity: 50, genres: [16])]
+        let relay = Relay(["US": american, "JP": japan])
+        let filter = onlyShow(["US", "JP"], hidesAnime: true)
+        let list = await read(filter, from: relay)
+        XCTAssertFalse(shown(list, filter).contains(1))
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "US#1", "US#2"])
+    }
+
+    func testHiddenFilmCanRankLowerInAnOlderCountryList() async {
+        var filter = CalendarTrendingFilter()
+        filter.countries = ["GB"]
+        let world = films(from: 1, count: 41, top: 500)
+        let country = films(from: 101, count: 20, top: 100) + [film(1, popularity: 50)]
+        let relay = Relay(["": world, "GB": country])
+        let list = await CalendarStore.pagedList(
+            filter.request(for: .movie), media: "movie", kind: .movie, query: [:], filter: filter, fetch: relay.fetch)
+        XCTAssertEqual(shown(list, filter), Array(2...41))
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        XCTAssertEqual(list?.isComplete, true)
+        XCTAssertEqual(relay.requests, ["#1", "#2", "#3", "GB#1", "GB#2"])
+    }
+
     func testFailedCountryCheckDoesNotStopPagingAtFortyUncheckedFilms() async {
         let films = films(from: 1, count: 41, top: 200)
         let relay = Relay(["": films, "US": [films[0]]], failOnce: ["US"])
@@ -391,10 +430,16 @@ final class CalendarTrendingFilterTests: XCTestCase {
             XCTAssertEqual(unchecked?.isComplete, false)
             XCTAssertEqual(short.requests, ["JP#1", "JP#2", "JP#3", "JP#4", "JP#5", "US#1"])
 
-            // Page five reaches below the displayed film, with another page
-            // still available. No Japanese tag could be missed for film 1.
+            // A lower score on page five still leaves page six unchecked.
+            // Only exhausting the list establishes coverage.
             let tail = (1...2).map { film(2000 + $0, popularity: 90 - Double($0), genres: [16], language: "ja") }
-            let covered = Relay(["US": [shared], "JP": Array(anime.prefix(99)) + tail])
+            let capped = Relay(["US": [shared], "JP": Array(anime.prefix(99)) + tail])
+            let uncertain = await read(filter, from: capped)
+            XCTAssertEqual(shown(uncertain, filter), [1])
+            XCTAssertEqual(uncertain?.exclusionsChecked, false)
+            XCTAssertEqual(uncertain?.isComplete, false)
+            XCTAssertEqual(capped.requests, short.requests)
+            let covered = Relay(["US": [shared], "JP": Array(anime.prefix(98)) + tail])
             let checked = await read(filter, from: covered)
             XCTAssertEqual(shown(checked, filter), [1])
             XCTAssertEqual(checked?.exclusionsChecked, true)
