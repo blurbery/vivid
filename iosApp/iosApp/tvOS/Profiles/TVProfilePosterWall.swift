@@ -177,6 +177,12 @@ struct TVPosterWallSet: Equatable {
 /// every 120, each starting where the next begins, so the picture is the
 /// same at both ends of a loop.
 enum TVPosterWallDrift {
+    /// TimelineView schedules redraws, but its date can jump when the
+    /// device clock changes. Measure the drift on a continuous clock.
+    static func elapsed(since start: ContinuousClock.Instant, at now: ContinuousClock.Instant = .now) -> TimeInterval {
+        (now - start) / .seconds(1)
+    }
+
     /// How long a column takes to travel one set of its posters.
     static func period(column: Int) -> TimeInterval {
         column.isMultiple(of: 2) ? 95 : 120
@@ -211,7 +217,7 @@ struct TVPosterWall: View {
     /// not by an animation set going once, so nothing that happens to the
     /// page can leave them stopped: a shuffle of posters, a sheet over the
     /// page, the app leaving the screen or the screen changing size.
-    @State private var driftStart = Date()
+    @State private var driftStart = ContinuousClock.now
 
     /// How the wall divides a screen. Apple TV always has nine columns of
     /// five posters, 20 points apart. iPhone and iPad keep the tiles near
@@ -273,8 +279,8 @@ struct TVPosterWall: View {
             #endif
             ZStack {
                 Color.black
-                TimelineView(.animation(paused: reduceMotion)) { timeline in
-                    let elapsed = timeline.date.timeIntervalSince(driftStart)
+                TimelineView(.animation(paused: reduceMotion)) { _ in
+                    let elapsed = TVPosterWallDrift.elapsed(since: driftStart)
                     HStack(alignment: .top, spacing: spacing) {
                         ForEach(0..<columns, id: \.self) { column in
                             // Only the offset changes from frame to frame.
@@ -324,7 +330,7 @@ struct TVPosterWall: View {
         // Reduce Motion turned off while the page is up: the drift sets
         // off from the places the columns were held at.
         .onChange(of: reduceMotion) { _, still in
-            if !still { driftStart = Date() }
+            if !still { driftStart = ContinuousClock.now }
         }
     }
 

@@ -56,9 +56,14 @@ final class TVPosterWallDriftTests: XCTestCase {
         }
     }
 
-    func testAClockBehindTheStartHoldsTheStartingPlaces() {
-        XCTAssertEqual(offset(-3, column: 0), 0)
-        XCTAssertEqual(offset(-3, column: 1), -loop)
+    func testDriftAdvancesWithContinuousTimeBetweenRedraws() {
+        let start = ContinuousClock.now
+        let first = TVPosterWallDrift.elapsed(since: start, at: start + .seconds(12))
+        let next = TVPosterWallDrift.elapsed(since: start, at: start + .milliseconds(12_500))
+        XCTAssertEqual(first, 12)
+        XCTAssertEqual(next, 12.5)
+        XCTAssertLessThan(offset(next, column: 0), offset(first, column: 0))
+        XCTAssertGreaterThan(offset(next, column: 1), offset(first, column: 1))
     }
 
     func testReduceMotionHoldsTheStartingPlaces() {
