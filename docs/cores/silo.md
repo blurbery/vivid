@@ -223,7 +223,8 @@ The switch is kept on the device and never synced through iCloud.
 
 > [!IMPORTANT]
 > The engine is in builds of Vivid from the change that moved the app to Lucid Engine release `0.2.0`.
-> It comes from the pinned release's `SiloDirect` product, a framework named `VDC.framework`; `0.2.0` is the first package release that publishes it, and release `0.3.0`, which the app now pins, carries the same `VDC.framework` byte for byte.
+> The app embeds `VDC.framework` from the `SiloDirect` product of Lucid Engine `0.4.0`, built with shunpike `v0.2.1`.
+> Release `0.2.0` was the first to include that product.
 > It is turned on in three places: the package pin in both project specs and `Package.resolved` is at a release with the product, the `Vivid` and `VividTV` targets depend on the `SiloDirect` product of the `LucidEngine` package with `link: false` and `embed: false`, and both targets set `SILO_DIRECT_ENGINE: YES` in their settings.
 > The `Embed Silo direct engine (not linked)` build phase, `scripts/xcode/embed-silo-direct-engine.sh`, then copies `VDC.framework` into the app's `Frameworks` folder without its headers and signs it with the app's identity; without that setting it embeds nothing, so a framework an engine build left in derived data never reaches the app; no Swift code names the framework at build time, because Vivid looks for it in its bundle at run time.
 > `THIRD_PARTY_NOTICES.md` and the in-app licences list the engine's components.
@@ -486,7 +487,7 @@ See [server connections](../server-connections.md) for the eight-account limit a
 
 A Silo server can serve media to a signed-in device straight over UDP, and asks a native client to run an engine for it.
 The Lucid Engine pipeline builds that engine as `VDC`, a separate framework that an app embeds without linking and loads on demand.
-Release `0.2.0` of the Lucid Engine package is the first that contains it, and both apps embed it from the pinned release, now `0.3.0` ([Direct connections](#direct-connections)).
+Release `0.2.0` of the Lucid Engine package is the first that contains it, and both apps embed it from the pinned release, now `0.4.0` ([Direct connections](#direct-connections)).
 The [Silo direct engine guide](silo-direct-engine.md) documents its C API, status, events and error codes for the app side.
 
 [Documentation](../README.md)

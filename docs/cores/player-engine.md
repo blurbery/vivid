@@ -66,8 +66,8 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
-Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
-Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
+The app now pins release 0.4.0 ([Builds](#builds)).
+The full device checklists in bridge section 16.3 and patch specification sections 9.5, 12.7, 13.7 and 14.2 remain outstanding.
 
 ### The end of a title
 
@@ -180,7 +180,7 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
 Its stages run in a fixed order, and each is present only when the engine has its filter: Enhanced Dialogue's `firequalizer` while Enhanced Dialogue is on, Night Mode's `acompressor` while Night Mode is on, then the `alimiter`, while Volume Boost is on (applying the boost) or Night Mode is on (at `level_in=1.0000` when Volume Boost is off).
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
-Lucid Engine 0.3.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
+Lucid Engine 0.4.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
 See [Filters the engine has](#filters-the-engine-has).
 
 - **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
@@ -254,7 +254,8 @@ The saved value is kept, so it applies once the app links an engine that has the
 ### Filters the engine has
 
 Lucid Engine's FFmpeg enables an explicit list of filters.
-Release 0.3.0, which both app specs pin, is the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables; release 0.2.0 and earlier have neither.
+Release 0.3.0 was the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables.
+Both filters remain in the pinned release, 0.4.0.
 
 mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
 The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
@@ -262,7 +263,7 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.3.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
+With Lucid Engine 0.4.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
 With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay
@@ -307,8 +308,8 @@ The adapter ignores a value it already has, and each load still reads the saved 
 - Only when that `audio-spdif` write swaps the output, which is on an AC-3 or E-AC-3 track, does the adapter queue `seek 0 relative+exact` just before it, the same pattern as a speed change.
 - Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes. The one exception is the change after a failed one, which writes `audio-spdif` again and so seeks on an AC-3 or E-AC-3 track.
 - On any other codec at 1x, `audio-spdif` is still written, as a speed change does, and nothing seeks.
-  With Lucid Engine releases up to `0.3.0`, which the app links today, mpv rebuilds its decoder and filters but keeps the output, so the picture stands for about as long as the output's queue.
-  From mpv patch `0019`, not yet in a release, mpv can keep the audio chain for an immediate write on a track decoded to PCM on the player thread ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
+  Through release `0.3.0`, mpv rebuilt its decoder and filters but kept the output, so the picture stood for about as long as the output's queue.
+  In release `0.4.0`, mpv patch `0019` keeps the audio chain for an immediate write on a track decoded to PCM on the player thread ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
   The new list must select no passthrough decoder for the track.
   Timelines, threaded decoders, queued callbacks and PCM after a failed passthrough attempt still take the usual rebuild path.
 
@@ -325,14 +326,19 @@ The Settings pages read these switches from `PlayerSettings` directly, so a chan
 Writing `af` rebuilds mpv's filters and keeps the output.
 `volume-gain` is applied as the driver reads, so over tvOS AirPlay PCM a change is heard after the audio already queued, up to the four-second look-ahead.
 Audio Delay is a single `audio-delay` write, described [above](#audio-delay).
-These changes have not been tested on devices yet.
+Device check 90 in the [patch specification](../playback/lucid-engine-patch-spec.md#142-device-checks-added-to-95) covers live changes to `audio-spdif`.
 
 ### Interruptions and lost headphones
 
-In the pinned Lucid Engine 0.3.0, E-AC-3 passthrough uses an `AVPlayer` whose clock can stop while mpv still counts as playing.
-The sink has no stall recovery after the clock starts in that release.
-The picture then froze until the viewer paused and played, or sought.
-A call, Siri or an alarm is the likely cause, so Vivid pauses for them, because any pause followed by Play restarts that clock.
+During AC-3 or E-AC-3 passthrough, the `AVPlayer` clock can stop while mpv still counts as playing.
+Through Lucid Engine 0.3.0 the picture could then freeze until the viewer paused and played, or sought.
+In 0.4.0, mpv patch `0017` keeps watching the clock after playback starts.
+After a route change or another event, the sink can retry rate 1 once per event window but needs to see the clock move again before it can fall back to PCM.
+It only falls back for a stall if the player stops reporting playback and every readable clock stays still after a retry despite enough audio having been delivered.
+The block on passthrough applies only to that mpv instance, format and reload.
+Patch `0018` logs the player's time-control state and reason for waiting (see [the audio output](lucid-engine-architecture.md#audio-samples)).
+An interruption or a lost route latches the stall watch off until mpv unpauses the output.
+The adapter does not set the new `ao-avfoundation-compressed-hold` option or read the time-control line.
 
 The hold belongs to the app, not to one player: `VividPlaybackHold` reads the audio session's interruptions and route changes once, and pauses every `VividPlaybackController` with a committed load that the viewer wanted playing.
 
@@ -669,11 +675,19 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `79a6bd597d0f7b25b1ce0c910070430bed59ff20`, the commit of its release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0), and link its `LucidEngine` product.
-Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `54c023b` in run 49038915059: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built.
-The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
-Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850), which the app pinned before, changed only `Libmpv` among the media zips, and release `0.3.0` changes only the seven FFmpeg zips: FFmpeg gains the `alimiter` and `acompressor` filters ([Filters the engine has](#filters-the-engine-has)), and the other 15 media zips and `VDC` are byte-identical to `0.2.0`'s.
-`Libmpv` differs from `0.1.0` because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `PACKAGE_COMMIT`, the commit of its release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), and link its `LucidEngine` product.
+Vivid's [engine pipeline](../../engine) built the package at `06e02d83` in run 50548313906.
+It built mpv 0.41.0, FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
+The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
+mpv and FFmpeg are LGPL-2.1-or-later as built.
+The versions of the remaining media libraries are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
+Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850) changed only `Libmpv` among the media zips.
+Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (`79a6bd597d0f7b25b1ce0c910070430bed59ff20`, built at `54c023b` in run 49038915059) added the [limiter and compressor](#filters-the-engine-has) to FFmpeg and changed only the seven FFmpeg zips.
+Release `0.4.0` adds mpv patches `0017` to `0019` and [drops Vulkan, shaderc, Little CMS, MoltenVK and libbluray](lucid-engine-build.md#what-the-engine-no-longer-builds).
+FFmpeg keeps only the `spdif` muxer and has no encoders.
+That leaves 18 media frameworks and `VDC`, which now uses shunpike `v0.2.1`.
+Since `0.2.0`, mpv has been built with `-Dcplugins=disabled`, so with Lua and JavaScript already off it has no plugin or script loader and no script options.
+libplacebo can still `dlopen` optional system libraries, none of which ship in the app.
 Both mpv contexts still set `config=no` and `load-scripts=no`, and accept that this engine has no `load-scripts` option; release `0.1.0` still had the C plugin loader, which the app never used.
 Both app targets also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, so Xcode neither links nor embeds it, and set `SILO_DIRECT_ENGINE: "YES"`, which turns on the `Embed Silo direct engine (not linked)` build phase that copies and signs `VDC.framework`, the Silo direct engine ([Silo direct connections](silo.md#direct-connections)).
 Without that setting the phase embeds nothing and the build has no engine.

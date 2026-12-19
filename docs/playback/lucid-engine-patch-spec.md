@@ -559,7 +559,7 @@ Notes:
   The pipeline compiles with a minimum OS of 14.0, although Vivid itself requires iOS 18 and tvOS 26. Every API newer than 14.0 therefore needs an availability check; 7.2 says what happens below the floors this document relies on.
 - **mpv meson options** (from `engine/config/mpv-meson.txt`, in alphabetical order): `-Daudiounit=enabled`, `-Davfoundation=enabled`, `-Dcplayer=false`, `-Dcplugins=disabled`, `-Dgl=enabled`, `-Dgpl=false`, `-Diconv=enabled`, `-Dios-gl=enabled`, `-Djavascript=disabled`, `-Djpeg=disabled`, `-Dlibbluray=enabled`, `-Dlibmpv=true`, `-Dlua=disabled`, `-Dplain-gl=enabled`, `-Drubberband=disabled`, `-Dswift-build=disabled`, `-Duchardet=enabled`, `-Dvapoursynth=disabled`, `-Dvideotoolbox-gl=disabled`, `-Dvideotoolbox-pl=enabled`, `-Dvulkan=enabled`, `-Dzimg=disabled`.
   `cocoa` and `coreaudio` are left to auto-detection.
-  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them, and releases `0.2.0` and `0.3.0`, the one the app pins, were built with it.
+  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them, and releases from `0.2.0` onwards were built with it.
   The VO patch adds the meson option `vo-avfoundation`, and the build configuration then adds `-Dvo-avfoundation=enabled` (8.4).
 - **Feature truth in the shipped slices**, checked by the pipeline's feature list (`engine/config/expected-mpv-features.txt`):
   - `HAVE_COREAUDIO` is false: there is no `coreaudio` feature and no `audio_out_coreaudio` symbol.
@@ -1752,8 +1752,8 @@ That is safe because the shipped sink never acts after engagement: a recovery th
 
 - The warning and the error can each appear without their action.
 - The numbers above (a tenth of the host time, 1 ms, 100 ms, 250 ms, half real time for 500 ms, 15 s) are judgements, not measurements.
-- Nothing here has run on a device.
-  Not yet checked (14.2, checks 76 to 88): what parks the clock in the first place, whether rate 1 is honoured in each such case, whether a parked player's clocks read as standing still, and whether each system pause, route change and time jump arrives as the notifications above describe.
+- The device trials of patch `0017` did not cover the full checklist (14.2).
+  Checks 76 to 88 cover what parks the clock in the first place, whether rate 1 is honoured in each such case, whether a parked player's clocks read as standing still, and whether each system pause, route change and time jump arrives as the notifications above describe.
 
 **The passthrough block.**
 A fallback by the watch records the passthrough block for its mpv instance, like any other fallback.
@@ -3027,7 +3027,8 @@ The queued callback and timeline guards came from review, and each was reproduce
   Without the guard the queued callback kept the chain: `ad` read `aac_fixed` while the `aac` decoder went on.
   With it, mpv selects `aac` and then `aac_fixed`, as the build without `0019` does.
 
-`vo=null` takes each frame when mpv schedules it, so these are mpv's own scheduling without a display or the AVFoundation video output's re-anchoring; nothing here ran on a device (check 90 of 14.2).
+`vo=null` takes each frame when mpv schedules it, so these are mpv's own scheduling without a display or the AVFoundation video output's re-anchoring.
+These are host measurements (see check 90 of 14.2 for the device procedure).
 
 Upstream mpv does not contain this change.
 LGPL-2.1-or-later, like the file.
@@ -3260,13 +3261,14 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.3.0` of `blurbery/lucid-engine`, which serves all 21 frameworks and MoltenVK's library.
+> **Status:** the app pins release `0.4.0` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
-> The requirements below are kept as written.
+> The original packaging requirements below predate the smaller build in 14.3.
 
-- The pipeline's packaging job already publishes `<Name>.xcframework.zip` for each of the 21 frameworks and for MoltenVK's library (13.5) with a `SHA256SUMS` file (also the SwiftPM checksums) and each slice's provenance report; artefacts are kept for 3 days.
-- The Swift package that serves these builds is `blurbery/lucid-engine`, and Vivid's app links its release `0.3.0` (13.5).
-  It must serve every framework the pipeline builds, all 21 and MoltenVK's library, `Libass` and `Libdav1d` included.
+- The packaging job produces a `<Name>.xcframework.zip` for each of the 18 media frameworks and `VDC`, with `SHA256SUMS` (also the SwiftPM checksums) and provenance reports for the four slices and `VDC`.
+  Artefacts are kept for 3 days.
+- The Swift package that serves these builds is `blurbery/lucid-engine` (13.5).
+  It must serve every framework the pipeline builds, `Libass` and `Libdav1d` included.
   If the install script is kept rather than retired, it must be updated for the pipeline's slice names and artefacts, install the same set, and its `verify` must check each installed binary against `SHA256SUMS` and the provenance reports.
 - `scripts/release/use-patched-libmpv.sh` today expects the old artefact (`mpv-<platform>-audio-driver`, slices `ios-arm64` and `tvos-arm64_arm64e`) and searches the 30 newest successful runs of the old workflow.
   On `main` and `experiment/vivid-player-bridge` it replaces Libmpv alone; on `fix/lgpl-media-engine`, Libmpv and the seven FFmpeg frameworks (eight in all).
@@ -3278,7 +3280,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.3.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.4.0`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -4257,7 +4259,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.3.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.4.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4862,11 +4864,11 @@ Device check 46 decides.
   - **Assertion paths:** source paths in assertion messages differ, seen only if an assertion fails.
   - Smaller build details with no effect on the libraries: libunibreak is configured from its release tarball with the host name that tarball knows, and shaderc's command-line compiler is not built (it is not part of the combined library).
 - **Bundle identifiers.**
-  Every framework the pipeline builds, all 21, uses the prefix `com.blurbery.vivid.lucid.` instead of the previous package's prefix (blurbery's decision; 11.2 item 4).
+  The 18 static media frameworks in `0.4.0` use the prefix `com.blurbery.vivid.lucid.`, as did the 21 in earlier releases (11.2 item 4).
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.3.0`.
+  Vivid's app pins its release `0.4.0`.
 
 ### 13.6 Names
 
@@ -4918,7 +4920,8 @@ Figures are from a Mac (Apple M5 Pro) at 4K unless stated, not from devices.
 
 ## 14. Lucid Engine 0.4.0
 
-Recorded with the work for the release after `0.3.0`: deinterlacing of interlaced sources, a check that HDR10+ metadata already reaches VideoToolbox (5.14), and an engine without the components a player with only the `avfoundation` video output never reaches ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+This release adds mpv patches `0017` to `0019` (14.2 and 14.3) and [removes components the `avfoundation` video output never needs](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds).
+The work included deinterlacing in the adapter and a check that HDR10+ metadata already reaches VideoToolbox (5.14).
 Where this section differs from an earlier one, this section wins.
 
 ### 14.1 Deinterlacing
@@ -4947,7 +4950,9 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 ### 14.2 Device checks added to 9.5
 
-Checks 76 to 88 are for mpv patch `0017` (3.4.16, 3.2.3), check 89 is for mpv patch `0018` (3.4.15) and check 90 is for mpv patch `0019` (6.9); no released engine carries any of them yet.
+Lucid Engine `0.4.0` ships mpv patches `0017` (3.4.16, 3.2.3, checks 76 to 88), `0018` (3.4.15, check 89) and `0019` (6.9, check 90).
+The three patches were tried on an iPhone and an Apple TV with a local package from the CI run for the round that merged in #486.
+Device checks 76 to 89 have not been run as a formal checklist.
 Run checks 76 to 88 with an app build that pauses mpv for an interruption or a lost personal output and waits for the viewer's Play.
 That pause comes from the app's playback hold, separately from the engine patches.
 Run them first without setting `compressed-hold` and again when the app sets the option too.
@@ -5073,7 +5078,8 @@ For check 83, keep the capture running through background playback and inspect i
 
 ### 14.3 Earlier sections this supersedes
 
-The slimmed engine builds no Vulkan, shaderc, Little CMS, MoltenVK or libbluray, and FFmpeg no encoders and no muxer but `spdif` ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+Lucid Engine `0.4.0` drops Vulkan, shaderc, Little CMS, MoltenVK and libbluray.
+FFmpeg has no encoders and keeps only the `spdif` muxer ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
 Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbluray=enabled` among mpv's options, Vulkan and MoltenVK staying linked, a framework count that includes MoltenVK's library and Libshaderc_combined, lcms2 and Libbluray), they describe releases up to `0.3.0`.
 In releases up to `0.3.0`, supervision (3.4.10) does nothing once an item's deadline is cleared, the passthrough block is two process-wide flags, and `ao-avfoundation-compressed-hold` does not exist; mpv patch `0017` adds the stall watch, the audio session and time-jumped observers and the option (3.4.16), and scopes the block (3.2.3).
 Up to mpv patch `0016` the sink logs the player's `timeControlStatus` at verbose level only and never its reason for waiting.

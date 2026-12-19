@@ -4,7 +4,7 @@ import VividAudioFilterC
 
 /// The optional audio filters the linked Lucid Engine's FFmpeg has.
 ///
-/// Lucid Engine 0.3.0, which the app pins, has both; 0.2.0 and earlier have
+/// Lucid Engine 0.4.0, which the app pins, has both; 0.2.0 and earlier have
 /// neither. mpv disables a whole `lavfi` graph that names a missing filter,
 /// so Vivid leaves a filter out of the graph, and Night Mode out of the
 /// interface, unless the engine has it.

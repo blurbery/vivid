@@ -1,5 +1,5 @@
-Component: Vulkan-Headers (headers and vk.xml-generated code in libplacebo; headers in MoltenVK)
-Version: libplacebo submodule commit cacef3039d277c448c89336290ec3937270b0996; MoltenVK 1.4.1 pins 6aefb8eb95c8e170d0805fd0f2d02832ec1e099a (identical LICENSE.md)
+Component: Vulkan-Headers (used by libplacebo with Vulkan disabled)
+Version: 1.4.310 (libplacebo submodule commit cacef3039d277c448c89336290ec3937270b0996)
 Source: https://github.com/KhronosGroup/Vulkan-Headers/tree/cacef3039d277c448c89336290ec3937270b0996
 SPDX: Apache-2.0 OR MIT (text included: MIT)
 ================================================================================

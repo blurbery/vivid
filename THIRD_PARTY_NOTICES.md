@@ -12,7 +12,7 @@ Vivid uses GPL-3.0-only with the [Apple distribution permission](LICENSE-APPLE-E
 
 | Component | Version / revision | Licence |
 | --- | --- | --- |
-| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.3.0`) | `79a6bd597d0f7b25b1ce0c910070430bed59ff20` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/79a6bd597d0f7b25b1ce0c910070430bed59ff20/NOTICE); the Silo direct engine's Go components below |
+| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.4.0`) | `PACKAGE_COMMIT` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/PACKAGE_COMMIT/NOTICE); the Silo direct engine's Go components below |
 | Silo Apple (portions of the app's source, `Silo-Server/silo-apple`), copyright 2026 Silo Media L.L.C. and contributors | `463c140b6a94b910752ddedf7353b28ad98db07a` | AGPL-3.0-or-later with the Silo Apple App Store exception ([text](iosApp/Resources/OpenSourceLicenses/Silo-Apple-AGPL-3.0-or-later.txt)) |
 | CollectionHStack (tvOS Home rows) | `15baaaa759a0e252addae08431c79a49a25e4afc` | MIT |
 | DifferenceKit (CollectionHStack dependency) | 1.3.0, `073b9671ce2b9b5b96398611427a1f929927e428` | Apache-2.0 |
@@ -61,8 +61,8 @@ The Jellyfin logo and icon are artwork by the [Jellyfin project](https://jellyfi
 ## Lucid Engine dependencies (iOS and tvOS)
 
 `iosApp/project-ios.yml` and `iosApp/project.yml` pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at
-`79a6bd597d0f7b25b1ce0c910070430bed59ff20` (release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0), tag `v0.3.0`) and link its
-`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/79a6bd597d0f7b25b1ce0c910070430bed59ff20/NOTICE)
+`PACKAGE_COMMIT` (release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), tag `v0.4.0`) and link its
+`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/PACKAGE_COMMIT/NOTICE)
 and `LICENSES` folder list every library it contains, with version, upstream
 commit and licence text, its README describes the release, and its
 `Package.swift` records the URL and SHA-256 checksum of every binary. The
@@ -75,7 +75,7 @@ library linked into libdovi, which comes from the Rust project's prebuilt
 `rust-std` archive for each target, pinned by URL and SHA-256 in
 `engine/pins.ini`. The corresponding source is this repository's
 [`engine/`](engine) at
-[`54c023bebff4c84a279d4afdc7af0bcd87099734`](https://github.com/blurbery/vivid/tree/54c023bebff4c84a279d4afdc7af0bcd87099734/engine),
+[`06e02d8396a1036054132d065953acf16a885f1c`](https://github.com/blurbery/vivid/tree/06e02d8396a1036054132d065953acf16a885f1c/engine),
 the commit the release was built from: the pipeline (`engine/lucid.py`), the
 upstream sources pinned by URL, commit and SHA-256 (`engine/pins.ini`), the
 build configuration and every patch (`engine/patches`). The
@@ -89,11 +89,10 @@ Each patch is licensed like the library it patches:
 
 | Library | Patches | Licence of the patches |
 | --- | --- | --- |
-| mpv | Vivid's `0002`, `0010` to `0016`, `0020` to `0025` and `0040`; `0001` is an unchanged upstream mpv commit | LGPL-2.1-or-later |
+| mpv | Vivid's `0002`, `0010` to `0019`, `0020` to `0025` and `0040`; `0001` is an unchanged upstream mpv commit | LGPL-2.1-or-later |
 | FFmpeg | Vivid's `0001`, `0002` and `0010` to `0012` | LGPL-2.1-or-later |
 | libass | `0001`, upstream libass commit `057a5334`, and `0002`, upstream libass pull request #951, both unchanged; Vivid's `0010` | ISC |
 | libdovi | Vivid's `0001` | MIT |
-| libbluray | Vivid's `0001` | LGPL-2.1-or-later |
 | uavs3d | Vivid's `0001` | BSD-3-Clause |
 
 | Library | Version | Licence |
@@ -107,12 +106,8 @@ Each patch is licensed like the library it patches:
 | FriBidi | 1.0.12 | LGPL-2.1-or-later |
 | HarfBuzz | 8.1.1 | MIT |
 | libunibreak | 6.1 | zlib |
-| libplacebo, including fast_float, the glad OpenGL loader and Vulkan-Headers | 7.351.0 | LGPL-2.1-or-later; fast_float MIT; glad CC0-1.0 and Apache-2.0; Vulkan-Headers MIT |
-| Little CMS | 2.17 | MIT |
-| MoltenVK, including SPIRV-Cross, SPIRV-Tools, SPIRV-Headers, Vulkan-Headers and cereal | 1.4.1 | Apache-2.0; SPIRV-Headers and Vulkan-Headers MIT; cereal BSD-3-Clause |
-| shaderc, including glslang and SPIRV-Tools | 2025.5 | Apache-2.0; glslang BSD-3-Clause, BSD-2-Clause, MIT and Apache-2.0 |
+| libplacebo, including fast_float, glad and Vulkan-Headers 1.4.310 (needed even with Vulkan disabled) | 7.351.0 | LGPL-2.1-or-later; fast_float MIT; glad generator MIT, generated loader CC0-1.0 and Apache-2.0; Vulkan-Headers MIT |
 | uavs3d | 1.2 | BSD-3-Clause |
-| libbluray, including libudfread 1.2.0 | 1.4.0 | LGPL-2.1-or-later |
 | uchardet | 0.0.8 | MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later (used under LGPL-2.1-or-later) |
 
 uchardet lets recipients choose any one of its three licences, and Vivid uses it under LGPL-2.1-or-later. Its in-app notice is named after that licence and reproduces upstream's `COPYING` unchanged, which holds all three texts: MPL 1.1, GPL 2.0 and LGPL 2.1.
@@ -133,7 +128,7 @@ Source changes and successful device builds do not establish Apple distribution 
 
 ## Silo direct engine (iOS and tvOS)
 
-Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.3.0`.
+Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.4.0`.
 It is not part of the `LucidEngine` product and is never linked: each app copies `VDC.framework` into its `Frameworks` folder and loads it only when a Silo server offers direct connections.
 Unlike FFmpeg, it carries its own TLS (Go's `crypto/tls`) for Silo's coordination service and inside QUIC, rather than Apple's; it uses no OpenSSL either.
 Its components are listed below, in [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and on the licences page, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for this release; the in-app notice holds every module's licence files.
@@ -144,7 +139,7 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| shunpike (`github.com/darthShadow/shunpike`) | v0.2.0 | BSD-3-Clause |
+| shunpike (`github.com/darthShadow/shunpike`) | v0.2.1 | BSD-3-Clause |
 | quic-go, the fork `github.com/darthShadow/quic-go` | v0.66.0-shunpike.1 | MIT |
 | Tailscale, the fork `github.com/darthShadow/tailscale` | v1.106.1-shunpike.1 | BSD-3-Clause |
 | Go standard library and runtime | 1.27.4 | BSD-3-Clause |
@@ -156,7 +151,6 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 | `github.com/golang/groupcache`, `go4.org/mem` | 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
 | `gvisor.dev/gvisor` | 2026-11-17 snapshot | Apache-2.0, with MIT and BSD-3-Clause for some files |
 
-The two forks are exactly the ones the Silo server pins, and so was shunpike `v0.2.0` when release `0.3.0` was built.
-The source in `engine/silodirect` now pins shunpike `v0.2.1`, the Silo server's current version; it ships from the next Lucid Engine release, and this table and the in-app notice move to it when the app's pin does.
+Lucid Engine `0.4.0` uses shunpike `v0.2.1` and the same two forks as the Silo server.
 The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.
 shunpike's own `NOTICE`, which the in-app notice reproduces unchanged, also lists nine modules of shunpike's Linux build (godbus, rtnetlink, netlink, socket, go-ps, intmap, hyperloglog, go-metro and hashtriemap) that are not compiled into `VDC`.

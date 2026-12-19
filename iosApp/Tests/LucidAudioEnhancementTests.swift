@@ -16,7 +16,7 @@ import XCTest
 /// The tones are -21.07 dBFS RMS (a 1/8 amplitude sine) unless a test says so.
 ///
 /// The limiter and compressor tests measure them when the linked engine has
-/// them, as Lucid Engine 0.3.0, which the app pins, does. Their branches for
+/// them, as Lucid Engine 0.4.0, which the app pins, does. Their branches for
 /// an engine without them (0.2.0 and earlier, which have neither) check that
 /// Volume Boost builds no graph, that Night Mode sets nothing and that Lucid
 /// plays without a filter error; they stay for a deliberate pin back, which
@@ -40,7 +40,7 @@ final class LucidAudioEnhancementTests: XCTestCase {
         XCTAssertEqual(Self.linked.compressor, LucidAudioCapabilities.hasFilter("acompressor"))
         // The engine pipeline enables the two together.
         XCTAssertEqual(Self.linked.limiter, Self.linked.compressor)
-        // Lucid Engine 0.3.0, which both apps pin, is the first with them.
+        // Lucid Engine 0.3.0 was the first with both filters.
         XCTAssertTrue(Self.linked.limiter, "the pinned Lucid Engine should have alimiter")
         XCTAssertTrue(Self.linked.compressor, "the pinned Lucid Engine should have acompressor")
     }
