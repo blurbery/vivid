@@ -101,14 +101,23 @@ struct LibraryMovieLookup: Sendable {
     }
 }
 
-/// Signed artwork links from a library read that only refreshed them, used
-/// in place of the saved library's older ones, so a poster refresh never
-/// rewrites the library file. Only signed links are kept, a few hundred
-/// bytes a title, and Emby, Jellyfin and unsigned links are never held.
+/// Artwork links from a library read that only refreshed them, used in
+/// place of the saved library's older signed ones, so a poster refresh never
+/// rewrites the library file. A few hundred bytes a title. The read only
+/// runs for a library with signed links, so nothing is held for Emby or
+/// Jellyfin. A title the server no longer signs, or whose artwork it
+/// removed, is held too, so its saved signed links, which have stopped
+/// working, don't outlast the refresh.
 struct StudioArtworkLinks: Codable, Sendable, Equatable {
     struct Links: Codable, Sendable, Equatable {
         let poster: String?
         let backdrop: String?
+
+        var isSigned: Bool { StudioArtworkLinks.isSigned(poster) || StudioArtworkLinks.isSigned(backdrop) }
+    }
+
+    static func isSigned(_ link: String?) -> Bool {
+        link.flatMap(SiloAPICompatibility.artworkExpiry) != nil
     }
 
     var links: [String: Links] = [:]
@@ -126,7 +135,6 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
     mutating func note(_ item: BrowseItem) {
         let posterExpiry = item.posterUrl.flatMap(SiloAPICompatibility.artworkExpiry)
         if let posterExpiry { earliestExpiry = min(earliestExpiry ?? posterExpiry, posterExpiry) }
-        guard posterExpiry != nil || item.backdropUrl.flatMap(SiloAPICompatibility.artworkExpiry) != nil else { return }
         links[item.contentId] = Links(poster: item.posterUrl, backdrop: item.backdropUrl)
     }
 
@@ -141,9 +149,13 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
         if let expiry = other.earliestExpiry { earliestExpiry = min(earliestExpiry ?? expiry, expiry) }
     }
 
-    /// The title with its fresh links, or as it was when none were read.
+    /// The title with its fresh links, or as it was when the read didn't
+    /// see it. Fresh links that aren't signed, or artwork the server
+    /// removed, take the place of signed links only, which stop working; a
+    /// title that never had signed artwork is left as it was.
     func applied(to item: BrowseItem) -> BrowseItem {
         guard let fresh = links[item.contentId] else { return item }
+        guard fresh.isSigned || Self.isSigned(item.posterUrl) || Self.isSigned(item.backdropUrl) else { return item }
         var item = item
         item.posterUrl = fresh.poster
         item.backdropUrl = fresh.backdrop

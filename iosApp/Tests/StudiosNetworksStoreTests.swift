@@ -276,7 +276,7 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertEqual(refreshed.matchCount, 2)
     }
 
-    func testArtworkLinksKeepOnlySignedLinksAndTheEarliestExpiry() throws {
+    func testArtworkLinksKeepEveryTitleReadAndTheEarliestExpiry() throws {
         let fresher = "https://silo.example.com/api/v2/artwork/b.webp?exp=1791200000&sig=2"
         var movies = StudioArtworkLinks()
         movies.note(try item("a", "A", year: 2020, poster: siloPoster))
@@ -285,15 +285,50 @@ final class StudiosNetworksStoreTests: XCTestCase {
         var series = StudioArtworkLinks()
         series.note(try item("s", "S", year: 2021, type: "series", poster: fresher))
         movies.merge(series)
-        XCTAssertEqual(Set(movies.links.keys), ["a", "s"])
-        XCTAssertEqual(movies.earliestExpiry, Date(timeIntervalSince1970: 1_791_000_000))
+        XCTAssertEqual(Set(movies.links.keys), ["a", "e", "u", "s"])
+        XCTAssertEqual(movies.earliestExpiry, Date(timeIntervalSince1970: 1_791_000_000), "only signed posters have an expiry")
         XCTAssertEqual(movies.applied(to: try item("s", "S", year: 2021, type: "series", poster: siloPoster)).posterUrl, fresher)
         let unsigned = try item("e", "E", year: 2020, poster: embyPoster)
         XCTAssertEqual(movies.applied(to: unsigned), unsigned)
+        // A title that never had signed artwork keeps the links it was saved
+        // with, whatever the read brought.
+        let otherUnsigned = try item("e", "E", year: 2020, poster: embyPoster + "&v=2")
+        XCTAssertEqual(movies.applied(to: otherUnsigned), otherUnsigned)
+        let neverHad = try item("u", "U", year: 2020, poster: embyPoster)
+        XCTAssertEqual(movies.applied(to: neverHad), neverHad)
         // Saved for a relaunch and read back unchanged.
         movies.librarySavedAt = "1790000000.0"
         let decoded = try JSONDecoder().decode(StudioArtworkLinks.self, from: JSONEncoder().encode(movies))
         XCTAssertEqual(decoded, movies)
+    }
+
+    /// A saved title whose signed link has lapsed takes whatever the server
+    /// has for it now, signed or not, or nothing when the artwork is gone.
+    /// Its expired link is never left in place, which would leave the poster
+    /// broken and the refresh counted as stalled.
+    func testALapsedSignedLinkIsReplacedByAnUnsignedOrRemovedOne() throws {
+        var links = StudioArtworkLinks()
+        links.note(try item("now-unsigned", "A", year: 2020, poster: embyPoster))
+        links.note(try item("now-gone", "B", year: 2020))
+        links.settleExpiry()
+        XCTAssertNil(links.earliestExpiry)
+        let savedUnsigned = try item("now-unsigned", "A", year: 2020, poster: siloPoster)
+        let savedGone = try item("now-gone", "B", year: 2020, poster: siloPoster)
+        XCTAssertEqual(links.applied(to: savedUnsigned).posterUrl, embyPoster)
+        XCTAssertNil(links.applied(to: savedGone).posterUrl)
+        // A title the read didn't reach keeps its link.
+        let unseen = try item("unseen", "C", year: 2020, poster: siloPoster)
+        XCTAssertEqual(links.applied(to: unseen), unseen)
+
+        var result = StudioNetworkResult()
+        result.movies = [savedUnsigned, savedGone, unseen]
+        result.allIDs = ["now-unsigned", "now-gone", "unseen"]
+        result.matchCount = 3
+        let refreshed = try XCTUnwrap(StudiosNetworksStore.withArtwork(links, in: ["pixar": result])["pixar"])
+        XCTAssertEqual(refreshed.movies.map(\.posterUrl), [embyPoster, nil, siloPoster])
+        // Saved for a relaunch and read back unchanged.
+        let decoded = try JSONDecoder().decode(StudioArtworkLinks.self, from: JSONEncoder().encode(links))
+        XCTAssertEqual(decoded, links)
     }
 
     func testLargeLibrariesRefreshPostersStraightAfterARelaunch() {
