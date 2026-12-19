@@ -2,22 +2,26 @@ import AVFoundation
 import Combine
 import Foundation
 
-/// When the viewer did something that may start playback, captured at the
-/// moment of the action, so a delayed delivery can be judged against holds
-/// that began after it.
+/// When a playback request was made. Only a viewer's own press can end a
+/// hold. A Play link carries its arrival time through the same presentation.
 struct ViewerStartStamp: Equatable, Sendable {
     let holdGeneration: UInt64
-    var pendingLink: PendingPlayLink?
+    var pendingPlayer: PendingPlayer?
+    var isExternalLink = false
+
+    var presentationOrigin: PlaybackStartOrigin {
+        isExternalLink ? .automaticLoad(holdGeneration: holdGeneration) : .viewer(self)
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.holdGeneration == rhs.holdGeneration
+        lhs.holdGeneration == rhs.holdGeneration && lhs.isExternalLink == rhs.isExternalLink
     }
 }
 
 /// The stamp owns this registration across sign-in, navigation and presentation.
-/// The hold keeps only a weak reference, so dropping a link cancels its wait.
+/// The hold keeps only a weak reference, so dropping the request cancels its wait.
 @MainActor
-final class PendingPlayLink: VividPlaybackHoldMember {
+final class PendingPlayer: VividPlaybackHoldMember {
     init() { VividPlaybackHold.shared.add(self) }
     func playerArrived() { VividPlaybackHold.shared.remove(self) }
     let hasPlaybackToHold = false
@@ -154,6 +158,12 @@ final class VividPlaybackHold {
     /// Captures the viewer's action now.
     func viewerStamp() -> ViewerStartStamp {
         ViewerStartStamp(holdGeneration: generation)
+    }
+
+    /// Register before waiting for episodes, sheet dismissal or sign-in.
+    /// The stamp keeps the registration alive until the player takes over.
+    func waitingStart(isExternalLink: Bool = false) -> ViewerStartStamp {
+        ViewerStartStamp(holdGeneration: generation, pendingPlayer: PendingPlayer(), isExternalLink: isExternalLink)
     }
 
     /// Whether `origin` may start playback now: `.automatic` only when not

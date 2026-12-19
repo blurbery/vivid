@@ -428,6 +428,9 @@ extension PlayerViewModel {
         if !wasShowing {
             nextUpPresentationSource = source
         }
+        if videoEnded, !wasShowing || wasShowingBeforeEnd {
+            armPostrollAutoplayIfUnheld()
+        }
         showNextUpScreen = true
         nextUpScreenVideoEnded = videoEnded
         setControlsVisible(false, cause: .nextUp)
@@ -481,7 +484,8 @@ extension PlayerViewModel {
         // No timed count starts during a playback hold. Nothing brings it
         // back when the hold ends: the viewer plays on with Play Now, or
         // their Play lets the credits run to the end.
-        guard !playbackHoldDefersNextUpAutoplay else { return }
+        guard !playbackHoldDefersNextUpAutoplay,
+              !nextUpScreenVideoEnded || nextUpPostrollGeneration == VividPlaybackHold.shared.generation else { return }
 
         nextUpCountdownTotalSeconds = Self.nextUpCountdownDefaultSeconds
         nextUpCountdownSeconds = Self.nextUpCountdownDefaultSeconds
@@ -579,9 +583,17 @@ extension PlayerViewModel {
         cancelNextUpCountdown()
     }
 
+    /// Only opening the postroll or explicitly enabling autoplay can arm
+    /// its count. A lookup finishing late cannot renew that permission.
+    private func armPostrollAutoplayIfUnheld() {
+        let hold = VividPlaybackHold.shared
+        nextUpPostrollGeneration = hold.isHeld ? nil : hold.generation
+    }
+
     func setNextUpAutoPlayEnabled(_ enabled: Bool) {
         settings.setAutoPlayNextEpisode(enabled)
         if enabled {
+            if nextUpScreenVideoEnded { armPostrollAutoplayIfUnheld() }
             nextUpAutoplayCancelled = false
             startNextUpCountdownIfNeeded()
         } else {

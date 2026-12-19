@@ -153,6 +153,12 @@ extension PlayerViewModel {
                 expectedStreamLoadGeneration: expectedStreamLoadGeneration
             )
             if activeVividLoadEpoch == loadEpoch {
+                // Keep a Play made while this intro was opening. The fallback
+                // still checks its generation against any later interruption.
+                if !(resolved is CancellationError), isPlayingCinemaIntro,
+                   case .viewer(let stamp) = vividPlaybackController.playOrigin {
+                    cinemaIntroQueue?.startGeneration = stamp.holdGeneration
+                }
                 activeVividLoadEpoch = nil
                 establishedVividLoadEpoch = nil
                 committedProtocolV3LoadEpoch = nil

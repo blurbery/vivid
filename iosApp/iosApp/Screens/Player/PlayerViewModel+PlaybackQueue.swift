@@ -119,6 +119,7 @@ extension PlayerViewModel {
     /// passes the stamp it took at the pick, so a hold that began in between
     /// refuses it.
     func playQueuedItem(_ entry: PlaybackQueueEntry, viewerStart: ViewerStartStamp? = nil) {
+        viewerStart?.pendingPlayer?.playerArrived()
         playQueuedItem(entry, startOrigin: .viewer(viewerStart ?? VividPlaybackHold.shared.viewerStamp()))
     }
 

@@ -30,21 +30,6 @@ struct MobileQueueActions: View {
     }
 }
 
-/// An entry the viewer picked in the queue sheet, and when they picked it.
-/// It plays once the sheet has closed, and a playback hold that began in
-/// between is judged against the pick, not the sheet's closing.
-struct MobileQueueSelection: Equatable {
-    let entry: PlaybackQueueEntry
-    let pickedAt: ViewerStartStamp
-
-    /// Picked now.
-    @MainActor
-    init(_ entry: PlaybackQueueEntry) {
-        self.entry = entry
-        pickedAt = VividPlaybackHold.shared.viewerStamp()
-    }
-}
-
 extension View {
     /// `play` is given the entry and the stamp of the viewer's pick, once
     /// the sheet has closed.
@@ -59,7 +44,7 @@ private struct MobileQueuePresentation: ViewModifier {
     let player: PlayerViewModel?
     let play: (PlaybackQueueEntry, ViewerStartStamp) -> Void
     @State private var showsQueue = false
-    @State private var selection: MobileQueueSelection?
+    @State private var selection: PlaybackQueueSelection?
 
     func body(content: Content) -> some View {
         content
@@ -71,7 +56,7 @@ private struct MobileQueuePresentation: ViewModifier {
                 play(selection.entry, selection.pickedAt)
             }) {
                 MobilePlaybackQueue(player: player) { entry in
-                    selection = MobileQueueSelection(entry)
+                    selection = PlaybackQueueSelection(entry)
                     showsQueue = false
                 }
             }

@@ -96,7 +96,7 @@ extension PlayerViewModel {
     /// stamped at their action, or automatic when nobody at this device
     /// asked for the title.
     var presentationStartOrigin: PlaybackStartOrigin {
-        presentationViewerStart.map { .viewer($0) } ?? .automatic
+        presentationViewerStart?.presentationOrigin ?? .automatic
     }
 
     /// Replaces whatever is loaded with `request`.

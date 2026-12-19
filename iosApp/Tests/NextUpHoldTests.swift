@@ -175,6 +175,35 @@ final class NextUpHoldTests: XCTestCase {
 
     // MARK: The timed count
 
+    func testALateCandidateAfterACallWaitsForPlayNow() throws {
+        let (model, epoch, starts) = try player(position: 3_597)
+        let candidate = try XCTUnwrap(model.nextUpEpisode)
+        model.nextUpEpisode = nil
+        model.handleVividEvent(.init(epoch: epoch, event: .ended))
+        XCTAssertTrue(model.nextUpScreenVideoEnded)
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.audioInterrupted)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld)
+
+        model.nextUpEpisode = candidate
+        model.startNextUpCountdownIfNeeded()
+        XCTAssertNil(model.nextUpCountdownTask)
+        XCTAssertNil(model.nextUpCountdownSeconds)
+        model.playNextEpisodeNow()
+        XCTAssertEqual(starts.all.map(\.contentId), [PlayerPolishFixture.nextContentId])
+    }
+
+    func testALateCandidateWithoutACallStartsTheCount() throws {
+        let (model, epoch, _) = try player(position: 3_597)
+        let candidate = try XCTUnwrap(model.nextUpEpisode)
+        model.nextUpEpisode = nil
+        model.handleVividEvent(.init(epoch: epoch, event: .ended))
+        model.nextUpEpisode = candidate
+        model.startNextUpCountdownIfNeeded()
+        XCTAssertNotNil(model.nextUpCountdownTask)
+    }
+
     func testATimedCountStopsWhenAHoldBeginsAndDoesNotComeBack() async throws {
         let (model, epoch, starts) = try player(position: 3_597)
         // The episode ends with no prompt up, so the ten-second count starts.

@@ -380,6 +380,8 @@ class PlayerViewModel {
     var nextUpCountdownSeconds: Int?
     var nextUpCountdownTotalSeconds: Int = 10
     var nextUpScreenVideoEnded = false
+    /// When the postroll last had permission to start its countdown.
+    @ObservationIgnored var nextUpPostrollGeneration: UInt64?
     enum NextUpPresentationSource {
         case automatic
         case hud
