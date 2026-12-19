@@ -271,10 +271,11 @@ extension PlayerViewModel {
         // restart that new item at this one's position.
         let seekFreshLoadGeneration = freshLoadGeneration
         let seekLoadEpoch = vividPlaybackController.activeLoadEpoch
+        let seekRequest = vividPlaybackController.seekRequest()
         seekReplanTask?.cancel()
         seekReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
-            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget)
+            let result = await self.vividPlaybackController.seek(toSourceTime: clampedTarget, request: seekRequest)
             guard !Task.isCancelled,
                   !self.isDisposed,
                   self.freshLoadGeneration == seekFreshLoadGeneration,

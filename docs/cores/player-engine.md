@@ -77,9 +77,10 @@ A rewind from the end lands paused and waits for Play, whether or not Play was p
 For that, `VividMPVPlayer.seek(to:)` drops a Play pressed at the end, or in the quarter second before the adapter confirms the end, and writes `pause` ahead of the seek, without waiting for mpv to take it, so mpv is paused before the playhead leaves the end.
 A request to play made before the end, such as playback running into an end that turns out to be false, is left alone, and so is a Play pressed during an end that is called off before it's confirmed.
 Before this, a rewind after Play at the end left the adapter reporting playing over a paused mpv, with the clock on the seek target until a Pause and Play.
-Next Up's Keep Watching still plays, because it presses Play after its rewind.
-The player's own request to play can stay set while the rewind waits, the way it does after a pause from Picture in Picture, so a reload or an AirPlay hand-off that begins then would start playing; this is read from the code and has not been tested.
-`PlaybackEndSeekTests` covers these rewinds in the iOS simulator; none has been tested on devices yet.
+The player's own request to play is dropped with it, for any rewind from the end that lands paused, so a reload, an AirPlay hand-off or a speed change made while the rewind waits doesn't start playback.
+A Play pressed in the same turn as the seek belongs to it and plays on from the target: Next Up's Keep Watching presses Play just after asking for its rewind, and a Prism device that presses Play at the end is sent the group's position just after.
+`PlayerViewModel.commitSeek` takes a `VividPlaybackController.SeekRequest` as the seek is asked for, which records whether a Play was still on its way to the engine, and the controller compares it when the seek runs; either order plays, and the adapter writes the unpause again behind the seek when the Play had already reached mpv at the end.
+`PlaybackEndSeekTests` covers these rewinds and both orders in the iOS and tvOS simulators; none has been tested on devices yet.
 
 ## Audio support
 
