@@ -431,7 +431,8 @@ final class VividImageCache: @unchecked Sendable {
     /// lands after the answer arrived can't have its artwork put back.
     /// Removing other artwork in the scope doesn't stop it. Nor is it
     /// written over the answer to a download that started later.
-    struct WriteToken {
+    // The key is an immutable string created by confirmationKey.
+    struct WriteToken: @unchecked Sendable {
         fileprivate let key: NSString
         fileprivate let everywhere: Int
         fileprivate let inScope: Int
@@ -604,6 +605,12 @@ final class VividImageCache: @unchecked Sendable {
         downloads[key] = artwork
         return WriteToken(key: key, everywhere: removalsEverywhere, inScope: removals[scope, default: 0],
                           ofArtwork: artwork.removals, order: downloadsStarted)
+    }
+
+    func checkSignedRequest(_ token: WriteToken, scope: String) throws {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard isCurrent(token, scope: scope) else { throw CancellationError() }
     }
 
     func endSignedDownload(_ token: WriteToken) {
@@ -814,10 +821,11 @@ final class VividImageCache: @unchecked Sendable {
     /// had its answer applied: the later answer is the newer one, whichever
     /// arrives first. `copy` is the `SignedEntry.copy` the download found
     /// when it started, if it found one.
+    @discardableResult
     func storeSigned(
         _ data: Data, headers: [String: String], at storageURL: URL, scope: String, unlessRemovedSince token: WriteToken,
         replacing copy: String? = nil
-    ) {
+    ) -> String? {
         writeLock.lock()
         defer { writeLock.unlock() }
         guard isCurrent(token, scope: scope) else {
@@ -829,11 +837,20 @@ final class VividImageCache: @unchecked Sendable {
                currentCopy(at: storageURL, scope: scope) == copy {
                 discard(storageURL, scope: scope)
             }
-            return
+            return nil
         }
-        guard !isSuperseded(token) else { return }
+        guard !isSuperseded(token) else { return nil }
         downloads[token.key]?.answered = token.order
-        write(data, headers: headers, at: storageURL, scope: scope)
+        return write(data, headers: headers, at: storageURL, scope: scope)
+    }
+
+    /// A slow decode can finish after another signature has replaced the body.
+    func discardUndecodableCopy(_ copy: String, for request: VividImageRequest) {
+        let url = request.storageURL
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard currentCopy(at: url, scope: request.cacheScope) == copy else { return }
+        discard(url, scope: request.cacheScope)
     }
 
     /// The server answered "not modified" for `entry`. Its bytes stay as they
@@ -903,9 +920,10 @@ final class VividImageCache: @unchecked Sendable {
     }
 
     /// Call with `writeLock` held.
+    @discardableResult
     private func write(
         _ data: Data, headers: [String: String], at storageURL: URL, scope: String, preserving copy: String? = nil
-    ) {
+    ) -> String? {
         let now = self.now()
         confirmations.removeObject(forKey: Self.confirmationKey(storageURL, scope: scope))
         var stamped = headers
@@ -922,9 +940,10 @@ final class VividImageCache: @unchecked Sendable {
               let kept = HTTPURLResponse(url: storageURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: stamped)
         else {
             discard(storageURL, scope: scope)
-            return
+            return nil
         }
         apply(CachedURLResponse(response: kept, data: data), at: storageURL, scope: scope)
+        return stamped[VividArtworkFreshness.copyHeader]
     }
 
     private static func confirmationKey(_ storageURL: URL, scope: String) -> NSString {
@@ -1063,17 +1082,17 @@ final class VividImagePipeline: @unchecked Sendable {
         let generation = cache.currentGeneration
         let result = try await flights.load(request) { [self] in
             let dataStart = diagnostics.timestamp
-            let data = try await data(for: request)
+            let answer = try await imageData(for: request)
             diagnostics.duration("dataWait", since: dataStart)
             try Task.checkCancellation()
-            return try await decoded(data, for: request, generation: generation)
+            return try await decoded(answer, for: request, generation: generation)
         }
         try Task.checkCancellation()
         return result.image
     }
 
     /// Decodes on the decode queue and stores the result in memory.
-    private func decoded(_ data: Data, for request: VividImageRequest, generation: Int) async throws -> VividImageContainer {
+    private func decoded(_ answer: VividImageDataFlights.Answer, for request: VividImageRequest, generation: Int) async throws -> VividImageContainer {
         let diagnostics = VividImageDiagnostics.shared
         let queuedAt = diagnostics.timestamp
         let qos = request.priority == .low ? "utility" : "demand"
@@ -1088,7 +1107,9 @@ final class VividImagePipeline: @unchecked Sendable {
                         // A cancelled operation still runs, so the continuation
                         // is always resumed, but it skips the decode.
                         try cancellation.check()
-                        let image = try Self.decode(data, request: request)
+                        let image = try Self.decode(answer.data, request: request) {
+                            if let copy = answer.copy { cache.discardUndecodableCopy(copy, for: request) }
+                        }
                         try cancellation.check()
                         let container = VividImageContainer(image)
                         cache.store(container, for: request, generation: generation)
@@ -1111,22 +1132,30 @@ final class VividImagePipeline: @unchecked Sendable {
     // MARK: Bytes
 
     func data(for request: VividImageRequest) async throws -> Data {
+        try await imageData(for: request).data
+    }
+
+    private func imageData(for request: VividImageRequest) async throws -> VividImageDataFlights.Answer {
         try Task.checkCancellation()
         if request.url.isFileURL {
-            return try Data(contentsOf: request.url, options: .mappedIfSafe)
+            return .init(data: try Data(contentsOf: request.url, options: .mappedIfSafe))
         }
         // Display, crop, palette and disk warming share a download only for the
         // same artwork in the same scope: the identical URL, or any signature
         // of a signed link. Each size keeps its own decode.
         let storageURL = request.storageURL
+        // Keep this artwork's removal count alive across both flights, even
+        // while no transfer owns it. Each transfer still gets its own order.
+        let original = storageURL == request.url ? nil : cache.beginSignedDownload(at: storageURL, scope: request.cacheScope)
+        defer { if let original { cache.endSignedDownload(original) } }
         do {
             let shared = try await dataFlights.answer(storageURL, scope: request.cacheScope, priority: request.priority) { [self] transfer in
-                try await download(request, storageURL: storageURL, transfer: transfer)
+                try await download(request, storageURL: storageURL, original: original, transfer: transfer)
             }
             // Unless the server said the bytes answer the link that asked
             // for them and no other (`no-store` or `Vary: *`), and that was another
             // signature of this artwork.
-            if shared.onlyFor == nil || shared.onlyFor == request.url { return shared.data }
+            if shared.onlyFor == nil || shared.onlyFor == request.url { return shared }
         } catch let rejection as VividSignedLinkRejection {
             // The shared download used another signature of this artwork, and
             // the server turned that one down: an older link still loading as
@@ -1135,20 +1164,24 @@ final class VividImagePipeline: @unchecked Sendable {
         }
         // Either way this link gets its own try, shared only with the same
         // signature.
+        #if DEBUG
+        await debugBeforeSignedRetry?()
+        #endif
         try Task.checkCancellation()
+        if let original { try cache.checkSignedRequest(original, scope: request.cacheScope) }
         do {
             return try await dataFlights.answer(request.url, scope: request.cacheScope, priority: request.priority) { [self] transfer in
-                try await download(request, storageURL: storageURL, transfer: transfer)
-            }.data
+                try await download(request, storageURL: storageURL, original: original, transfer: transfer)
+            }
         } catch let rejection as VividSignedLinkRejection {
             throw rejection.error
         }
     }
 
     private func download(
-        _ request: VividImageRequest, storageURL: URL, transfer: VividTransferPriority
+        _ request: VividImageRequest, storageURL: URL, original: VividImageCache.WriteToken?, transfer: VividTransferPriority
     ) async throws -> VividImageDataFlights.Answer {
-        guard storageURL != request.url else {
+        guard let original else {
             let data = try await answer(to: URLRequest(url: request.url), for: request, storesResponse: true, transfer: transfer).data
             return .init(data: data)
         }
@@ -1157,10 +1190,12 @@ final class VividImagePipeline: @unchecked Sendable {
         let diagnostics = VividImageDiagnostics.shared
         let writeToken = cache.beginSignedDownload(at: storageURL, scope: request.cacheScope)
         defer { cache.endSignedDownload(writeToken) }
+        // Invalidation can land while the flight is being scheduled.
+        try cache.checkSignedRequest(original, scope: request.cacheScope)
         let stored = cache.signedEntry(at: storageURL, scope: request.cacheScope)
         if let stored, stored.isFresh {
             diagnostics.count("signed.diskHit")
-            return .init(data: stored.data)
+            return .init(data: stored.data, copy: stored.copy)
         }
         // Stale, so the server is asked whether it has changed. "Not
         // modified" costs no body and no write.
@@ -1202,12 +1237,19 @@ final class VividImagePipeline: @unchecked Sendable {
         if response.statusCode == 304, let stored {
             diagnostics.count("signed.notModified")
             cache.confirmSigned(stored, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken)
-            return .init(data: stored.data, onlyFor: onlyFor)
+            return .init(data: stored.data, onlyFor: onlyFor, copy: stored.copy)
         }
         diagnostics.count("signed.download")
         if response.statusCode == 200 {
-            cache.storeSigned(data, headers: headers, at: storageURL, scope: request.cacheScope, unlessRemovedSince: writeToken,
-                              replacing: stored?.copy)
+            // Some servers send binary images without a specific MIME type.
+            let type = response.mimeType?.lowercased()
+            guard !data.isEmpty, type == nil || type == "application/octet-stream" || type?.hasPrefix("image/") == true else {
+                if let stored { cache.discardUndecodableCopy(stored.copy, for: request) }
+                throw URLError(.cannotDecodeContentData)
+            }
+            let copy = cache.storeSigned(data, headers: headers, at: storageURL, scope: request.cacheScope,
+                                         unlessRemovedSince: writeToken, replacing: stored?.copy)
+            return .init(data: data, onlyFor: onlyFor, copy: copy)
         }
         return .init(data: data, onlyFor: onlyFor)
     }
@@ -1366,6 +1408,9 @@ final class VividImagePipeline: @unchecked Sendable {
         await flights.debugWaiterCount(for: request)
     }
 
+    /// Runs after leaving a shared flight, before retrying with another signature.
+    var debugBeforeSignedRetry: (@Sendable () async -> Void)?
+
     /// Runs between a signed link's answer and its write to disk, for tests
     /// of what happens in that window. Set before any artwork loads.
     var debugBeforeSignedStore: (@Sendable () async -> Void)?
@@ -1376,9 +1421,10 @@ final class VividImagePipeline: @unchecked Sendable {
 
     // MARK: Decoding
 
-    private static func decode(_ data: Data, request: VividImageRequest) throws -> UIImage {
+    private static func decode(_ data: Data, request: VividImageRequest, invalidImage: () -> Void) throws -> UIImage {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
+            invalidImage()
             throw URLError(.cannotDecodeContentData)
         }
         let options: [CFString: Any] = [
@@ -1388,6 +1434,7 @@ final class VividImagePipeline: @unchecked Sendable {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize(of: source, for: request.thumbnail),
         ]
         guard var image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            invalidImage()
             throw URLError(.cannotDecodeContentData)
         }
         if request.trimsTransparentEdges, let trimmed = trimTransparentEdges(image) {
@@ -1595,6 +1642,7 @@ actor VividImageDataFlights {
     struct Answer: Sendable {
         let data: Data
         var onlyFor: URL?
+        var copy: String?
     }
 
     private var table = FlightTable<Key, Answer, VividTransferPriority>()

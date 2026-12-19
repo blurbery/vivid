@@ -463,6 +463,9 @@ A "not modified" answer that names a different `ETag` from the one Vivid asked a
 When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
 A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
 An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
+A request that needs to retry with a different signature still honours any removal or account switch since it started.
+Vivid rejects empty responses and non-image content types, allowing generic binary data for servers that do not specify an image format.
+If it cannot open the image or make a thumbnail, it removes only that copy so the next request can download a fresh one.
 A confirmation applies only to the copy the server checked, so an earlier read can't use a replacement image's headers to extend the older copy's lifetime.
 A confirmation that changes only the headers leaves the same image on disk, so a later `no-store` for that image still removes it.
 When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.

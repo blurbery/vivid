@@ -1351,7 +1351,83 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertEqual(SignedArtworkStub.requests.count, 1)
     }
 
+    func testInvalidSignedBodiesCannotPoisonReplacementSignatures() async throws {
+        let pipeline = makePipeline()
+        let bad = Data("<html>expired link</html>".utf8)
+        for (type, body) in [("text/html", bad), ("image/png", Data())] {
+            SignedArtworkStub.setReply { _ in
+                .init(headers: ["Cache-Control": Self.month, "Content-Type": type], body: body)
+            }
+            do {
+                _ = try await pipeline.data(for: request(Self.signed(1)))
+                XCTFail("Expected a bad response")
+            } catch { XCTAssertEqual((error as? URLError)?.code, .cannotDecodeContentData) }
+            XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(2))))
+        }
+
+        SignedArtworkStub.setReply { _ in
+            .init(headers: ["Cache-Control": Self.month, "Content-Type": "image/png"], body: bad)
+        }
+        do {
+            _ = try await pipeline.image(for: request(Self.signed(3)))
+            XCTFail("Expected a failed decode")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .cannotDecodeContentData) }
+        XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(4))))
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        SignedArtworkStub.setReply { _ in
+            .init(headers: ["Cache-Control": Self.month, "Content-Type": "image/png"], body: png)
+        }
+        _ = try await pipeline.image(for: request(Self.signed(4)))
+        XCTAssertEqual(SignedArtworkStub.requests.count, 4)
+    }
+
+    func testLateDecodeFailureLeavesAReplacementCopyAlone() async throws {
+        let pipeline = makePipeline()
+        let first = request(Self.signed(1))
+        let next = request(Self.signed(2))
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": "max-age=1"], body: Data([1, 2])) }
+        pipeline.debugSuspendDecoding(true)
+        let decode = Task { try await pipeline.image(for: first) }
+        defer { decode.cancel(); pipeline.debugSuspendDecoding(false) }
+        try await waitUntil("Decode queued") { pipeline.debugPendingDecodeCount == 1 }
+        clock.advance(by: 2)
+        let replacement = Self.bytes(4096)
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": Self.month], body: replacement) }
+        _ = try await pipeline.data(for: next)
+        pipeline.debugSuspendDecoding(false)
+        do { _ = try await decode.value; XCTFail("Expected a failed decode") }
+        catch { XCTAssertEqual((error as? URLError)?.code, .cannotDecodeContentData) }
+        XCTAssertEqual(pipeline.cache.signedEntry(at: next.storageURL, scope: scope)?.data, replacement)
+    }
+
     // MARK: Rejected links
+
+    func testScopeRemovalBetweenSharedRejectionAndRetryStopsTheRetry() async throws {
+        let pipeline = makePipeline()
+        let first = request(Self.signed(1))
+        let next = request(Self.signed(2))
+        SignedArtworkStub.setReply { request in
+            request.url == first.url ? .init(status: 403) : .init(headers: ["Cache-Control": Self.month], body: Data([1]))
+        }
+        pipeline.debugBeforeSignedRetry = { [weak pipeline, scope] in
+            await pipeline?.removeAllArtwork(inScope: scope)
+        }
+        SignedArtworkStub.holdResponses()
+        let expired = Task { try await pipeline.data(for: first) }
+        defer { expired.cancel(); SignedArtworkStub.releaseResponses() }
+        try await waitUntil("First request started") { SignedArtworkStub.requests.count == 1 }
+        let replacement = Task { try await pipeline.data(for: next) }
+        defer { replacement.cancel() }
+        try await waitUntil("Both signatures joined") { await pipeline.debugDataFlightWaiterCount(for: next) == 2 }
+        SignedArtworkStub.releaseResponses()
+        do { _ = try await expired.value; XCTFail("Expected rejection") }
+        catch { XCTAssertEqual((error as? VividImageHTTPError)?.statusCode, 403) }
+        do { _ = try await replacement.value; XCTFail("Expected cancellation") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(SignedArtworkStub.requests.count, 1)
+        XCTAssertFalse(pipeline.cache.containsData(for: next))
+    }
 
     func testARejectedSignedLinkIsReportedForTheLinkThatFailed() async throws {
         SignedArtworkStub.setReply { _ in .init(status: 404) }
