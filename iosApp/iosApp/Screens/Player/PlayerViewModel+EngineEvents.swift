@@ -390,7 +390,11 @@ extension PlayerViewModel {
         hasReachedEndOfFile = false
         error = nil
         isLoading = false
-        isPlaying = true
+        // The first picture of a paused group load isn't a viewer Play.
+        // Publishing it as playing would clear Prism's hold on the next tick.
+        isPlaying = !vividPlaybackController.isPaused || !PrismCenter.shared.holdsAutoplay(
+            for: self, contentId: currentWatchDetail?.contentId
+        )
         applySettingsToPlayer()
         Self.logger.info(
             "[CMP-SUB] file loaded engine=VividEngine route=\(self.activeRouteLabel, privacy: .public) tracks=\(self.subtitleTracks.count, privacy: .public)"
@@ -401,7 +405,7 @@ extension PlayerViewModel {
             title: title,
             duration: duration,
             position: currentTime,
-            isPlaying: true,
+            isPlaying: isPlaying,
             playbackRate: prismEffectivePlaybackSpeed
         )
     }

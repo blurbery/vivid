@@ -81,8 +81,10 @@ extension PlayerViewModel {
         vividPlaybackController.engine.preferLosslessAudio = settings.preferLosslessAudio
         #endif
         vividPlaybackController.engine.transientRecoveryBudget = transientRecoveryBudget
+        let groupPlayHeld = startOrigin.isAutomatic
+            && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)
         let loadEpoch = vividPlaybackController.beginLoad(
-            spec, shouldPlayWhenReady: shouldPlayWhenReady, origin: startOrigin)
+            spec, shouldPlayWhenReady: shouldPlayWhenReady && !groupPlayHeld, origin: startOrigin)
         vividPlaybackController.engine.refreshSourceHeaders = { @MainActor [weak self] in
             await self?.refreshDirectSourceHeaders(epoch: loadEpoch, generation: expectedStreamLoadGeneration)
         }
