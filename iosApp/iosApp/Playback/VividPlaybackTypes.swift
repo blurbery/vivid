@@ -545,6 +545,8 @@ final class SampleBufferPiPSource {
     var isPaused: Bool { engine?.state != .playing }
 
     func setPlaying(_ value: Bool) {
+        // The controller hears of it first, then the engine as before.
+        engine?.windowTransportRequested(playing: value)
         if value { engine?.play() } else { engine?.pause() }
     }
 
