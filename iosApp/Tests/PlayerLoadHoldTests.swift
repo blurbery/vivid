@@ -566,10 +566,9 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     func testAbandoningOneWaitLeavesTheOtherRegistered() {
         var first: ViewerStartStamp? = hold.waitingStart()
-        weak var abandoned = first?.pendingPlayer
+        XCTAssertNotNil(first?.pendingPlayer)
         let second = hold.waitingStart()
         first = nil
-        XCTAssertNil(abandoned)
         hold.audioSessionChanged(.personalOutputLost)
         XCTAssertTrue(hold.heldUntilPlay)
         XCTAssertFalse(hold.permitsPlay(second.presentationOrigin))

@@ -369,8 +369,7 @@ class PlayerViewModel {
     var nextUpCountdownSeconds: Int?
     var nextUpCountdownTotalSeconds: Int = 10
     var nextUpScreenVideoEnded = false
-    /// A late lookup can only start a count if the postroll opened unheld
-    /// and no hold has begun since.
+    /// When the postroll last had permission to start its countdown.
     @ObservationIgnored var nextUpPostrollGeneration: UInt64?
     enum NextUpPresentationSource {
         case automatic

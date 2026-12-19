@@ -429,8 +429,7 @@ extension PlayerViewModel {
             nextUpPresentationSource = source
         }
         if videoEnded, !wasShowing || wasShowingBeforeEnd {
-            let hold = VividPlaybackHold.shared
-            nextUpPostrollGeneration = hold.isHeld ? nil : hold.generation
+            armPostrollAutoplayIfUnheld()
         }
         showNextUpScreen = true
         nextUpScreenVideoEnded = videoEnded
@@ -584,9 +583,17 @@ extension PlayerViewModel {
         cancelNextUpCountdown()
     }
 
+    /// Only opening the postroll or explicitly enabling autoplay can arm
+    /// its count. A lookup finishing late cannot renew that permission.
+    private func armPostrollAutoplayIfUnheld() {
+        let hold = VividPlaybackHold.shared
+        nextUpPostrollGeneration = hold.isHeld ? nil : hold.generation
+    }
+
     func setNextUpAutoPlayEnabled(_ enabled: Bool) {
         settings.setAutoPlayNextEpisode(enabled)
         if enabled {
+            if nextUpScreenVideoEnded { armPostrollAutoplayIfUnheld() }
             nextUpAutoplayCancelled = false
             startNextUpCountdownIfNeeded()
         } else {

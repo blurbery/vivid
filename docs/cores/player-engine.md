@@ -386,7 +386,8 @@ Everything else waits during a hold:
 - Recovery reloads, same-route reopens, credential and session renewals, replans, and quality, track and burn-in reloads open paused.
   A replan's replacement keeps the play or pause the viewer last chose, so it opens paused while held.
 - Next Up doesn't advance: a countdown that is running stops at its next second, even after a call that began and ended within that second, none starts, and the end of the episode leaves Next Up showing without a count.
-  Nothing brings a count back when the hold ends; Play Now plays on, and after the viewer's Play the episode's own end plays on as usual.
+  Ending the hold alone doesn't restart the count.
+  The viewer can turn autoplay back on after the hold or choose Play Now, and after the viewer's Play the episode's own end plays on as usual.
   If the next episode arrives after a call that came and went while the postroll was open, it stays available for Play Now without a countdown.
   Next Up doesn't reserve or load a queued title meanwhile.
 - A cinema intro that ends or fails still moves on, and the next intro or the movie loads paused.
