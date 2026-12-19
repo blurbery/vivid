@@ -462,6 +462,8 @@ Media-server passwords, playback/subtitle preferences, downloaded media and meta
 Home metadata is cached locally per server/profile.
 Vivid resolves Silo v2’s signed, root-relative artwork URLs against the connected server in fresh responses and locally saved Home metadata.
 Apple TV refreshes Silo Home while it remains visible so signed artwork URLs can renew.
+A renewed URL for the same artwork reads the copy already on disk instead of downloading it again, when that copy is still fresh or the server confirms it hasn't changed; a stale copy the server can't be asked about is downloaded again.
+[Server connections](../server-connections.md) describes the artwork cache.
 Images that exhausted their retries are attempted again when the app returns to the foreground.
 Server artwork is displayed without Silo-configured poster-overlay pills.
 Vivid's interface settings (the `ui.*` and `nav.*` keys, such as the top menu, card size and captions, and library page state) stay in Vivid, the same as on Emby and Jellyfin: they're kept on the device and travel between your Vivid devices only through Vivid's private iCloud vault.
