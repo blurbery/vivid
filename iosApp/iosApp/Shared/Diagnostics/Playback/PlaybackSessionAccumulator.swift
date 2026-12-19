@@ -27,6 +27,17 @@ struct PlaybackSessionAccumulator {
     /// buffering, is a stall. On AirPlay this is how a parked speaker clock
     /// shows: video waits for it, so A/V sync stays near zero.
     static let stallSeconds: TimeInterval = 2
+    /// How many of the latest interruptions, route changes, holds and stalls
+    /// are kept one by one. Older ones stay in the counts.
+    static let maxRecentAudioEvents = 10
+    /// A stall names an interruption, route change or hold from this long
+    /// before the playhead stopped up to when the stall was noticed. Resuming
+    /// is followed by 5 seconds of warm-up, when a stall can't start, so this
+    /// is longer.
+    static let stallContextSeconds: TimeInterval = 15
+    /// Every stall context fits: three audio paths, each with or without
+    /// each of the three things a stall can follow.
+    static let maxStallContexts = 24
 
     private(set) var totals = PlaybackSessionReport.Totals()
     private(set) var minutes: [Int: PlaybackSessionReport.Minute] = [:]
@@ -53,8 +64,21 @@ struct PlaybackSessionAccumulator {
     /// AirPlay, until the speakers start), so that time isn't playback.
     private var playheadStarted = false
     private var lastPosition: Double?
+    /// When the last position sample arrived, so a stall grows by the time
+    /// between samples, not by other updates' ticks.
+    private var lastPositionAt: TimeInterval?
     private var lastMoveAt: TimeInterval?
+    /// How long the playhead has gone without moving in steady playback.
+    /// Each position sample adds the time since the previous one, 5 seconds
+    /// at most, as `tick` does. This is a stall's length wherever it shows.
+    private var stillSeconds: TimeInterval = 0
     private var stalled = false
+    private var audioPassthrough: Bool?
+    private var lastInterruptionAt: TimeInterval?
+    private var lastRouteChangeAt: TimeInterval?
+    private var lastHoldAt: TimeInterval?
+    /// The player's hold in progress. `key` is its name in `localHolds`.
+    private var hold: (key: String, began: TimeInterval)?
 
     enum Counter: CaseIterable { case dropped, decoderDropped, delayed }
 
@@ -65,6 +89,12 @@ struct PlaybackSessionAccumulator {
         totals.pausedSeconds = 0
         totals.waitSeconds = 0
         totals.longestWaitSeconds = 0
+        // Zero, not nil, says this build recorded them and none happened.
+        totals.interruptionsBegan = 0
+        totals.interruptionsEnded = 0
+        totals.interruptionsEndedShouldResume = 0
+        totals.localHeldSeconds = 0
+        totals.longestStallSeconds = 0
     }
 
     private var minuteIndex: Int { min(Int(totals.playedSeconds / 60), Self.maxTimelineMinutes - 1) }
@@ -77,6 +107,16 @@ struct PlaybackSessionAccumulator {
 
     mutating func markWarmup(at now: TimeInterval) {
         warmupUntil = max(warmupUntil, now + Self.warmupSeconds)
+        // Nothing stalls in warm-up, and a stall from before it ends here.
+        resetStallTracking(at: now)
+    }
+
+    /// The playhead moved, or this isn't steady playback: no stall is in
+    /// progress and the next one is timed from now.
+    private mutating func resetStallTracking(at now: TimeInterval) {
+        lastMoveAt = now
+        stillSeconds = 0
+        stalled = false
     }
 
     /// Advances played time. Call regularly, at least once a second, and on
@@ -127,44 +167,41 @@ struct PlaybackSessionAccumulator {
     /// The playhead position, read once a second. Nil when the player
     /// didn't report one; then the playhead is assumed to be moving.
     mutating func position(_ seconds: Double?, at now: TimeInterval) {
-        let previousTick = lastTick ?? now
+        let previousSample = lastPositionAt ?? now
+        lastPositionAt = now
         tick(at: now)
         guard let seconds, seconds.isFinite else {
             if playing, !playheadStarted { startPlayhead(at: now) }
+            resetStallTracking(at: now)
             return
         }
         defer { lastPosition = seconds }
         let moved = lastPosition.map { abs(seconds - $0) >= 0.05 } ?? false
         if moved, playing, !playheadStarted { startPlayhead(at: now) }
         // Only steady playback can stall; anything else restarts the timer.
-        guard playing, playheadStarted, !buffering, !inWarmup(now) else {
-            lastMoveAt = now
-            stalled = false
+        guard playing, playheadStarted, !buffering, !inWarmup(now), !moved, let since = lastMoveAt else {
+            resetStallTracking(at: now)
             return
         }
-        if moved || lastMoveAt == nil {
-            lastMoveAt = now
-            stalled = false
-            return
-        }
-        guard let since = lastMoveAt, now - since >= Self.stallSeconds else { return }
-        let index = minuteIndex
-        if !stalled {
+        let elapsed = max(0, min(now - previousSample, 5))
+        stillSeconds += elapsed
+        guard stalled || stillSeconds >= Self.stallSeconds else { return }
+        // The sample that notices a stall counts the whole run so far.
+        let began = !stalled
+        let added = began ? stillSeconds : elapsed
+        if began {
             stalled = true
             totals.stalls += 1
-            totals.stallSeconds += now - since
-            minutes[index, default: .init(minute: index)].stallSeconds += now - since
-        } else {
-            let elapsed = min(now - previousTick, 5)
-            totals.stallSeconds += elapsed
-            minutes[index, default: .init(minute: index)].stallSeconds += elapsed
         }
+        let index = minuteIndex
+        totals.stallSeconds += added
+        minutes[index, default: .init(minute: index)].stallSeconds += added
+        noteStall(began: began, since: since)
     }
 
     private mutating func startPlayhead(at now: TimeInterval) {
         playheadStarted = true
         totals.playbackStartSeconds = Self.rounded(now - startedAt)
-        lastMoveAt = now
     }
 
     private static func rounded(_ seconds: TimeInterval) -> Double { (seconds * 10).rounded() / 10 }
@@ -327,6 +364,131 @@ struct PlaybackSessionAccumulator {
     mutating func ended(reason: String, at now: TimeInterval) {
         tick(at: now)
         totals.endReason = reason
+        localHoldEnded(by: "session_end", at: now)
+    }
+
+    // MARK: Interruptions, route changes, holds and what a stall followed
+
+    // None of these moves played time or starts a warm-up, so the other
+    // totals and the timeline read the same with or without them.
+
+    /// Whether mpv is sending compressed audio to Lucid's passthrough output.
+    mutating func setAudioPassthrough(_ passthrough: Bool?) { audioPassthrough = passthrough }
+
+    /// An audio session interruption beginning or ending. `reason` is a
+    /// fixed token, nil where the system doesn't give one.
+    mutating func audioInterruption(began: Bool, reason: String?, shouldResume: Bool, at now: TimeInterval) {
+        lastInterruptionAt = now
+        var entry = began ? "began" : "ended"
+        if began {
+            totals.interruptionsBegan = (totals.interruptionsBegan ?? 0) + 1
+            if let reason = reason.flatMap(VividMPVPlayer.formatToken) {
+                Self.count(reason, in: &totals.interruptionReasons)
+                entry += ":\(reason)"
+            }
+        } else {
+            totals.interruptionsEnded = (totals.interruptionsEnded ?? 0) + 1
+            if shouldResume {
+                totals.interruptionsEndedShouldResume = (totals.interruptionsEndedShouldResume ?? 0) + 1
+                entry += ":should_resume"
+            }
+        }
+        Self.append("\(entry) at \(offset(now)) s", to: &totals.recentInterruptions)
+    }
+
+    /// A route change that wasn't Vivid's own category change, as it
+    /// arrives: its count, and its time for a stall's context.
+    mutating func audioRouteChanged(reason: String, at now: TimeInterval) {
+        lastRouteChangeAt = now
+        Self.count(VividMPVPlayer.formatToken(reason) ?? "other", in: &totals.routeChanges)
+    }
+
+    /// The same change's entry in the recent list, added once the output it
+    /// changed to has been read. `now` is when the change arrived. The
+    /// outputs are port-type tokens, never a port's name.
+    mutating func audioRouteChangeOutputs(reason: String, from old: String, to new: String, at now: TimeInterval) {
+        let reason = VividMPVPlayer.formatToken(reason) ?? "other"
+        let old = VividMPVPlayer.formatToken(old) ?? "other"
+        let new = VividMPVPlayer.formatToken(new) ?? "other"
+        Self.append("\(reason):\(old)>\(new) at \(offset(now)) s", to: &totals.recentRouteChanges)
+    }
+
+    /// The playback controller holding the player for an interruption or a
+    /// lost personal output. `pausing` is whether Vivid meant to be playing
+    /// (the play intent or Picture in Picture's Play); when it didn't, the
+    /// controller only holds for an interruption. A report while a hold is
+    /// open changes nothing: headphones lost during an interruption keep the
+    /// open hold, under its own name, until Play.
+    mutating func localHoldBegan(reason: String, pausing: Bool, at now: TimeInterval) {
+        guard hold == nil else { return }
+        let reason = VividMPVPlayer.formatToken(reason) ?? "other"
+        let key = pausing ? reason : "\(reason)_while_paused"
+        hold = (key: key, began: now)
+        lastHoldAt = now
+        Self.count(key, in: &totals.localHolds)
+    }
+
+    /// What ended the hold: play, window_play, interruption_ended, stop or
+    /// session_end. Nothing is recorded when no hold is open, as when the
+    /// hold began before this record did.
+    mutating func localHoldEnded(by cause: String, at now: TimeInterval) {
+        guard let open = hold else { return }
+        hold = nil
+        lastHoldAt = now
+        let cause = VividMPVPlayer.formatToken(cause) ?? "other"
+        let seconds = max(0, now - open.began)
+        totals.localHeldSeconds = (totals.localHeldSeconds ?? 0) + seconds
+        Self.count(cause, in: &totals.localHoldEnds)
+        Self.append("\(open.key)>\(cause) \(Int(seconds.rounded())) s at \(offset(open.began)) s",
+                    to: &totals.recentLocalHolds)
+    }
+
+    /// Keeps the longest stall and the latest ones. The stall in progress is
+    /// always the last entry, which grows with it. A stall's length is the
+    /// same run of position samples the total and the timeline count, so
+    /// the four agree; `since`, when the playhead stopped, is its time.
+    private mutating func noteStall(began: Bool, since: TimeInterval) {
+        let seconds = stillSeconds
+        totals.longestStallSeconds = max(totals.longestStallSeconds ?? 0, Self.rounded(seconds))
+        var recent = totals.recentStalls ?? []
+        let context: String
+        if began {
+            context = stallContext(since: since)
+            Self.count(context, in: &totals.stallContexts, limit: Self.maxStallContexts)
+        } else {
+            // Keep the context the stall was first noticed with.
+            context = recent.popLast()?.split(separator: " ").first.map(String.init) ?? stallContext(since: since)
+        }
+        recent.append("\(context) \(Int(seconds.rounded())) s at \(offset(since)) s")
+        totals.recentStalls = Array(recent.suffix(Self.maxRecentAudioEvents))
+    }
+
+    /// The audio path, then what happened shortly before the stall, for
+    /// example "passthrough,after_interruption". It's worked out when the
+    /// stall is noticed, at least 2 seconds after the playhead stopped
+    /// (`since`), at the next position reading, so an event in that gap counts as well, and the
+    /// audio path is the one at that moment.
+    private func stallContext(since: TimeInterval) -> String {
+        var tokens = [audioPassthrough.map { $0 ? "passthrough" : "pcm" } ?? "audio_unknown"]
+        let earliest = since - Self.stallContextSeconds
+        if let at = lastHoldAt, at >= earliest { tokens.append("after_hold") }
+        if let at = lastInterruptionAt, at >= earliest { tokens.append("after_interruption") }
+        if let at = lastRouteChangeAt, at >= earliest { tokens.append("after_route_change") }
+        return tokens.joined(separator: ",")
+    }
+
+    /// Whole seconds since the session opened, paused time included.
+    private func offset(_ now: TimeInterval) -> Int { max(0, Int((now - startedAt).rounded())) }
+
+    private static func count(_ key: String, in counts: inout [String: Int]?, limit: Int = maxFaultKinds) {
+        var values = counts ?? [:]
+        let key = values[key] == nil && values.count >= limit ? "other" : key
+        values[key, default: 0] += 1
+        counts = values
+    }
+
+    private static func append(_ entry: String, to list: inout [String]?) {
+        list = Array(((list ?? []) + [entry]).suffix(maxRecentAudioEvents))
     }
 
     /// Minutes with a memory reading or a problem, oldest first.

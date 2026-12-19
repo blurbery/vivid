@@ -347,6 +347,7 @@ Autoplay, Next Up, queues, cinema intros, recovery reloads, remote commands and 
 On Apple TV, neither is committing a hold-to-seek scrub that began while playing.
 The controller's `play()` ends the hold whichever of them calls it.
 A later change will hold these back.
+Each hold, what ended it and how long it lasted go into the [latest playback](../app-design.md#latest-playback) record, along with the interruptions and route changes the audio session reported.
 None of this has been tested on devices yet.
 
 ## Buffering and quality

@@ -233,6 +233,150 @@ final class AudioInterruptionTests: XCTestCase {
         }
     }
 
+    /// The latest-playback record hears of the interruption from the system's
+    /// notification and of the hold from the controller.
+    func testAnInterruptionAndItsHoldReachTheLatestPlaybackRecord() async throws {
+        try XCTSkipUnless(PlaybackSessionRecorder.isEnabled)
+        try await withLoadedController { controller, _ in
+            let recorder = PlaybackSessionRecorder.shared
+            XCTAssertTrue(recorder.isRecording)
+            NotificationCenter.default.post(self.interruption(.began, reason: .default))
+            try await self.wait("The interruption pauses") { controller.engine.state == .paused }
+            NotificationCenter.default.post(self.interruption(.ended, shouldResume: true))
+            try await self.wait("The record has the interruption") { recorder.latest()?.totals.interruptionsEnded == 1 }
+            var totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.interruptionsBegan, 1)
+            XCTAssertEqual(totals.interruptionsEndedShouldResume, 1)
+            XCTAssertEqual(totals.interruptionReasons, ["default": 1])
+            XCTAssertEqual(totals.localHolds, ["interruption": 1])
+            XCTAssertNil(totals.localHoldEnds, "The end of the interruption doesn't end a hold that paused")
+
+            controller.play()
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHoldEnds, ["play": 1])
+            XCTAssertEqual(totals.recentLocalHolds?.count, 1)
+            XCTAssertTrue(totals.recentLocalHolds?.first?.hasPrefix("interruption>play ") == true)
+
+            // Over a paused player the hold lasts only as long as the interruption.
+            controller.pause()
+            controller.audioSessionChanged(.interruptionBegan)
+            controller.audioSessionChanged(.interruptionEnded)
+            controller.play()
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["interruption": 1, "interruption_while_paused": 1])
+            XCTAssertEqual(totals.localHoldEnds, ["play": 1, "interruption_ended": 1])
+
+            // Headphones lost during a call are part of the call's hold: it
+            // is counted once, and only Play ends it.
+            controller.audioSessionChanged(.interruptionBegan)
+            controller.audioSessionChanged(.personalOutputLost)
+            controller.audioSessionChanged(.interruptionEnded)
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["interruption": 2, "interruption_while_paused": 1])
+            XCTAssertEqual(totals.localHoldEnds, ["play": 1, "interruption_ended": 1])
+            controller.play()
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHoldEnds, ["play": 2, "interruption_ended": 1])
+
+            // The same over a paused player keeps the hold the call began.
+            controller.pause()
+            controller.audioSessionChanged(.interruptionBegan)
+            controller.audioSessionChanged(.personalOutputLost)
+            controller.audioSessionChanged(.interruptionEnded)
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["interruption": 2, "interruption_while_paused": 2])
+            XCTAssertEqual(totals.localHoldEnds, ["play": 2, "interruption_ended": 1])
+            controller.play()
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHoldEnds, ["play": 3, "interruption_ended": 1])
+            XCTAssertTrue(totals.recentLocalHolds?.last?.hasPrefix("interruption_while_paused>play ") == true)
+
+            // Headphones lost over a paused player hold nothing.
+            controller.pause()
+            controller.audioSessionChanged(.personalOutputLost)
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["interruption": 2, "interruption_while_paused": 2])
+            XCTAssertEqual(totals.recentLocalHolds?.count, 4)
+        }
+    }
+
+    /// A hold can outlast the record it began in: a load of a different
+    /// source starts a new record while the controller still holds the
+    /// player. The new record doesn't begin that hold again.
+    func testAHoldCarriedIntoANewRecordIsNotBegunAgain() async throws {
+        try XCTSkipUnless(PlaybackSessionRecorder.isEnabled)
+        try await withLoadedController { controller, _ in
+            let recorder = PlaybackSessionRecorder.shared
+            controller.audioSessionChanged(.interruptionBegan)
+            XCTAssertTrue(controller.isLocallyHeld)
+            XCTAssertEqual(recorder.latest()?.totals.localHolds, ["interruption": 1])
+
+            // What the engine does when it loads a different source.
+            recorder.end(reason: "replaced")
+            recorder.begin(matchContentEnabled: false)
+            XCTAssertTrue(recorder.isRecording)
+            XCTAssertTrue(controller.isLocallyHeld)
+            XCTAssertNil(recorder.latest()?.totals.localHolds)
+
+            // Lost headphones and a second interruption find the player held.
+            controller.audioSessionChanged(.personalOutputLost)
+            controller.audioSessionChanged(.interruptionBegan)
+            XCTAssertNil(recorder.latest()?.totals.localHolds, "The carried hold isn't begun in the new record")
+            controller.audioSessionChanged(.interruptionEnded)
+            controller.play()
+            XCTAssertFalse(controller.isLocallyHeld)
+            var totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertNil(totals.localHolds)
+            XCTAssertNil(totals.localHoldEnds, "Its end isn't in the new record either")
+            XCTAssertNil(totals.recentLocalHolds)
+
+            // A hold that begins in the new record is counted as usual.
+            controller.audioSessionChanged(.personalOutputLost)
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["output_lost": 1])
+            controller.play()
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHoldEnds, ["play": 1])
+        }
+    }
+
+    /// The other side of a carried hold: a replacement load that is meant
+    /// to play sets the play intent again without ending the hold. An
+    /// interruption then pauses, so the new record counts it, although the
+    /// controller was already held.
+    func testAnInterruptionThatPausesUnderACarriedHoldIsCountedInTheNewRecord() async throws {
+        try XCTSkipUnless(PlaybackSessionRecorder.isEnabled)
+        let next = try VividPlaybackBoundaryTests().embeddedMediaFixture(durationSeconds: 30)
+        defer { try? FileManager.default.removeItem(at: next) }
+        try await withLoadedController { controller, _ in
+            let recorder = PlaybackSessionRecorder.shared
+            controller.audioSessionChanged(.interruptionBegan)
+            XCTAssertTrue(controller.isLocallyHeld)
+            XCTAssertFalse(controller.shouldPlayWhenReady)
+            XCTAssertEqual(recorder.latest()?.totals.localHolds, ["interruption": 1])
+
+            // A different source: the engine ends the record and begins another.
+            let epoch = controller.beginLoad(
+                try VividLoadSpec(offlineURL: next, startPosition: 0, audioOnly: true), shouldPlayWhenReady: true)
+            try await controller.finishLoad(epoch)
+            XCTAssertTrue(recorder.isRecording)
+            XCTAssertTrue(controller.isLocallyHeld, "The load doesn't end the hold")
+            XCTAssertTrue(controller.shouldPlayWhenReady)
+            XCTAssertNil(recorder.latest()?.totals.localHolds)
+
+            controller.audioSessionChanged(.interruptionBegan)
+            XCTAssertFalse(controller.shouldPlayWhenReady, "It paused")
+            var totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHolds, ["interruption": 1])
+            XCTAssertNil(totals.localHoldEnds)
+
+            controller.play()
+            XCTAssertFalse(controller.isLocallyHeld)
+            totals = try XCTUnwrap(recorder.latest()?.totals)
+            XCTAssertEqual(totals.localHoldEnds, ["play": 1])
+        }
+    }
+
     func testPlayDuringAnInterruptionClearsTheHold() async throws {
         try await withLoadedController { controller, activations in
             controller.audioSessionChanged(.interruptionBegan)

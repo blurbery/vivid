@@ -343,6 +343,7 @@ final class VividPlaybackController {
 
     func play() {
         shouldPlayWhenReady = true
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "play") }
         clearHolds()
         playingFromWindow = false
         #if os(iOS)
@@ -589,6 +590,7 @@ final class VividPlaybackController {
         #endif
         invalidateActiveLoad()
         shouldPlayWhenReady = false
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "stop") }
         clearHolds()
         reactivatesAudioSessionOnPlay = false
         // SwiftUI may build a model eagerly and throw it away unused. Its
@@ -912,6 +914,7 @@ final class VividPlaybackController {
         guard let change else { return }
         if change == .interruptionEnded {
             // A hold that paused playback stays until the viewer's Play.
+            if audioInterrupted, !heldUntilPlay { PlaybackSessionRecorder.shared.localHold(ended: "interruption_ended") }
             audioInterrupted = false
             return
         }
@@ -923,13 +926,23 @@ final class VividPlaybackController {
         #endif
         reactivatesAudioSessionOnPlay = true
         if change == .interruptionBeganForLostRoute { return }
+        // For the latest-playback record only.
+        let wasHeld = isLocallyHeld
         // Held even when already paused, so a Prism group that plays during
         // a call doesn't start the engine under it.
         if change == .interruptionBegan { audioInterrupted = true }
         // Headphones lost during a call stay held when the call ends.
         if change == .personalOutputLost, audioInterrupted { heldUntilPlay = true }
         // Picture in Picture's Play starts the engine without the play intent.
-        guard shouldPlayWhenReady || playingFromWindow else { return }
+        let pauses = shouldPlayWhenReady || playingFromWindow
+        // For the latest-playback record only: a hold that begins, or one
+        // that pauses. A paused hold a replacement load carried into a new
+        // record isn't begun again there.
+        if pauses || (!wasHeld && isLocallyHeld) {
+            PlaybackSessionRecorder.shared.localHold(
+                began: change == .personalOutputLost ? "output_lost" : "interruption", pausing: pauses)
+        }
+        guard pauses else { return }
         heldUntilPlay = true
         pause()
     }
@@ -949,6 +962,7 @@ final class VividPlaybackController {
         #endif
         playingFromWindow = playing
         guard playing else { return }
+        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "window_play") }
         clearHolds()
         if reactivatesAudioSessionOnPlay, activateAudioSession() {
             reactivatesAudioSessionOnPlay = false
