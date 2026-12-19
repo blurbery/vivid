@@ -84,6 +84,14 @@ final class TrendingTitleActionModel {
 enum TrendingFilter: String, CaseIterable {
     case all = "All", movies = "Movies", series = "Series"
 
+    func failed(series: Bool, movies: Bool) -> Bool {
+        switch self {
+        case .all: series || movies
+        case .series: series
+        case .movies: movies
+        }
+    }
+
     var title: String {
         switch self {
         case .all: String(localized: "All")

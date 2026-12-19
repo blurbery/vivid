@@ -257,9 +257,11 @@ extension VividCloudPreferenceTests {
         ]
         let now = Date(timeIntervalSince1970: 300)
         func merged(_ current: Data?, edited: Bool = false) -> [String: VividCloudPreference] {
+            let keys: Set<String> = [key, String(other.dropFirst(9))]
+            let baseline = VividCloudPreferencePolicy.Capture(entries: captured, keys: keys, editCount: { _ in 3 })
             let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
-                captured, captured: captured, keys: [key, String(other.dropFirst(9))], writer: "phone", now: now,
-                edited: { _ in edited }
+                captured, captured: baseline, keys: keys, writer: "phone", now: now,
+                editCount: { _ in edited ? 5 : 3 }
             ) { _ in current }
             return VividCloudPreferencePolicy.merge(local, remote)
         }
@@ -275,6 +277,28 @@ extension VividCloudPreferenceTests {
                        VividCloudPreference(value: Data([1]), modifiedAt: now, writer: "phone"))
         // Only the Trending filter is read again.
         XCTAssertEqual(merged(Data([3]))[other], remote[other])
+    }
+
+    func testBackgroundCaptureDoesNotConsumeAnEditBackToTheOriginalFilter() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let original = VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone")
+        let remote = VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        var edits = 0
+        func capture() -> VividCloudPreferencePolicy.Capture {
+            .init(entries: [name: original], keys: [key], editCount: { _ in edits })
+        }
+        let active = capture()
+        edits += 2
+        let background = capture()
+        func winner(_ baseline: VividCloudPreferencePolicy.Capture) -> Data? {
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                background.entries, captured: baseline, keys: [key], writer: "phone", now: Date(timeIntervalSince1970: 300),
+                editCount: { _ in edits }, read: { _ in original.value })
+            return VividCloudPreferencePolicy.merge(local, [name: remote])[name]?.value
+        }
+        XCTAssertEqual(winner(active), original.value)
+        XCTAssertEqual(winner(background), remote.value, "No further edits since the second capture")
     }
 
     func testAStoreIsToldWhatChangedEvenWhenALaterStepThrows() {

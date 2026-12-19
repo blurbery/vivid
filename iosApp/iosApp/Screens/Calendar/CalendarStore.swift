@@ -1101,12 +1101,12 @@ final class CalendarStore {
     }
 
     /// One Trending list as read: its titles, and whether every request
-    /// for it answered.
+    /// for it answered and covered the displayed titles.
     struct ListRead {
         var titles: [TrendingTitle]
         var isComplete: Bool
         /// False when a lookup that says which films are from a hidden
-        /// country, or from Japan for Hide anime, failed. The titles are
+        /// country, or from Japan for Hide anime, failed or fell short. The titles are
         /// then the ones read, with those films still among them.
         var exclusionsChecked = true
     }
@@ -1170,7 +1170,10 @@ final class CalendarStore {
             results += result.results.filter { seen.insert($0.id).inserted }
             if (result.totalPages ?? 1) <= page || result.results.isEmpty || Task.isCancelled { break }
             guard filter.isActive, page >= 2 else { continue }
-            if await !tagger.tag(downTo: lowestPopularity(results)) { isComplete = false }
+            guard await tagger.tag(downTo: lowestPopularity(results)) else {
+                isComplete = false
+                continue
+            }
             let left = results.lazy
                 .compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) }
                 .filter(filter.matches).count
@@ -1184,11 +1187,8 @@ final class CalendarStore {
         if !results.isEmpty, !Task.isCancelled {
             tagged = await tagger.tag(downTo: lowestPopularity(results))
         }
-        if !tagged { isComplete = false }
-        return ListRead(
-            titles: results.compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) },
-            isComplete: isComplete, exclusionsChecked: tagged
-        )
+        let found = results.map { Discovered(result: $0, countries: tagger.countries(for: $0.id)) }
+        return listRead(found, kind: kind, filter: filter, complete: isComplete, tagged: tagged, caps: tagger.caps)
     }
 
     /// "Only show" countries: one read for each, merged by popularity,
@@ -1204,7 +1204,7 @@ final class CalendarStore {
     /// lookup of Japan's list has tagged the co-productions read so far, so
     /// a film that lookup drops is never counted as one of the 40. When
     /// Japan is one of several countries its own read is that lookup: it
-    /// goes as far down as the 40th title, so it covers every title shown.
+    /// aims to reach the 40th title within the same five-page limit.
     static func onlyCountryList(
         _ request: CalendarTrendingFilter.Request, media: String, kind: TrendingTitle.Kind,
         query: [String: String], filter: CalendarTrendingFilter, fetch: @escaping DiscoverFetch
@@ -1229,17 +1229,42 @@ final class CalendarStore {
                 guard title(item, kind: kind).map(filter.matches) == true else { return nil }
                 return KeptTitle(popularity: item.result.popularity ?? 0, countries: item.countries)
             }
-            due = countriesToReadOn(reads, kept: kept)
+            due = countriesToReadOn(reads, kept: tagged ? kept : [])
         }
         guard reads.values.contains(where: { $0.pagesRead > 0 }) else { return nil }
-        // Japan's own read stands in for the lookup when it's one of several
-        // countries, so a failed one leaves its co-productions unchecked.
-        let japanFailed = filter.hidesAnime && kind == .movie && reads.count > 1 && reads["JP"]?.failed == true
-        return ListRead(
-            titles: found.compactMap { title($0, kind: kind) },
-            isComplete: tagged && !reads.values.contains(where: \.failed),
-            exclusionsChecked: tagged && !japanFailed
-        )
+        var caps = tagger.caps
+        if filter.hidesAnime, kind == .movie, reads.count > 1, let japan = reads["JP"] {
+            if japan.failed { tagged = false }
+            if japan.pagesRead == trendingMaxPages, !japan.exhausted { caps["JP"] = japan.lowest }
+        }
+        return listRead(found, kind: kind, filter: filter, complete: !reads.values.contains(where: \.failed),
+                        tagged: tagged, caps: caps)
+    }
+
+    /// A sixth page could still tag a film tied with the fifth page's last
+    /// result. Only flag a gap if that tag could hide a title on the rail.
+    private static func listRead(
+        _ found: [Discovered], kind: TrendingTitle.Kind, filter: CalendarTrendingFilter,
+        complete: Bool, tagged: Bool, caps: [String: Double]
+    ) -> ListRead {
+        var checked = tagged
+        var shown = 0
+        let titles = found.compactMap { item -> TrendingTitle? in
+            guard let title = title(item, kind: kind) else { return nil }
+            if checked, !caps.isEmpty, shown < trendingListSize, filter.matches(title) {
+                shown += 1
+                for (country, lowest) in caps where (item.result.popularity ?? 0) <= lowest {
+                    var candidate = title
+                    candidate.countries = (title.countries ?? []) + [country]
+                    if !filter.matches(candidate) {
+                        checked = false
+                        break
+                    }
+                }
+            }
+            return title
+        }
+        return ListRead(titles: titles, isComplete: complete && checked, exclusionsChecked: checked)
     }
 
     /// One "Only show" country's list, as far as it has been read.
@@ -1248,8 +1273,9 @@ final class CalendarStore {
         var pagesRead = 0
         /// The least popular title read: nothing on a later page beats it.
         var lowest = Double.infinity
-        /// TMDb has no more pages, or the list has read its five.
-        var isDone = false
+        /// Reaching the page cap stops paging but doesn't exhaust the list.
+        var exhausted = false
+        var isDone: Bool { exhausted || pagesRead >= CalendarStore.trendingMaxPages }
         /// A page didn't answer. The list keeps what it read before.
         var failed = false
 
@@ -1258,9 +1284,7 @@ final class CalendarStore {
             pagesRead += 1
             results += page.results
             if let lowest = page.results.compactMap(\.popularity).min() { self.lowest = min(self.lowest, lowest) }
-            if (page.totalPages ?? 1) <= pagesRead || page.results.isEmpty || pagesRead >= CalendarStore.trendingMaxPages {
-                isDone = true
-            }
+            exhausted = (page.totalPages ?? 1) <= pagesRead || page.results.isEmpty
         }
     }
 
@@ -1384,6 +1408,11 @@ final class CalendarStore {
             self.media = media
             self.query = query
             self.fetch = fetch
+        }
+
+        /// Popularity reached by each lookup that ran out of pages to ask for.
+        var caps: [String: Double] {
+            progress.compactMapValues { !$0.isDone && $0.pagesRead == CalendarStore.trendingMaxPages ? $0.lowest : nil }
         }
 
         func countries(for id: Int) -> Set<String> {

@@ -196,7 +196,7 @@ final class VividCloudAccountSync {
                     .merging(loadResurrections(), uniquingKeysWith: max)
                 mergeDeletions(into: &vault, resurrections: resurrections)
                 vault.preferences = try VividHomeScope.applyingResets(
-                    to: vault.preferences ?? [:], local: captured, accounts: scopes,
+                    to: vault.preferences ?? [:], local: captured.entries, accounts: scopes,
                     profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
                 )
                 var homeDeletions = vault.removeDeletedAccounts(writer: preferences.writer)
@@ -221,7 +221,8 @@ final class VividCloudAccountSync {
                 }
                 let previous = vault.preferences ?? [:]
                 let reconciled = try preferences.reconcile(
-                    previous, accounts: store.accounts, deletedLayouts: deletedLayouts, localSignIns: loadResurrections()
+                    previous, accounts: store.accounts, captured: captured,
+                    deletedLayouts: deletedLayouts, localSignIns: loadResurrections()
                 )
                 vault.preferences = try VividCloudPreferencePolicy.homeUpload(reconciled, previous: previous)
                 applyOrder(from: vault.preferences)

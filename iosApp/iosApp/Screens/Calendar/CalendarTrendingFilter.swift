@@ -141,7 +141,7 @@ struct CalendarTrendingFilter: Codable, Hashable, Sendable {
         // looks Japan's list up too, for animated films not in Japanese,
         // including co-productions read for another "Only show" country.
         // With Japan among the "Only show" countries its own read is that
-        // lookup: the store reads it as far down as the titles it shows.
+        // lookup: the same five-page cap applies.
         if hidesAnime, kind == .movie, !request.onlyCountries.contains("JP"), !request.tagCountries.contains("JP") {
             request.tagCountries.append("JP")
         }

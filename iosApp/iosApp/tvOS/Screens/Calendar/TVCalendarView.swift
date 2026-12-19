@@ -325,16 +325,17 @@ struct TVCalendarView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, VividTheme.safePadding)
         .focusSection()
-        if store.hasNoTrendingTitles {
+        if trendingDay == nil, store.hasNoTrendingTitles {
+            let failed = trendingFilter.failed(series: store.seriesFailed, movies: store.moviesFailed)
             if store.isLoadingTrending {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 360)
-            } else if store.filterHidesAllTrending {
+            } else if contentFilter.isActive, !failed {
                 filterEmptyState
             } else {
                 EmptyStateView(
-                    icon: store.trendingFailed ? "wifi.exclamationmark" : "sparkles",
-                    title: Text(store.trendingFailed ? "Couldn't load what's coming" : "Nothing coming soon"),
-                    subtitle: store.trendingFailed ? Text("Try again in a moment.") : nil
+                    icon: failed ? "wifi.exclamationmark" : "sparkles",
+                    title: Text(failed ? "Couldn't load what's coming" : "Nothing coming soon"),
+                    subtitle: failed ? Text("Try again in a moment.") : nil
                 )
                 .frame(maxWidth: .infinity, minHeight: 360)
                 .focusable()

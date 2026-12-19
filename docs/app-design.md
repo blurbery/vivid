@@ -366,6 +366,7 @@ A change shows at once from the titles already loaded, and Trending reads its li
 When a filter leaves Trending with no titles at all, the page says "No titles match these filters" with Clear filters.
 When titles remain but none comes out on the day picked in the month view, it says "Nothing coming out that day" as it does without a filter, and Show all goes back.
 The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
+If the viewer changes the filter while iCloud sync applies account changes, the app counts that as an edit even if the viewer changes it back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.

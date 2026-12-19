@@ -16,6 +16,16 @@ final class CalendarTrendingFilterTests: XCTestCase {
         )
     }
 
+    func testEmptyTrendingUsesOnlyTheSelectedCategorysFailures() {
+        XCTAssertFalse(TrendingFilter.series.failed(series: false, movies: true))
+        XCTAssertFalse(TrendingFilter.movies.failed(series: true, movies: false))
+        XCTAssertTrue(TrendingFilter.movies.failed(series: false, movies: true))
+        XCTAssertTrue(TrendingFilter.series.failed(series: true, movies: false))
+        XCTAssertTrue(TrendingFilter.all.failed(series: false, movies: true))
+        XCTAssertTrue(TrendingFilter.all.failed(series: true, movies: false))
+        XCTAssertFalse(TrendingFilter.all.failed(series: false, movies: false))
+    }
+
     func testNoFilterKeepsEverything() {
         let filter = CalendarTrendingFilter()
         XCTAssertFalse(filter.isActive)
@@ -230,11 +240,13 @@ final class CalendarTrendingFilterTests: XCTestCase {
         private let lock = NSLock()
         private let lists: [String: [TVTMDbStore.DiscoverPage.Result]]
         private let failing: Set<String>
+        private var failOnce: Set<String>
         private var made: [String] = []
 
-        init(_ lists: [String: [TVTMDbStore.DiscoverPage.Result]], failing: Set<String> = []) {
+        init(_ lists: [String: [TVTMDbStore.DiscoverPage.Result]], failing: Set<String> = [], failOnce: Set<String> = []) {
             self.lists = lists
             self.failing = failing
+            self.failOnce = failOnce
         }
 
         /// Each request as "US#2", sorted.
@@ -243,8 +255,11 @@ final class CalendarTrendingFilterTests: XCTestCase {
         var fetch: CalendarStore.DiscoverFetch {
             { [self] _, query, page, _ in
                 let country = query["with_origin_country"] ?? ""
-                lock.withLock { made.append("\(country)#\(page)") }
-                guard !failing.contains(country) else { return nil }
+                let failed = lock.withLock {
+                    made.append("\(country)#\(page)")
+                    return failOnce.remove(country) != nil || failing.contains(country)
+                }
+                guard !failed else { return nil }
                 let list = lists[country] ?? []
                 let start = (page - 1) * 20
                 return TVTMDbStore.DiscoverPage(
@@ -349,6 +364,43 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertFalse(shown(list, filter).contains(7), "the tie stopped Japan before the page that tags film 7")
         XCTAssertEqual(list?.titles.first { $0.tmdbId == 7 }?.countries, ["JP", "US"])
         XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "US#1"])
+    }
+
+    func testFailedCountryCheckDoesNotStopPagingAtFortyUncheckedFilms() async {
+        let films = films(from: 1, count: 41, top: 200)
+        let relay = Relay(["": films, "US": [films[0]]], failOnce: ["US"])
+        var filter = CalendarTrendingFilter()
+        filter.countries = ["US"]
+        let list = await CalendarStore.pagedList(
+            filter.request(for: .movie), media: "movie", kind: .movie, query: [:], filter: filter, fetch: relay.fetch)
+        XCTAssertEqual(shown(list, filter), Array(2...41))
+        XCTAssertEqual(list?.isComplete, false, "The failed request still warrants a retry next visit")
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        XCTAssertEqual(relay.requests, ["#1", "#2", "#3", "US#1", "US#1"])
+    }
+
+    func testJapanMustReachDisplayedAnimationBeforeThePageCap() async {
+        let shared = film(1, popularity: 100, genres: [16])
+        let anime = (1...100).map { film(1000 + $0, popularity: 300 - Double($0), genres: [16], language: "ja") }
+        for countries: Set<String> in [["US"], ["JP", "US"]] {
+            let filter = onlyShow(countries, hidesAnime: true)
+            let short = Relay(["US": [shared], "JP": anime + [shared]])
+            let unchecked = await read(filter, from: short)
+            XCTAssertEqual(shown(unchecked, filter), [1])
+            XCTAssertEqual(unchecked?.exclusionsChecked, false)
+            XCTAssertEqual(unchecked?.isComplete, false)
+            XCTAssertEqual(short.requests, ["JP#1", "JP#2", "JP#3", "JP#4", "JP#5", "US#1"])
+
+            // Page five reaches below the displayed film, with another page
+            // still available. No Japanese tag could be missed for film 1.
+            let tail = (1...2).map { film(2000 + $0, popularity: 90 - Double($0), genres: [16], language: "ja") }
+            let covered = Relay(["US": [shared], "JP": Array(anime.prefix(99)) + tail])
+            let checked = await read(filter, from: covered)
+            XCTAssertEqual(shown(checked, filter), [1])
+            XCTAssertEqual(checked?.exclusionsChecked, true)
+            XCTAssertEqual(checked?.isComplete, true)
+            XCTAssertEqual(covered.requests, short.requests)
+        }
     }
 
     func testAHiddenCountryWithNoTitlesLooksNothingUp() async {
