@@ -101,7 +101,7 @@ Continue Watching, Next Up, the other landscape episode rows on Home and the Lib
 Episodes substitute episode details for the year and keep them with Title Only, because their title is the series name.
 Only Artwork Only hides an episode's season and episode line, and rows holding an episode keep room for that line.
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
-While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard.
+While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard's divider line.
 Once something is typed, people whose names match show in a [People row](server-connections.md#people) between the tabs and the results, on the same portrait cards and heading style as a title's Cast & Crew rail.
 Every Apple TV poster grid (Search and its Available to request results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
@@ -133,6 +133,7 @@ Settings headings remain white at 50 points on Apple TV (40 at the original desi
 The player retains Vivid’s controls across both Lucid platform integrations.
 On Apple TV, its slim timeline has round subtitle and sliders controls above it, remaining time below, and no separate rewind/play/forward button cluster.
 Loading uses four staggered white bouncing dots at screen centre, with static dots for Reduce Motion.
+Every Apple TV page that loads shows these dots at the same full size as Choose for me (12-point dots), including detail pages, grids, Calendar, Settings and sign-in; only the dots inside a first-run button and over a profile avatar being added stay compact so they fit.
 Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on Apple TV.
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.
 Menu on Next Up closes the player.
@@ -341,7 +342,7 @@ Every visit still reads the profile's Continue Watching, Next Up and Watchlist a
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
-Trending is kept on the device too and refreshes after 6 hours.
+Trending is kept on the device too and refreshes after 6 hours, or about 0.7 seconds after its filter last changes.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
@@ -353,6 +354,19 @@ On Apple TV the sheet has no buttons, and Menu closes it (see [Apple TV browsing
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
+Trending's Filter button, at the end of the All, Movies and Series row, leaves out or keeps titles by country of origin and genre, and can hide anime.
+On iPhone and iPad it's a glass capsule with a badge counting the groups that are on; on Apple TV it's a Filter pill that reads Filter · 2 when two are on.
+It opens a native menu: Country and Genre each offer Hide or Only show above a list to tick, with the ticked ones first, then Hide anime and Clear filters.
+Ticks keep the menu open, and nothing ticked means no filter.
+The groups combine, so hiding Japan and India while showing only Comedy works, and Bollywood is the country India.
+Anime is Japanese animation, by original language or country of origin, as Studios & Networks counts it, so Japanese live action stays.
+TMDb numbers movie and series genres separately, so each genre maps to both where it can; series have no Horror, Romance, Thriller, History or Music genre, so showing only those leaves no series, and movies have no Reality.
+While a filter is on, a line under the row says what it does, such as "Hiding India and Japan · Hiding Horror".
+It applies to all four rails, the Movies and Series grids, the day view and the month's marked days, but not to Upcoming.
+A change shows at once from the titles already loaded, and Trending reads its lists again for it shortly after the last tick; how "Only show" and "Hide" read TMDb is in [the relay guide](tmdb-relay.md#the-trending-filter).
+When a filter leaves Trending with no titles at all, the page says "No titles match these filters" with Clear filters.
+When titles remain but none comes out on the day picked in the month view, it says "Nothing coming out that day" as it does without a filter, and Show all goes back.
+The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.
@@ -660,7 +674,8 @@ Where the page is wide enough the places keep Apple TV's spacing and the arc sho
 On a narrow page, such as an iPhone in portrait or either iPhone Duo screen in portrait, the first profile to each side is drawn in to the screen's edge and the rest wait off screen until the arc turns.
 The title and the “© 2026 Vivid™” footer keep Apple TV's places, and move closer to the edges on a short page, such as an iPhone in landscape, so they never meet the arc.
 The poster wall keeps its tiles near the size of a poster card, so it has four columns on an iPhone in portrait and up to nine on a wide screen, with more posters in each column on a tall screen.
-When the screen turns or folds the wall is laid out again and starts drifting afresh.
+When the screen turns or folds the wall is laid out again and keeps drifting.
+The drift follows the clock, so it carries on through a change of profile, a sheet over the page and a return from the background.
 Each account keeps separate local metadata caches and playback/subtitle preferences.
 Saved account cards, login sessions and optional Vivid PIN records share a private iCloud vault across the three platforms.
 Sign Out clears the saved session while retaining its card.
@@ -683,7 +698,7 @@ Both surfaces use the same saved order, which syncs through iCloud.
 Deletion removes the saved connection across iCloud devices and removes its saved server only when no other profile uses it.
 It does not delete the actual media-server account or library.
 
-Saved profile order, Home sections, the Library row's order, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
+Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.
@@ -1002,6 +1017,13 @@ Each report keeps what the app was doing (opening, browsing or playback, the pla
 Those events come from the existing `DiagTrace` lines, which use fixed messages and state tokens; they go through the diagnostics redactor, and playback session IDs and the per-launch run ID are removed.
 The redactor replaces each server host with a `[host:…]` token, a short SHA-256 of the host mixed with random bytes made at launch and kept only in memory, so one host keeps the same token across a launch's events but tokens can't be matched between launches or checked against a guessed domain.
 MetricKit call stacks are allow-listed rather than redacted, because their binary UUIDs and offsets are needed for symbolication.
+MetricKit nests each caller inside the frame it called, so the app keeps each stack as a flat list of frames in depth-first order, each with its `depth` (0 for a root frame).
+Encoding a deep nested stack overflowed the background thread that reads payloads and crashed the app at launch.
+Reports stored in the nested form by earlier builds are flattened and rewritten the next time they are read.
+Report IDs come from the stored stack, so a payload MetricKit hands over again after the update gets a new ID.
+While a converted report is kept, the app works out the ID the earlier build would have given the payload, from its end time to the fraction of a second, its details and every frame, and doesn't add a payload whose earlier ID a converted report has.
+A payload that ends within the same second as a converted report but isn't the same one is kept as its own report.
+A stored report that names the nested form and can't be read without recursion is removed, never decoded.
 No titles, item IDs, server addresses or account details are recorded.
 
 Server reachability enters the report context only when it changes.
@@ -1064,7 +1086,7 @@ Delete All Reports is on both platforms.
 
 Settings → Diagnostics also keeps one record of the latest playback, for problems that don't end in a failure, such as choppy video, audio dropouts or lip-sync drift.
 Each new video replaces it; reloading the same video (audio recovery, a sign-in refresh) continues it.
-It records the setup (audio output and channels, display HDR formats and refresh rate, Match Content, server type and play method), the media as decoded and as output (codecs, resolution, dynamic range, frame rate, passthrough or decoded audio), totals for dropped, decoder-dropped and late frames, worst A/V sync, rebuffering, seeks, display switches, reloads, audio output changes and audio faults, how playback ended (including the failure type), and a per-minute timeline covering every played minute, with the app's memory use and anything that went wrong in it.
+It records the setup (audio output and channels, display HDR formats and refresh rate, Match Content, server type and play method), the media as decoded and as output (codecs, resolution, dynamic range, frame rate, passthrough or decoded audio), totals for dropped, decoder-dropped and late frames, worst A/V sync, rebuffering, seeks, display switches, reloads, audio output changes, audio session interruptions, route changes, the player's holds, media services resets and audio faults, how playback ended (including the failure type), and a per-minute timeline covering every played minute, with the app's memory use and anything that went wrong in it.
 Apple TV's When it happened list shows only the minutes that had a problem.
 
 On iPhone and iPad it also counts how often the player controls appeared and the shortest time they stayed.
@@ -1089,6 +1111,52 @@ The summary also says whether the display refresh is a whole multiple of the vid
 That's expected on fixed 60 Hz phone screens and something Match Content can fix on Apple TV.
 The record also counts stalls: the playhead not moving for 2 seconds or more in steady playback without buffering.
 This catches a stalled audio clock, which A/V sync can't show, because video waits for the audio clock and the drift stays near zero.
+It keeps the longest single stall and the last 10 stalls, each with its length, when the playhead stopped and what it followed, such as `passthrough,after_interruption 12 s at 1325 s`.
+A stall's length runs from when the playhead stopped to the last position sample that still found it there.
+It counts at most 5 seconds for each gap between position readings.
+What it followed is worked out when the stall is noticed, at least 2 seconds after the playhead stopped, depending on when the next position reading arrives.
+The first token is the audio path at that moment (`passthrough`, `pcm` or `audio_unknown`), followed by any of `after_hold`, `after_interruption` and `after_route_change` that happened from 15 seconds before the playhead stopped up to that moment, so an event in the gap before the stall was noticed counts as well.
+`stallContexts` counts the stalls by that key.
+Resuming starts 5 seconds of warm-up, when a stall can't begin, so a freeze straight after Play is timed from the last warm-up reading and still names the hold it followed.
+Times written as `at 1325 s` are whole seconds since the session opened, paused time included.
+
+To show what sets off a freeze, the record also keeps the audio session's events and the player's own holds, as counts and fixed tokens.
+None of them changes played time, warm-up, the other totals or the timeline, and none is shown in the summary yet, so they are read in the sent file.
+
+- Interruptions: how many began and ended, how many endings came with the system's suggestion to resume, and the last 10, such as `began:default at 1325 s` and `ended:should_resume at 1410 s`.
+  On iPhone and iPad each beginning is also counted by the system's reason: `default`, `app_was_suspended`, `built_in_mic_muted`, `scene_was_backgrounded`, `route_disconnected`, `device_unauthenticated`, `other` or `not_reported`.
+  Apple TV gives no reason.
+  The recorder listens for the interruption notification itself while a session is recording, so an interruption the player didn't pause for is still counted.
+  It records each one as the notification arrives on the main queue.
+- Route changes: a count for each of the system's reasons (`new_device_available`, `old_device_unavailable`, `override`, `wake_from_sleep`, `no_suitable_route`, `configuration_change` or `unknown`) and the last 10 with the output port type before and after, such as `old_device_unavailable:headphones>speaker at 1325 s`.
+  Port types use the audio output tokens, or `none`.
+  A change is counted as its notification arrives on the main queue, and its entry in the list follows once the output the route changed to has been read off the main thread.
+  That output is read just after the change, so two changes close together can show the same output, and a change right before playback stops may be left out of the list but is still counted.
+  Vivid's own category changes are left out, and the audio output changes total still counts only a new device, a lost device and an override.
+- Holds: each time the playback controller holds the player for an [interruption or a lost personal output](cores/player-engine.md#interruptions-and-lost-headphones), counted once when the hold begins, as `interruption` or `output_lost` when Vivid meant to be playing (the play intent or Picture in Picture's Play) and `interruption_while_paused` when an interruption began without either.
+  The engine's own state doesn't decide this: Picture in Picture's Pause clears the play intent like the player's own Pause, so an interruption after it counts as `interruption_while_paused`.
+  Headphones lost outside an interruption when Vivid didn't mean to be playing hold nothing, so they aren't counted.
+  Headphones lost during an interruption keep the hold that is already open, under the name it began with, until Play.
+  A hold that a replacement load carries into a new record isn't counted there, and nor is its end, unless a later interruption or lost output pauses playback under it.
+  What ended each hold is counted as `play`, `window_play` (the Picture in Picture window), `interruption_ended` or `session_end`, with the total seconds held and the last 10 ended holds, such as `interruption>play 42 s at 1325 s`.
+  A hold still open when the record was saved is in the first count only.
+  The app's hold reports these to the recorder at the places it sets and clears a hold, and the report changes nothing in the player.
+  Stopping, reloading or replacing a player doesn't end the app's hold, so that isn't counted as an end, but when the record itself ends (the player closes or another title starts) an open hold is closed in it as `session_end`; a reload of the same title continues the record.
+  A restart of the system's media services holds an open player too, counted as `media_services_reset`, or as `media_services_reset_while_paused` when nothing was playing.
+- Media services resets: how many times the system's media services restarted while a player was open (`mediaServicesResets`), and what the player then did about its [dead engine](cores/player-engine.md#after-a-media-services-reset), as a count for each step (`mediaServicesRebuilds`) and the last 10 with their times (`recentMediaServicesRebuilds`), such as `started at 1325 s` and `rebuilt at 1326 s`.
+  A reopen records `started`, then `rebuilt`, `failed` or `cancelled`.
+  If a reset interrupts startup and the engine fails to open, `started` records the retry for either an ordinary load or a rebuild.
+  A reset that has to wait records `deferred`, and a player with nothing to rebuild records `not_needed`.
+  For a Silo stream that has to start again at the playback position, `reanchor_requested` means Vivid asked Silo to reanchor the stream.
+  Only a committed plan records `reanchored`.
+  A fresh session on a server without reanchoring support records neither step.
+  A new recording never receives another recording's delayed results, with one exception: the recording the reset's own rebuild goes on in.
+  When the replacement's stream has another address (a reanchor, a fresh session), or the earlier recording had ended with its engine, the replacement begins a new recording, which counts the reset's steps so far again and takes the later ones, such as `reanchored` or `rebuilt`.
+  `mediaServicesResets` stays with the recording that saw the reset.
+  A rebuild whose load the engine failed ends the record first, so with no retry it shows as `started` with a failed ending and no later step.
+  All three fields are left out of a record that saw no reset, so such a record reads exactly as it did before they existed.
+
+Lucid's passthrough `AVPlayer` has a `timeControlStatus` and a reason for waiting, which would say directly that its clock is parked, but the engine only writes the status to its verbose log, which release builds don't request, so the record doesn't have them yet.
 Startup is split into the time to the first frame and the time until the playhead first moves; until then a shown first frame is held and isn't played time.
 Each audio route is recorded with its reported output latency, Apple's reported rendering mode and the channels the output port negotiated, as counts and tokens only, never port or device names.
 On iPhone and iPad it also notes whether video is on an external screen.

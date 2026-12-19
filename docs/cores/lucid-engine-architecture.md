@@ -159,7 +159,7 @@ It is split into a centre and outer parts (bridge 17.1), all in [`iosApp/iosApp/
   </thead>
   <tbody>
     <tr><td>Core base (centre, engine half)</td><td><code>VividPlayerCoreBase.swift</code></td><td>Creating the mpv context and setting the bridge's options (<code>vo=avfoundation</code>, <code>avfoundation-composite-osd=no</code>, <code>avfoundation-presentation=host</code> on Apple TV devices, <code>hwdec</code>, <code>keep-open=yes</code>); the per-core event queue, the wakeup relay and the event drain; the ten internal observations; synchronous reads; the <code>on_preloaded</code> hook; ordered delivery with coalescing; liveness and the start of disposal. Declares <code>VividPlayerCoreDelegate</code> and <code>VividPlayerCoreError</code>.</td></tr>
-    <tr><td>Core (centre, UIKit half)</td><td><code>VividPlayerCore.swift</code></td><td><code>initialize(in:hostView:)</code> and <code>dispose(preserveDisplayCriteria:completion:)</code>; the Picture in Picture flag and <code>setPipSubtitleCompositing</code>; layout; background and return (<code>vid=no</code>, <code>vid=auto</code> and the paused redraw); the wiring of the outer parts. Declares <code>VividSampleBufferLayer</code>.</td></tr>
+    <tr><td>Core (centre, UIKit half)</td><td><code>VividPlayerCore.swift</code></td><td><code>initialize(in:hostView:)</code> and <code>dispose(preserveDisplayCriteria:completion:)</code>; the Picture in Picture flag and <code>setPipSubtitleCompositing</code>; layout; background and return (<code>vid=no</code>, <code>vid=auto</code> and the paused redraw); the wiring of the outer parts; the hold that keeps the <code>wid</code> layer alive until mpv is destroyed. Declares <code>VividSampleBufferLayer</code>.</td></tr>
     <tr><td>MPV conversion</td><td><code>VividPlayerMPVConversion.swift</code></td><td>Stateless conversion of mpv's C strings (UTF-8, otherwise byte for byte) and <code>mpv_node</code> trees, within a budget of 4,096 nodes, 16 MiB and depth 32, and the 16,384-pixel dimension check (bridge 6.16).</td></tr>
     <tr><td>Requests</td><td><code>VividPlayerRequests.swift</code></td><td><code>VividPlayerRequestTable</code>, the numbered pending requests that each complete exactly once, and <code>VividPlayerPauseTracker</code>, the displayed and confirmed pause state (bridge 6.12, 6.13).</td></tr>
     <tr><td>Lifecycle observer</td><td><code>VividPlayerLifecycleObserver.swift</code></td><td>Scene notifications on iOS and application notifications on tvOS, plus the display mode-switch notifications in tvOS trial builds (bridge 6.18).</td></tr>
@@ -192,10 +192,12 @@ The patches add the pure C decisions first and the Objective-C bindings last, an
   </thead>
   <tbody>
     <tr><td>Build support</td><td>mpv <code>0002</code></td><td><code>ao_avfoundation.m</code>, <code>ao_coreaudio_*</code></td><td>Lets upstream's AVFoundation output build for iOS and tvOS: CoreAudio HAL code stays macOS-only, and mpv's CoreFoundation string helpers are built.</td></tr>
-    <tr><td>Centre</td><td>mpv <code>0012</code></td><td><code>ao_avfoundation_core.c</code></td><td>The audio session rules with <code>manage-audio-session</code>, the process-wide passthrough block, the order of <code>init</code>'s refusals, trace edges and the prefetch guard.</td></tr>
+    <tr><td>Centre</td><td>mpv <code>0012</code></td><td><code>ao_avfoundation_core.c</code></td><td>The audio session rules with <code>manage-audio-session</code>, the passthrough block (process-wide in <code>0012</code>, scoped to the mpv instance and its reload from <code>0017</code>), the order of <code>init</code>'s refusals, trace edges and the prefetch guard.</td></tr>
     <tr><td>PCM sink</td><td>mpv <code>0013</code></td><td><code>ao_avfoundation_pcm.c</code></td><td>Upstream's renderer behaviour on iOS and unbounded tvOS; on tvOS with <code>max-lookahead</code>, a bounded, timer-fed renderer queue with a fresh renderer after every reset.</td></tr>
     <tr><td>AirPlay start-up</td><td>mpv <code>0014</code></td><td><code>ao_avfoundation_startup.c</code></td><td>Passthrough start-up supervision: rate 1 once primed, engagement, one recovery seek with the first-start grace, slow-source extensions, fallback, and the start and resume anchoring that keeps video waiting for AirPlay audio.</td></tr>
     <tr><td>Compressed passthrough</td><td>mpv <code>0015</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code></td><td>IEC 61937 unwrapping, the stream window and serving, filling, clocks, diagnostics, the end-of-file resume and the fallback to PCM.</td></tr>
+    <tr><td>Stall supervision</td><td>mpv <code>0017</code></td><td><code>ao_avfoundation_startup.c</code>, <code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code>, <code>ao_avfoundation_core.c</code> and the bindings</td><td>After engagement: a passthrough clock that has not changed for the stall time (2 s by default, or <code>compressed-start-grace</code> when that is longer), with a second of audio delivered to the player past it, gets rate 1 again, once for the park, unless the player reports playing. The fallback to PCM follows one stall time later (2 s by default) only after a request made in the same park and on positive evidence from a player the sink has itself seen play since the last event: every clock that can be read still to within a millisecond for that whole time, all of it after the request. Every event starts the park afresh, so a stop or a request from before an event never counts after it. After any event (a route change, the hold, a time jump, mpv's own start, unpause or reset, a waiting player, engagement) there are only requests, one in each window of 15 s, or of the stall time plus 1 s when that is longer, until a clock has been seen moving for half a second. A system pause latches the watch off; a slow source and the end of a stream are not stalls; at the end of a stream there is one request and nothing else, with no fallback and no read from mpv, which ends the title by its own timing. Adds the <code>compressed-hold</code> option, the audio session and time-jumped observers, the stream window's burst index, the delivery stretches, the passthrough block's binding to one mpv instance and its reload, and <code>mp_async_queue_ends_with_eof()</code> in <code>filters/f_async_queue.c</code>.</td></tr>
+    <tr><td>Time-control line</td><td>mpv <code>0018</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_compressed_av.m</code> and two headers</td><td>Diagnostics only: the passthrough sink logs <code>AVPlayer</code>'s own state as a warning, <code>time control: &lt;state&gt; reason=&lt;reason&gt; pos=&lt;clock&gt;</code>, on an item's first reading and whenever the state or the reason for waiting changes. It changes no player call.</td></tr>
     <tr><td>Objective-C bindings</td><td>mpv <code>0016</code></td><td><code>ao_avfoundation.m</code>, <code>ao_avfoundation_av.h</code>, <code>ao_avfoundation_pcm_av.m</code>, <code>ao_avfoundation_compressed_av.m</code></td><td>The driver and its options (<code>max-lookahead</code> on tvOS only), the AO queue, <code>AVAudioSession</code>, the renderer and synchroniser, and <code>AVPlayer</code> with its resource loader.</td></tr>
   </tbody>
 </table>
@@ -204,6 +206,8 @@ The patches add the pure C decisions first and the Objective-C bindings last, an
 
 Upstream mpv has no `avfoundation` video output; patch `0025` adds `vo=avfoundation` as the meson feature `vo-avfoundation`, registers it first in `video/out/vo.c` (ahead of `gpu-next`), adds the `avfoundation-*` options and registers a VideoToolbox device named `avfoundation`, so that `hwdec=videotoolbox` decodes straight into frames the output accepts (engine 2.1, 2.3).
 The output puts frames on the layer passed as `wid` as timed sample buffers, owns that layer's `controlTimebase`, adds a sibling subtitle layer, and never scales, tone-maps or re-renders the picture apart from the Picture in Picture subtitle composite (engine 4).
+mpv stores only the layer's address, and the output takes its own reference each time mpv creates it: at file start and after every `vid=auto`, on mpv's threads, at any moment until mpv is destroyed.
+So the core keeps the layer alive from `initialize` until the queued `mpv_terminate_destroy` has returned, and then releases it on main; `dispose` still takes the surface out of the view tree at once (engine 2.4).
 Its modules come first in the series (`0020` to `0024`, which `meson.build` does not build until `0025`).
 
 <table width="100%">
@@ -307,15 +311,54 @@ flowchart LR
 - **AirPlay start-up.**
   On an AirPlay route `AVPlayer`'s clock stays parked at start-up until the output's recovery seek.
   Supervision, the grace options and anchoring keep video waiting for the audio instead of running ahead (engine 3.4.10, 3.4.11).
+- **Stalls after start-up.**
+  `AVPlayer` does not wait and resume by itself here, so a player that stops in the middle of a title would stay stopped while mpv reports playing.
+  Once the clock has engaged, the sink keeps watching the item's two clocks, each compared with its own earlier reading.
+  When neither has changed for the stall time, with at least a second of whole bursts delivered to the player past its position and nothing more being delivered, it asks for rate 1 again, once for that park, unless the player reports that it is playing.
+  The stall time is 2 s by default, or `compressed-start-grace` when that is longer.
+  It is counted from the first comparison that shows a clock standing after a change or after an event, so a stop from before an event never counts towards one after it.
+  A clock has changed when it differs by a millisecond and by a tenth of the time between two readings, forwards or backwards, so a clock that is set back and plays on, one that jumps and one that swings between two values are never taken for parked.
+  The shipped sink never acts after engagement, so the fallback is held to a much higher standard than the request.
+  One stall time after the request (2 s by default) the sink falls back to PCM only if all of this holds: the request was made in the same park; it has itself seen a clock moving for half a second since the last event; nothing has happened since; the player does not report playing; and every clock that can be read has been read at least every 250 ms and has not moved by a millisecond for that whole time, all of it after the request.
+  Everything is read again straight before each action, and an action that is no longer due is dropped, so the warning or the error line can appear without its action.
+  That step asks the player first and samples the hold, mpv's queue and the notifications that are on their way after it, so no player call lies between those samples and the action; a change that comes after its own sample is taken in by the next evaluation.
+  Straight after a request the sink runs one more ordinary evaluation, so a player that begins to wait, a hold or a clock that moves at the request is taken in at once.
+  What the watch does not handle is left as the shipped sink leaves it: a clock that swings, one that creeps by 1 ms or more per comparison but too slowly to count as a change, a player that reports playing over a standing clock, clocks that cannot be read and a park after an event get the request at most, and never the fallback.
+  A creep below 1 ms per comparison counts as still, so it can end in the fallback like a clock that does not move at all.
+  A pause, a seek, a slow source and a suspended app are not stalls.
+  Nor is the end of a stream, where there is never a fallback and the watch reads nothing from mpv: a tail that stays parked gets one request, and mpv ends the title by its own timing, as it does with the shipped sink.
+  Vivid makes a new mpv core for every load, so no next file of mpv's ever waits on a parked output there.
+  Neither is a system pause: an audio session interruption or a lost route latches the watch off until mpv's own start, unpause or reset.
+  After any event the watch only asks for rate 1, at most once in every event window, and never falls back until a clock has been seen moving for half a second without a break.
+  Every event also times the park again and forgets its request, so events that keep arriving less than a stall time apart bring no request at all.
+  The events are a route change, the hold, a time-jumped notification for the sink's item, mpv's own start, unpause and reset, a player that begins to report waiting to play, and engagement itself.
+  The window is the longer of 15 s and the stall time plus 1 s, so it is 16 s with `compressed-start-grace=15`.
+  While the hold is set or a system pause is latched there is no request and the window does not run, and at the end of a stream a park gets one request, however many windows pass.
+  The app can also hold the sink itself: while `ao-avfoundation-compressed-hold` is `yes`, the watch does nothing and start-up supervision takes no recovery seek and no fallback, and every timer starts again at the first evaluation after it goes back to `no`.
+  The hold is an event too, so after it the watch is request-only until a clock has been seen moving.
+  The hold does not stop mpv's own unpause or start, which still ask the player for rate 1, so for an interruption the app must pause mpv as well as set the hold.
+  It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and today's adapter does not set it yet (engine 2.2, 3.4.16).
+  mpv `0017` adds all of this; no released engine carries it yet, and it has not been checked on a device.
+- **The player's own state.**
+  At the start of each feed step the passthrough sink reads `AVPlayer`'s `timeControlStatus` and, while the player is waiting, its `reasonForWaitingToPlay`.
+  On an item's first reading and on every change it logs the warning `time control: <paused|waiting|playing> reason=<reason> pos=<compressed clock>`, so that a release build, which asks for warnings only, can see whether the player itself was playing, paused or waiting, and why.
+  It is read at feed steps only: a change that comes and goes between two steps is not seen, and nothing is read while mpv has the output paused unless a loader request runs a step.
+  A title with a pause, a seek and its end logged six lines through a host libmpv and the real `AVPlayer` on macOS.
+  mpv `0018` adds the line and changes nothing else; no released engine carries it yet, it has not been checked on a device, and the adapter does not read it yet (engine 3.4.15).
 - **Fallback.**
-  If passthrough cannot go on (it never engages, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the whole process and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
-  A PCM `init` clears the block, so the next title tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
+  If passthrough cannot go on (it never engages, its clock stays parked after start-up, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the reload and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
+  The block belongs to the mpv instance whose output fell back and is armed only once mpv has taken that reload: that instance's next passthrough `init` is then refused once, its PCM `init` clears the block, and another instance neither honours nor clears it.
+  A seek, a stop or a new title before mpv takes the reload drops the block, so what plays next tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
+  Releases up to `0.3.0` block the format for the whole process until any PCM `init`.
 - **Speed changes.**
   Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the crossing swaps nothing and seeks nothing.
   Otherwise, on an AC-3 or E-AC-3 track that swaps passthrough and PCM, so mpv opens a new audio output, and the adapter first seeks `0 relative+exact` so audio queued for the old output is dropped.
-  On any other track the same output is kept (engine 1.7, bridge 17.11).
+  On any other track the write changes nothing when it meets the conditions of engine 6.9, which are more than the codec: mpv runs the write at once (every property write, so the adapter's), the track is decoded to PCM and not as the fallback from a failed passthrough attempt, it does not come from a timeline (ordered chapters, for example), and the new list selects no passthrough decoder for its codec.
+  mpv `0019` then keeps the decoder, the filters and the output with its queue.
+  A write that misses a condition, and every such write in releases up to `0.3.0`, rebuilds the decoder and filters on the kept output and holds the picture for about as long as that queue (3.4 to 3.7 s in the iPhone simulator) (engine 1.7, 6.9, bridge 17.11).
+  The `speed` write itself still holds the picture on a decoded track, for about a third of the queue from 1x to 1.5x, because the audio already queued plays at the old speed; only a seek in place before it avoids that (engine 6.9).
 - **Enhancement changes.**
-  Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only.
+  Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only; on any other track that write changes nothing since mpv `0019` under the same conditions of engine 6.9 (and rebuilds the decoder and filters as before when one is missed), and only `af` and `volume-gain` take effect.
   The adapter empties `audio-spdif` before it writes `af` and `volume-gain`, and clears those two before it restores `ac3,eac3`.
   Any other enhancement change writes only `af` or `volume-gain`, which keeps the output (the change after one that failed part-way writes all three again), and Audio Delay writes only `audio-delay`, which the output never reads ([player engine](player-engine.md#changing-audio-settings-during-playback)).
 - **Audio session.**
@@ -439,7 +482,8 @@ Which lines the app consumes (engine 2.8, 2.9):
 5. Every other prefix, including `vo/avfoundation` and `vd`, is ignored.
 
 The wording, number formats and level of every consumed line are part of the interface: moving a line to another level changes which builds receive it, and so both fault recording and log volume.
-`lucid.py check` requires all 25 audio output formats in `Libmpv`, and that no message added by the decoder patches contains a fault substring.
+`lucid.py check` requires all 28 audio output formats in `Libmpv` (25 up to release `0.3.0`, the two stall lines of mpv `0017` and the time-control line of mpv `0018`), and that no message added by the decoder patches contains a fault substring.
+The time-control line is a warning that the adapter does not match yet: it fits none of the seven patterns and holds no fault substring, so it is ignored until the app reads it (engine 2.9, 3.4.15).
 
 Events the bridge delivers (bridge 4.6):
 
@@ -472,7 +516,7 @@ The bridge prints only its creation and initialisation failures and `checkError`
     <tr><td>Screens, view model, controller, adapter</td><td>Main actor</td><td>Every call into the bridge comes from main, apart from the subtitle probe's node conversion on a bare <code>VividPlayerCoreBase</code> in a detached task. The adapter's delegate proxy re-enters the main actor through a <code>Task</code>.</td></tr>
     <tr><td>Bridge, caller side</td><td>Main</td><td>Every public method, context creation and options, observer registration, request submission, and <code>dispose</code> with its UIKit teardown and the Apple TV display clear (bridge 5.1).</td></tr>
     <tr><td>Bridge, wakeup</td><td>mpv's wakeup thread</td><td>Only the wakeup callback, which asks the relay to queue a drain (bridge 6.5).</td></tr>
-    <tr><td>Bridge, event queue</td><td>One serial <code>DispatchQueue</code> per core, label <code>mpv</code>, quality of service <code>.userInitiated</code></td><td>Draining and handling events, every synchronous <code>mpv_get_property</code>, the <code>on_preloaded</code> work, the source-transition holds and the restart snapshot, and the final <code>mpv_terminate_destroy</code> with the dispose completion (bridge 5.1).</td></tr>
+    <tr><td>Bridge, event queue</td><td>One serial <code>DispatchQueue</code> per core, label <code>mpv</code>, quality of service <code>.userInitiated</code></td><td>Draining and handling events, every synchronous <code>mpv_get_property</code>, the <code>on_preloaded</code> work, the source-transition holds and the restart snapshot, and the final <code>mpv_terminate_destroy</code> and then the dispose completion, which first queues the <code>wid</code> layer's release to main and then calls the caller's completion, so the two can run in either order (bridge 5.1, engine 2.4).</td></tr>
     <tr><td>Bridge, main deliveries</td><td>Main</td><td>Every delegate callback (one <code>DispatchQueue.main.async</code> per ordered delivery), request completions, the platform display write, EDR, and all view and layer changes (bridge 5.4, 5.5).</td></tr>
     <tr><td>libmpv core</td><td>mpv's core thread</td><td>Calls the audio output's <code>init</code>, <code>uninit</code>, <code>control</code>, <code>reset</code>, <code>start</code> and <code>set_pause</code> (engine 3.5), and waits on the VO thread while the video output is created, reconfigured and destroyed (engine 4.16.7).</td></tr>
     <tr><td>Audio output</td><td>One serial AO queue per output instance, quality of service user-interactive</td><td>Feed steps, the resource loader delegate, PCM readiness callbacks and timers. All compressed-sink state, and on bounded tvOS all PCM state, lives there; work requested from the queue itself runs inline. Renderer notifications arrive on the posting thread, and volume and mute run on mpv's thread (engine 3.2.1, 3.5).</td></tr>
@@ -495,9 +539,10 @@ Rules between them:
    Exactly one `DispatchQueue.main.async` per ordered delivery, never a `Task` or a second hop inside the bridge (bridge 5.4).
 5. **Disposal captures no core.**
    Nothing `dispose` enqueues refers to the core, strongly or weakly, because disposal can run inside `deinit` (bridge 6.17.2).
+   The destroy step carries the hold on the `wid` layer, a separate object, and never the core.
 6. **Shared state is small.**
    In the bridge only the Apple TV display criteria identity and the iOS external display's active core are process-wide, both main-only (bridge 5.6); in the engine, the audio output's passthrough block (engine 3.2.3).
-7. **Audio output teardown** cancels timers and invalidates the resource loader on the AO queue before releasing them (engine 3.5).
+7. **Audio output teardown** cancels timers and invalidates the resource loader on the AO queue before releasing them, and stops the compressed sink's audio session and time-jumped observers there, so a notification that arrives late touches nothing (engine 3.2.6, 3.5).
 
 ## Which tests guard which part
 
@@ -513,6 +558,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
   </thead>
   <tbody>
     <tr><td><code>VividPlayerCoreTests</code></td><td>both</td><td>Bridge 4, 6.10 to 6.13, 6.17, 6.18, 7, 9 and 10.2 without an mpv context: delivery order and the three coalescing scenarios, requests and completions, pause tracking, disposal, lifecycle writes, the surface and placement.</td></tr>
+    <tr><td><code>VividPlayerLayerLifetimeTests</code></td><td>both</td><td>The <code>wid</code> layer's lifetime without an mpv context: it outlives <code>dispose</code>, and a core released without one, until the destroy step has run on the event queue, its last release is on main, and a failed start lets it go at once (engine 2.4).</td></tr>
     <tr><td><code>VividPlayerConversionTests</code></td><td>both</td><td>Bridge 6.16: node conversion, its budgets and the dimension rule, and C string decoding.</td></tr>
     <tr><td><code>VividPlayerDisplayCriteriaTests</code></td><td>both</td><td>Bridge 8: frame rate and snapping, profile 7, dynamic range, format hints, the holds, and both display writes.</td></tr>
     <tr><td><code>VividPlayerEngineTests</code></td><td>both</td><td>Bridge 4.6, 4.7, 6.6 to 6.15 and 6.17 through a real mpv context in the simulator: event payloads, property types, request replies, background filtering, the preload hook and teardown.</td></tr>
@@ -683,7 +729,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
     <tr><th align="left">Code</th><th align="left" width="10000">Licence</th></tr>
   </thead>
   <tbody>
-    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0016</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
+    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
     <tr><td>mpv <code>0001</code></td><td>Upstream mpv commit <code>1388a453</code>, unchanged, with its upstream attribution</td></tr>
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
     <tr><td>libass <code>0010</code></td><td>ISC, like libass</td></tr>
@@ -704,7 +750,7 @@ In the app, Settings → About → Open Source Licences starts with "Source for 
 - **Read the rules first.**
   Keep to the clean-room reading rules (bridge 2, engine 1.4).
 - **Engine patches** are built and checked by the build workflow on any pull request that changes `engine/` or the workflow, and on pushes to `main` and `experiment/lucid-engine-*` branches that do.
-  Write each patch against the pristine source plus the series before it, add its SHA-256 and file name to the end of the series, use the header form of the existing patches (author `blurbery` with the account's noreply address, a plain description and a licence paragraph), and keep to the number ranges: audio output mpv `0010` to `0019`, video output `0020` to `0039`, decoder work mpv `0040` to `0049` and FFmpeg `0010` to `0029`, libass upstream changes `0001` to `0009` and Vivid's own from `0010`.
+  Write each patch against the pristine source plus the series before it, add its SHA-256 and file name to the series after the last patch that touches the same files, which need not be the end of the series (engine 8.2: mpv `0017` sits after `0016` and before `0020`), use the header form of the existing patches (author `blurbery` with the account's noreply address, a plain description and a licence paragraph), and keep to the number ranges: audio output mpv `0010` to `0019`, video output `0020` to `0039`, decoder work mpv `0040` to `0049` and FFmpeg `0010` to `0029`, libass upstream changes `0001` to `0009` and Vivid's own from `0010`.
 - **The frozen interface** (engine 2, bridge 6.19 and 7) changes only with both specifications updated together and the adapter matched; a changed log line, option or property is a regression even if playback looks the same.
 - **Documents** change in the same change: the build guide's patch table and "Still to do", the [Lucid Engine guide](player-engine.md), `THIRD_PARTY_NOTICES.md` and the in-app licences when what the app links changes, and this guide.
 

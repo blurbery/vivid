@@ -134,7 +134,8 @@ struct OfflineDownloadDetailView: View {
                     router.presentOfflinePlayer(
                         downloadId: record.id,
                         contentId: record.leafMediaItemId,
-                        resumePosition: 0
+                        resumePosition: 0,
+                        viewerStart: VividPlaybackHold.shared.viewerStamp()
                     )
                 } label: {
                     Image(systemName: "gobackward")

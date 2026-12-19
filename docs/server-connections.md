@@ -290,15 +290,53 @@ Show Library in iPhone Search (Show Library in iPad Search on iPad), in the iPho
 It's Spotlight, the device's built-in search on the Home Screen, outside Vivid, and the setting is named after the device so it isn't mistaken for Home's spotlight.
 The setting is saved only once the switch is changed, so a device with nothing saved, including one updating from a build where it was off by default, has it on, and a device where it was turned off keeps it off.
 When it's on, Vivid adds the active viewer's [library index](#library-index) to Spotlight on this device, in its own index named `VividLibrary`: each title's name, a line with its type and year such as "Movie · 2024", and its content type, under a hash of the server, saved profile and profile IDs, with no artwork, link or server details.
-Nothing is added until a complete library read has been saved, and a completed read replaces the items with the new library.
+Nothing is added until a complete library read has been saved.
+A saved library that can't be read through to its last title counts as unreadable: nothing is added or removed from part of it, and the run isn't counted as done.
+The first run asks Spotlight to remove whatever is there and adds the whole library.
+After each later read Vivid changes only the titles that were added, changed or removed since the last complete run, and a read that changed none of them changes nothing in Spotlight.
+To tell which those are, a complete run saves a list of what it left in Spotlight: each title's item ID and a 64-bit fingerprint of its name, description and type, with no title, artwork, link or server detail.
+The list is one file in the app's Caches folder (`SpotlightLibrarySnapshot`), beside the token that names this device's copy of the index, so backups leave both out and a restored device, whose Spotlight starts empty, adds the library from scratch.
+The file is the proof that Spotlight holds what the list says, because settings saved on the device reach the disk some time after they're set and a crash can bring old ones back.
+So Vivid removes the stamp saved with the marker and tries to delete the file before a run's first change to Spotlight, before any removal starts, and before it acknowledges a request from Spotlight for its items again, and the file is written only once a run has finished, then its stamp, then the marker.
+A run adds, changes or removes single titles only once the file is gone: if it can't be deleted, the run stops and asks Spotlight to remove everything.
+A removal of everything, and the acknowledgement, go ahead whether or not the file could be deleted.
+A list that couldn't be deleted is recorded as a loss, in the file described below, so no later check trusts it, even if a crash brings its stamp back.
+A run that fails, is cancelled or is cut short after changing Spotlight leaves no list, and the next run that changes Spotlight with the list missing replaces everything.
+It is written at most once per library read, and not at all when nothing changed.
+When a run loads the list, a file over 32 MB isn't opened, and a list of more than 1,000,000 titles, a damaged one or one with invalid text is treated as missing.
+In a test of 150,000 titles it took 3.9 MB with 32-character hex IDs, 2.0 MB with numeric IDs and 6.9 MB with IDs that can't be packed, such as UUIDs with dashes.
+Vivid uses the list only when the last run finished for the same viewer and sign-in on this device and nothing has touched Spotlight since: the file must be there, and carry the stamp saved with the marker of the last complete run (`vivid.spotlight.library.snapshot.v1`), which is removed with the marker as any run or removal starts.
+Otherwise the run asks Spotlight to remove everything and adds the whole library again: on the first run, after a viewer change or signing in again, on a restored device, when the run finds the list missing, damaged or not the one the last run saved, while a removal is still pending, and after a run or removal that didn't finish, including one cut short by Vivid quitting.
+A pending removal also means a library the marker says is done is added again from scratch.
+The first check after Vivid opens trusts the marker only when the list on disk carries the marker's stamp and viewer, because a crash during a viewer change can bring back the last viewer's settings while Spotlight holds part of the new viewer's library; that run deleted the list or saved its own.
+That check reads only the start of the file, where the stamp and viewer are, and not the checksum, so a list damaged further in passes it.
+Passing it changes nothing in Spotlight, and the next run loads the whole list, finds the damage and replaces everything.
+A library whose list couldn't be saved, such as one over the limits above, is added again once each time Vivid opens.
+The marker carries a version, now `v2`, which changed when the list was introduced.
+A build from before the list writes a `v1` marker and never updates the list, so a `v1` marker never vouches for one: the first library read after updating to a build with the list, or after going back to an older build and forward again, replaces everything.
+A run that stops early, whether it was adding the whole library or changing part of it, asks Spotlight to remove everything, so that Spotlight doesn't keep a mix of two libraries.
+If Spotlight doesn't confirm that removal, it stays pending and is retried as described below.
+If Spotlight tells Vivid it has lost items, or couldn't finish removing some, and asks for them again, Vivid records the loss in a file beside the list (`SpotlightLibrarySnapshot.lost`), removes the list's saved stamp, tries to delete the list and stops counting the last run as done, and only then acknowledges the request.
+The record is a file because it has to be on the disk before the acknowledgement, and if it can't be written the request isn't acknowledged, so Spotlight asks again.
+The acknowledgement waits for the record and not for the list to be gone, because no run uses the list while the record is there.
+The one exception is a device with no Caches folder to keep the list in: with no list to distrust, the request is acknowledged.
+Either way, Vivid no longer counts Spotlight as clean for the rest of that launch, so turning Search off asks Spotlight to remove whatever it kept.
+Vivid starts nothing on the request itself, so a request that keeps coming can't loop.
+While the record is there, the next check, as when Vivid comes to the front, replaces everything whatever the marker says, or asks Spotlight to remove everything when Search is off or the rules refuse the viewer, because a request for some items doesn't mean Spotlight lost the rest.
+The record is deleted once a run has replaced everything and saved its marker, or once Spotlight confirms a removal and the list is gone.
+A run that Spotlight interrupts with such a request isn't counted as done, whether it finished or stopped at a later batch, and is run again by the retries described below, which also limit how often that can repeat.
+Vivid counts each request in Spotlight's callback, before waiting for the main actor.
+The callback and the run take the same lock, so a request recorded before the run saves its marker prevents it from marking the run done or clearing the loss record.
+A request after that point waits for the next check.
 It adds nothing for a viewer the rules refuse, and nothing while the profile launch setting asks again after time away, because Spotlight items can't be taken away while Vivid isn't running.
-It removes everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
+It asks Spotlight to remove everything it added when the switch is turned off or the rules stop holding, including on sign-out, a profile or server switch, a PIN, a launch setting change or a server's removal, and checks again each time Vivid comes to the front.
 Turning the switch off saves the choice at once, but Vivid counts the items as gone only once Spotlight confirms the removal: until then a pending removal is saved on the device (`vivid.spotlight.library.removalPending.v1`), so the next check tries again even after Vivid quits.
 A removal that fails is also retried while Vivid stays open, after 5 seconds, 30 seconds, 2 minutes and 10 minutes.
 A retry that can't start anything, as when the Keychain can't answer yet, still counts as one of the four.
 Any check that starts a removal or a run gets its own four retries, whether the switch, a viewer change, a library read or Vivid coming to the front started it; only the checks the retries start count toward the same four.
 A removal doesn't count as done while a run it cancelled failed to remove what it had added.
-Indexing runs in the background in batches of 500 and checks the viewer before each one, so a change partway through stops it and removes what it added.
+Indexing runs in the background in batches of 500, for removed titles as for added ones, and checks the viewer before each one, so a change partway through stops it and asks Spotlight to remove everything, with the same retries if Spotlight doesn't confirm it.
+By then the list's saved stamp is gone, and Vivid tries to delete the list before it asks Spotlight to remove the items.
 Choosing a result opens `vivid://item/<id>`, and only for the viewer Vivid would open as now; an item left by another viewer does nothing.
 
 ### Extra server addresses
@@ -414,6 +452,7 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
 - In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
   Choosing one adds its card, and it leaves the list.
+  While it's being added, its picture dims under small loading dots, compact on Apple TV too so they fit inside the picture.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
@@ -447,6 +486,28 @@ Vivid doesn't restore the refused session by itself after that, including on rel
 The expiry isn't pushed to other devices, although an account update that hasn't uploaded yet can still carry the signed-out state with it.
 
 Artwork requests, decoded images, disk responses and Home snapshots are scoped by server, signed-in account and viewing profile.
+Each scope keeps the artwork it downloads on disk, up to 256 MB.
+A signed artwork link, which Silo issues again with a new signature every few hours, is kept there under a SHA-256 hash of its address without the signature, so every signature of the same artwork shares one entry and a refreshed link is read from disk instead of being downloaded and stored again.
+Only a whole signature counts: Silo's `exp` time with its `sig`, the full set of an Amazon S3 presigned link's `X-Amz-` signing parameters with a readable signing time, or a `verify` time and token as Silo writes it; every other part of the link has to match.
+A signed link's entry is kept apart from a link with no signature at the same address, so neither is ever read for the other.
+In the artwork cache a signed link's entry holds the server's host, that hash, the image and the headers that describe the image and its caching, and nothing else from the link or the response.
+That covers the artwork cache only: Home's saved rows keep their full links, as before.
+Vivid uses a signed link's entry for as long as the server's caching headers allow, or four hours when the response has none, and never longer than 30 days.
+After that it asks the server whether the artwork has changed, using the entry's `ETag` or `Last-Modified`, and downloads it again only if it has; a stale entry with neither is downloaded again.
+A response the server marks `no-store` or `Vary: *` is not kept, and one marked `no-cache` is checked with the server every time it is read from disk.
+If the server sends `no-store` or `Vary: *` with the image or a `304 Not Modified` response, any request waiting with a different signature asks the server separately.
+A "not modified" answer that names a different `ETag` from the one Vivid asked about doesn't vouch for the saved image, so Vivid downloads the image instead.
+When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
+A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
+An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
+A confirmation applies only to the copy the server checked, so an earlier read can't use a replacement image's headers to extend the older copy's lifetime.
+A confirmation that changes only the headers leaves the same image on disk, so a later `no-store` for that image still removes it.
+When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.
+The system's disk cache writes after it is asked to, and until an entry's write has reached the disk it drops another write to the same entry, keeping the earlier one; a removal is applied late in the same way.
+So for a signed link's entry Vivid answers from the latest change straight away, and a change that came within a second of another is checked after a second, and again after two and four more if needed, and given to the disk cache again when the disk holds something else.
+If Vivid quits before that check, the disk can keep the earlier answer, which is then checked with the server as usual when it goes stale.
+When Home's saved rows refresh, artwork whose link only changed its signature stays on disk.
+Every other link, including all Emby, Jellyfin and TMDb artwork, is cached under its full address as before.
 Saved account avatars use their own account scope even while another account is active.
 Older Home snapshots without account ownership are not reused; this does not remove saved sessions.
 

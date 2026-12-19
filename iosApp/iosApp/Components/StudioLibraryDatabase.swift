@@ -11,11 +11,19 @@ import SQLite3
 /// and the progress saved with the pages lets a read cut short carry on
 /// where it stopped instead of starting again.
 ///
-/// Pages are committed together about every 30 seconds rather than one by
-/// one. Titles arrive in title order, so every commit rewrites index pages
-/// scattered across the file, and their journal copies: committed page by
-/// page, a read of a large library wrote many times the file's own size and
-/// ran iPhone past iOS's daily disk-write limit.
+/// Pages are committed together rather than one by one. Titles arrive in
+/// title order, so every commit rewrites index pages scattered across the
+/// file, and their journal copies. The more titles the file holds, the more
+/// one commit rewrites, however few titles it adds: committed page by page,
+/// or every 30 seconds through a slow read, a large library wrote many times
+/// the file's own size and ran iPhone past iOS's daily disk-write limit.
+///
+/// So commits are spaced further apart as the file grows. The open batch is
+/// committed once it's 30 seconds old and has added at least a quarter as
+/// many titles as the file already holds. The rewriting then stays a small
+/// multiple of the finished file's indexes, whatever the library's size or
+/// the server's pace. A batch 10 minutes old is committed regardless, so a
+/// read cut short never loses more than that.
 ///
 /// One file is read at a time: a read builds a separate file, which replaces
 /// the one in use only once it's complete, so Search and brand pages keep
@@ -70,11 +78,22 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     private var statements: [String: OpaquePointer] = [:]
     /// Used only while holding the lock.
     private let decoder = JSONDecoder()
-    /// How long added pages wait to be committed together.
+    /// The least time added pages wait to be committed together.
     private let commitInterval: TimeInterval
+    /// How many titles a batch adds before it's committed, as a share of the
+    /// titles already committed.
+    private let commitGrowth: Double
+    /// The age at which a batch is committed however few titles it adds.
+    private let maxBatchAge: TimeInterval
     /// When the uncommitted batch of pages began; nil when none is open.
     /// Used only while holding the lock.
     private var batchStartedAt: Date?
+    /// The titles in the file as of the last commit.
+    /// Used only while holding the lock.
+    private var committedTitles: Int64 = 0
+    /// The titles the open batch has added, not counting pages undone.
+    /// Used only while holding the lock.
+    private var batchTitles: Int64 = 0
     /// A failed write lost pages that were already added, so nothing more is
     /// written: a later page would save progress past the lost ones.
     /// Used only while holding the lock.
@@ -83,9 +102,12 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// Opens the file at `url`, creating it and its tables when `writable`.
-    init(url: URL, writable: Bool, commitInterval: TimeInterval = 30) throws {
+    init(url: URL, writable: Bool, commitInterval: TimeInterval = 30, commitGrowth: Double = 0.25,
+         maxBatchAge: TimeInterval = 600) throws {
         self.url = url
         self.commitInterval = commitInterval
+        self.commitGrowth = commitGrowth
+        self.maxBatchAge = maxBatchAge
         var handle: OpaquePointer?
         let flags = writable
             ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
@@ -104,6 +126,13 @@ final class StudioLibraryDatabase: @unchecked Sendable {
             try execute("PRAGMA cache_size = -1024")
             if writable {
                 try execute("PRAGMA synchronous = NORMAL")
+                // Each page is added inside a savepoint, and SQLite keeps the
+                // first copy of every index page a savepoint changes in a
+                // sub-journal. Kept in a temporary file, those copies more
+                // than doubled what a read wrote (2.8 times the file's size
+                // on 150,000 titles, 1.3 with them in memory). They only hold
+                // the pages one page of titles touches, a few MB at most.
+                try execute("PRAGMA temp_store = MEMORY")
                 try execute("""
                     CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
                     CREATE TABLE IF NOT EXISTS titles (
@@ -125,6 +154,8 @@ final class StudioLibraryDatabase: @unchecked Sendable {
                         PRIMARY KEY (brand, title)
                     ) WITHOUT ROWID;
                     """)
+                // A resumed read carries on from the titles already saved.
+                committedTitles = count(in: "titles")
             }
         } catch {
             close()
@@ -158,7 +189,9 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     /// server tags a title with are recorded with it.
     ///
     /// The page joins the open batch, which is committed once it's
-    /// `commitInterval` old, by `commit()` or on closing.
+    /// `commitInterval` old and has added `commitGrowth` of the titles
+    /// already committed, once it's `maxBatchAge` old, by `commit()` or on
+    /// closing.
     func add(_ entries: [Entry], media: Media, progress: Progress) throws {
         // Encoding and tag matching don't need the file, so they run before
         // taking the lock, and a read of movies and series side by side
@@ -176,6 +209,7 @@ final class StudioLibraryDatabase: @unchecked Sendable {
                 batchStartedAt = Date()
             }
             try execute("SAVEPOINT page")
+            var pageTitles: Int64 = 0
             do {
                 var earliest = metaValue("posterExpiry").flatMap(Double.init)
                 for row in rows {
@@ -194,6 +228,7 @@ final class StudioLibraryDatabase: @unchecked Sendable {
                     bind(insert, 6, row.entry.tmdbId.flatMap { $0.isEmpty ? nil : $0 })
                     try step(insert)
                     guard sqlite3_changes(connection) > 0 else { continue }
+                    pageTitles += 1
                     let id = sqlite3_last_insert_rowid(connection)
                     let details = try statement("INSERT INTO blobs (id, item) VALUES (?, ?)")
                     sqlite3_bind_int64(details, 1, id)
@@ -225,12 +260,17 @@ final class StudioLibraryDatabase: @unchecked Sendable {
                     // on its own, so the batch is dropped.
                     if sqlite3_get_autocommit(connection) == 0 { try? execute("ROLLBACK") }
                     batchStartedAt = nil
+                    batchTitles = 0
                     isBroken = true
                 }
                 throw error
             }
-            if let batchStartedAt, Date().timeIntervalSince(batchStartedAt) >= commitInterval {
-                try commitBatch()
+            // Counted only now, so a page that was undone adds nothing.
+            batchTitles += pageTitles
+            if let batchStartedAt {
+                let age = Date().timeIntervalSince(batchStartedAt)
+                let hasGrown = Double(batchTitles) >= commitGrowth * Double(committedTitles)
+                if age >= commitInterval, hasGrown || age >= maxBatchAge { try commitBatch() }
             }
         }
     }
@@ -246,8 +286,11 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     private func commitBatch() throws {
         guard batchStartedAt != nil else { return }
         batchStartedAt = nil
+        let added = batchTitles
+        batchTitles = 0
         do {
             try execute("COMMIT")
+            committedTitles += added
         } catch {
             try? execute("ROLLBACK")
             isBroken = true
@@ -364,20 +407,32 @@ final class StudioLibraryDatabase: @unchecked Sendable {
         }) ?? []
     }
 
-    /// Every title, with only what Search ranks by.
+    /// Every title, with only what Search ranks by. Empty when they can't
+    /// all be read.
     func searchTitles() -> [SearchTitle] {
-        (try? locked {
+        everySearchTitle() ?? []
+    }
+
+    /// Every title, or nil when the read fails or stops before the end, so
+    /// part of the library is never returned as all of it. A library with
+    /// no titles is an empty list.
+    func everySearchTitle() -> [SearchTitle]? {
+        try? locked {
             let query = try statement("SELECT content_id, type, title, year FROM titles ORDER BY id")
             defer { sqlite3_reset(query) }
             var titles: [SearchTitle] = []
             titles.reserveCapacity(Int(count(in: "titles")))
-            while sqlite3_step(query) == SQLITE_ROW {
-                guard let id = text(query, 0), let type = text(query, 1), let title = text(query, 2) else { continue }
-                let year = sqlite3_column_type(query, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(query, 3))
-                titles.append(SearchTitle(contentId: id, type: type, title: title, year: year))
+            var result = sqlite3_step(query)
+            while result == SQLITE_ROW {
+                if let id = text(query, 0), let type = text(query, 1), let title = text(query, 2) {
+                    let year = sqlite3_column_type(query, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(query, 3))
+                    titles.append(SearchTitle(contentId: id, type: type, title: title, year: year))
+                }
+                result = sqlite3_step(query)
             }
+            guard result == SQLITE_DONE else { throw Failure.statement(String(cString: sqlite3_errmsg(connection))) }
             return titles
-        }) ?? []
+        }
     }
 
     /// When the first signed poster link in the library stops working, or

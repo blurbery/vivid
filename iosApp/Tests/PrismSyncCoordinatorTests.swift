@@ -469,6 +469,186 @@ final class PrismSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(rig.transport.sent, [])
     }
 
+    // MARK: A held player
+
+    /// A coordinator that joined a group playing `coordinatorTestMovie`
+    /// from 600 s at 1 000 s, with its player in step.
+    private func rigInAPlayingGroup(playing: Bool = true) -> PrismCoordinatorRig {
+        let rig = PrismCoordinatorRig(
+            id: "B", mayStartGroup: false, snapshot: playerSnapshot(position: 600, playing: playing)
+        )
+        rig.coordinator.start(tickInterval: nil)
+        rig.coordinator.receive(
+            PrismWireMessage(.state(groupState(counter: 1, origin: "A", playing: playing, position: 600, anchor: 1_000))),
+            from: "A"
+        )
+        rig.transport.clear()
+        return rig
+    }
+
+    private func postHoldBegan() {
+        NotificationCenter.default.post(name: VividPlaybackHold.holdBeganNotification, object: nil)
+    }
+
+    func testAPlayReportedByAPlayerThatIsStillHeldIsNotSent() {
+        // The group is paused, and so is this player, held for a call. A
+        // Play that was refused (the resume after a scrub, a server's
+        // command) is still reported by its caller.
+        let rig = rigInAPlayingGroup(playing: false)
+        rig.target.snapshot.isLocallyHeld = true
+        let before = rig.coordinator.groupState
+
+        rig.clock.now = 1_010
+        rig.coordinator.localIntent(.play)
+
+        XCTAssertEqual(rig.transport.sent, [], "A Play that didn't happen isn't the group's")
+        XCTAssertEqual(rig.coordinator.groupState, before)
+        XCTAssertEqual(rig.target.applied, [])
+
+        // The viewer's own Play ends the hold before it is reported.
+        rig.target.snapshot.isLocallyHeld = false
+        rig.target.snapshot.isPlaying = true
+        rig.coordinator.localIntent(.play)
+        XCTAssertEqual(rig.transport.states.map(\.isPlaying), [true])
+    }
+
+    func testAPauseSeekAndSpeedFromAHeldPlayerAreStillSent() {
+        let rig = rigInAPlayingGroup()
+        rig.target.snapshot.isLocallyHeld = true
+        rig.target.snapshot.isPlaying = false
+
+        rig.clock.now = 1_010
+        rig.coordinator.localIntent(.pause)
+        rig.coordinator.localIntent(.seek(to: 900))
+        rig.coordinator.localIntent(.rate(1.5))
+
+        XCTAssertEqual(rig.transport.states.map(\.isPlaying), [false, false, false])
+        XCTAssertEqual(rig.transport.states.last?.position, 900)
+        XCTAssertEqual(rig.transport.states.last?.rate, 1.5)
+    }
+
+    func testAGroupPlayIsNotAppliedToAHeldPlayer() {
+        let rig = rigInAPlayingGroup(playing: false)
+        rig.target.snapshot.isLocallyHeld = true
+
+        // The group plays, from elsewhere, while this device is on a call.
+        rig.clock.now = 1_010
+        rig.coordinator.receive(
+            PrismWireMessage(.state(groupState(counter: 2, origin: "A", position: 900, anchor: 1_010))), from: "A"
+        )
+        rig.coordinator.tick()
+        // The player's first picture after a reload asks for the state again.
+        rig.coordinator.requestReapply()
+        rig.clock.now = 1_011
+        rig.coordinator.tick()
+
+        XCTAssertEqual(rig.target.applied, [], "No play and no position")
+        XCTAssertFalse(rig.target.snapshot.isPlaying)
+        XCTAssertEqual(rig.transport.states, [], "And nothing is sent about it")
+    }
+
+    func testAPlayQueuedBehindOtherCommandsIsDroppedOnceThePlayerIsHeld() {
+        // The engine decides on a snapshot read before its commands are
+        // carried out. A hold that begins while they are (during the seek
+        // here) still stops the Play that follows.
+        let rig = rigInAPlayingGroup(playing: false)
+        rig.target.onApply = { [weak target = rig.target] command in
+            if case .seek = command { target?.snapshot.isLocallyHeld = true }
+        }
+
+        rig.clock.now = 1_010
+        rig.coordinator.receive(
+            PrismWireMessage(.state(groupState(counter: 2, origin: "A", position: 900, anchor: 1_010))), from: "A"
+        )
+
+        XCTAssertEqual(rig.target.applied, [.seek(to: 900)], "The Play behind the seek is never applied")
+        XCTAssertFalse(rig.target.snapshot.isPlaying)
+
+        // A pause is still carried out on a held player.
+        rig.target.snapshot.isPlaying = true
+        rig.clock.now = 1_020
+        rig.coordinator.receive(
+            PrismWireMessage(.state(groupState(counter: 3, origin: "A", playing: false, position: 900, anchor: 1_020))),
+            from: "A"
+        )
+        XCTAssertEqual(rig.target.applied.last, .pause)
+    }
+
+    func testAGroupPlayIsAppliedAsBeforeWhenNothingIsHeld() {
+        let rig = rigInAPlayingGroup(playing: false)
+        rig.clock.now = 1_010
+        rig.coordinator.receive(
+            PrismWireMessage(.state(groupState(counter: 2, origin: "A", position: 900, anchor: 1_010))), from: "A"
+        )
+        XCTAssertEqual(rig.target.applied, [.seek(to: 900), .play])
+    }
+
+    func testAHoldIsSeenTheMomentItBeginsAndNothingIsSent() {
+        let rig = rigInAPlayingGroup()
+        // Enough time for a tick to probe the peer's clock again.
+        rig.clock.now = 1_030
+        rig.target.snapshot.position = 630
+        let readsBefore = rig.target.snapshotReads
+
+        // The hold begins; the model still reads playing at that moment.
+        rig.target.snapshot.isLocallyHeld = true
+        postHoldBegan()
+
+        XCTAssertEqual(rig.target.snapshotReads, readsBefore + 1, "The player is read at once, with no tick")
+        XCTAssertEqual(rig.transport.sent, [], "Nothing is sent because of it, not even a clock probe")
+        XCTAssertEqual(rig.target.applied, [])
+
+        // The call is declined and the viewer presses Play, all within the
+        // same second and before any tick: the player joins the group where
+        // it is now, which only a player known to be behind does.
+        rig.target.snapshot.isLocallyHeld = false
+        rig.coordinator.localIntent(.play)
+        XCTAssertEqual(rig.target.applied, [.seek(to: 630)])
+        XCTAssertEqual(rig.transport.states, [], "The group played all along")
+    }
+
+    func testWithoutTheSampleAShortHoldWouldGoUnnoticed() {
+        // The same moments with no hold announced: the Play is no change,
+        // as it always was for a player that isn't behind.
+        let rig = rigInAPlayingGroup()
+        rig.clock.now = 1_030
+        rig.target.snapshot.position = 630
+        rig.coordinator.localIntent(.play)
+        XCTAssertEqual(rig.target.applied, [])
+        XCTAssertEqual(rig.transport.states, [])
+    }
+
+    func testAHoldBeforeTheGroupHasAStateOffersNothing() {
+        // The device that started the session offers its playback on a
+        // tick. A hold that begins first doesn't make that offer early.
+        let rig = PrismCoordinatorRig(snapshot: playerSnapshot(position: 30))
+        rig.coordinator.start(tickInterval: nil)
+        rig.transport.clear()
+
+        rig.target.snapshot.isLocallyHeld = true
+        postHoldBegan()
+
+        XCTAssertEqual(rig.transport.sent, [])
+        XCTAssertNil(rig.coordinator.groupState)
+    }
+
+    func testHoldsAreIgnoredBeforeStartAndAfterStop() {
+        let rig = PrismCoordinatorRig(snapshot: playerSnapshot(position: 30))
+        rig.target.snapshot.isLocallyHeld = true
+        postHoldBegan()
+        XCTAssertEqual(rig.target.snapshotReads, 0, "Not running yet")
+
+        rig.startAndSeed()
+        let readsWhileRunning = rig.target.snapshotReads
+        postHoldBegan()
+        XCTAssertEqual(rig.target.snapshotReads, readsWhileRunning + 1)
+
+        let target = rig.target
+        rig.coordinator.stop()
+        postHoldBegan()
+        XCTAssertEqual(target.snapshotReads, readsWhileRunning + 1, "The player is left alone after stop")
+    }
+
     // MARK: Receiving
 
     func testAReceivedStateIsAppliedToTheTarget() {

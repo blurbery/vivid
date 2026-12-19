@@ -64,6 +64,13 @@ struct TrendingTitle: Identifiable, Hashable, Codable, Sendable {
     let posterURL: URL?
     /// The local day it comes out.
     let day: Date
+    /// For the Trending filter. A title saved by an earlier version has
+    /// none, and is read again once a filter is on.
+    var genreIds: [Int]? = nil
+    var originalLanguage: String? = nil
+    /// TMDb's countries of origin. A movie has only the ones the store
+    /// found it in, because TMDb's movie lists don't say.
+    var countries: [String]? = nil
 
     var id: String { "\(kind.rawValue):\(tmdbId)" }
 }
@@ -89,6 +96,11 @@ final class CalendarStore {
     nonisolated static let trendingDays = 60
     /// How far back the Popular rails look.
     nonisolated static let popularDays = 365
+    /// How many titles a Trending list shows when a filter is on, and how
+    /// many it reads pages for. Two of TMDb's pages, as with no filter.
+    nonisolated static let trendingListSize = 40
+    /// The most pages a filtered Trending list reads to fill up.
+    nonisolated static let trendingMaxPages = 5
     /// Enough series for a busy Continue Watching and Watchlist.
     nonisolated static let maxSeries = 60
     /// Emby's and Jellyfin's Continue Watching and Next Up series kept, so
@@ -116,19 +128,47 @@ final class CalendarStore {
     /// Whether `upcoming` comes from an Upcoming read, saved or just made,
     /// rather than standing empty because Upcoming has never loaded.
     @ObservationIgnored private(set) var upcomingIsKnown = false
-    private(set) var trendingSeries: [TrendingTitle] = []
-    private(set) var trendingMovies: [TrendingTitle] = []
+    /// Each Trending list as read, before the profile's filter.
+    private var allTrendingSeries: [TrendingTitle] = []
+    private var allTrendingMovies: [TrendingTitle] = []
     /// TMDb's most popular titles that came out in the past year, for the
     /// Popular rails under what's coming soon. They load with Trending, and
     /// a list that fails keeps what it had.
-    private(set) var popularSeries: [TrendingTitle] = []
-    private(set) var popularMovies: [TrendingTitle] = []
+    private var allPopularSeries: [TrendingTitle] = []
+    private var allPopularMovies: [TrendingTitle] = []
+    /// What each list shows with the profile's filter. A change to the
+    /// filter shows here at once, from the lists already read, while the
+    /// lists are read again for it.
+    var trendingSeries: [TrendingTitle] { filtered(allTrendingSeries) }
+    var trendingMovies: [TrendingTitle] { filtered(allTrendingMovies) }
+    var popularSeries: [TrendingTitle] { filtered(allPopularSeries) }
+    var popularMovies: [TrendingTitle] { filtered(allPopularMovies) }
     /// True when Trending has nothing at all to show.
     var hasNoTrendingTitles: Bool {
         trendingSeries.isEmpty && trendingMovies.isEmpty && popularSeries.isEmpty && popularMovies.isEmpty
     }
+    /// True when a filter leaves nothing to show: it hides every title
+    /// read, or TMDb has none for its "Only show" choices.
+    var filterHidesAllTrending: Bool {
+        trendingFilter.isActive && hasNoTrendingTitles && !trendingFailed
+    }
+    var trendingFilter: CalendarTrendingFilter { CalendarTrendingFilterStore.shared.filter }
+    /// True when the lists on hand were read for other filter choices, so
+    /// they're read again.
+    var trendingNeedsFilterReload: Bool { (saved.trendingFilterKey ?? "") != trendingFilter.key }
+
+    private func filtered(_ titles: [TrendingTitle]) -> [TrendingTitle] {
+        let filter = trendingFilter
+        guard filter.isActive else { return titles }
+        return Array(titles.lazy.filter(filter.matches).prefix(Self.trendingListSize))
+    }
     var isLoadingUpcoming: Bool { upcomingLoad?.context == context }
-    var isLoadingTrending: Bool { trendingLoad?.context == context }
+    var isLoadingTrending: Bool { trendingLoad?.context == trendingLoadKey || isWaitingForFilterReload }
+    /// True for the moment between a filter change and its reload.
+    private(set) var isWaitingForFilterReload = false
+    @ObservationIgnored private var filterWait = 0
+    /// A Trending load is for one server, profile and filter.
+    private var trendingLoadKey: String { context + "|" + trendingFilter.key }
     /// False after a server or profile switch until the next load, while
     /// `upcoming` still holds the previous profile's episodes. An empty list
     /// only counts once a load for this context has finished, since the
@@ -147,6 +187,13 @@ final class CalendarStore {
     var trendingFailed: Bool { seriesFailed || moviesFailed }
     private(set) var popularSeriesFailed = false
     private(set) var popularMoviesFailed = false
+    /// The last read couldn't check which films are from a hidden country,
+    /// or from Japan for Hide anime, so a movie rail may still show some the
+    /// filter hides. Nothing shows this yet, and it isn't saved: such a read
+    /// counts as failed, so the lists are read again on the next visit.
+    var trendingExclusionsUnchecked: Bool { trendingMoviesUnchecked || popularMoviesUnchecked }
+    private var trendingMoviesUnchecked = false
+    private var popularMoviesUnchecked = false
     /// Either of a filter's own two lists failed, for that filter's grid.
     var seriesFailed: Bool { trendingSeriesFailed || popularSeriesFailed }
     var moviesFailed: Bool { trendingMoviesFailed || popularMoviesFailed }
@@ -185,15 +232,19 @@ final class CalendarStore {
         upcomingFailed = false
         upcomingReadIncomplete = false
         let today = Calendar.current.startOfDay(for: Date())
-        trendingSeries = saved.trendingSeries.filter { $0.day >= today }
-        trendingMovies = saved.trendingMovies.filter { $0.day >= today }
-        popularSeries = saved.popularSeries ?? []
-        popularMovies = saved.popularMovies ?? []
-        trendingLoadedAt = saved.trendingSavedAt
+        allTrendingSeries = saved.trendingSeries.filter { $0.day >= today }
+        allTrendingMovies = saved.trendingMovies.filter { $0.day >= today }
+        allPopularSeries = saved.popularSeries ?? []
+        allPopularMovies = saved.popularMovies ?? []
+        // Lists read with a filter keep their time apart, so a build
+        // without the filter never takes them for fresh unfiltered lists.
+        trendingLoadedAt = (saved.trendingFilterKey ?? "").isEmpty ? saved.trendingSavedAt : saved.filteredTrendingSavedAt
         trendingSeriesFailed = false
         trendingMoviesFailed = false
         popularSeriesFailed = false
         popularMoviesFailed = false
+        trendingMoviesUnchecked = false
+        popularMoviesUnchecked = false
     }
 
     // MARK: Upcoming
@@ -929,95 +980,464 @@ final class CalendarStore {
 
     // MARK: Trending
 
+    /// Loads Trending when the page shows or its filter changes. After a
+    /// change it waits a moment first, so ticking several choices reads the
+    /// lists once, after the last; what's on hand is filtered meanwhile, and
+    /// the page counts as loading.
+    func loadTrendingAfterFilterChange() async {
+        prepare(context)
+        if trendingNeedsFilterReload, TVTMDbStore.shared.isConfigured {
+            // A newer change's wait is left alone when this one ends.
+            filterWait += 1
+            let wait = filterWait
+            isWaitingForFilterReload = true
+            try? await Task.sleep(for: .milliseconds(700))
+            if filterWait == wait { isWaitingForFilterReload = false }
+            guard !Task.isCancelled else { return }
+        }
+        await loadTrending()
+    }
+
     func loadTrending(force: Bool = false) async {
         let context = context
         prepare(context)
-        if let trendingLoad, trendingLoad.context == context {
+        let filter = trendingFilter
+        let key = trendingLoadKey
+        if let trendingLoad, trendingLoad.context == key {
             await trendingLoad.task.value
             return
         }
+        // A load for the filter's earlier choices is no longer wanted.
+        trendingLoad?.task.cancel()
+        trendingLoad = nil
         // A file saved before the Popular rails has none yet, so it loads
-        // now rather than in 6 hours.
-        if !force, saved.popularSeries != nil, saved.popularMovies != nil,
+        // now rather than in 6 hours, and lists read for other filter
+        // choices load now too.
+        if !force, saved.popularSeries != nil, saved.popularMovies != nil, !trendingNeedsFilterReload,
            let trendingLoadedAt, Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
         guard TVTMDbStore.shared.isConfigured else { return }
-        let task = Task { await fetchTrending(context: context) }
-        trendingLoad = (context, task)
+        let task = Task { await fetchTrending(context: context, filter: filter, key: key) }
+        trendingLoad = (key, task)
         await task.value
         if trendingLoad?.task == task { trendingLoad = nil }
     }
 
-    private func fetchTrending(context: String) async {
+    private func fetchTrending(context: String, filter: CalendarTrendingFilter, key: String) async {
         let start = Calendar.current.startOfDay(for: Date())
         let end = Calendar.current.date(byAdding: .day, value: Self.trendingDays, to: start) ?? start
         let from = Self.dayString(start), to = Self.dayString(end)
-        async let series = trending(media: "tv", kind: .series, query: ["first_air_date.gte": from, "first_air_date.lte": to])
-        async let movies = trending(media: "movie", kind: .movie, query: ["primary_release_date.gte": from, "primary_release_date.lte": to])
+        async let series = trending(
+            media: "tv", kind: .series, query: ["first_air_date.gte": from, "first_air_date.lte": to], filter: filter)
+        async let movies = trending(
+            media: "movie", kind: .movie, query: ["primary_release_date.gte": from, "primary_release_date.lte": to], filter: filter)
         // Out already: the year up to yesterday.
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: start) ?? start
         let yearAgo = Calendar.current.date(byAdding: .day, value: -Self.popularDays, to: start) ?? start
         let since = Self.dayString(yearAgo), until = Self.dayString(yesterday)
         async let popularTV = trending(
-            media: "tv", kind: .series, query: ["first_air_date.gte": since, "first_air_date.lte": until])
+            media: "tv", kind: .series, query: ["first_air_date.gte": since, "first_air_date.lte": until], filter: filter)
         async let popularFilms = trending(
-            media: "movie", kind: .movie, query: ["primary_release_date.gte": since, "primary_release_date.lte": until])
+            media: "movie", kind: .movie, query: ["primary_release_date.gte": since, "primary_release_date.lte": until], filter: filter)
         let (seriesResult, moviesResult) = await (series, movies)
         let (popularSeriesResult, popularMoviesResult) = await (popularTV, popularFilms)
-        guard self.context == context, !Task.isCancelled else { return }
+        guard self.context == context, trendingLoadKey == key, !Task.isCancelled else { return }
+        // Lists read for the earlier choices are dropped, even one that
+        // failed now, so they never show as if read for these.
+        let replacesAll = trendingNeedsFilterReload
         if let popularSeriesResult {
-            popularSeries = popularSeriesResult
-            saved.popularSeries = popularSeriesResult
+            allPopularSeries = popularSeriesResult.titles
+            saved.popularSeries = popularSeriesResult.titles
+        } else if replacesAll {
+            allPopularSeries = []
+            saved.popularSeries = nil
         }
         if let popularMoviesResult {
-            popularMovies = popularMoviesResult
-            saved.popularMovies = popularMoviesResult
+            allPopularMovies = popularMoviesResult.titles
+            saved.popularMovies = popularMoviesResult.titles
+            popularMoviesUnchecked = !popularMoviesResult.exclusionsChecked
+        } else if replacesAll {
+            allPopularMovies = []
+            saved.popularMovies = nil
+            popularMoviesUnchecked = false
         }
         if let seriesResult {
-            trendingSeries = seriesResult
-            saved.trendingSeries = seriesResult
+            allTrendingSeries = seriesResult.titles
+            saved.trendingSeries = seriesResult.titles
+        } else if replacesAll {
+            allTrendingSeries = []
+            saved.trendingSeries = []
         }
         if let moviesResult {
-            trendingMovies = moviesResult
-            saved.trendingMovies = moviesResult
+            allTrendingMovies = moviesResult.titles
+            saved.trendingMovies = moviesResult.titles
+            trendingMoviesUnchecked = !moviesResult.exclusionsChecked
+        } else if replacesAll {
+            allTrendingMovies = []
+            saved.trendingMovies = []
+            trendingMoviesUnchecked = false
         }
-        // A list that failed is tried again on the next visit, not in 6
-        // hours, the Popular ones included.
-        trendingSeriesFailed = seriesResult == nil
-        trendingMoviesFailed = moviesResult == nil
-        popularSeriesFailed = popularSeriesResult == nil
-        popularMoviesFailed = popularMoviesResult == nil
+        saved.trendingFilterKey = filter.key
+        // A list that failed, or that a filtered read left incomplete, is
+        // tried again on the next visit, not in 6 hours, the Popular ones
+        // included. An incomplete list still shows what it has.
+        trendingSeriesFailed = seriesResult?.isComplete != true
+        trendingMoviesFailed = moviesResult?.isComplete != true
+        popularSeriesFailed = popularSeriesResult?.isComplete != true
+        popularMoviesFailed = popularMoviesResult?.isComplete != true
         // A refresh that failed in part forgets the last good load, so the
         // next visit tries again even inside the 6 hours.
         trendingLoadedAt = nil
         saved.trendingSavedAt = nil
+        saved.filteredTrendingSavedAt = nil
         if !trendingFailed {
             trendingLoadedAt = Date()
-            saved.trendingSavedAt = trendingLoadedAt
+            if filter.key.isEmpty {
+                saved.trendingSavedAt = trendingLoadedAt
+            } else {
+                saved.filteredTrendingSavedAt = trendingLoadedAt
+            }
         }
         save()
     }
 
-    /// Two pages of the most popular titles in the window. Results without
-    /// a poster or a date are left out.
-    private func trending(media: String, kind: TrendingTitle.Kind, query: [String: String]) async -> [TrendingTitle]? {
-        var titles: [TrendingTitle] = []
+    /// One Trending list as read: its titles, and whether every request
+    /// for it answered.
+    struct ListRead {
+        var titles: [TrendingTitle]
+        var isComplete: Bool
+        /// False when a lookup that says which films are from a hidden
+        /// country, or from Japan for Hide anime, failed. The titles are
+        /// then the ones read, with those films still among them.
+        var exclusionsChecked = true
+    }
+
+    /// One page of a TMDb list, or nil when the request failed. The tests
+    /// stand in for the relay with this.
+    typealias DiscoverFetch = @Sendable (
+        _ media: String, _ query: [String: String], _ page: Int, _ localized: Bool
+    ) async -> TVTMDbStore.DiscoverPage?
+
+    nonisolated static let relayFetch: DiscoverFetch = { media, query, page, localized in
+        try? await TVTMDbStore.shared.discover(media: media, query: query, page: page, localized: localized)
+    }
+
+    /// A list's per-country reads go this many at a time, so ticking many
+    /// countries doesn't send every request at once. The four lists load
+    /// together, so that's at most 12 in flight.
+    nonisolated static let countryReadsAtOnce = 3
+
+    /// The most popular titles in the window, for the filter. With no filter
+    /// that's two pages. "Only show" choices go to TMDb, a read for each
+    /// country (see `onlyCountryList`); with "Hide" ones, pages are read
+    /// until enough titles are left, up to five. Results without a poster
+    /// or a date are left out. Nil when the list couldn't be read at all.
+    private func trending(
+        media: String, kind: TrendingTitle.Kind, query window: [String: String], filter: CalendarTrendingFilter
+    ) async -> ListRead? {
+        let request = filter.request(for: kind)
+        if request.isEmpty { return ListRead(titles: [], isComplete: true) }
+        var query = window
+        if let genres = request.genres { query["with_genres"] = genres }
+
+        if !request.onlyCountries.isEmpty {
+            return await Self.onlyCountryList(
+                request, media: media, kind: kind, query: query, filter: filter, fetch: Self.relayFetch)
+        }
+
+        return await Self.pagedList(
+            request, media: media, kind: kind, query: query, filter: filter, fetch: Self.relayFetch)
+    }
+
+    /// The list without "Only show" countries: pages read until enough
+    /// titles are left, up to five. Movies from hidden countries are tagged
+    /// as the list is read, so the count of titles left is right before
+    /// deciding to read on.
+    static func pagedList(
+        _ request: CalendarTrendingFilter.Request, media: String, kind: TrendingTitle.Kind,
+        query: [String: String], filter: CalendarTrendingFilter, fetch: @escaping DiscoverFetch
+    ) async -> ListRead? {
+        let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query, fetch: fetch)
+        var results: [TVTMDbStore.DiscoverPage.Result] = []
         var seen = Set<Int>()
-        for page in 1...2 {
-            guard let result = try? await TVTMDbStore.shared.discover(media: media, query: query, page: page, localized: true) else {
+        var isComplete = true
+        let pages = filter.isActive ? trendingMaxPages : 2
+        for page in 1...pages {
+            guard let result = await fetch(media, query, page, true) else {
                 if page == 1 { return nil }
+                isComplete = false
                 break
             }
-            for item in result.results where seen.insert(item.id).inserted {
-                guard let name = item.title ?? item.name, let posterPath = item.posterPath,
-                      let day = Self.localDay(item.releaseDate ?? item.firstAirDate) else { continue }
-                titles.append(TrendingTitle(
-                    tmdbId: item.id, kind: kind, title: name, overview: item.overview,
-                    posterURL: URL(string: "https://image.tmdb.org/t/p/w342" + posterPath), day: day
-                ))
-            }
-            if (result.totalPages ?? 1) <= page { break }
+            results += result.results.filter { seen.insert($0.id).inserted }
+            if (result.totalPages ?? 1) <= page || result.results.isEmpty || Task.isCancelled { break }
+            guard filter.isActive, page >= 2 else { continue }
+            if await !tagger.tag(downTo: lowestPopularity(results)) { isComplete = false }
+            let left = results.lazy
+                .compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) }
+                .filter(filter.matches).count
+            if left >= trendingListSize { break }
         }
-        return titles
+        // The last pass says whether every lookup got as far down as the
+        // list: one that failed earlier is tried again from where it stopped.
+        // With no titles there is nothing to look up, and a cancelled read
+        // asks for nothing more.
+        var tagged = true
+        if !results.isEmpty, !Task.isCancelled {
+            tagged = await tagger.tag(downTo: lowestPopularity(results))
+        }
+        if !tagged { isComplete = false }
+        return ListRead(
+            titles: results.compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) },
+            isComplete: isComplete, exclusionsChecked: tagged
+        )
+    }
+
+    /// "Only show" countries: one read for each, merged by popularity,
+    /// because TMDb takes one country at a time. Every country reads its
+    /// first page. After that a country reads on, up to five pages, only
+    /// while the list is short of 40 titles or the last title it read is
+    /// still more popular than the 40th: only then could its next page hold
+    /// a title that belongs in the list. So a title from any country's
+    /// second page isn't missed, and co-productions that several countries
+    /// share don't leave the list short.
+    ///
+    /// The count is of the titles the filter keeps, after Hide anime's
+    /// lookup of Japan's list has tagged the co-productions read so far, so
+    /// a film that lookup drops is never counted as one of the 40. When
+    /// Japan is one of several countries its own read is that lookup: it
+    /// goes as far down as the 40th title, so it covers every title shown.
+    static func onlyCountryList(
+        _ request: CalendarTrendingFilter.Request, media: String, kind: TrendingTitle.Kind,
+        query: [String: String], filter: CalendarTrendingFilter, fetch: @escaping DiscoverFetch
+    ) async -> ListRead? {
+        var reads = Dictionary(request.onlyCountries.map { ($0, CountryRead()) }, uniquingKeysWith: { first, _ in first })
+        let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query, fetch: fetch)
+        var found: [Discovered] = []
+        var tagged = true
+        var due = reads.keys.sorted()
+        while !due.isEmpty {
+            let pages = await nextPages(of: due, reads: reads, media: media, query: query, fetch: fetch)
+            for (country, page) in pages { reads[country]?.add(page) }
+            found = merged(reads)
+            if Task.isCancelled { break }
+            if !request.tagCountries.isEmpty, !found.isEmpty {
+                tagged = await tagger.tag(downTo: lowestPopularity(found.map(\.result)))
+                for index in found.indices {
+                    found[index].countries.formUnion(tagger.countries(for: found[index].result.id))
+                }
+            }
+            let kept = found.compactMap { item -> KeptTitle? in
+                guard title(item, kind: kind).map(filter.matches) == true else { return nil }
+                return KeptTitle(popularity: item.result.popularity ?? 0, countries: item.countries)
+            }
+            due = countriesToReadOn(reads, kept: kept)
+        }
+        guard reads.values.contains(where: { $0.pagesRead > 0 }) else { return nil }
+        // Japan's own read stands in for the lookup when it's one of several
+        // countries, so a failed one leaves its co-productions unchecked.
+        let japanFailed = filter.hidesAnime && kind == .movie && reads.count > 1 && reads["JP"]?.failed == true
+        return ListRead(
+            titles: found.compactMap { title($0, kind: kind) },
+            isComplete: tagged && !reads.values.contains(where: \.failed),
+            exclusionsChecked: tagged && !japanFailed
+        )
+    }
+
+    /// One "Only show" country's list, as far as it has been read.
+    struct CountryRead: Sendable {
+        var results: [TVTMDbStore.DiscoverPage.Result] = []
+        var pagesRead = 0
+        /// The least popular title read: nothing on a later page beats it.
+        var lowest = Double.infinity
+        /// TMDb has no more pages, or the list has read its five.
+        var isDone = false
+        /// A page didn't answer. The list keeps what it read before.
+        var failed = false
+
+        mutating func add(_ page: TVTMDbStore.DiscoverPage?) {
+            guard let page else { failed = true; return }
+            pagesRead += 1
+            results += page.results
+            if let lowest = page.results.compactMap(\.popularity).min() { self.lowest = min(self.lowest, lowest) }
+            if (page.totalPages ?? 1) <= pagesRead || page.results.isEmpty || pagesRead >= CalendarStore.trendingMaxPages {
+                isDone = true
+            }
+        }
+    }
+
+    /// A title the filter keeps, with the countries it has been read for.
+    struct KeptTitle: Sendable {
+        var popularity: Double
+        var countries: Set<String>
+    }
+
+    /// The countries whose next page could still hold one of the list's 40
+    /// titles: every one with pages left while fewer are kept, then only
+    /// those whose last title read is more popular than the 40th kept. A
+    /// country whose last title ties with the 40th reads on only when a kept
+    /// title just as popular isn't tagged with it yet: its next page can hold
+    /// that title too, such as a co-production that page would tag.
+    nonisolated static func countriesToReadOn(_ reads: [String: CountryRead], kept: [KeptTitle]) -> [String] {
+        guard kept.count >= trendingListSize else {
+            return reads.filter { !$0.value.isDone && !$0.value.failed }.keys.sorted()
+        }
+        let floor = kept.map(\.popularity).sorted(by: >)[trendingListSize - 1]
+        return reads.filter { country, read in
+            guard !read.isDone, !read.failed else { return false }
+            if read.lowest > floor { return true }
+            return read.lowest == floor
+                && kept.contains { $0.popularity == floor && !$0.countries.contains(country) }
+        }.keys.sorted()
+    }
+
+    /// Every country's titles, most popular first, each with the countries
+    /// it was read for.
+    private static func merged(_ reads: [String: CountryRead]) -> [Discovered] {
+        var merged: [Int: Discovered] = [:]
+        for (country, read) in reads {
+            for result in read.results {
+                merged[result.id, default: Discovered(result: result)].countries.insert(country)
+            }
+        }
+        return merged.values.sorted { lhs, rhs in
+            let left = lhs.result.popularity ?? 0, right = rhs.result.popularity ?? 0
+            return left != right ? left > right : lhs.result.id < rhs.result.id
+        }
+    }
+
+    /// A discover result with the countries the store found it in.
+    private struct Discovered {
+        let result: TVTMDbStore.DiscoverPage.Result
+        var countries: Set<String> = []
+    }
+
+    nonisolated private static func title(_ found: Discovered, kind: TrendingTitle.Kind) -> TrendingTitle? {
+        let item = found.result
+        guard let name = item.title ?? item.name, let posterPath = item.posterPath,
+              let day = localDay(item.releaseDate ?? item.firstAirDate) else { return nil }
+        let countries = found.countries.union(item.originCountry ?? [])
+        return TrendingTitle(
+            tmdbId: item.id, kind: kind, title: name, overview: item.overview,
+            posterURL: URL(string: "https://image.tmdb.org/t/p/w342" + posterPath), day: day,
+            genreIds: item.genreIds, originalLanguage: item.originalLanguage,
+            countries: countries.isEmpty ? nil : countries.sorted()
+        )
+    }
+
+    private static func lowestPopularity(_ results: [TVTMDbStore.DiscoverPage.Result]) -> Double {
+        results.compactMap(\.popularity).min() ?? 0
+    }
+
+    nonisolated private static func countryQuery(_ query: [String: String], _ country: String) -> [String: String] {
+        query.merging(["with_origin_country": country]) { _, new in new }
+    }
+
+    /// Reads the next page of each of these countries' lists,
+    /// `countryReadsAtOnce` at a time, starting the next as each one
+    /// finishes, as Upcoming's lookups do.
+    private static func nextPages(
+        of countries: [String], reads: [String: CountryRead], media: String, query: [String: String],
+        fetch: @escaping DiscoverFetch
+    ) async -> [(country: String, page: TVTMDbStore.DiscoverPage?)] {
+        var pages: [(country: String, page: TVTMDbStore.DiscoverPage?)] = []
+        var next = 0
+        await withTaskGroup(of: (String, TVTMDbStore.DiscoverPage?).self) { group in
+            func start() {
+                guard next < countries.count else { return }
+                let country = countries[next]
+                let countryQuery = countryQuery(query, country)
+                let page = (reads[country]?.pagesRead ?? 0) + 1
+                next += 1
+                group.addTask { (country, await fetch(media, countryQuery, page, true)) }
+            }
+            for _ in 0..<countryReadsAtOnce { start() }
+            for await (country, page) in group {
+                pages.append((country: country, page: page))
+                if !Task.isCancelled { start() }
+            }
+        }
+        return pages
+    }
+
+    /// TMDb's movie lists don't say where a film is from, so each hidden
+    /// country's own list for the same window tags the films it has. A
+    /// country's list is read only as far down as the list being filtered
+    /// goes, and carries on from there when that list reads further.
+    @MainActor
+    private final class CountryTagger {
+        private struct Progress: Sendable {
+            var ids = Set<Int>()
+            var pagesRead = 0
+            var lowest = Double.infinity
+            var isDone = false
+        }
+
+        private var progress: [String: Progress]
+        private let media: String
+        private let query: [String: String]
+        private let fetch: DiscoverFetch
+
+        init(
+            countries: [String], media: String, query: [String: String],
+            fetch: @escaping DiscoverFetch = CalendarStore.relayFetch
+        ) {
+            progress = Dictionary(uniqueKeysWithValues: countries.map { ($0, Progress()) })
+            self.media = media
+            self.query = query
+            self.fetch = fetch
+        }
+
+        func countries(for id: Int) -> Set<String> {
+            Set(progress.compactMap { $0.value.ids.contains(id) ? $0.key : nil })
+        }
+
+        /// Reads each country's list down to `floor`. False when a read
+        /// failed; that country tries again from where it stopped next time.
+        func tag(downTo floor: Double) async -> Bool {
+            var isComplete = true
+            let reads = progress.sorted { $0.key < $1.key }.map {
+                (country: $0.key, progress: $0.value, query: CalendarStore.countryQuery(query, $0.key))
+            }
+            let media = media, fetch = fetch
+            var next = 0
+            var finished: [(String, Progress, Bool)] = []
+            await withTaskGroup(of: (String, Progress, Bool).self) { group in
+                func start() {
+                    guard next < reads.count else { return }
+                    let read = reads[next]
+                    next += 1
+                    group.addTask {
+                        let (progress, ok) = await Self.read(
+                            read.progress, media: media, query: read.query, floor: floor, fetch: fetch)
+                        return (read.country, progress, ok)
+                    }
+                }
+                for _ in 0..<CalendarStore.countryReadsAtOnce { start() }
+                for await result in group {
+                    finished.append(result)
+                    if !Task.isCancelled { start() }
+                }
+            }
+            for (country, read, ok) in finished {
+                progress[country] = read
+                if !ok { isComplete = false }
+            }
+            return isComplete
+        }
+
+        private static func read(
+            _ start: Progress, media: String, query: [String: String], floor: Double, fetch: DiscoverFetch
+        ) async -> (Progress, Bool) {
+            var progress = start
+            while !progress.isDone, progress.pagesRead < CalendarStore.trendingMaxPages, progress.lowest >= floor {
+                guard let page = await fetch(media, query, progress.pagesRead + 1, false) else { return (progress, false) }
+                progress.pagesRead += 1
+                progress.ids.formUnion(page.results.map(\.id))
+                if let lowest = page.results.compactMap(\.popularity).min() { progress.lowest = lowest }
+                if (page.totalPages ?? 1) <= progress.pagesRead || page.results.isEmpty { progress.isDone = true }
+                if Task.isCancelled { break }
+            }
+            return (progress, true)
+        }
     }
 
     // MARK: Saved on the device
@@ -1039,6 +1459,13 @@ final class CalendarStore {
         /// Optional, so a file saved before the Popular rails still reads.
         var popularSeries: [TrendingTitle]?
         var popularMovies: [TrendingTitle]?
+        /// The Trending filter the lists were read for. Optional, so a file
+        /// saved before the filter reads as read with none.
+        var trendingFilterKey: String?
+        /// When lists read with a filter were saved. Kept apart from
+        /// `trendingSavedAt`, which earlier builds read as "fresh unfiltered
+        /// lists", so they load their own after a rollback.
+        var filteredTrendingSavedAt: Date?
         /// When Upcoming last read the profile's series. A file saved by a
         /// Trending visit alone has none, so the Upcoming widget doesn't take
         /// its empty list as "nothing coming". Optional for older files.

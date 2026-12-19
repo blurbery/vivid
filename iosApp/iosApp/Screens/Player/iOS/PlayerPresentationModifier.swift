@@ -48,6 +48,7 @@ struct PlayerPresentationModifier: ViewModifier {
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,
+            viewerStart: presentation.viewerStart,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,
             onDismissRequested: { router.dismissPlayerPresentation(id: presentation.id) }

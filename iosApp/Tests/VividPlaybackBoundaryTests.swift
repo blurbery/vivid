@@ -161,7 +161,7 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         }
     }
 
-    private func playbackWindow(for engine: VividEngine) -> UIWindow {
+    func playbackWindow(for engine: VividEngine) -> UIWindow {
         let window: UIWindow
         if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
             window = UIWindow(windowScene: scene)
@@ -178,7 +178,7 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         return window
     }
 
-    private func embeddedMediaFixture(secondAudio: Bool = false, durationSeconds: Int = 3) throws -> URL {
+    func embeddedMediaFixture(secondAudio: Bool = false, durationSeconds: Int = 3) throws -> URL {
         func integer(_ value: UInt64, width: Int? = nil) -> Data {
             let count = width ?? max(1, (64 - value.leadingZeroBitCount + 7) / 8)
             return Data((0..<count).reversed().map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) })
