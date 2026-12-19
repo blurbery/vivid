@@ -77,7 +77,8 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
     /// True for a MetricKit report an earlier build stored with its call
     /// stack nested, flattened when it was loaded. Its ID was made from the
     /// nested form, so a copy of the same payload gets a different ID and is
-    /// matched by content instead (`isSameMetricKitDiagnostic`).
+    /// matched by the ID that build would have given it
+    /// (`isEarlierBuildCopy(ofPayloadWithID:)`).
     let flattenedFromNestedStack: Bool?
 
     var occurrenceCount: Int { max(occurrences ?? 1, 1) }
@@ -176,26 +177,16 @@ extension AppHealthReport {
         )
     }
 
-    /// Whether `other`, a report just made from a MetricKit payload, is the
-    /// diagnostic this report holds, when this report's stack was flattened
-    /// from an earlier build's nested form. Stored dates keep whole seconds
-    /// only, and host tokens change with each launch's salt, so both are
-    /// compared loosely, as the report ID does.
-    func isSameMetricKitDiagnostic(as other: AppHealthReport) -> Bool {
-        flattenedFromNestedStack == true
-            && source == .metricKit && other.source == .metricKit
-            && kind == other.kind
-            && abs(recordedAt.timeIntervalSince(other.recordedAt)) < 1
-            && app == other.app
-            && Self.withoutHostTokens(details) == Self.withoutHostTokens(other.details)
-            && callStackTree == other.callStackTree
-    }
-
-    private static func withoutHostTokens(_ details: [String: DiagnosticsJSONValue]) -> [String: DiagnosticsJSONValue] {
-        details.mapValues { value in
-            if case .string(let text) = value { return .string(DiagLog.withoutHostTokens(text)) }
-            return value
-        }
+    /// Whether this report, whose stack was flattened from an earlier
+    /// build's nested form, is the one that build made from a payload it
+    /// would have given `earlierBuildID`
+    /// (`MetricKitReportSummariser.earlierBuildID(of:)`). A flattened report
+    /// keeps its ID, and the ID covers the payload's end time to the
+    /// fraction of a second, its details and every frame, so the match is
+    /// exact: another payload that ends within the same second is another
+    /// report.
+    func isEarlierBuildCopy(ofPayloadWithID earlierBuildID: String) -> Bool {
+        flattenedFromNestedStack == true && source == .metricKit && id == earlierBuildID
     }
 
     /// This report counted once more, keeping its first details and events.

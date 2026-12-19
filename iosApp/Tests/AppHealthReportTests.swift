@@ -181,13 +181,17 @@ final class AppHealthReportTests: XCTestCase {
     /// Runs `body` on a thread with the 512 KB stack of a dispatch queue
     /// thread, where MetricKit payloads are read.
     private func onDispatchSizedStack<Value>(_ body: @escaping @Sendable () throws -> Value) throws -> Value {
+        try onThread(stackSize: 512 * 1024, body)
+    }
+
+    private func onThread<Value>(stackSize: Int, _ body: @escaping @Sendable () throws -> Value) throws -> Value {
         let result = Box<Result<Value, Error>>()
-        let done = expectation(description: "512 KB thread")
+        let done = expectation(description: "\(stackSize / 1024) KB thread")
         let thread = Thread {
             result.value = Result { try body() }
             done.fulfill()
         }
-        thread.stackSize = 512 * 1024
+        thread.stackSize = stackSize
         thread.start()
         wait(for: [done], timeout: 60)
         return try XCTUnwrap(result.value).get()
@@ -272,25 +276,85 @@ final class AppHealthReportTests: XCTestCase {
         XCTAssertEqual(counts, [2_000, MetricKitReportSummariser.maxFrames - 2_000])
     }
 
-    /// Saves `fresh` the way an earlier build did: the stack nested, its own
-    /// ID, and the server host salted by another launch. Returns the file.
+    /// A call stack as earlier builds kept it, each caller nested inside the
+    /// frame it called. This is those builds' own code.
+    private static func earlierBuildTree(_ root: [String: Any]) -> DiagnosticsJSONValue? {
+        guard let stacks = root["callStacks"] as? [[String: Any]] else { return nil }
+        var budget = MetricKitReportSummariser.maxFrames
+        var keptStacks: [DiagnosticsJSONValue] = []
+        for stack in stacks.prefix(MetricKitReportSummariser.maxStacks) {
+            var keptStack: [String: DiagnosticsJSONValue] = [:]
+            if let attributed = stack["threadAttributed"] as? Bool { keptStack["threadAttributed"] = .bool(attributed) }
+            let roots = stack["callStackRootFrames"] as? [[String: Any]] ?? []
+            keptStack["callStackRootFrames"] = .array(earlierBuildFrames(roots, depth: 0, budget: &budget))
+            keptStacks.append(.object(keptStack))
+        }
+        var kept: [String: DiagnosticsJSONValue] = ["callStacks": .array(keptStacks)]
+        if let perThread = root["callStackPerThread"] as? Bool { kept["callStackPerThread"] = .bool(perThread) }
+        return .object(kept)
+    }
+
+    private static func earlierBuildFrames(_ frames: [[String: Any]], depth: Int, budget: inout Int) -> [DiagnosticsJSONValue] {
+        guard depth < MetricKitReportSummariser.maxDepth else { return [] }
+        var kept: [DiagnosticsJSONValue] = []
+        for frame in frames {
+            guard budget > 0 else { break }
+            budget -= 1
+            var keptFrame: [String: DiagnosticsJSONValue] = [:]
+            if let uuid = frame["binaryUUID"] as? String, UUID(uuidString: uuid) != nil {
+                keptFrame["binaryUUID"] = .string(uuid.uppercased())
+            }
+            if let name = frame["binaryName"] as? String {
+                keptFrame["binaryName"] = .string(MetricKitReportSummariser.binaryNameToken(name))
+            }
+            for key in ["offsetIntoBinaryTextSegment", "address", "sampleCount"] {
+                if let number = frame[key] as? Int { keptFrame[key] = .int(number) }
+            }
+            if let subFrames = frame["subFrames"] as? [[String: Any]], !subFrames.isEmpty {
+                keptFrame["subFrames"] = .array(earlierBuildFrames(subFrames, depth: depth + 1, budget: &budget))
+            }
+            kept.append(.object(keptFrame))
+        }
+        return kept
+    }
+
+    /// What an earlier build stored for `input`, made the way that build
+    /// made it: the stack nested, the ID from that nested form, and the
+    /// store's encoder. Encoding it recurses once per level, so it has a
+    /// thread with a deep stack.
+    private func earlierBuildReport(from input: MetricKitDiagnosticInput) throws -> (id: String, data: Data) {
+        try onThread(stackSize: 16 * 1024 * 1024) {
+            let fresh = MetricKitReportSummariser.report(from: input)
+            let root = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: try XCTUnwrap(input.callStackTreeJSON)) as? [String: Any])
+            let tree = Self.earlierBuildTree(root)
+            let details = String(decoding: try AppHealthStore.encoder.encode(fresh.details), as: UTF8.self)
+            let canonicalTree = String(decoding: try AppHealthStore.encoder.encode(tree), as: UTF8.self)
+            let report = AppHealthReport(
+                kind: input.kind, source: .metricKit, recordedAt: input.payloadEnd, app: fresh.app,
+                details: fresh.details, callStackTree: tree,
+                fingerprintSeed: "\(input.payloadEnd.timeIntervalSince1970)|\(fresh.app.build)|\(details)|\(canonicalTree)")
+            return (report.id, try AppHealthStore.encoder.encode(report))
+        }
+    }
+
+    /// Saves the report an earlier build made from `input`, with the server
+    /// host salted by another launch. Returns its ID and file.
     @discardableResult
-    private func writeEarlierBuildReport(_ fresh: AppHealthReport, nestedTree: [String: Any]) throws -> URL {
-        var stored = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: AppHealthStore.encoder.encode(fresh)) as? [String: Any])
-        stored["callStackTree"] = nestedTree
-        stored["id"] = "earlierbuildreport000000"
-        var details = try XCTUnwrap(stored["details"] as? [String: Any])
-        let message = try XCTUnwrap(details["exception_message"] as? String)
-        XCTAssertTrue(message.contains("[host:"), message)
-        details["exception_message"] = message.replacingOccurrences(
+    private func writeEarlierBuildReport(
+        from input: MetricKitDiagnosticInput, in directory: URL? = nil
+    ) throws -> (id: String, file: URL) {
+        let earlier = try earlierBuildReport(from: input)
+        let stored = String(decoding: earlier.data, as: UTF8.self)
+        XCTAssertTrue(stored.contains("[host:"))
+        let salted = stored.replacingOccurrences(
             of: "\\[host:[0-9a-f]{12}\\]", with: "[host:0123456789ab]", options: .regularExpression)
-        XCTAssertNotEqual(details["exception_message"] as? String, message)
-        stored["details"] = details
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent("earlierbuildreport000000.json")
-        try JSONSerialization.data(withJSONObject: stored).write(to: file)
-        return file
+        XCTAssertNotEqual(salted, stored)
+        let directory = directory ?? folder!
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(earlier.id).appendingPathExtension("json")
+        try Data(salted.utf8).write(to: file)
+        return (earlier.id, file)
     }
 
     /// A crash payload whose report period ends part way through a second,
@@ -307,14 +371,16 @@ final class AppHealthReportTests: XCTestCase {
     /// and is rewritten, and the same payload is not added again under its
     /// new ID.
     func testNestedStackFromAnEarlierBuildIsFlattenedOnLoad() throws {
-        let fresh = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 200))
-        let file = try writeEarlierBuildReport(fresh, nestedTree: nestedStackTree(depth: 200))
+        let input = try deepCrashInput(depth: 200)
+        let fresh = MetricKitReportSummariser.report(from: input)
+        let (earlierID, file) = try writeEarlierBuildReport(from: input)
+        XCTAssertNotEqual(earlierID, fresh.id, "the ID changed with the stack's stored form")
         let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
         let (addedAgain, loaded) = try onDispatchSizedStack { () -> (Bool, [AppHealthReport]) in
             (store.add(fresh), store.reports())
         }
         XCTAssertFalse(addedAgain)
-        XCTAssertEqual(loaded.map(\.id), ["earlierbuildreport000000"])
+        XCTAssertEqual(loaded.map(\.id), [earlierID])
         XCTAssertEqual(loaded.first?.callStackTree, fresh.callStackTree)
         XCTAssertEqual(loaded.first?.flattenedFromNestedStack, true)
         let rewritten = String(decoding: try Data(contentsOf: file), as: UTF8.self)
@@ -325,8 +391,7 @@ final class AppHealthReportTests: XCTestCase {
     }
 
     func testAFlattenedReportDoesNotHideADifferentPayload() throws {
-        let earlier = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40))
-        try writeEarlierBuildReport(earlier, nestedTree: nestedStackTree(depth: 40))
+        try writeEarlierBuildReport(from: try deepCrashInput(depth: 40))
         let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
         let later = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40, endingAfter: 2))
         let otherStack = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 41))
@@ -335,19 +400,96 @@ final class AppHealthReportTests: XCTestCase {
         XCTAssertEqual(store.reports().count, 3)
     }
 
+    /// A stored date keeps whole seconds, but the earlier build's ID was made
+    /// from the payload's end to the fraction of a second. Another payload
+    /// that ends within the same second, with the same details and frames,
+    /// is another report, and a replay of either is still turned away.
+    func testAFlattenedReportDoesNotHideAPayloadEndingInTheSameSecond() throws {
+        let kept = try deepCrashInput(depth: 40, endingAfter: 0.1)
+        let (earlierID, _) = try writeEarlierBuildReport(from: kept)
+        let other = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40, endingAfter: 0.9))
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        XCTAssertFalse(store.add(MetricKitReportSummariser.report(from: kept)), "the payload the earlier build kept")
+        XCTAssertTrue(store.add(other), "another payload, 0.8 s later")
+        XCTAssertFalse(store.add(other))
+        XCTAssertFalse(store.add(MetricKitReportSummariser.report(from: kept)))
+        let reports = store.reports()
+        XCTAssertEqual(Set(reports.map(\.id)), [earlierID, other.id])
+        XCTAssertEqual(reports.map(\.callStackTree), [other.callStackTree, other.callStackTree], "the same frames in both")
+    }
+
+    /// The deepest stack an earlier build could keep, as that build's own
+    /// bytes. Its encoder refuses a report nested past 253 frames, so none
+    /// deeper was ever stored. Read on the thread size payloads are read on,
+    /// the report keeps its ID and every frame, and the same payload is not
+    /// added again.
+    func testTheDeepestEarlierBuildStackIsFlattenedOnADispatchSizedStack() throws {
+        let depth = 253
+        let input = try deepCrashInput(depth: depth)
+        let fresh = MetricKitReportSummariser.report(from: input)
+        XCTAssertEqual(frames(of: fresh).count, depth)
+        let (earlierID, file) = try writeEarlierBuildReport(from: input)
+        XCTAssertNotNil(AppHealthStore.decodeNestedCallStackReport(try Data(contentsOf: file)),
+                        "flattened, not left to the decoder")
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let (addedAgain, loaded) = try onDispatchSizedStack { () -> (Bool, [AppHealthReport]) in
+            (store.add(fresh), store.reports())
+        }
+        XCTAssertFalse(addedAgain)
+        XCTAssertEqual(loaded.map(\.id), [earlierID])
+        XCTAssertEqual(loaded.first.map { frames(of: $0).count }, depth)
+        XCTAssertEqual(loaded.first?.callStackTree, fresh.callStackTree)
+        XCTAssertEqual(loaded.first?.flattenedFromNestedStack, true)
+        XCTAssertFalse(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("subFrames"))
+
+        // One frame more and the earlier build's encoder gives up, so the
+        // report was never written.
+        XCTAssertThrowsError(try earlierBuildReport(from: try deepCrashInput(depth: depth + 1)))
+        // Past 254 frames MetricKit's own tree isn't read at all, in this
+        // build or an earlier one.
+        XCTAssertNil(MetricKitReportSummariser.report(from: try deepCrashInput(depth: depth + 2)).callStackTree)
+    }
+
+    /// A file that names the old key and can't be read without recursion is
+    /// removed, never handed to the decoder: nested past what
+    /// `JSONSerialization` takes, or nested with a field that doesn't decode.
+    func testANestedReportThatCannotBeReadIsRemovedWithoutDecodingIt() throws {
+        let earlier = try earlierBuildReport(from: try deepCrashInput(depth: 253))
+        let text = String(decoding: earlier.data, as: UTF8.self)
+        let badField = text.replacingOccurrences(of: "\"kind\" : \"crash\"", with: "\"kind\" : \"crash\",\n  \"lastSeenAt\" : 5")
+        XCTAssertNotEqual(badField, text)
+        let nesting = 600
+        let tooDeep = "{\"callStackTree\":{\"callStacks\":[{\"\(MetricKitReportSummariser.legacyFramesKey)\":"
+            + String(repeating: "[", count: nesting) + String(repeating: "]", count: nesting) + "}]}}"
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = [folder.appendingPathComponent("badfield.json"), folder.appendingPathComponent("toodeep.json")]
+        try Data(badField.utf8).write(to: files[0])
+        try Data(tooDeep.utf8).write(to: files[1])
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let loaded = try onDispatchSizedStack { store.reports() }
+        XCTAssertEqual(loaded.map(\.id), [])
+        for file in files { XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent) }
+    }
+
     /// When the flat copy can't be written, the earlier build's file stays
-    /// as it was and is still read and matched.
+    /// as it was and is still read and matched. Only that file is locked, so
+    /// the store can still add other reports: the replay is turned away
+    /// because it was matched, not because nothing can be written.
     func testAFailedRewriteKeepsTheEarlierBuildsReport() throws {
-        let fresh = MetricKitReportSummariser.report(from: try deepCrashInput(depth: 40))
-        let file = try writeEarlierBuildReport(fresh, nestedTree: nestedStackTree(depth: 40))
+        let input = try deepCrashInput(depth: 40)
+        let fresh = MetricKitReportSummariser.report(from: input)
+        let (earlierID, file) = try writeEarlierBuildReport(from: input)
         let original = try Data(contentsOf: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
         let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
         let loaded = store.reports()
-        XCTAssertEqual(loaded.map(\.id), ["earlierbuildreport000000"])
+        XCTAssertEqual(loaded.map(\.id), [earlierID])
         XCTAssertEqual(loaded.first?.callStackTree, fresh.callStackTree)
-        XCTAssertFalse(store.add(fresh))
+        XCTAssertEqual(try Data(contentsOf: file), original, "the rewrite failed")
+        XCTAssertTrue(store.add(MetricKitReportSummariser.report(from: try deepCrashInput(depth: 41))), "other reports are still written")
+        XCTAssertFalse(store.add(fresh), "the earlier build's copy is still matched")
+        XCTAssertEqual(store.reports().count, 2)
         XCTAssertEqual(try Data(contentsOf: file), original)
     }
 

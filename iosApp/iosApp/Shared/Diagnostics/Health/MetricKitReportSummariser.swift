@@ -158,6 +158,89 @@ enum MetricKitReportSummariser {
         return kept
     }
 
+    // MARK: - IDs from earlier builds
+
+    /// The ID an earlier build gave the payload `report` was just made from.
+    /// That build kept the stack nested and made the ID from that form, so
+    /// the flat stack is put back into the nested form and encoded as that
+    /// build encoded it. The ID covers the payload's end time to the
+    /// fraction of a second, its details and every frame, so a report that
+    /// build stored is matched exactly. Nil for a report with no stack,
+    /// whose ID is the same in both builds.
+    ///
+    /// Where the earlier build dropped frames at its depth or frame limit it
+    /// kept an empty `subFrames`, which the flat form doesn't record. Such a
+    /// stack gets another ID here, and its payload is kept as a new report.
+    static func earlierBuildID(of report: AppHealthReport) -> String? {
+        guard report.source == .metricKit, let flat = report.callStackTree,
+              let details = try? AppHealthStore.encoder.encode(report.details) else { return nil }
+        // Encoding the nested form recurses once per JSON level, which is
+        // what overflowed the 512 KB stack payloads are read on, so it runs
+        // on a thread with room for it. The nested value is released there
+        // too.
+        guard let tree = onDeepStack({
+            guard let nested = nestedCallStackTree(flat),
+                  let data = try? AppHealthStore.encoder.encode(nested) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }) else { return nil }
+        let seed = "\(report.recordedAt.timeIntervalSince1970)|\(report.app.build)|\(String(decoding: details, as: UTF8.self))|\(tree)"
+        return AppHealthReport(
+            kind: report.kind, source: report.source, recordedAt: report.recordedAt, app: report.app,
+            details: [:], fingerprintSeed: seed
+        ).id
+    }
+
+    /// A flat call stack tree in the nested form earlier builds kept, or nil
+    /// when it isn't a call stack tree.
+    static func nestedCallStackTree(_ flat: DiagnosticsJSONValue) -> DiagnosticsJSONValue? {
+        guard case .object(var root) = flat, case .array(let stacks)? = root["callStacks"] else { return nil }
+        root["callStacks"] = .array(stacks.map { stack in
+            guard case .object(var fields) = stack, case .array(let frames)? = fields[framesKey] else { return stack }
+            fields[framesKey] = nil
+            fields[legacyFramesKey] = .array(nestedFrames(frames))
+            return .object(fields)
+        })
+        return .object(root)
+    }
+
+    /// Walks the flat list backwards, so each frame finds the frames under
+    /// it already gathered, without recursion.
+    private static func nestedFrames(_ frames: [DiagnosticsJSONValue]) -> [DiagnosticsJSONValue] {
+        // For each depth, the frames met so far that still wait for their
+        // caller, last sibling first.
+        var waiting: [[DiagnosticsJSONValue]] = [[]]
+        for frame in frames.reversed() {
+            guard case .object(var fields) = frame, case .int(let depth)? = fields["depth"], depth >= 0 else { continue }
+            fields["depth"] = nil
+            while waiting.count <= depth + 1 { waiting.append([]) }
+            if !waiting[depth + 1].isEmpty {
+                fields["subFrames"] = .array(waiting[depth + 1].reversed())
+                waiting[depth + 1] = []
+            }
+            waiting[depth].append(.object(fields))
+        }
+        return waiting[0].reversed()
+    }
+
+    private final class DeepStackResult: @unchecked Sendable {
+        var value: String?
+    }
+
+    /// Runs `body` on a thread whose stack has room for JSON nested one
+    /// level per frame, and waits for it.
+    private static func onDeepStack(_ body: @escaping @Sendable () -> String?) -> String? {
+        let result = DeepStackResult()
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            result.value = body()
+            done.signal()
+        }
+        thread.stackSize = 16 * 1024 * 1024
+        thread.start()
+        done.wait()
+        return result.value
+    }
+
     private static func isUUID(_ value: String) -> Bool {
         UUID(uuidString: value) != nil
     }
