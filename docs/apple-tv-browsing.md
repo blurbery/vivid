@@ -230,20 +230,50 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Switching to a saved profile doesn't wait.
   Results and the library index are cached on disk per server and profile.
   Home shows the saved row instantly and refreshes in the background once a day, keeping the saved row while it works.
+  An app left open gets the daily refresh too: results more than a day old are refreshed when Home or a brand page appears, and after a refresh that fails, a visit at least three hours later tries again, so a library read that keeps failing late doesn't write most of the library to disk again every few minutes.
   Watched ticks on brand pages come from that saved data, so they can lag by up to a day.
-  Silo signs artwork URLs for a few hours, far less than the saved data lasts, so shortly before the first saved poster URL expires (checked when Home or a brand page appears, including after the app has been left open) Vivid quietly re-reads the library and swaps fresh poster URLs into the saved results without matching with TMDb again.
-  That read also brings in titles the server has tagged since, so on Silo new additions reach All in Your Library within a few hours instead of a day.
-  The daily refresh doesn't reuse a library index whose posters have expired, or one saved before server tags were read.
+  When Home or a brand page opens with less than 15 minutes left on a signed Silo poster, Vivid can read the library pages again for artwork without matching against TMDb or rewriting the index.
+  It keeps poster and backdrop links separately from the index for saved rows, brand grids, Search and collection rows.
+  A new signed poster or backdrop replaces both links for that title.
+  Unsigned or missing links replace the pair only when the old poster or backdrop was signed or the saved row remembers that it was.
+  This lets a row follow later changes and removals after Silo stops signing a title's artwork, without changing titles whose artwork was always unsigned.
+  Rows kept after a failed match retain that history, as do titles carried over when a trending list fails.
+  When the same title turns up twice, the later links count.
+  Vivid sets the next expiry from signed posters in this read, then carries over links for missed titles from the previous refresh of the same index.
+  Neither backdrops nor missed posters bring the next refresh forward or trigger the longer cooldown.
+
+  Vivid saves a separate file when it has links for 1 to 5,000 titles, counting entries with missing artwork and titles carried over.
+  With more, the full set lives only in memory, though the saved rows can still hold refreshed links.
+  Vivid restores the file only for the matching index and discards it when a new index replaces that one.
+  Vivid discards an incomplete poster refresh or one interrupted by a profile switch or a replacement index.
+  Changes to library membership and server tags wait for the daily library read.
+  The daily refresh doesn't reuse a library index saved before server tags were read, but it does reuse one from the last day whose posters have lapsed, and a poster refresh then fetches their links.
   When the saved posters have expired or are about to by the daily refresh, they take the fresh library read's links as soon as it finishes, before TMDb is matched, so they don't stay blurred if matching is slow or fails.
-  If the library read itself fails, the posters keep their links until a visit after the 15-minute cooldown reads the library again.
+  Starting a poster refresh or a new library read records the attempt, so a failure keeps the current links and normally waits at least 15 minutes before another poster refresh.
+  If a completed poster refresh still has a signed poster with less than 15 minutes left, the cooldown becomes three hours.
+  Failures keep that longer cooldown until a poster refresh returns no posters near expiry or a new library read succeeds.
+  That longer cooldown survives a relaunch even if Vivid couldn't save the links.
+  An empty set of links keeps its cooldown too.
+  For any other successful refresh with entries, the cooldown survives only if Vivid saved the separate file.
+  Without it, Vivid checks the saved rows and index for expiring posters again on launch.
   Results matched by an earlier version are matched again on the next load, keeping the saved row while it works.
-  Emby and Jellyfin poster URLs don't expire, so they skip this.
-  Account removal deletes the profile's cached files.
+  Emby and Jellyfin poster URLs don't expire, so they skip the poster refresh.
+  Removing the saved profile invalidates pending poster refresh writes before deleting the cached rows, artwork links, complete and unfinished indexes, partial files and load record.
+  For each server and profile, the same lock protects deletion, saving the link file and creating and publishing the poster refresh's results file.
+  A refresh still encoding its files cannot put them back after deletion or remove a later refresh's links.
   The first load reads the whole library once, which can take a minute or two on a large library (Home stops waiting for it after two minutes); the settings page shows live progress and asks to keep Vivid open.
-  The library index is a SQLite database on the device that each page goes into as it arrives, so the read's memory doesn't grow with the size of the library: on a simulated library of about 250,000 titles the whole app stayed under 200 MB throughout.
-  A read only replaces the saved library once every page has arrived.
-  Pages are committed together about every 30 seconds, each with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from the last commit if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
-  Committing page by page rewrote the database's index pages, and their journal copies, on every page: a read of a large library wrote many times the file's size, enough to pass iOS's limit of 1 GB of disk writes a day.
+  Vivid builds a separate SQLite database on the device, adding each page with its progress so the whole library needn't fit in memory.
+  A simulated read of about 250,000 titles kept the app under 200 MB.
+  After each successful page, Vivid commits the batch if at least 30 seconds have passed since it began and it has added at least a quarter as many titles as were already committed.
+  At ten minutes the next successful page commits the batch regardless of growth.
+  Duplicate titles and rolled-back pages add nothing to that count.
+  Closing the database tries to commit the remaining pages, including after a failed read.
+  An abrupt stop can lose the open batch.
+  A compatible read restarted within an hour of its original start resumes from the last commit.
+  Search, brand pages and collection rows keep the previous index until both movies and series are complete and the final commit succeeds.
+  Titles arrive in title order, so frequent commits can rewrite the same index pages and their journal copies many times.
+  SQLite keeps each page's savepoint copies in memory.
+  In an earlier simulation with 150,000 titles and a database of about 320 MB, batching commits and keeping those copies in memory reduced writes from about 1 GB to about 440 MB.
   The read and the TMDb matching wait while the player is open and carry on when it closes.
   The saved results keep each brand's All in Your Library as title IDs; a brand page reads its titles from the database when it opens.
   Results are written to disk a brand at a time.
@@ -254,6 +284,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A saved row stays on Home; with no saved row, the settings page shows the load failed with Try Again, which starts it again.
   An app update also starts it again, and so does a day passing since the last one was cut short; if that one is cut short too, loads stop again.
   Only the process that was running the load counts, and a load cut short while Vivid is in the background (closed by the system or crashed there), or while the player is open (when the load is waiting), doesn't count.
+  A poster refresh counts when it's cut short, but one that finishes doesn't clear the count, because it doesn't show that a library read can finish.
 - Search uses the saved library index too, matching titles on the device with typos, spacing and punctuation allowed, so the library is read even when Show on Home is off.
   Titles brand matching can't key, with neither a TMDb ID nor a year or whose keys another title already holds (such as a second copy of a film), are kept in it for Search.
   See [Search matching](server-connections.md#library-index).
@@ -449,8 +480,9 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs.
+Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs, with the Filter pill for country, genre and anime at the row's right end and a line under the row saying what it hides or keeps (see [App design](app-design.md)).
 All shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges; Movies and Series each show one grid, seven across, the popular titles first and then the ones coming.
+An empty Movies or Series grid offers Clear filters when its own lists loaded with a filter on, even if the other category failed to load.
 A title the profile's saved library index already has carries the In library ribbon a request card has, under its date badge when it has one.
 Choosing a poster opens the title's full page, as on iPhone and iPad: its library page when the profile has it, or its request page when the account has a request source (Silo's own requests or Seerr).
 With neither, a sheet shows its date and overview, and Menu closes it.

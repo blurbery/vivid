@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 /// Loads, matches, caches and remembers the pinned Studios & Networks row.
@@ -61,6 +62,20 @@ final class StudiosNetworksStore {
     /// Least time between poster refreshes, in case the server's URLs come
     /// back already near expiry or the device clock runs ahead.
     static let artworkRefreshCooldown: TimeInterval = 15 * 60
+    /// Least time between poster refreshes once one has brought no link
+    /// that lasts past `artworkRefreshLead`, as a server handing out stale
+    /// links or a clock far ahead does, so they don't run every 15 minutes.
+    static let stalledArtworkRefreshCooldown: TimeInterval = 3 * 60 * 60
+    /// The most signed links a poster refresh saves to disk, about 2 MB.
+    /// Saved, they still serve after a relaunch; a library with more is
+    /// read again for them after a relaunch instead, so a refresh never
+    /// writes much.
+    nonisolated static let maxSavedArtworkLinks = 5_000
+    /// Least time between daily refreshes on an app left open once one has
+    /// failed. A library read that fails late, more than an hour after it
+    /// started, starts again from scratch, so retrying every few minutes
+    /// could write most of the library to disk again and again.
+    static let dailyRefreshRetryDelay: TimeInterval = 3 * 60 * 60
     /// TMDb requests in flight at once across every brand, so a refresh stays
     /// well inside the relay's limits.
     nonisolated static let concurrentRequests = 12
@@ -95,9 +110,16 @@ final class StudiosNetworksStore {
     /// When the first signed poster URL in the results stops working. nil
     /// when none carries an expiry, as with Emby and Jellyfin.
     private var artworkExpiresAt: Date?
+    /// When a poster refresh or library read last started, kept in the
+    /// `LoadRecord` too so the cooldowns hold across launches.
     private var artworkRefreshedAt: Date?
+    /// The last poster refresh brought no link lasting past the lead.
+    private var artworkRefreshStalled = false
     /// The last time the trending lists alone were read again.
     private var trendingRetriedAt: Date?
+    /// When a load last started, so a daily refresh that failed with the
+    /// app left open isn't started again on every visit.
+    private var loadTriedAt: Date?
     /// Titles read so far of each type, for the first-load progress.
     private var titlesRead: [String: Int] = [:]
     /// Brands whose TMDb lists have arrived in the current load.
@@ -107,6 +129,9 @@ final class StudiosNetworksStore {
     private let defaults = SharedDefaults.shared
     /// The saved library for the current server and profile, opened once.
     @ObservationIgnored private var library: (scope: Scope, database: StudioLibraryDatabase)?
+    /// Signed artwork links newer than the saved library's, from the last
+    /// poster refresh. Dropped when a library read replaces the file.
+    @ObservationIgnored private var freshArtwork: (scope: Scope, links: StudioArtworkLinks)?
     @ObservationIgnored private var searchIndexCache: (scope: Scope, modified: Date, index: LibrarySearchIndex)?
     @ObservationIgnored private var searchIndexTask: Task<Void, Never>?
     /// Set by Try Again, so the next load starts even after interrupted ones.
@@ -217,7 +242,44 @@ final class StudiosNetworksStore {
 
     // MARK: Profile scope and preferences
 
-    struct Scope: Equatable {
+    // A refresh can outlive the profile, including while its detached save
+    // encodes the links. Only publication and removal need the same lock.
+    struct CacheWrite: Sendable {
+        private static let locks = OSAllocatedUnfairLock(initialState: [Scope: OSAllocatedUnfairLock<UInt64>]())
+        let scope: Scope
+        private let lock: OSAllocatedUnfairLock<UInt64>
+        private let generation: UInt64
+
+        init(_ scope: Scope) {
+            self.scope = scope
+            let lock = Self.locks.withLock { locks in
+                if let existing = locks[scope] { return existing }
+                let created = OSAllocatedUnfairLock(initialState: UInt64(0))
+                locks[scope] = created
+                return created
+            }
+            self.lock = lock
+            generation = lock.withLock { $0 }
+        }
+
+        var isCurrent: Bool { lock.withLock { $0 == generation } }
+
+        func publish<T: Sendable>(_ body: @Sendable () throws -> T) throws -> T {
+            try lock.withLock {
+                guard $0 == generation else { throw CancellationError() }
+                return try body()
+            }
+        }
+
+        func invalidate(_ remove: @Sendable () -> Void) {
+            lock.withLock {
+                $0 &+= 1
+                remove()
+            }
+        }
+    }
+
+    struct Scope: Hashable, Sendable {
         let server: String
         let profile: String
 
@@ -292,8 +354,18 @@ final class StudiosNetworksStore {
         resultsSavedRevision = nil
         resultsMissTrending = false
         artworkExpiresAt = nil
-        artworkRefreshedAt = nil
+        let record = scope.map { scope in
+            let saved = loadRecord(scope)
+            let record = Self.reconciled(saved, app: Self.appVersion, process: Self.processID,
+                                         previousExit: AppHealthMonitor.previousExit, now: Date())
+            if record != saved { saveLoadRecord(record, scope) }
+            return record
+        }
+        artworkRefreshedAt = record?.artworkRefreshedAt
+        artworkRefreshStalled = record?.artworkRefreshStalled ?? false
+        freshArtwork = nil
         trendingRetriedAt = nil
+        loadTriedAt = nil
         progressText = nil
         status = .idle
     }
@@ -324,30 +396,37 @@ final class StudiosNetworksStore {
         if let loadTask {
             await loadTask.value
             // A load that failed keeps the saved results, whose posters may
-            // still need fresh links. A failed library read has already
-            // started the cooldown, so it's tried again on a later visit.
+            // still need fresh links. A failed library read or daily refresh
+            // has already started its cooldown, so it's tried again on a
+            // later visit.
             guard self.loadTask == nil, status == .ready,
-                  artworkNeedsRefresh || trendingNeedsRetry || libraryNeedsReload else { return }
+                  artworkNeedsRefresh || trendingNeedsRetry || libraryNeedsReload || resultsNeedDailyRefresh
+            else { return }
         }
         guard let scope = loadedScope else { return }
-        // Ready results only need fresh posters, for an app left open past
-        // their expiry, a trending list that didn't load, or the library file
-        // behind them read again.
+        // Ready results only need the daily refresh or fresh posters, for an
+        // app left open past either, a trending list that didn't load, or the
+        // library file behind them read again.
         let isReady = status == .ready
-        if isReady, !artworkNeedsRefresh, !trendingNeedsRetry, !libraryNeedsReload { return }
+        if isReady, !artworkNeedsRefresh, !trendingNeedsRetry, !libraryNeedsReload, !resultsNeedDailyRefresh { return }
         // A retry shows as loading straight away, so nothing waiting on it
         // mistakes the last attempt's failure for this one's.
         if status == .failed || status == .needsAccount { status = .loading }
         // One task covers the cache read and any load, so Home and Settings
         // asking at the same time share a single load.
         let task = Task { [weak self] in
-            if isReady, self?.libraryNeedsReload == true {
+            if isReady, self?.libraryNeedsReload == true || self?.resultsNeedDailyRefresh == true {
                 await self?.load(scope)
             } else if isReady {
                 if self?.artworkNeedsRefresh == true { await self?.refreshArtwork(scope) }
                 if self?.trendingNeedsRetry == true { await self?.retryTrending(scope) }
             } else {
                 await self?.prepare(scope)
+            }
+            // A load that matched with a saved library whose posters have
+            // since lapsed takes fresh links straight away.
+            if self?.loadedScope == scope, self?.status == .ready, self?.artworkNeedsRefresh == true {
+                await self?.refreshArtwork(scope)
             }
             if self?.loadedScope == scope { self?.loadTask = nil }
         }
@@ -380,7 +459,16 @@ final class StudiosNetworksStore {
         resultsMissTrending = cached.missesTrending ?? false
         status = .ready
         topUpForEditing()
-        let expiry = await Self.artworkExpiry(in: cached.results, library: openLibrary(scope))
+        if let saved = await Self.readSavedArtwork(scope), loadedScope == scope,
+           saved.librarySavedAt == openLibrary(scope)?.meta("savedAt") {
+            freshArtwork = (scope, saved)
+            // The rows take them too, in case the results were saved before
+            // them. Only in memory: this runs again on the next launch.
+            results = Self.withArtwork(saved, in: results)
+            // Grids and movie pages already open read their titles again.
+            movieLookupRevision &+= 1
+        }
+        let expiry = await artworkExpiry(in: results, library: openLibrary(scope), scope)
         guard loadedScope == scope else { return }
         artworkExpiresAt = expiry
         // Brands added since the results were saved have nothing to show
@@ -400,6 +488,7 @@ final class StudiosNetworksStore {
     }
 
     private func load(_ scope: Scope) async {
+        if loadedScope == scope { loadTriedAt = Date() }
         guard beginGuardedLoad(scope) else {
             guard loadedScope == scope else { return }
             progressText = nil
@@ -419,13 +508,13 @@ final class StudiosNetworksStore {
             // `trendingResults`.
             async let lists = Self.brandLists(Self.catalogue) { [weak self] in self?.noteListsLoaded(scope) }
             async let trending = Self.trendingLists()
-            let library = try await libraryForMatching(scope)
+            let (library, reusingLibrary) = try await libraryForMatching(scope)
             libraryIsRead = true
             if loadedScope == scope { showMatchingProgress() }
             // The saved results stay on screen while TMDb is matched, and stay
             // if it fails, so expired posters take the library's fresh links now.
             if loadedScope == scope, !results.isEmpty, artworkHasLapsed {
-                await applyArtwork(from: library, scope)
+                await applyArtwork(from: library, scope, reusingLibrary: reusingLibrary)
             }
             let brandLists = try await lists
             let trendingLists = await trending
@@ -433,7 +522,9 @@ final class StudiosNetworksStore {
             // player too.
             try await Self.waitWhilePlayerOpen(until: Date().addingTimeInterval(Self.playerWaitLimit))
             // A trending list that didn't load keeps each brand's last one.
-            let loaded = await Self.matched(brandLists, trending: trendingLists, previous: results, library: library)
+            var loaded = await Self.matched(brandLists, trending: trendingLists, previous: results, library: library)
+            // A saved library matched again keeps the last poster refresh's links.
+            if let fresh = freshArtwork, fresh.scope == scope { loaded = Self.withArtwork(fresh.links, in: loaded) }
             try Task.checkCancellation()
             guard loadedScope == scope else { return }
             let savedAt = Date()
@@ -450,7 +541,7 @@ final class StudiosNetworksStore {
                                                       missesTrending: resultsMissTrending),
                              scope.cacheURL("results"))
             finished = true
-            let expiry = await Self.artworkExpiry(in: loaded, library: library)
+            let expiry = await artworkExpiry(in: loaded, library: library, scope)
             if loadedScope == scope { artworkExpiresAt = expiry }
         } catch {
             guard loadedScope == scope else { return }
@@ -462,21 +553,22 @@ final class StudiosNetworksStore {
         }
     }
 
-    /// The saved library while it's from today, read with the current brand
-    /// names and its posters still load; otherwise a fresh library read.
-    private func libraryForMatching(_ scope: Scope) async throws -> StudioLibraryDatabase {
+    /// The saved library while it's from today and read with the current
+    /// brand names; otherwise a fresh library read. Posters that have lapsed
+    /// don't make it read again: a poster refresh gets their links without
+    /// rewriting the file (see `refreshArtwork`).
+    private func libraryForMatching(_ scope: Scope) async throws -> (library: StudioLibraryDatabase, reused: Bool) {
         if let saved = openLibrary(scope),
            saved.meta("revision") == String(Self.indexRevision),
            let savedAt = saved.meta("savedAt").flatMap(Double.init),
-           Date().timeIntervalSince1970 - savedAt < Self.refreshInterval,
-           !Self.artworkHasLapsed(expiresAt: await Self.posterExpiry(of: saved)) {
-            return saved
+           Date().timeIntervalSince1970 - savedAt < Self.refreshInterval {
+            return (saved, true)
         }
         // Counts as a poster refresh, so a page that waited on a read that
-        // failed doesn't read the library again straight away. Not once the
-        // account or profile has switched.
-        if loadedScope == scope { artworkRefreshedAt = Date() }
-        return try await readLibrary(scope, reportsProgress: true)
+        // failed doesn't read the library again straight away, even after a
+        // relaunch. Not once the account or profile has switched.
+        if loadedScope == scope { noteArtworkRefresh(scope) }
+        return (try await readLibrary(scope, reportsProgress: true), false)
     }
 
     private func noteListsLoaded(_ scope: Scope) {
@@ -496,7 +588,22 @@ final class StudiosNetworksStore {
     private var artworkNeedsRefresh: Bool {
         guard artworkHasLapsed else { return false }
         guard let artworkRefreshedAt else { return true }
-        return Date().timeIntervalSince(artworkRefreshedAt) > Self.artworkRefreshCooldown
+        let cooldown = artworkRefreshStalled ? Self.stalledArtworkRefreshCooldown : Self.artworkRefreshCooldown
+        return Date().timeIntervalSince(artworkRefreshedAt) > cooldown
+    }
+
+    /// Records a poster refresh or library read starting, or with `stalled`,
+    /// how a poster refresh ended, in memory and in the `LoadRecord`. With
+    /// `persists` false the time is kept in memory only and cleared from the
+    /// `LoadRecord`, so the next launch doesn't wait out the cooldown.
+    private func noteArtworkRefresh(_ scope: Scope, stalled: Bool? = nil, persists: Bool = true) {
+        let now = Date()
+        artworkRefreshedAt = now
+        if let stalled { artworkRefreshStalled = stalled }
+        var record = loadRecord(scope).flatMap { $0.app == Self.appVersion ? $0 : nil } ?? LoadRecord(app: Self.appVersion)
+        record.artworkRefreshedAt = persists ? now : nil
+        if let stalled { record.artworkRefreshStalled = stalled }
+        saveLoadRecord(record, scope)
     }
 
     /// Results on screen whose library file has gone, as when the system
@@ -511,6 +618,16 @@ final class StudiosNetworksStore {
 
     /// Whether the shown posters' links have expired or are about to.
     private var artworkHasLapsed: Bool { Self.artworkHasLapsed(expiresAt: artworkExpiresAt) }
+
+    /// Results matched more than a day ago are matched again whenever Home
+    /// or a brand page asks for them, so an app left open gets the daily
+    /// refresh without a relaunch. After a load that failed, at most every
+    /// `dailyRefreshRetryDelay`.
+    private var resultsNeedDailyRefresh: Bool {
+        guard let resultsSavedAt, Date().timeIntervalSince(resultsSavedAt) > Self.refreshInterval else { return false }
+        guard let loadTriedAt else { return true }
+        return Date().timeIntervalSince(loadTriedAt) > Self.dailyRefreshRetryDelay
+    }
 
     /// Results saved without a trending list read it again an hour after
     /// they were matched, then at most once an hour, whenever Home or a brand
@@ -528,31 +645,80 @@ final class StudiosNetworksStore {
         trendingRetriedAt = Date()
         let trending = await Self.trendingLists()
         guard trending.isComplete, loadedScope == scope, let library = openLibrary(scope) else { return }
-        let updated = await Self.withTrending(trending, in: results, library: library)
+        var updated = await Self.withTrending(trending, in: results, library: library)
+        // New trending titles come from the saved library, so they take the
+        // last poster refresh's links too.
+        if let fresh = freshArtwork, fresh.scope == scope { updated = Self.withArtwork(fresh.links, in: updated) }
+        let expiry = await artworkExpiry(in: updated, library: library, scope)
         guard loadedScope == scope else { return }
         results = updated
+        artworkExpiresAt = expiry
         resultsMissTrending = false
         await Self.write(StudioNetworkResultsFile(savedAt: resultsSavedAt ?? Date(), results: updated,
                                                   revision: resultsSavedRevision, missesTrending: false),
                          scope.cacheURL("results"))
     }
 
-    /// Swaps fresh poster URLs into the shown results by reading the library
-    /// again, without matching with TMDb. Results are kept for a day, but
-    /// Silo's signed artwork URLs stop working after a few hours and every
-    /// poster would be left on its blurred placeholder. Status and progress
-    /// stay as they are, so this runs unseen behind the current results.
+    /// Swaps fresh poster URLs into the shown results and the saved
+    /// library's titles by reading the library's pages again, without
+    /// matching with TMDb. Results are kept for a day, but Silo's signed
+    /// artwork URLs can stop working after a few hours and every poster
+    /// would be left on its blurred placeholder. The fresh links stay in
+    /// memory (`StudioArtworkLinks`) and the library file isn't written:
+    /// rebuilding it for each refresh wrote the whole library to disk
+    /// several times a day, past iOS's daily disk-write limit. Status and
+    /// progress stay as they are, so this runs unseen behind the current
+    /// results.
     private func refreshArtwork(_ scope: Scope) async {
-        artworkRefreshedAt = Date()
+        let write = CacheWrite(scope)
+        noteArtworkRefresh(scope)
         guard beginGuardedLoad(scope) else { return }
-        var finished = false
-        defer { endGuardedLoad(scope, finished: finished) }
+        // Never counted as finished: a poster refresh working says nothing
+        // about whether a library read can, so it leaves any reads cut short
+        // counted (see `guardedStart`).
+        defer { endGuardedLoad(scope, finished: false) }
+        let librarySavedAt = openLibrary(scope)?.meta("savedAt")
         do {
-            let library = try await readLibrary(scope, reportsProgress: false)
+            async let movies = Self.readArtwork(.movie)
+            async let series = Self.readArtwork(.series)
+            let (movieLinks, seriesLinks) = try await (movies, series)
             try Task.checkCancellation()
             guard loadedScope == scope else { return }
-            await applyArtwork(from: library, scope)
-            finished = true
+            let current = results
+            let previous = freshArtwork.flatMap { $0.scope == scope ? $0.links : nil }
+            let (links, refreshed) = await Task.detached(priority: .utility) {
+                var links = movieLinks
+                links.merge(seriesLinks)
+                links.librarySavedAt = librarySavedAt
+                links.retainMissing(from: previous)
+                return (links, Self.withArtwork(links, in: current))
+            }.value
+            // A switch to another profile and back cancels this refresh but
+            // leaves its scope the current one, and a library read that
+            // replaced the file meanwhile has newer links than these. Either
+            // way they're dropped and nothing changes.
+            try Task.checkCancellation()
+            guard write.isCurrent, loadedScope == scope, openLibrary(scope)?.meta("savedAt") == librarySavedAt else { return }
+            freshArtwork = (scope, links)
+            results = refreshed
+            artworkExpiresAt = links.refreshExpiry
+            // Open grids and movie pages read their titles again.
+            movieLookupRevision &+= 1
+            // Links that still lapse straight away won't be helped by asking
+            // again in 15 minutes.
+            let stalled = artworkHasLapsed
+            let count = links.links.count
+            noteArtworkRefresh(scope, stalled: stalled,
+                               persists: Self.artworkCooldownPersists(stalled: stalled, linkCount: count, saved: false))
+            let saved = await Self.saveArtwork(links, write)
+            try Task.checkCancellation()
+            guard write.isCurrent, loadedScope == scope else { return }
+            // Only links actually saved serve the next launch, so only then
+            // does the cooldown hold across it.
+            if saved, !stalled { noteArtworkRefresh(scope) }
+            await Self.write(StudioNetworkResultsFile(savedAt: resultsSavedAt ?? Date(), results: refreshed,
+                                                      revision: resultsSavedRevision, missesTrending: resultsMissTrending),
+                             scope.cacheURL("results"), protecting: write)
         } catch {
             // Keep the current results. The next visit after the cooldown
             // tries again, and the daily refresh reads the library anyway.
@@ -561,17 +727,21 @@ final class StudiosNetworksStore {
 
     /// Swaps a library read's poster links into the shown results and saves
     /// them, keeping when they were matched.
-    private func applyArtwork(from library: StudioLibraryDatabase, _ scope: Scope) async {
+    private func applyArtwork(from library: StudioLibraryDatabase, _ scope: Scope, reusingLibrary: Bool) async {
         let current = results
+        // A saved library being matched again keeps the last poster refresh's links.
+        let artwork = freshArtwork.flatMap { $0.scope == scope ? $0.links : nil }
         let refreshed = await Task.detached(priority: .utility) { () -> [String: StudioNetworkResult] in
             let shown = Set(current.values.flatMap { $0.items.map(\.contentId) })
             var fresh: [String: BrowseItem] = [:]
             for item in library.items(contentIds: Array(shown)) { fresh[item.contentId] = item }
             var tagged: [String: [String]] = [:]
             for id in current.keys { tagged[id] = library.taggedIDs(brand: id) }
-            return Self.replacingArtwork(in: current, with: fresh, tagged: tagged)
+            let rows = Self.replacingArtwork(in: current, with: fresh, tagged: tagged, reusingLibrary: reusingLibrary)
+            // Apply the overlay to whole rows so newly unsigned links are recorded too.
+            return artwork.map { Self.withArtwork($0, in: rows) } ?? rows
         }.value
-        let expiry = await Self.artworkExpiry(in: refreshed, library: library)
+        let expiry = await artworkExpiry(in: refreshed, library: library, scope)
         guard loadedScope == scope else { return }
         results = refreshed
         artworkExpiresAt = expiry
@@ -580,20 +750,72 @@ final class StudiosNetworksStore {
                          scope.cacheURL("results"))
     }
 
-    /// The earliest signed poster link among the results and the saved
-    /// library behind their grids.
-    private nonisolated static func artworkExpiry(
-        in results: [String: StudioNetworkResult], library: StudioLibraryDatabase?
+    /// A completed poster refresh covers the whole library. Shown rows
+    /// can still carry older links for titles that read missed.
+    private func artworkExpiry(
+        in results: [String: StudioNetworkResult], library: StudioLibraryDatabase?, _ scope: Scope
     ) async -> Date? {
-        let shown = await artworkExpiry(in: results)
+        if let fresh = freshArtwork, fresh.scope == scope { return fresh.links.refreshExpiry }
+        let shown = await Self.artworkExpiry(in: results)
         guard let library else { return shown }
-        let saved = await posterExpiry(of: library)
+        let saved = await Self.posterExpiry(of: library)
         return [shown, saved].compactMap { $0 }.min()
     }
 
-    /// Reads every title, so it runs off the main actor.
+    /// Reads the library's meta table, so it runs off the main actor.
     private nonisolated static func posterExpiry(of library: StudioLibraryDatabase) async -> Date? {
         await Task.detached(priority: .utility) { library.earliestPosterExpiry() }.value
+    }
+
+    /// Whether a poster refresh's links are saved for the next launch: only
+    /// when there are few enough to be a small write.
+    nonisolated static func savesArtworkLinks(count: Int) -> Bool {
+        count > 0 && count <= maxSavedArtworkLinks
+    }
+
+    /// Whether the cooldown a finished poster refresh started is kept for
+    /// the next launch. Only a refresh that brought good links the next
+    /// launch can't restore doesn't keep it, because there were too many to
+    /// save or saving them failed: that launch has only the library file's
+    /// expired links, so it refreshes straight away instead. A refresh that
+    /// brought no signed links keeps it, since asking again on every launch
+    /// wouldn't bring any either, and so does one that stalled.
+    nonisolated static func artworkCooldownPersists(stalled: Bool, linkCount: Int, saved: Bool) -> Bool {
+        stalled || linkCount == 0 || saved
+    }
+
+    /// Saves a poster refresh's links so they serve after a relaunch, when
+    /// there are few enough to be a small write, or with nil or too many
+    /// removes the saved ones.
+    @discardableResult
+    nonisolated static func saveArtwork(
+        _ links: StudioArtworkLinks?, _ write: CacheWrite, beforePublish: (@Sendable () -> Void)? = nil
+    ) async -> Bool {
+        guard let url = write.scope.cacheURL("artwork") else { return false }
+        return await Task.detached(priority: .utility) {
+            let data = links.flatMap { savesArtworkLinks(count: $0.links.count) ? try? JSONEncoder().encode($0) : nil }
+            beforePublish?()
+            return (try? write.publish {
+                guard let data else {
+                    try? FileManager.default.removeItem(at: url)
+                    return false
+                }
+                do {
+                    try data.write(to: url, options: .atomic)
+                    return true
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    return false
+                }
+            }) ?? false
+        }.value
+    }
+
+    private nonisolated static func readSavedArtwork(_ scope: Scope) async -> StudioArtworkLinks? {
+        guard let url = scope.cacheURL("artwork") else { return nil }
+        return await Task.detached(priority: .utility) {
+            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(StudioArtworkLinks.self, from: $0) }
+        }.value
     }
 
     // MARK: Interrupted loads
@@ -609,11 +831,41 @@ final class StudiosNetworksStore {
         var interrupted = 0
         /// When the last of them was cut short.
         var interruptedAt: Date?
+        /// When a poster refresh or library read last started, so their
+        /// cooldowns hold across launches.
+        var artworkRefreshedAt: Date?
+        /// The last poster refresh brought no link lasting past the lead.
+        var artworkRefreshStalled: Bool?
     }
 
     /// Loads in a row cut short before they stop starting on their own.
     nonisolated static let maxInterruptedLoads = 2
     private static let processID = String(getpid())
+
+    /// The record with a load an earlier process left running settled:
+    /// counted as cut short when that exact process crashed or was closed
+    /// while open (see `guardedStart`), and no longer running. It's settled
+    /// as soon as the record is read, not only when a load starts, because
+    /// only the very next launch knows how the last one ended: a launch that
+    /// starts no load, as while a saved poster refresh cooldown runs, would
+    /// otherwise lose a crash, and a refresh that crashes the app would
+    /// start again every 15 minutes instead of stopping.
+    nonisolated static func reconciled(
+        _ saved: LoadRecord?, app: String, process: String,
+        previousExit: AppHealthMonitor.PreviousExit?, now: Date
+    ) -> LoadRecord {
+        var record = saved.flatMap { $0.app == app ? $0 : nil } ?? LoadRecord(app: app)
+        if let running = record.running, running != process {
+            // The library read waits while the player is open, so a close
+            // during playback isn't the load's.
+            if let exit = previousExit, !exit.playerOpen, let pid = exit.pid, String(pid) == running {
+                record.interrupted += 1
+                record.interruptedAt = now
+            }
+            record.running = nil
+        }
+        return record
+    }
     private static var appVersion: String {
         "\(AppleDeviceIdentity.bundleAppVersion) (\(AppleDeviceIdentity.bundleAppBuild))"
     }
@@ -643,16 +895,7 @@ final class StudiosNetworksStore {
         _ saved: LoadRecord?, app: String, process: String,
         previousExit: AppHealthMonitor.PreviousExit?, retrying: Bool, now: Date
     ) -> (starts: Bool, record: LoadRecord) {
-        var record = saved.flatMap { $0.app == app ? $0 : nil } ?? LoadRecord(app: app)
-        if let running = record.running, running != process {
-            // The library read waits while the player is open, so a close
-            // during playback isn't the load's.
-            if let exit = previousExit, !exit.playerOpen, let pid = exit.pid, String(pid) == running {
-                record.interrupted += 1
-                record.interruptedAt = now
-            }
-            record.running = nil
-        }
+        var record = reconciled(saved, app: app, process: process, previousExit: previousExit, now: now)
         if retrying { record.interrupted = 0 }
         if record.interrupted >= maxInterruptedLoads, let since = record.interruptedAt,
            now.timeIntervalSince(since) > refreshInterval {
@@ -704,6 +947,7 @@ final class StudiosNetworksStore {
         guard let buildingURL = scope.buildingLibraryURL, let libraryURL = scope.libraryURL else {
             throw CocoaError(.fileNoSuchFile)
         }
+        let write = CacheWrite(scope)
         let building = try await Self.openBuilding(buildingURL)
         if reportsProgress { titlesRead = [:] }
         let report: @MainActor (String, Int) -> Void = { [weak self] type, count in
@@ -738,6 +982,10 @@ final class StudiosNetworksStore {
         // Readers still holding the replaced file finish with it; the next
         // lookup opens the new one.
         if library?.scope == scope { library = nil }
+        // The new file has the newest links.
+        if freshArtwork?.scope == scope { freshArtwork = nil }
+        await Self.saveArtwork(nil, write)
+        if artworkRefreshStalled, loadedScope == scope { noteArtworkRefresh(scope, stalled: false) }
         movieLookupRevision &+= 1
         #if os(iOS)
         HomeScreenSurfaces.libraryDidChange()
@@ -811,8 +1059,13 @@ final class StudiosNetworksStore {
         // The read runs off the main actor, and stops between chunks once the
         // page that asked has gone, so a large brand isn't read for nothing.
         let stop = StudioLibraryDatabase.StopFlag()
+        let artwork = freshArtwork.flatMap { $0.scope == scope ? $0.links : nil }
         return await withTaskCancellationHandler {
-            await Task.detached(priority: .userInitiated) { library.items(contentIds: contentIds, stop: stop) }.value
+            await Task.detached(priority: .userInitiated) {
+                let items = library.items(contentIds: contentIds, stop: stop)
+                guard let artwork else { return items }
+                return items.map { artwork.applied(to: $0) }
+            }.value
         } onCancel: {
             stop.set()
         }
@@ -862,7 +1115,7 @@ final class StudiosNetworksStore {
     /// library. nil until the library has been read.
     func movieLookup() async -> LibraryMovieLookup? {
         guard let scope = Scope.current, let library = openLibrary(scope) else { return nil }
-        return LibraryMovieLookup(library: library)
+        return LibraryMovieLookup(library: library, artwork: freshArtwork.flatMap { $0.scope == scope ? $0.links : nil })
     }
 
     // MARK: Title lookup
@@ -896,9 +1149,14 @@ final class StudiosNetworksStore {
     /// for a profile, used when its account is removed.
     nonisolated static func removeCache(server: String, profile: String) {
         let scope = Scope(server: server, profile: profile)
+        CacheWrite(scope).invalidate { removeFiles(scope) }
+        Task { @MainActor in shared.forgetLibrary(scope) }
+    }
+
+    private nonisolated static func removeFiles(_ scope: Scope) {
         // The results, the files older versions saved, and any unfinished
         // writes of them, whatever their age.
-        for url in [scope.cacheURL("results")].compactMap({ $0 }) + scope.legacyCacheURLs {
+        for url in [scope.cacheURL("results"), scope.cacheURL("artwork")].compactMap({ $0 }) + scope.legacyCacheURLs {
             try? FileManager.default.removeItem(at: url)
             let folder = url.deletingLastPathComponent()
             for partial in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -909,13 +1167,11 @@ final class StudiosNetworksStore {
         for url in [scope.libraryURL, scope.buildingLibraryURL].compactMap({ $0 }) { removeDatabase(at: url) }
         if let legacy = scope.cacheURL("results", version: 1) { try? FileManager.default.removeItem(at: carryingURL(legacy)) }
         UserDefaults.standard.removeObject(forKey: scope.loadRecordKey)
-        // The open handle would keep reading the removed file until the next
-        // scope switch, so it goes too.
-        Task { @MainActor in shared.forgetLibrary(scope) }
     }
 
     private func forgetLibrary(_ scope: Scope) {
         if library?.scope == scope { library = nil }
+        if freshArtwork?.scope == scope { freshArtwork = nil }
         if searchIndexCache?.scope == scope { searchIndexCache = nil }
     }
 }

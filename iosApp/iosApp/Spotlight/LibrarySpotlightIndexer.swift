@@ -2,6 +2,7 @@
 import CoreSpotlight
 import Foundation
 import Observation
+import os
 
 /// Whether Spotlight, the device's built-in search on the Home Screen, may
 /// find titles from the active profile's library. Settings calls it Show
@@ -37,12 +38,21 @@ final class LibrarySpotlightPreferences {
     }
 }
 
+/// Record the request on the delegate's thread, then invalidate the marker
+/// on the main actor. Only the second step can authorise acknowledgement.
+typealias LibrarySpotlightLossHandler = @Sendable () -> (@MainActor @Sendable () -> Bool)
+
 /// Where Spotlight's library items go. Tests stand in for Core Spotlight.
 protocol LibrarySpotlightIndexing: Sendable {
+    /// Adds the entries, each in place of any item with its identifier.
     func index(_ entries: [LibrarySpotlightEntry]) async throws
+    /// Removes the items with these identifiers and leaves the rest.
+    func delete(identifiers: [String]) async throws
     /// Starts removing every item straight away; `completion` runs once
     /// they're gone (true) or the removal failed (false).
     func deleteAll(completion: @escaping @Sendable (Bool) -> Void)
+    /// Called synchronously when Spotlight asks for items again.
+    func onItemsLost(_ handler: @escaping LibrarySpotlightLossHandler)
 }
 
 extension LibrarySpotlightIndexing {
@@ -63,6 +73,8 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
     static let name = "VividLibrary"
 
     private let searchableIndex = CSSearchableIndex(name: CoreSpotlightLibraryIndex.name)
+    /// Kept here because the index holds its delegate weakly.
+    private let lossObserver = LossObserver()
 
     func index(_ entries: [LibrarySpotlightEntry]) async throws {
         let items = entries.map(LibrarySpotlightPlan.searchableItem(for:))
@@ -78,8 +90,71 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
         }
     }
 
+    func delete(identifiers: [String]) async throws {
+        let searchableIndex = self.searchableIndex
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            searchableIndex.deleteSearchableItems(withIdentifiers: identifiers) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
     func deleteAll(completion: @escaping @Sendable (Bool) -> Void) {
         searchableIndex.deleteAllSearchableItems { error in completion(error == nil) }
+    }
+
+    func onItemsLost(_ handler: @escaping LibrarySpotlightLossHandler) {
+        lossObserver.setHandler(handler)
+        // Only now can Spotlight ask, so a request that was waiting for
+        // Vivid to open never arrives before there's a handler to note it.
+        searchableIndex.indexDelegate = lossObserver
+    }
+
+    /// Hears Spotlight ask for items again. It asks when it has lost its
+    /// index, or couldn't keep items it had accepted, and it asks again
+    /// after a crash until the request is acknowledged. Either way Vivid
+    /// stops trusting its list of what's there.
+    final class LossObserver: NSObject, CSSearchableIndexDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var handler: LibrarySpotlightLossHandler?
+
+        func setHandler(_ handler: @escaping LibrarySpotlightLossHandler) {
+            lock.withLock { self.handler = handler }
+        }
+
+        func searchableIndex(
+            _ searchableIndex: CSSearchableIndex,
+            reindexAllSearchableItemsWithAcknowledgementHandler acknowledgementHandler: @escaping () -> Void
+        ) {
+            itemsLost(acknowledgementHandler)
+        }
+
+        func searchableIndex(
+            _ searchableIndex: CSSearchableIndex,
+            reindexSearchableItemsWithIdentifiers identifiers: [String],
+            acknowledgementHandler: @escaping () -> Void
+        ) {
+            itemsLost(acknowledgementHandler)
+        }
+
+        private func itemsLost(_ acknowledge: @escaping () -> Void) {
+            // Never acknowledged without a handler to note it, so Spotlight
+            // asks again.
+            guard let handler = lock.withLock({ self.handler }) else { return }
+            // Core Spotlight's block isn't marked Sendable; it's only called.
+            struct Acknowledgement: @unchecked Sendable { let call: () -> Void }
+            let acknowledgement = Acknowledgement(call: acknowledge)
+            // Count the request before returning to Spotlight, even when
+            // the main actor is still finishing the last batch.
+            let invalidate = handler()
+            Task { @MainActor in
+                if invalidate() { acknowledgement.call() }
+            }
+        }
     }
 }
 
@@ -90,10 +165,25 @@ final class CoreSpotlightLibraryIndex: LibrarySpotlightIndexing, @unchecked Send
 ///
 /// `revalidate()` runs whenever the viewer may have changed. Anything other
 /// than an allowed viewer with a library removes every item at once. An
-/// allowed viewer whose library isn't the one last indexed is indexed again
-/// from scratch, off the main actor, in batches that each check the viewer
-/// first. The last complete index is remembered by a marker (a hash of the
-/// viewer and the library file's date) in this device's standard defaults.
+/// allowed viewer whose library isn't the one last indexed gets a run, off
+/// the main actor, in batches that each check the viewer first. The last
+/// complete run is remembered by a marker (a hash of the viewer and the
+/// library file's date) in this device's standard defaults.
+///
+/// A run after a library read for the same viewer changes only the titles
+/// that were added, changed or removed since the last complete run, which
+/// left a list of what it put in Spotlight (`LibrarySpotlightSnapshot`).
+/// Without a list that is certain to describe what Spotlight holds, the run
+/// removes everything and adds the library from scratch: the first run, a
+/// different viewer or sign-in, a new item version, a restored device, a
+/// list that's missing or unreadable, a run or removal that didn't finish,
+/// or Spotlight asking for its items again. A run that stops early always
+/// removes everything, so Spotlight never keeps part of an update.
+///
+/// The list's file is what makes that certain, because defaults reach the
+/// disk some time after they're set and a crash can bring old ones back.
+/// The file is deleted before a run, a removal or anything else changes
+/// Spotlight, and written only when a run has finished.
 ///
 /// Turning the switch off saves the choice at once, but the items are only
 /// gone once Core Spotlight confirms the removal. Until then a pending
@@ -121,6 +211,9 @@ final class LibrarySpotlightIndexer {
     /// Set before a removal starts, and cleared only once Spotlight confirms
     /// that nothing from Vivid is left. Keep this key stable too.
     static let removalPendingKey = "vivid.spotlight.library.removalPending.v1"
+    /// The stamp of the list the marked run saved of what it left in
+    /// Spotlight, set and removed with the marker. Keep this key stable too.
+    static let snapshotKey = "vivid.spotlight.library.snapshot.v1"
 
     /// How long to wait before each retry of a failed removal while Vivid is
     /// open. After the last one, the next check (Vivid coming to the front,
@@ -142,6 +235,13 @@ final class LibrarySpotlightIndexer {
     /// backups leave out, so a restored device, whose Spotlight starts empty,
     /// doesn't find a marker saying the library is already there.
     private let indexToken: String
+    /// Where the list of what the last complete run left in Spotlight is
+    /// kept, in Caches like the index token. Nil keeps none, and every run
+    /// then replaces everything.
+    private let snapshotURL: URL?
+    /// Where a request from Spotlight for its items again is recorded until
+    /// a run has replaced everything or a removal is confirmed.
+    private let lossURL: URL?
 
     /// Bumped by every purge or run, so an older run knows it's been replaced.
     private var generation = 0
@@ -153,6 +253,7 @@ final class LibrarySpotlightIndexer {
     /// hold items an earlier launch left partway through.
     private var stateKnown = false
     private let removalRetryDelays: [Duration]
+    private let waitForRetryDelay: @Sendable (Duration) async -> Void
     /// The scheduled retry of a failed removal, if one is waiting.
     private var retryTask: Task<Void, Never>?
     /// Retries used since the last removal that worked, or since a check
@@ -160,6 +261,16 @@ final class LibrarySpotlightIndexer {
     private var retryAttempt = 0
     /// Whether the check in progress was started by a retry.
     private var isRetrying = false
+    /// Whether Spotlight has asked for items again since the latest run
+    /// started, so the list that run saves can't be trusted either.
+    private var snapshotForgotten = false
+    /// Requests from Spotlight for its items again, counted as each arrives,
+    /// on whatever thread it came on. The main actor hears of one a moment
+    /// later, in `forgetSnapshot`, and a run that ends in between must
+    /// already count it.
+    private nonisolated let lossRequests = OSAllocatedUnfairLock(initialState: 0)
+    /// `lossRequests` as the latest run started.
+    private var lossRequestsAtRunStart = 0
 
     init(
         index: any LibrarySpotlightIndexing,
@@ -169,16 +280,31 @@ final class LibrarySpotlightIndexer {
         libraryFile: @escaping @MainActor () -> LibrarySpotlightPlan.LibraryFile?,
         loadTitles: @escaping TitleLoader,
         indexToken: String = LibrarySpotlightIndexer.localIndexToken(),
-        removalRetryDelays: [Duration] = LibrarySpotlightIndexer.defaultRemovalRetryDelays
+        snapshotURL: URL? = LibrarySpotlightIndexer.localSnapshotURL(),
+        removalRetryDelays: [Duration] = LibrarySpotlightIndexer.defaultRemovalRetryDelays,
+        waitForRetryDelay: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.indexToken = indexToken
+        self.snapshotURL = snapshotURL
+        let lossURL = LibrarySpotlightLossRecord.url(beside: snapshotURL)
+        self.lossURL = lossURL
         self.removalRetryDelays = removalRetryDelays
+        self.waitForRetryDelay = waitForRetryDelay
         self.index = index
         self.defaults = defaults
         self.preferences = preferences
         self.viewer = viewer
         self.libraryFile = libraryFile
         self.loadTitles = loadTitles
+        index.onItemsLost { [weak self, snapshotURL, lossRequests] in
+            let recorded = lossRequests.withLock { requests in
+                requests += 1
+                let recorded = LibrarySpotlightLossRecord.write(at: lossURL)
+                LibrarySpotlightSnapshot.discard(at: snapshotURL)
+                return recorded
+            }
+            return { [weak self] in self?.forgetSnapshot() ?? recorded }
+        }
     }
 
     // MARK: Changes
@@ -198,13 +324,20 @@ final class LibrarySpotlightIndexer {
         if preferences.isEnabled, case .failure(.keychainUnavailable) = viewer() { return }
         switch currentDecision() {
         case .purge:
+            // A request for items again doesn't mean Spotlight is empty: it
+            // may have kept some, and those are removed too.
             if runningMarker != nil || !stateKnown || defaults.string(forKey: Self.markerKey) != nil
-                || defaults.bool(forKey: Self.removalPendingKey) {
+                || defaults.bool(forKey: Self.removalPendingKey) || lossRecorded {
                 purge()
             }
         case .index(let target):
             if runningMarker == target.marker { return }
-            if runningMarker == nil, defaults.string(forKey: Self.markerKey) == storedMarker(for: target) {
+            // A removal still owed, or a request from Spotlight for its
+            // items again, means Spotlight isn't known to hold the library,
+            // whatever the marker says.
+            if runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey), !lossRecorded,
+               defaults.string(forKey: Self.markerKey) == storedMarker(for: target),
+               stateKnown || listOnDiskMatches(target) {
                 stateKnown = true
                 return
             }
@@ -232,9 +365,63 @@ final class LibrarySpotlightIndexer {
         return token
     }
 
+    /// Where this device's list of Spotlight's items is kept.
+    nonisolated static func localSnapshotURL() -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("SpotlightLibrarySnapshot")
+    }
+
     /// A completed library read replaced the library file.
     func libraryDidChange() {
         revalidate()
+    }
+
+    /// Whether Spotlight has asked for items again and nothing has replaced
+    /// or removed everything since. Read from the device each time: the
+    /// record is what a crash leaves, when the defaults may not be.
+    /// Whether the list on disk is the one the saved marker's run left. The
+    /// first check of a launch asks before it trusts the marker: settings
+    /// reach the disk some time after they're set, so a crash during a
+    /// viewer change can bring back the last viewer's marker while
+    /// Spotlight holds part of the new viewer's library. That run deleted
+    /// the list, and any list a run saves carries its own stamp and viewer,
+    /// so only the matching list counts. A library whose list couldn't be
+    /// saved is added again once a launch.
+    private func listOnDiskMatches(_ target: LibrarySpotlightPlan.Target) -> Bool {
+        guard let snapshotURL, let stamp = defaults.string(forKey: Self.snapshotKey),
+              let header = LibrarySpotlightSnapshot.header(at: snapshotURL)
+        else { return false }
+        return header.stamp == stamp
+            && header.scope == LibrarySpotlightPlan.snapshotScope(for: target, indexToken: indexToken)
+    }
+
+    private var lossRecorded: Bool {
+        LibrarySpotlightLossRecord.exists(at: lossURL)
+    }
+
+    /// Spotlight asked for items again, so it no longer has everything the
+    /// list says, and may still have some of it. The loss is recorded on the
+    /// device and the list deleted before the request is acknowledged.
+    /// Nothing starts here, so a request that keeps coming can't loop: the
+    /// next check adds the whole library again, or removes everything when
+    /// Spotlight may not show it. Returns whether the record is there.
+    @discardableResult
+    private func forgetSnapshot() -> Bool {
+        // Written again here, in case a run that ended between the request
+        // and now took the first one for its own.
+        let recorded = LibrarySpotlightLossRecord.write(at: lossURL)
+        defaults.removeObject(forKey: Self.snapshotKey)
+        LibrarySpotlightSnapshot.discard(at: snapshotURL)
+        // Nor is the last run counted as done. The record says so for good;
+        // this says so sooner, for a device with nowhere to keep one.
+        defaults.removeObject(forKey: Self.markerKey)
+        // A run in progress may be adding to items that are gone, so the
+        // list it saves isn't kept either.
+        snapshotForgotten = true
+        // Spotlight may still hold some items, whether or not the record
+        // could be kept, so a check that may not show them removes them.
+        stateKnown = false
+        return recorded
     }
 
     // MARK: Opening
@@ -278,6 +465,12 @@ final class LibrarySpotlightIndexer {
         runningMarker = nil
         stateKnown = true
         defaults.removeObject(forKey: Self.markerKey)
+        defaults.removeObject(forKey: Self.snapshotKey)
+        // The list goes before the items do. A run this cancels deletes any
+        // list it was still saving when it ends. A list that can't be
+        // deleted is recorded as a loss: the record is a file, so it still
+        // says not to trust the list if a crash brings the marker back.
+        if !LibrarySpotlightSnapshot.discard(at: snapshotURL) { _ = LibrarySpotlightLossRecord.write(at: lossURL) }
         defaults.set(true, forKey: Self.removalPendingKey)
         startRemovalAttempt()
         let removal = AsyncStream<Bool>.makeStream()
@@ -302,67 +495,186 @@ final class LibrarySpotlightIndexer {
         let token = generation
         let previous = work
         previous?.cancel()
+        lossRequestsAtRunStart = lossRequests.withLock { $0 }
+        // Read before the marker goes.
+        let snapshot = snapshotToUpdate(for: target)
+        snapshotForgotten = false
         runningMarker = target.marker
         stateKnown = true
+        // Neither is kept while a run is under way. The run deletes the
+        // list's file too, before its first change to Spotlight.
         defaults.removeObject(forKey: Self.markerKey)
-        // The run starts by removing everything, so a removal is owed until
-        // that works.
+        defaults.removeObject(forKey: Self.snapshotKey)
+        // A run that replaces everything starts by removing it, and one that
+        // stops early ends by removing it, so a removal is owed until the
+        // run ends cleanly.
         defaults.set(true, forKey: Self.removalPendingKey)
         startRemovalAttempt()
         let index = self.index
         let loadTitles = self.loadTitles
+        let snapshots = SnapshotFile(url: snapshotURL, lossURL: lossURL, stamp: snapshot,
+                                     scope: LibrarySpotlightPlan.snapshotScope(for: target, indexToken: indexToken))
         work = Task.detached(priority: .utility) {
             // The run before cleans up after itself first.
             await previous?.value
-            let outcome = await self.run(target, token: token, index: index, loadTitles: loadTitles)
-            await self.runEnded(token, marker: outcome == .completed ? target.marker : nil,
+            let outcome = await self.run(target, token: token, index: index, loadTitles: loadTitles, snapshots: snapshots)
+            var completed = false
+            var savedSnapshot: String?
+            if case .completed(let snapshot) = outcome {
+                completed = true
+                savedSnapshot = snapshot
+            }
+            await self.runEnded(token, marker: completed ? target.marker : nil, snapshot: savedSnapshot,
                                 leftItems: outcome == .stoppedWithItemsLeft)
         }
     }
 
+    /// The stamp of the saved list this run may change Spotlight from, or
+    /// nil when it must replace everything. The marker says a run finished
+    /// for this viewer, item version and copy of the index and nothing has
+    /// touched Spotlight since: every purge and run removes it as it starts.
+    /// The run then checks that the list's file is still there and carries
+    /// this stamp, which no saved setting can stand in for.
+    private func snapshotToUpdate(for target: LibrarySpotlightPlan.Target) -> String? {
+        guard runningMarker == nil, !defaults.bool(forKey: Self.removalPendingKey), !lossRecorded,
+              let marker = defaults.string(forKey: Self.markerKey),
+              LibrarySpotlightPlan.marker(marker, isForViewerOf: target, indexToken: indexToken)
+        else { return nil }
+        return defaults.string(forKey: Self.snapshotKey)
+    }
+
+    /// The saved list a run reads and replaces, off the main actor.
+    private struct SnapshotFile: Sendable {
+        let url: URL?
+        /// Where a list that couldn't be deleted is recorded as a loss.
+        let lossURL: URL?
+        /// The stamp the saved list must carry to be used, if any may be.
+        let stamp: String?
+        let scope: String
+
+        /// What the last complete run left in Spotlight, when the saved list
+        /// is the one that run wrote for this viewer and copy of the index.
+        /// Nil without the file, whatever the stamp.
+        func itemsToUpdate() -> [String: UInt64]? {
+            guard let url, let stamp, let snapshot = LibrarySpotlightSnapshot.load(from: url),
+                  snapshot.stamp == stamp, snapshot.scope == scope
+            else { return nil }
+            return snapshot.items
+        }
+
+        /// Deletes the saved list, and says whether none is left. One that
+        /// can't be deleted is recorded as a loss, so nothing trusts it
+        /// after the run has changed or emptied Spotlight, whatever settings
+        /// a crash brings back.
+        func discard() -> Bool {
+            if LibrarySpotlightSnapshot.discard(at: url) { return true }
+            _ = LibrarySpotlightLossRecord.write(at: lossURL)
+            return false
+        }
+
+        /// Saves what this run left, and returns the new list's stamp, or
+        /// nil when it couldn't be saved.
+        func save(_ items: [String: UInt64]) -> String? {
+            guard let url else { return nil }
+            let snapshot = LibrarySpotlightSnapshot(stamp: UUID().uuidString, scope: scope, items: items)
+            return snapshot.save(to: url) ? snapshot.stamp : nil
+        }
+    }
+
     enum RunOutcome: Equatable, Sendable {
-        /// Every title was added for a viewer who is still current.
-        case completed
-        /// The run stopped and Spotlight holds none of its items.
+        /// Spotlight holds the target's library for a viewer who is still
+        /// current. `snapshot` is the stamp of the saved list of it, or nil
+        /// when none could be saved.
+        case completed(snapshot: String?)
+        /// The run stopped and Spotlight holds nothing.
         case stopped
-        /// The run stopped and removing its items failed, so some may remain.
+        /// The run stopped and removing the items failed, so some may remain.
         case stoppedWithItemsLeft
     }
 
-    /// Replaces Spotlight's items with the target's library. A run that stops
-    /// early removes what it added, and says when that removal failed.
+    /// Brings Spotlight's items in line with the target's library: from
+    /// what the last complete run left, when its list can be used, and from
+    /// nothing otherwise. The list's file is deleted before the run's first
+    /// change to Spotlight, and a new one is saved only when the run
+    /// completes. A run that stops early removes every item, and says when
+    /// that removal failed.
     private nonisolated func run(
         _ target: LibrarySpotlightPlan.Target,
         token: Int,
         index: any LibrarySpotlightIndexing,
-        loadTitles: TitleLoader
+        loadTitles: TitleLoader,
+        snapshots: SnapshotFile
     ) async -> RunOutcome {
-        func stop() async -> RunOutcome {
-            await index.deleteAll() ? .stopped : .stoppedWithItemsLeft
+        // Whether the saved list is gone. While it's there, Spotlight holds
+        // exactly what it lists.
+        var listDiscarded = false
+        func discardList() -> Bool {
+            if !listDiscarded { listDiscarded = snapshots.discard() }
+            return listDiscarded
         }
-        // Whatever cancelled this run has already removed every item.
+        func stop() async -> RunOutcome {
+            _ = discardList()
+            return await index.deleteAll() ? .stopped : .stoppedWithItemsLeft
+        }
+        // Whether Spotlight may be changed now: checked before every change,
+        // and the saved list is deleted before the first.
+        func mayChange() async -> Bool {
+            guard !Task.isCancelled, await isCurrent(token, target) else { return false }
+            return discardList()
+        }
+        // Whatever cancelled this run has already removed every item, or is
+        // a run that starts by removing them.
         guard !Task.isCancelled else { return .stopped }
-        // The library replaces whatever is there, so a failed removal stops
-        // the run unmarked and the next check starts again.
-        guard await index.deleteAll() else { return .stoppedWithItemsLeft }
-        // An unreadable library, or one an older version wrote, adds nothing
-        // and isn't marked done, so the next check tries again.
-        guard let titles = loadTitles(target.libraryURL) else { return .stopped }
-        var start = titles.startIndex
-        while start < titles.endIndex {
-            guard !Task.isCancelled, await isCurrent(token, target) else { return await stop() }
-            let end = min(start + LibrarySpotlightPlan.batchSize, titles.endIndex)
-            let batch = titles[start..<end].compactMap { LibrarySpotlightPlan.entry(for: $0, domain: target.domain) }
-            do {
-                try await index.index(batch)
-            } catch {
-                // Left without a marker, so the next check starts again.
-                return await stop()
-            }
-            start = end
+        // Each item the last complete run left and this library hasn't
+        // accounted for yet, read before the list is deleted. Nil when
+        // everything is replaced.
+        var left = snapshots.itemsToUpdate()
+        let updating = left != nil
+        if !updating {
+            guard discardList() else { return await stop() }
+            // The library replaces whatever is there, so a failed removal
+            // stops the run unmarked and the next check starts again.
+            guard await index.deleteAll() else { return .stoppedWithItemsLeft }
+        }
+        // An unreadable library, or one an older version wrote, leaves
+        // nothing and isn't marked done, so the next check tries again.
+        guard let titles = loadTitles(target.libraryURL) else { return updating ? await stop() : .stopped }
+        var items = [String: UInt64](minimumCapacity: titles.count)
+        var batch: [LibrarySpotlightEntry] = []
+        for title in titles {
+            guard !Task.isCancelled else { return await stop() }
+            guard let entry = LibrarySpotlightPlan.entry(for: title, domain: target.domain) else { continue }
+            let fingerprint = LibrarySpotlightPlan.fingerprint(of: entry)
+            items[title.contentId] = fingerprint
+            // Already there as it is now.
+            if left?.removeValue(forKey: title.contentId) == fingerprint { continue }
+            batch.append(entry)
+            guard batch.count == LibrarySpotlightPlan.batchSize else { continue }
+            // Left without a marker, so the next check starts again.
+            guard await mayChange(), (try? await index.index(batch)) != nil else { return await stop() }
+            batch.removeAll(keepingCapacity: true)
+        }
+        if !batch.isEmpty {
+            guard await mayChange(), (try? await index.index(batch)) != nil else { return await stop() }
+        }
+        // What's left is no longer in the library. Its identifiers are made
+        // a batch at a time.
+        var removed: [String] = []
+        for contentID in (left ?? [:]).keys {
+            guard !Task.isCancelled else { return await stop() }
+            removed.append("\(target.domain)|\(contentID)")
+            guard removed.count == LibrarySpotlightPlan.batchSize else { continue }
+            guard await mayChange(), (try? await index.delete(identifiers: removed)) != nil else { return await stop() }
+            removed.removeAll(keepingCapacity: true)
+        }
+        if !removed.isEmpty {
+            guard await mayChange(), (try? await index.delete(identifiers: removed)) != nil else { return await stop() }
         }
         guard !Task.isCancelled, await isCurrent(token, target) else { return await stop() }
-        return .completed
+        // Nothing was added, changed or removed, so the saved list is still
+        // there, still describes Spotlight and isn't written again.
+        if !listDiscarded { return .completed(snapshot: snapshots.stamp) }
+        return .completed(snapshot: snapshots.save(items))
     }
 
     /// Whether a run may add its next batch: it's still the latest work, and
@@ -375,21 +687,46 @@ final class LibrarySpotlightIndexer {
         return false
     }
 
-    private func runEnded(_ token: Int, marker: String?, leftItems: Bool) {
+    private func runEnded(_ token: Int, marker: String?, snapshot: String?, leftItems: Bool) {
         // Whatever comes next must remove everything again before it
         // counts Spotlight as clean.
         if leftItems {
             stateKnown = false
             defaults.set(true, forKey: Self.removalPendingKey)
         }
-        guard token == generation else { return }
+        guard token == generation else {
+            // Replaced before it could be marked done. Whatever replaced it
+            // starts from nothing, and waits for this run to end before it
+            // saves anything, so a list this run saved is deleted here.
+            LibrarySpotlightSnapshot.discard(at: snapshotURL)
+            return
+        }
         work = nil
         runningMarker = nil
-        if let marker { defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey) }
-        if leftItems {
+        // Stage the stamp first. Without a marker it proves nothing.
+        if marker != nil, let snapshot {
+            defaults.set(snapshot, forKey: Self.snapshotKey)
+        }
+        // Publish the marker and retire the previous loss as one operation
+        // with respect to the delegate. A request that wins the lock instead
+        // invalidates this run, even if its main-actor work is still queued.
+        let forgotten = lossRequests.withLockUnchecked { requests in
+            guard !snapshotForgotten, requests == lossRequestsAtRunStart else { return true }
+            if let marker {
+                defaults.set("\(marker)|\(indexToken)", forKey: Self.markerKey)
+                LibrarySpotlightLossRecord.remove(at: lossURL)
+            }
+            return false
+        }
+        if forgotten || marker == nil || snapshot == nil {
+            defaults.removeObject(forKey: Self.snapshotKey)
+            LibrarySpotlightSnapshot.discard(at: snapshotURL)
+        }
+        if leftItems || forgotten {
+            // Even a run that stopped and cleaned up after a loss still
+            // owes a full replacement. Keep the same bounded retry budget.
             scheduleRetry()
         } else {
-            // The run's first removal worked, so nothing it didn't add is left.
             removalConfirmed()
         }
     }
@@ -398,6 +735,10 @@ final class LibrarySpotlightIndexer {
         guard token == generation else { return }
         if succeeded {
             removalConfirmed()
+            // Nothing is left, whatever Spotlight had lost or kept. The
+            // record goes only once the list has: one that still can't be
+            // deleted mustn't be trusted again.
+            if LibrarySpotlightSnapshot.discard(at: snapshotURL) { LibrarySpotlightLossRecord.remove(at: lossURL) }
         } else {
             // A failed removal may have left items, so the next check
             // removes everything again, and a retry is scheduled.
@@ -420,8 +761,8 @@ final class LibrarySpotlightIndexer {
         let delay = removalRetryDelays[retryAttempt]
         retryAttempt += 1
         let token = generation
-        retryTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+        retryTask = Task { [weak self, waitForRetryDelay] in
+            await waitForRetryDelay(delay)
             guard !Task.isCancelled, let self, self.generation == token else { return }
             self.retryTask = nil
             self.isRetrying = true
@@ -492,7 +833,9 @@ final class LibrarySpotlightIndexer {
         guard let database = try? StudioLibraryDatabase(url: url, writable: false) else { return nil }
         defer { database.close() }
         guard database.meta("revision") == String(StudiosNetworksStore.indexRevision) else { return nil }
-        return database.searchTitles()
+        // Nil when the read stops before the end, so part of a library is
+        // never taken for all of it.
+        return database.everySearchTitle()
     }
 }
 #endif
