@@ -294,7 +294,9 @@ The adapter ignores a value it already has, and each load still reads the saved 
 - Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes. The one exception is the change after a failed one, which writes `audio-spdif` again and so seeks on an AC-3 or E-AC-3 track.
 - On any other codec at 1x, `audio-spdif` is still written, as a speed change does, and nothing seeks.
   With Lucid Engine releases up to `0.3.0`, which the app links today, mpv rebuilds its decoder and filters but keeps the output, so the picture stands for about as long as the output's queue.
-  From mpv patch `0019`, not yet in a release, a write that cannot change the playing decoder keeps the audio chain as it is ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
+  From mpv patch `0019`, not yet in a release, mpv can keep the audio chain for an immediate write on a track decoded to PCM on the player thread ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
+  The new list must select no passthrough decoder for the track.
+  Timelines, threaded decoders, queued callbacks and PCM after a failed passthrough attempt still take the usual rebuild path.
 
 The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
 The plan is made when the queued change runs, not when it is asked for, from the enhancement and speed Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.

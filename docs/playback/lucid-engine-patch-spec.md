@@ -5035,11 +5035,17 @@ For check 83, keep the capture running through background playback and inspect i
     Record what the line says at each park of checks 76 to 83: the state, and the reason while the player waits.
     Record any stretch that logs more than a few lines a second, with what the player was doing.
 90. **Live audio changes on a decoded track** (6.9): a stereo AAC title and a DTS or TrueHD title, on the built-in speaker, HDMI and Bluetooth, and on Apple TV over AirPlay, with no enhancement on.
-    Turn Night Mode on, wait 15 s and turn it off; the same for Volume Boost and Enhanced Dialogue.
+    Start with a track decoded on the player thread that meets the other conditions of 6.9.
+    Capture raw verbose mpv messages before filtering.
+    Turn Night Mode on, wait 15 s and turn it off.
+    Repeat for Volume Boost and Enhanced Dialogue.
     The picture never stands and lips stay with the sound: the statistics overlay's A/V sync stays under 100 ms, the log has no `Audio/Video desynchronisation detected!` and the video output no `Re-anchoring` line with an error of a second or more, and with verbose logs each `audio-spdif` write shows `audio-spdif leaves the audio decoder as it is; keeping the audio chain`.
     Then change speed from 1x to 1.5x, wait 15 s and return to 1x: record the hold and the A/V sync, which 6.9 expects from the `speed` write alone (about a third of the output's queue on the way up) unless the adapter seeks in place first.
     The same four changes on an AC-3 and an E-AC-3 title must behave as with release `0.3.0`: one short seek each, passthrough at 1x with no enhancement and PCM otherwise.
-    If a Matroska title with ordered chapters is to hand, the same changes on its decoded track: 6.9 keeps mpv's rebuild there, so the hold of release `0.3.0` is expected and no `keeping the audio chain` line.
+    Repeat on a threaded audio decoder and, if available, a Matroska title with ordered chapters.
+    In both cases expect upstream's decoder rebuild, no `keeping the audio chain` line and a possible hold while the queued sound plays.
+    Set `ad-queue-enable` before opening the track to test a threaded wrapper.
+    Changing the option after opening leaves the current wrapper as it was.
 
 ### 14.3 Earlier sections this supersedes
 

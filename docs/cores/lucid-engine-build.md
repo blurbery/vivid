@@ -863,6 +863,8 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   The app does not read the line yet.
 - mpv `0019`, the `audio-spdif` write that leaves the decoder as it is (engine 6.9): in the series, measured on a macOS host build of libmpv with and without it (the picture's hold after the write on an AAC title fell from 3.8 s to what the same title shows with no write, 0.05 to 0.2 s on that host, and AC-3 and E-AC-3 titles behaved the same in both), in no released engine, and not built for a device yet.
   Its device check is 90 (engine 14.2).
+  A threaded decoder still rebuilds even on AAC.
+  The four separate host vectors check the running wrapper with the queue option left alone and with it changed after opening.
   A `speed` write alone still holds the picture on a decoded track (1.3 s from 1x to 1.5x on the host) unless the adapter seeks in place first; the engine does not change that.
 - An end-to-end host test of mpv patch `0040`: a host libmpv needs host builds of libplacebo and libass (with FreeType, FriBidi and HarfBuzz). The pipeline builds all of them from source for iOS and tvOS, and `test-libass` builds libass, FreeType, FriBidi and HarfBuzz for the runner, but a runner build of libplacebo and libmpv is not written yet.
 - The libass series on a device: subtitle playback with signs, boxed lines and fallback fonts, checking that the video output stops re-rendering unchanged subtitles.
