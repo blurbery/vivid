@@ -351,6 +351,20 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "US#1"])
     }
 
+    func testAHiddenCountryWithNoTitlesLooksNothingUp() async {
+        var filter = CalendarTrendingFilter()
+        filter.countryMode = .hide
+        filter.countries = ["FR", "GB"]
+        // TMDb has nothing for the window, and the country lookups would fail.
+        let relay = Relay([:], failing: ["FR", "GB"])
+        let list = await CalendarStore.pagedList(
+            filter.request(for: .movie), media: "movie", kind: .movie, query: [:], filter: filter, fetch: relay.fetch)
+        XCTAssertEqual(list?.titles.count, 0)
+        XCTAssertEqual(list?.isComplete, true, "an empty list was read as failed")
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        XCTAssertEqual(relay.requests, ["#1"], "the hidden countries were looked up with no titles to check")
+    }
+
     func testJapanAmongSeveralCountriesIsReadFarEnoughToMarkItsCoProductions() async {
         // Three quarters of each Japanese page is anime, so Japan alone
         // never fills the list, and film 11 is on its third page.

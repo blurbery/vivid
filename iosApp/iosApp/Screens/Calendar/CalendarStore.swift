@@ -1144,15 +1144,25 @@ final class CalendarStore {
                 request, media: media, kind: kind, query: query, filter: filter, fetch: Self.relayFetch)
         }
 
-        // Movies from hidden countries are tagged as the list is read, so
-        // the count of titles left is right before deciding to read on.
-        let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query)
+        return await Self.pagedList(
+            request, media: media, kind: kind, query: query, filter: filter, fetch: Self.relayFetch)
+    }
+
+    /// The list without "Only show" countries: pages read until enough
+    /// titles are left, up to five. Movies from hidden countries are tagged
+    /// as the list is read, so the count of titles left is right before
+    /// deciding to read on.
+    static func pagedList(
+        _ request: CalendarTrendingFilter.Request, media: String, kind: TrendingTitle.Kind,
+        query: [String: String], filter: CalendarTrendingFilter, fetch: @escaping DiscoverFetch
+    ) async -> ListRead? {
+        let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query, fetch: fetch)
         var results: [TVTMDbStore.DiscoverPage.Result] = []
         var seen = Set<Int>()
         var isComplete = true
-        let pages = filter.isActive ? Self.trendingMaxPages : 2
+        let pages = filter.isActive ? trendingMaxPages : 2
         for page in 1...pages {
-            guard let result = try? await TVTMDbStore.shared.discover(media: media, query: query, page: page, localized: true) else {
+            guard let result = await fetch(media, query, page, true) else {
                 if page == 1 { return nil }
                 isComplete = false
                 break
@@ -1160,18 +1170,23 @@ final class CalendarStore {
             results += result.results.filter { seen.insert($0.id).inserted }
             if (result.totalPages ?? 1) <= page || result.results.isEmpty || Task.isCancelled { break }
             guard filter.isActive, page >= 2 else { continue }
-            if await !tagger.tag(downTo: Self.lowestPopularity(results)) { isComplete = false }
+            if await !tagger.tag(downTo: lowestPopularity(results)) { isComplete = false }
             let left = results.lazy
-                .compactMap { Self.title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) }
+                .compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) }
                 .filter(filter.matches).count
-            if left >= Self.trendingListSize { break }
+            if left >= trendingListSize { break }
         }
         // The last pass says whether every lookup got as far down as the
         // list: one that failed earlier is tried again from where it stopped.
-        let tagged = await tagger.tag(downTo: Self.lowestPopularity(results))
+        // With no titles there is nothing to look up, and a cancelled read
+        // asks for nothing more.
+        var tagged = true
+        if !results.isEmpty, !Task.isCancelled {
+            tagged = await tagger.tag(downTo: lowestPopularity(results))
+        }
         if !tagged { isComplete = false }
         return ListRead(
-            titles: results.compactMap { Self.title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) },
+            titles: results.compactMap { title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) },
             isComplete: isComplete, exclusionsChecked: tagged
         )
     }
@@ -1210,8 +1225,9 @@ final class CalendarStore {
                     found[index].countries.formUnion(tagger.countries(for: found[index].result.id))
                 }
             }
-            let kept = found.compactMap { item in
-                title(item, kind: kind).map(filter.matches) == true ? item.result.popularity ?? 0 : nil
+            let kept = found.compactMap { item -> KeptTitle? in
+                guard title(item, kind: kind).map(filter.matches) == true else { return nil }
+                return KeptTitle(popularity: item.result.popularity ?? 0, countries: item.countries)
             }
             due = countriesToReadOn(reads, kept: kept)
         }
@@ -1248,15 +1264,29 @@ final class CalendarStore {
         }
     }
 
+    /// A title the filter keeps, with the countries it has been read for.
+    struct KeptTitle: Sendable {
+        var popularity: Double
+        var countries: Set<String>
+    }
+
     /// The countries whose next page could still hold one of the list's 40
     /// titles: every one with pages left while fewer are kept, then only
-    /// those whose last title read is at least as popular as the 40th kept.
-    /// `kept` is the popularity of each title the filter keeps.
-    nonisolated static func countriesToReadOn(_ reads: [String: CountryRead], kept: [Double]) -> [String] {
-        let floor = kept.count >= trendingListSize ? kept.sorted(by: >)[trendingListSize - 1] : -Double.infinity
-        // A tie with the 40th still reads on: a title as popular as it can
-        // be on the next page, such as a co-production that page tags.
-        return reads.filter { !$0.value.isDone && !$0.value.failed && $0.value.lowest >= floor }.keys.sorted()
+    /// those whose last title read is more popular than the 40th kept. A
+    /// country whose last title ties with the 40th reads on only when a kept
+    /// title just as popular isn't tagged with it yet: its next page can hold
+    /// that title too, such as a co-production that page would tag.
+    nonisolated static func countriesToReadOn(_ reads: [String: CountryRead], kept: [KeptTitle]) -> [String] {
+        guard kept.count >= trendingListSize else {
+            return reads.filter { !$0.value.isDone && !$0.value.failed }.keys.sorted()
+        }
+        let floor = kept.map(\.popularity).sorted(by: >)[trendingListSize - 1]
+        return reads.filter { country, read in
+            guard !read.isDone, !read.failed else { return false }
+            if read.lowest > floor { return true }
+            return read.lowest == floor
+                && kept.contains { $0.popularity == floor && !$0.countries.contains(country) }
+        }.keys.sorted()
     }
 
     /// Every country's titles, most popular first, each with the countries
