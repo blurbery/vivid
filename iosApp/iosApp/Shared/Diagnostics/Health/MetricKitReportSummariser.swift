@@ -100,7 +100,7 @@ enum MetricKitReportSummariser {
 
     /// The same, from a tree already parsed: MetricKit's own, or one a
     /// report stored in the old nested form.
-    static func allowListedCallStackTree(_ root: [String: Any]) -> DiagnosticsJSONValue? {
+    static func allowListedCallStackTree(_ root: [String: Any], fromEarlierBuild: Bool = false) -> DiagnosticsJSONValue? {
         guard let stacks = root["callStacks"] as? [[String: Any]] else { return nil }
         var frameBudget = maxFrames
         var keptStacks: [DiagnosticsJSONValue] = []
@@ -110,7 +110,7 @@ enum MetricKitReportSummariser {
                 keptStack["threadAttributed"] = .bool(attributed)
             }
             let roots = stack["callStackRootFrames"] as? [[String: Any]] ?? []
-            keptStack[framesKey] = .array(flattenedFrames(roots, budget: &frameBudget))
+            keptStack[framesKey] = .array(flattenedFrames(roots, budget: &frameBudget, fromEarlierBuild: fromEarlierBuild))
             keptStacks.append(.object(keptStack))
         }
         var kept: [String: DiagnosticsJSONValue] = ["callStacks": .array(keptStacks)]
@@ -128,7 +128,9 @@ enum MetricKitReportSummariser {
     /// Depth-first, with an explicit stack rather than recursion, so the
     /// order matches MetricKit's nesting: a frame, then everything under it,
     /// then its next sibling.
-    private static func flattenedFrames(_ roots: [[String: Any]], budget: inout Int) -> [DiagnosticsJSONValue] {
+    private static func flattenedFrames(
+        _ roots: [[String: Any]], budget: inout Int, fromEarlierBuild: Bool
+    ) -> [DiagnosticsJSONValue] {
         var kept: [DiagnosticsJSONValue] = []
         // Each entry is a run of sibling frames still to visit and their depth.
         var pending: [(frames: ArraySlice<[String: Any]>, depth: Int)] = [(roots[...], 0)]
@@ -150,10 +152,16 @@ enum MetricKitReportSummariser {
             for key in ["offsetIntoBinaryTextSegment", "address", "sampleCount"] {
                 if let number = intValue(frame[key]) { keptFrame[key] = .int(number) }
             }
-            kept.append(.object(keptFrame))
-            if depth + 1 < maxDepth, let subFrames = frame["subFrames"] as? [[String: Any]], !subFrames.isEmpty {
-                pending.append((subFrames[...], depth + 1))
+            if let children = frame["subFrames"] as? [[String: Any]] {
+                if budget == 0 || depth + 1 == maxDepth {
+                    // Earlier builds omitted the key for leaves and wrote
+                    // an empty array when the limit cut off all children.
+                    if fromEarlierBuild || !children.isEmpty { keptFrame["childrenTruncated"] = .bool(true) }
+                } else if !children.isEmpty {
+                    pending.append((children[...], depth + 1))
+                }
             }
+            kept.append(.object(keptFrame))
         }
         return kept
     }
@@ -167,10 +175,6 @@ enum MetricKitReportSummariser {
     /// fraction of a second, its details and every frame, so a report that
     /// build stored is matched exactly. Nil for a report with no stack,
     /// whose ID is the same in both builds.
-    ///
-    /// Where the earlier build dropped frames at its depth or frame limit it
-    /// kept an empty `subFrames`, which the flat form doesn't record. Such a
-    /// stack gets another ID here, and its payload is kept as a new report.
     static func earlierBuildID(of report: AppHealthReport) -> String? {
         guard report.source == .metricKit, let flat = report.callStackTree,
               let details = try? AppHealthStore.encoder.encode(report.details) else { return nil }
@@ -213,7 +217,7 @@ enum MetricKitReportSummariser {
             guard case .object(var fields) = frame, case .int(let depth)? = fields["depth"], depth >= 0 else { continue }
             fields["depth"] = nil
             while waiting.count <= depth + 1 { waiting.append([]) }
-            if !waiting[depth + 1].isEmpty {
+            if fields.removeValue(forKey: "childrenTruncated") == .bool(true) || !waiting[depth + 1].isEmpty {
                 fields["subFrames"] = .array(waiting[depth + 1].reversed())
                 waiting[depth + 1] = []
             }

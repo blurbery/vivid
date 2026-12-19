@@ -120,19 +120,22 @@ final class AppHealthStore: Sendable {
     }
 
     /// Folds a MetricKit crash into the report the crash capture already made
-    /// for the same process, so one crash is not listed twice. Returns false
-    /// when there is no such report.
+    /// for the same process. A replay is handled too, so the subscriber
+    /// skips its fallback add without notifying observers again.
     func merge(metricKitCrash incoming: AppHealthReport, pid: Int) -> Bool {
-        let merged: Bool = lock.withLock {
-            guard let match = loadAll().first(where: {
-                ($0.report.kind == .crash || $0.report.kind == .unexpectedExit)
-                    && $0.report.details["pid"] == .int(pid)
-                    && $0.report.callStackTree == nil
-            }) else { return false }
-            return write(match.report.merging(metricKit: incoming), to: match.url)
+        enum Outcome { case merged, replay, unmatched }
+        let outcome: Outcome = lock.withLock {
+            let matches = loadAll().filter {
+                $0.report.source == .exitMarker && $0.report.details["pid"] == .int(pid)
+                    && ($0.report.kind == .crash || $0.report.kind == .unexpectedExit)
+            }
+            if matches.contains(where: { $0.report.containsMetricKitCrash(incoming) }) { return .replay }
+            guard let match = matches.first(where: { $0.report.callStackTree == nil }),
+                  write(match.report.merging(metricKit: incoming), to: match.url) else { return .unmatched }
+            return .merged
         }
-        if merged { notifyChange() }
-        return merged
+        if outcome == .merged { notifyChange() }
+        return outcome != .unmatched
     }
 
     /// Kept reports, newest first.
@@ -280,7 +283,7 @@ final class AppHealthStore: Sendable {
               let stacks = nestedTree["callStacks"] as? [[String: Any]],
               stacks.contains(where: { $0[MetricKitReportSummariser.legacyFramesKey] != nil }) else { return .notNested }
         object.removeValue(forKey: "callStackTree")
-        let tree = MetricKitReportSummariser.allowListedCallStackTree(nestedTree)
+        let tree = MetricKitReportSummariser.allowListedCallStackTree(nestedTree, fromEarlierBuild: true)
         guard JSONSerialization.isValidJSONObject(object),
               let shallow = try? JSONSerialization.data(withJSONObject: object),
               let report = try? decoder.decode(AppHealthReport.self, from: shallow) else { return .unreadable }

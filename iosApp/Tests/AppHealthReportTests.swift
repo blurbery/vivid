@@ -390,6 +390,29 @@ final class AppHealthReportTests: XCTestCase {
         XCTAssertFalse(String(decoding: store.exportData(loaded), as: UTF8.self).contains("flattenedFromNestedStack"))
     }
 
+    func testEarlierBuildReplayAtTheFrameLimitDistinguishesCutChildrenFromALeaf() throws {
+        var roots = Array(repeating: ["address": 1] as [String: Any], count: 2_999)
+        roots.append(["address": 2, "subFrames": [["address": 3]]])
+        var input = try crashInput()
+        input.callStackTreeJSON = try JSONSerialization.data(withJSONObject: [
+            "callStacks": [["callStackRootFrames": roots]],
+        ])
+        let (earlierID, _) = try writeEarlierBuildReport(from: input)
+        let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
+        let replay = MetricKitReportSummariser.report(from: input)
+        XCTAssertEqual(MetricKitReportSummariser.earlierBuildID(of: replay), earlierID)
+        XCTAssertFalse(store.add(replay))
+        XCTAssertEqual(store.reports().map(\.id), [earlierID])
+
+        roots[2_999]["subFrames"] = nil
+        input.callStackTreeJSON = try JSONSerialization.data(withJSONObject: [
+            "callStacks": [["callStackRootFrames": roots]],
+        ])
+        let leaf = MetricKitReportSummariser.report(from: input)
+        XCTAssertEqual(MetricKitReportSummariser.earlierBuildID(of: leaf), try earlierBuildReport(from: input).id)
+        XCTAssertTrue(store.add(leaf))
+    }
+
     func testAFlattenedReportDoesNotHideADifferentPayload() throws {
         try writeEarlierBuildReport(from: try deepCrashInput(depth: 40))
         let store = makeStore(reports: 10, bytes: 10_000_000, age: 86_400)
@@ -753,7 +776,50 @@ final class AppHealthReportTests: XCTestCase {
         XCTAssertEqual(stored.first?.id, crash.id)
         XCTAssertNotNil(stored.first?.callStackTree)
         XCTAssertEqual(stored.first?.context?["player_open"], .bool(true))
-        XCTAssertFalse(store.merge(metricKitCrash: incoming, pid: 321))
+        XCTAssertEqual(stored.first?.metricKitID, incoming.id)
+        XCTAssertFalse(String(decoding: store.exportData(stored), as: UTF8.self).contains("metricKitID"))
+        if !store.merge(metricKitCrash: incoming, pid: 321) {
+            XCTAssertFalse(store.add(incoming))
+        }
+        XCTAssertEqual(store.reports().map(\.id), [crash.id])
+        var later = try crashInput()
+        later.payloadEnd = now.addingTimeInterval(0.5)
+        let another = MetricKitReportSummariser.report(from: later)
+        XCTAssertFalse(store.merge(metricKitCrash: another, pid: 321))
+        XCTAssertTrue(store.add(another))
+    }
+
+    func testReplayOfAnEarlierBuildCrashMergedIntoAnExitMarker() throws {
+        let input = try deepCrashInput(depth: 5)
+        let crash = crashReport(signal: 11, foreground: true, playerOpen: true)
+        let earlier = try earlierBuildReport(from: input)
+        let payload = try AppHealthStore.decoder.decode(AppHealthReport.self, from: earlier.data)
+        let merged = crash.merging(metricKit: payload)
+        // Earlier builds only kept the exit marker's ID and recording time.
+        let data = try AppHealthStore.encoder.encode(merged.withoutStoreMarkers)
+        let stored = String(decoding: data, as: UTF8.self).replacingOccurrences(
+            of: "\\[host:[0-9a-f]{12}\\]", with: "[host:0123456789ab]", options: .regularExpression)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(stored.utf8).write(to: folder.appendingPathComponent(crash.id + ".json"))
+
+        let store = makeStore(reports: 10, bytes: 1_000_000, age: 86_400)
+        func ingest(_ input: MetricKitDiagnosticInput, pid: Int) {
+            let report = MetricKitReportSummariser.report(from: input)
+            if !store.merge(metricKitCrash: report, pid: pid) { store.add(report) }
+        }
+        ingest(input, pid: 321)
+        XCTAssertEqual(store.reports().map(\.id), [crash.id])
+        XCTAssertEqual(store.reports().first?.context, crash.context)
+
+        var different = input
+        different.values["signal"] = .int(6)
+        ingest(different, pid: 321)
+        var missing = input
+        missing.values["exception_type"] = nil
+        ingest(missing, pid: 321)
+        ingest(try deepCrashInput(depth: 6), pid: 321)
+        ingest(input, pid: 999)
+        XCTAssertEqual(store.reports().count, 5)
     }
 
     func testIssueIDMatchesTheSameProblemAcrossDevicesAndDays() {

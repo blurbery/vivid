@@ -80,6 +80,9 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
     /// matched by the ID that build would have given it
     /// (`isEarlierBuildCopy(ofPayloadWithID:)`).
     let flattenedFromNestedStack: Bool?
+    /// The payload folded into an exit marker. The marker keeps its own
+    /// ID for the report list and sent state.
+    let metricKitID: String?
 
     var occurrenceCount: Int { max(occurrences ?? 1, 1) }
     /// When this problem last happened: the latest repeat, or when it was
@@ -144,23 +147,46 @@ extension AppHealthReport {
             callStackTree: other.callStackTree,
             recentEvents: recentEvents,
             occurrences: occurrences,
-            lastSeenAt: lastSeenAt
+            lastSeenAt: lastSeenAt,
+            metricKitID: other.id
         )
+    }
+
+    /// The store has already matched the process ID. Earlier merges kept
+    /// neither the payload ID nor its end time, only the stack and details
+    /// overlaid on the exit marker. Host tokens change on each launch.
+    func containsMetricKitCrash(_ incoming: AppHealthReport) -> Bool {
+        if let metricKitID { return metricKitID == incoming.id }
+        guard flattenedFromNestedStack == true, kind == .crash, app.build == incoming.app.build,
+              callStackTree != nil, callStackTree == incoming.callStackTree else { return false }
+        // Only these three MetricKit fields could already be on the marker.
+        let markerFields: Set<String> = ["signal", "exception_name", "exception_message"]
+        for key in details.keys where incoming.details[key] == nil && !markerFields.contains(key) {
+            if MetricKitReportSummariser.allowedValueKeys.contains(key)
+                || MetricKitReportSummariser.allowedTextKeys.contains(key) { return false }
+        }
+        return incoming.details.allSatisfy { key, value in
+            if case .string(let text) = value, case .string(let stored)? = details[key] {
+                return DiagLog.withoutHostTokens(stored) == DiagLog.withoutHostTokens(text)
+            }
+            return details[key] == value
+        }
     }
 
     /// This report with its nested call stack replaced by the flat form,
     /// keeping its ID.
     func flatteningNestedCallStack(to tree: DiagnosticsJSONValue?) -> AppHealthReport {
-        withCallStackTree(tree, flattenedFromNestedStack: true)
+        withCallStackTree(tree, flattenedFromNestedStack: true, metricKitID: metricKitID)
     }
 
-    /// This report as it leaves the device, without the store's flattening
-    /// marker.
+    /// This report as it leaves the device, without the store's markers.
     var withoutStoreMarkers: AppHealthReport {
-        withCallStackTree(callStackTree, flattenedFromNestedStack: nil)
+        withCallStackTree(callStackTree, flattenedFromNestedStack: nil, metricKitID: nil)
     }
 
-    private func withCallStackTree(_ tree: DiagnosticsJSONValue?, flattenedFromNestedStack: Bool?) -> AppHealthReport {
+    private func withCallStackTree(
+        _ tree: DiagnosticsJSONValue?, flattenedFromNestedStack: Bool?, metricKitID: String?
+    ) -> AppHealthReport {
         AppHealthReport(
             id: id,
             kind: kind,
@@ -173,7 +199,8 @@ extension AppHealthReport {
             recentEvents: recentEvents,
             occurrences: occurrences,
             lastSeenAt: lastSeenAt,
-            flattenedFromNestedStack: flattenedFromNestedStack
+            flattenedFromNestedStack: flattenedFromNestedStack,
+            metricKitID: metricKitID
         )
     }
 
@@ -203,7 +230,8 @@ extension AppHealthReport {
             recentEvents: recentEvents,
             occurrences: occurrenceCount + 1,
             lastSeenAt: max(date, lastSeenAt ?? recordedAt),
-            flattenedFromNestedStack: flattenedFromNestedStack
+            flattenedFromNestedStack: flattenedFromNestedStack,
+            metricKitID: metricKitID
         )
     }
 
@@ -219,7 +247,8 @@ extension AppHealthReport {
         recentEvents: [String]?,
         occurrences: Int?,
         lastSeenAt: Date?,
-        flattenedFromNestedStack: Bool? = nil
+        flattenedFromNestedStack: Bool? = nil,
+        metricKitID: String? = nil
     ) {
         self.format = Self.formatVersion
         self.id = id
@@ -234,6 +263,7 @@ extension AppHealthReport {
         self.occurrences = occurrences
         self.lastSeenAt = lastSeenAt
         self.flattenedFromNestedStack = flattenedFromNestedStack
+        self.metricKitID = metricKitID
     }
 }
 

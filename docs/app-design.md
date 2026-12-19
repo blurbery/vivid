@@ -1007,7 +1007,8 @@ Encoding a deep nested stack overflowed the background thread that reads payload
 Reports stored in the nested form by earlier builds are flattened and rewritten the next time they are read.
 Report IDs come from the stored stack, so a payload MetricKit hands over again after the update gets a new ID.
 While a converted report is kept, the app works out the ID the earlier build would have given the payload, from its end time to the fraction of a second, its details and every frame, and doesn't add a payload whose earlier ID a converted report has.
-A payload that ends within the same second as a converted report but isn't the same one is kept as its own report.
+At the 3,000-frame limit the app keeps track of whether the last frame had children, so it can reproduce the earlier ID even when those children were cut off.
+Separate MetricKit reports keep distinct IDs even when their payloads end within the same second.
 A stored report that names the nested form and can't be read without recursion is removed, never decoded.
 No titles, item IDs, server addresses or account details are recorded.
 
@@ -1037,6 +1038,8 @@ Likewise, cancelled or paused downloads, revoked downloads, an account or profil
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.
 On iPhone and iPad, a MetricKit crash from the same process is merged into the existing crash report rather than listed twice.
+The report keeps its original ID and sent state, and stores the MetricKit ID locally to recognise a replay.
+Earlier merges kept only the exit marker's ID and recording time, so the app checks the process ID, build, stack and crash details when MetricKit delivers the crash again.
 Freeze tracking stops in the background. tvOS has no `sigaltstack`, so a main-thread stack overflow there appears as an unexpected exit.
 
 Reports have plain-English titles such as “Crashed during playback: invalid memory access”, “Froze while browsing”, “Server rejected a settings change” or “Couldn't start a download”, with the technical code (for example `SIGSEGV`, `HTTP 422 · PUT /api/v2/settings/values/{id}` or `transfer · URLError -3003`) underneath.
