@@ -19,15 +19,24 @@ final class ProfileLaunchPreferences {
 
     @ObservationIgnored private let defaults: SharedDefaults
     @ObservationIgnored private let persistenceOverride: ((ProfileLaunchState) -> Bool)?
+    @ObservationIgnored private let stateDidChange: @MainActor () -> Void
+    @ObservationIgnored private var hasPendingChangeNotice = false
 
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app",
         category: "ProfileLaunchPreferences"
     )
 
-    init(defaults: SharedDefaults = .shared, persistenceOverride: ((ProfileLaunchState) -> Bool)? = nil) {
+    /// `stateDidChange` tells the Home Screen surfaces (Top Shelf on Apple
+    /// TV) that the saved state changed; tests pass their own.
+    init(
+        defaults: SharedDefaults = .shared,
+        persistenceOverride: ((ProfileLaunchState) -> Bool)? = nil,
+        stateDidChange: @escaping @MainActor () -> Void = ProfileLaunchPreferences.tellSurfaces
+    ) {
         self.defaults = defaults
         self.persistenceOverride = persistenceOverride
+        self.stateDidChange = stateDidChange
         state = ProfileLaunchState.load(from: defaults)
         save()
     }
@@ -89,7 +98,7 @@ final class ProfileLaunchPreferences {
         guard state.behavior != .automatic else { return clearBackgroundedAt() }
         let previous = state
         state.backgroundedAt = date
-        return commit(undoingTo: previous)
+        return commit(undoingTo: previous, announcingAtOnce: true)
     }
 
     @discardableResult
@@ -135,8 +144,8 @@ final class ProfileLaunchPreferences {
 
     // MARK: Saving
 
-    private func commit(undoingTo previous: ProfileLaunchState) -> Bool {
-        guard save() else {
+    private func commit(undoingTo previous: ProfileLaunchState, announcingAtOnce: Bool = false) -> Bool {
+        guard save(announcingAtOnce: announcingAtOnce) else {
             state = previous
             return false
         }
@@ -146,7 +155,7 @@ final class ProfileLaunchPreferences {
     /// Writes the state and reads it back. False when nothing was written
     /// or the stored bytes don't match.
     @discardableResult
-    private func save() -> Bool {
+    private func save(announcingAtOnce: Bool = false) -> Bool {
         if let persistenceOverride, !persistenceOverride(state) { return false }
         let data: Data
         do {
@@ -159,15 +168,36 @@ final class ProfileLaunchPreferences {
         let stored = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ProfileLaunchState.self, from: $0) }
         defaults.set(data, forKey: key)
         let saved = defaults.data(forKey: key) == data
-        #if os(tvOS)
-        if saved, stored != state {
-            TVTopShelfContentProvider.topShelfContentDidChange()
-        }
-        #else
-        // At once, so a time-away stamp reaches the widgets before iOS
-        // suspends Vivid.
-        if saved, stored != state { HomeScreenSurfaces.viewerMayHaveChanged() }
-        #endif
+        if saved, stored != state { announceChange(atOnce: announcingAtOnce) }
         return saved
+    }
+
+    /// Tells the surfaces after the current main-actor job, once for any
+    /// number of changes in it. Never during it: they read
+    /// `ServerRegistry.shared`, whose initialiser may be the caller (it
+    /// creates `shared`, which saves when the stored state is missing, and
+    /// its legacy migration remembers profiles), and reaching a `static let`
+    /// again while it's being built traps. Only the time-away stamp goes at
+    /// once, so it reaches the widgets before iOS suspends Vivid; Vivid only
+    /// writes it once it's running.
+    private func announceChange(atOnce: Bool) {
+        if atOnce {
+            stateDidChange()
+            return
+        }
+        guard !hasPendingChangeNotice else { return }
+        hasPendingChangeNotice = true
+        Task { @MainActor in
+            self.hasPendingChangeNotice = false
+            self.stateDidChange()
+        }
+    }
+
+    static func tellSurfaces() {
+        #if os(tvOS)
+        TVTopShelfContentProvider.topShelfContentDidChange()
+        #else
+        HomeScreenSurfaces.viewerMayHaveChanged()
+        #endif
     }
 }

@@ -19,6 +19,39 @@ private struct ThrowawaySuite {
     }
 }
 
+/// Stands in for `ServerRegistry.shared` at launch: a `static let` whose
+/// initialiser creates launch preferences on storage with no saved state, then
+/// remembers a profile as the registry's legacy migration does, while the
+/// surfaces it tells read `shared` back, as the Spotlight indexer does.
+@MainActor
+private final class LaunchCycleRegistry {
+    static var defaults: SharedDefaults?
+    static var notices = 0
+    static var noticeArrived: XCTestExpectation?
+    /// A `static let` is built once per process, so a repeat run can't
+    /// rebuild it.
+    static var wasBuilt = false
+    static let shared = LaunchCycleRegistry()
+
+    let preferences: ProfileLaunchPreferences
+
+    private init() {
+        guard let defaults = Self.defaults else { preconditionFailure("Set LaunchCycleRegistry.defaults first") }
+        Self.wasBuilt = true
+        preferences = ProfileLaunchPreferences(defaults: defaults, stateDidChange: {
+            _ = LaunchCycleRegistry.shared
+            LaunchCycleRegistry.notices += 1
+            LaunchCycleRegistry.noticeArrived?.fulfill()
+        })
+        preferences.remember(profileID: "profile-a", requiresPIN: false, accountEpoch: "account-a", for: "server-a")
+    }
+}
+
+@MainActor
+private final class NoticeCounter {
+    var count = 0
+}
+
 /// When launch restores the remembered profile and when it asks who's
 /// watching, and when the Top Shelf may show one viewer's rows.
 final class ProfileLaunchPolicyTests: XCTestCase {
@@ -167,6 +200,49 @@ final class ProfileLaunchPolicyTests: XCTestCase {
         XCTAssertEqual(ProfileLaunchPreferences(defaults: suite.defaults).state.backgroundedAt, date(2_000))
         XCTAssertTrue(preferences.clearBackgroundedAt())
         XCTAssertNil(ProfileLaunchPreferences(defaults: suite.defaults).state.backgroundedAt)
+    }
+
+    /// The 1.1 (30) and (31) launch crash: told during the initialiser, the
+    /// surfaces read `shared` while it's still being built, which traps.
+    @MainActor
+    func testSavingWhileASingletonIsBuiltTellsTheSurfacesAfterwards() async throws {
+        if LaunchCycleRegistry.wasBuilt { throw XCTSkip("The stand-in registry can only be built once per process") }
+        let suite = try ThrowawaySuite(prefix: "ProfileLaunchPolicyTests")
+        defer { suite.remove() }
+        LaunchCycleRegistry.defaults = suite.defaults
+        let arrived = expectation(description: "The surfaces were told")
+        LaunchCycleRegistry.noticeArrived = arrived
+        _ = LaunchCycleRegistry.shared
+        XCTAssertEqual(LaunchCycleRegistry.notices, 0)
+        await fulfillment(of: [arrived], timeout: 5)
+        XCTAssertEqual(LaunchCycleRegistry.notices, 1, "The first save and the migration share one notice")
+        XCTAssertEqual(ProfileLaunchPreferences(defaults: suite.defaults).rememberedProfile(for: "server-a")?.profileID,
+                       "profile-a")
+    }
+
+    @MainActor
+    func testOnlyTheTimeAwayStampTellsTheSurfacesAtOnce() async throws {
+        let suite = try ThrowawaySuite(prefix: "ProfileLaunchPolicyTests")
+        defer { suite.remove() }
+        // Saves the default state, so the next one has nothing to announce at first.
+        _ = ProfileLaunchPreferences(defaults: suite.defaults, stateDidChange: {})
+        let counter = NoticeCounter()
+        let laterNotice = expectation(description: "The behaviour change was announced")
+        let extraNotice = expectation(description: "Nothing else was announced")
+        extraNotice.isInverted = true
+        let preferences = ProfileLaunchPreferences(defaults: suite.defaults, stateDidChange: {
+            counter.count += 1
+            if counter.count == 2 { laterNotice.fulfill() }
+            if counter.count > 2 { extraNotice.fulfill() }
+        })
+        preferences.behavior = .afterOneHour
+        XCTAssertEqual(counter.count, 0)
+        XCTAssertTrue(preferences.markBackgrounded(at: date(2_000)))
+        XCTAssertEqual(counter.count, 1)
+        await fulfillment(of: [laterNotice], timeout: 5)
+        // Nothing changed, so nothing to tell.
+        XCTAssertTrue(preferences.markBackgrounded(at: date(2_000)))
+        await fulfillment(of: [extraNotice], timeout: 0.5)
     }
 
     @MainActor
