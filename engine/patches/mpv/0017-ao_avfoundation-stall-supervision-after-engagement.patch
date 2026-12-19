@@ -782,12 +782,10 @@ index 0000000000..0000000000 100644
  // Serves the elementary stream to AVFoundation from the stream window. All
  // callbacks arrive on the AO queue; the lock also guards against anything
  // arriving after invalidation.
-@@ -228,6 +233,165 @@
-     }
-     [lock unlock];
+@@ -230,11 +235,177 @@
      return gap;
-+}
-+@end
+ }
+ @end
 +
 +// Notifications for the stall watch (3.4.16): audio session interruptions
 +// and route changes on iOS and tvOS, and the item's time jumps everywhere.
@@ -839,15 +837,15 @@ index 0000000000..0000000000 100644
 +    [super dealloc];
 +}
 +
-+- (void)deliver:(enum avfao_system_event)event
++// posted: when the notification reached its observer, on the clock the sink
++// reads, taken as the observer's first step: by the time the block runs, mpv
++// may have started or unpaused the output since, and a start or an unpause
++// that runs while this thread reads the notification or is on its way to the
++// queue is then the later of the two.
++- (void)deliver:(enum avfao_system_event)event posted:(int64_t)posted
 +{
 +    bool pauses = event == AVFAO_SYSTEM_INTERRUPTED || event == AVFAO_SYSTEM_ROUTE_LOST;
 +    bool routes = event == AVFAO_SYSTEM_ROUTE_LOST || event == AVFAO_SYSTEM_ROUTE_CHANGED;
-+    // When it was posted, on the clock the sink reads: by the time the
-+    // block runs, mpv may have started or unpaused the output since. Taken
-+    // before anything else, so that a start or an unpause that runs while
-+    // this thread is on its way to the queue is the later of the two.
-+    int64_t posted = mp_time_ns();
 +    if (pauses)
 +        atomic_fetch_add(&pending_pause, 1);
 +    if (routes)
@@ -861,7 +859,7 @@ index 0000000000..0000000000 100644
 +            atomic_fetch_sub(&pending_route, 1);
 +    });
 +}
-+
+ 
 +- (int)pendingEvents
 +{
 +    return (atomic_load(&pending_pause) > 0 ? AVFAO_PENDING_PAUSE : 0) |
@@ -898,6 +896,7 @@ index 0000000000..0000000000 100644
 +    interruption = [[center addObserverForName:AVAudioSessionInterruptionNotification
 +                                        object:session queue:nil
 +                                    usingBlock:^(NSNotification *note) {
++        int64_t posted = mp_time_ns();
 +        NSDictionary *info = note.userInfo;
 +        NSUInteger type = [info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
 +        if (type != AVAudioSessionInterruptionTypeBegan)
@@ -911,15 +910,17 @@ index 0000000000..0000000000 100644
 +        if ([info[@"AVAudioSessionInterruptionWasSuspendedKey"] boolValue] ||
 +            [info[@"AVAudioSessionInterruptionReasonKey"] unsignedIntegerValue] == 1)
 +            return;
-+        [self deliver:AVFAO_SYSTEM_INTERRUPTED];
++        [self deliver:AVFAO_SYSTEM_INTERRUPTED posted:posted];
 +    }] retain];
 +    route = [[center addObserverForName:AVAudioSessionRouteChangeNotification
 +                                 object:session queue:nil
 +                             usingBlock:^(NSNotification *note) {
++        int64_t posted = mp_time_ns();
 +        NSUInteger reason =
 +            [note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
 +        [self deliver:reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable
-+                          ? AVFAO_SYSTEM_ROUTE_LOST : AVFAO_SYSTEM_ROUTE_CHANGED];
++                          ? AVFAO_SYSTEM_ROUTE_LOST : AVFAO_SYSTEM_ROUTE_CHANGED
++               posted:posted];
 +    }] retain];
 +#endif
 +}
@@ -945,10 +946,10 @@ index 0000000000..0000000000 100644
 +- (void)stop
 +{
 +    stopped = YES;
- }
- @end
- 
-@@ -235,6 +399,10 @@
++}
++@end
++
+ // ---- player and item operations for the C side
  
  _Static_assert(AVFAO_ITEM_READY == AVPlayerItemStatusReadyToPlay,
                 "the C side's ready status must match AVPlayerItemStatusReadyToPlay");
@@ -959,7 +960,7 @@ index 0000000000..0000000000 100644
  
  static struct priv *priv_of(void *ctx)
  {
-@@ -377,6 +545,35 @@
+@@ -377,6 +548,35 @@
          dispatch_source_set_timer(p->feed_timer, DISPATCH_TIME_FOREVER,
                                    DISPATCH_TIME_FOREVER, 0);
      }
@@ -995,7 +996,7 @@ index 0000000000..0000000000 100644
  }
  
  static const struct avfao_cx_ops cx_ops = {
-@@ -392,6 +589,9 @@
+@@ -392,6 +592,9 @@
      .serve = op_serve,
      .reader_gap = op_reader_gap,
      .timer = op_timer,
@@ -1005,7 +1006,7 @@ index 0000000000..0000000000 100644
  };
  
  // ---- opening and closing
-@@ -439,6 +639,7 @@
+@@ -439,6 +642,7 @@
          .first_grace = p->compressed_first_start_grace,
          .anchor_start = p->compressed_anchor_start,
          .anchor_resume = p->compressed_anchor_resume,
@@ -1013,7 +1014,7 @@ index 0000000000..0000000000 100644
      };
      if (!avfao_cx_init(&p->cx, &p->host, &cx_ops, ao, &p->trace, codec,
                         ao->samplerate, &cfg))
-@@ -446,6 +647,12 @@
+@@ -446,6 +650,12 @@
      p->cx_ready = true;
  
      ao->device_buffer = (int)(p->compressed_buffer * ao->samplerate);
@@ -1026,7 +1027,7 @@ index 0000000000..0000000000 100644
      return true;
  }
  
-@@ -460,6 +667,10 @@
+@@ -460,6 +670,10 @@
      p->loader = nil;
      [p->player release];
      p->player = nil;
@@ -1037,7 +1038,7 @@ index 0000000000..0000000000 100644
      if (p->cx_ready)
          avfao_cx_uninit(&p->cx);
      p->cx_ready = false;
-@@ -480,10 +691,17 @@
+@@ -480,10 +694,17 @@
      struct priv *p = ao->priv;
      dispatch_source_t timer = p->feed_timer;
      MPAVFStreamLoader *loader = p->loader;
