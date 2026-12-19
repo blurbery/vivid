@@ -1670,6 +1670,10 @@ final class PrismSyncEngineTests: XCTestCase {
         var engine = engineInAGroupPlayingFrom100()
         engine.holdBegan(snapshot: snapshot(position: 150, playing: false, held: true))
         XCTAssertTrue(engine.groupPlayHeld)
+        _ = engine.tick(snapshot: snapshot(title: otherMovie, playing: true), now: 158)
+        XCTAssertTrue(engine.groupPlayHeld, "The previous title is still playing")
+        _ = engine.tick(snapshot: snapshot(position: 160, playing: true, ready: false), now: 159)
+        XCTAssertTrue(engine.groupPlayHeld, "The current title hasn't started")
         _ = engine.tick(snapshot: snapshot(position: 160, playing: true), now: 160)
         XCTAssertFalse(engine.groupPlayHeld)
     }

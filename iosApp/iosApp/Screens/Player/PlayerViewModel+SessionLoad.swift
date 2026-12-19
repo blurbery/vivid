@@ -255,6 +255,8 @@ extension PlayerViewModel {
         // old item still passes `handleVividEvent`'s epoch filter and lands on
         // the item that's just starting.
         activeVividLoadEpoch = nil
+        // The outgoing pause will be ignored along with its other events.
+        isPlaying = false
         committedProtocolV3LoadEpoch = nil
         pendingProtocolV3FirstFrameEpoch = nil
         // The outgoing item's queued follow-ups don't apply to this one.

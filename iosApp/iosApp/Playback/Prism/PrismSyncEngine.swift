@@ -588,7 +588,11 @@ struct PrismSyncEngine: Sendable {
         // Playing with no hold is the viewer's doing (their Play in the
         // Picture in Picture window or on the Lock Screen, say), so the
         // group's state applies to this player again.
-        if !snapshot.isLocallyHeld, snapshot.isPlaying { groupPlayHeld = false }
+        // A previous title can still be playing while this one loads.
+        if !snapshot.isLocallyHeld, snapshot.isReady, snapshot.isPlaying,
+           let group = groupState, snapshot.title?.isSameContent(as: group.title) == true {
+            groupPlayHeld = false
+        }
         var effects: [PrismEffect] = []
         for peer in peers.sorted() {
             effects.append(contentsOf: pingIfDue(peer, now: now))

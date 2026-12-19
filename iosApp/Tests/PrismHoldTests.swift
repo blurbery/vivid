@@ -335,6 +335,43 @@ final class PrismHoldTests: XCTestCase {
 
     // MARK: The group's title, loaded during a hold
 
+    func testOutgoingPlaybackCannotReleaseGroupPlayWhileTheNextTitleLoads() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let session = joinGroup(model, mayStartGroup: false)
+        let coordinator = session.coordinator
+        coordinator.receive(groupState(1, playing: true, position: model.currentTime), from: peer)
+        let detail = try nextEpisode()
+        let title = await PrismTitleBuilder.title(for: detail, durationSeconds: 2)
+        coordinator.receive(PrismWireMessage(.state(PrismPlaybackState(
+            revision: PrismRevision(counter: 2, origin: peer), title: try XCTUnwrap(title),
+            isPlaying: true, position: 0, anchorTime: PrismSyncCoordinator.systemClock(), rate: 1
+        ))), from: peer)
+        let prepared = try preparedVideo(detail)
+        model.testRecorder?.prepareFreshPlayback = { [weak model] _ in
+            let model = try XCTUnwrap(model)
+            XCTAssertFalse(model.prismSnapshot.isReady)
+            XCTAssertFalse(model.isPlaying)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.interruptionBegan)
+            hold.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(hold.isHeld)
+            coordinator.tick()
+            XCTAssertTrue(coordinator.groupPlayHeld)
+            return prepared
+        }
+        model.prismLoad(contentId: detail.contentId, fileId: nil, position: 0)
+        XCTAssertFalse(model.isPlaying)
+        await model.freshLoadTask?.value
+        try await wait("The group's new title is ready") { model.prismSnapshot.isReady }
+        XCTAssertEqual(model.prismSnapshot.title?.episodeNumber, 2)
+        coordinator.requestReapply()
+        try await settle()
+        try await assertStaysPaused(player, "The old title's Play expired during the call")
+        XCTAssertTrue(coordinator.groupPlayHeld)
+        XCTAssertEqual(session.transport.states, [])
+    }
+
     /// `prismLoad`, a renewal and a seek's reload all end in a fresh load
     /// that isn't the viewer's (`startOrigin: .automatic`). A fresh load
     /// needs a server, so this opens the title through `loadVivid`, the
@@ -345,6 +382,24 @@ final class PrismHoldTests: XCTestCase {
 
     func testGroupPlayStaysHeldWhenTheCallEndsBeforeEngineStartup() async throws {
         try await checkGroupTitleLoad(callEnded: true)
+    }
+
+    private func preparedVideo(_ detail: WatchDetail) throws -> PreparedPlayback {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "v3_h264_aac", withExtension: "mp4"))
+        let version = FileVersion(
+            fileId: 42, fileName: "v3_h264_aac.mp4", resolution: "160x90", codecVideo: "h264",
+            codecAudio: "aac", hdr: false, container: "mp4", fileSize: 1_000, duration: 2,
+            bitrate: 40_000, videoTracks: nil, audioTracks: nil, subtitleTracks: nil, chapters: nil,
+            intro: nil, credits: nil, recap: nil
+        )
+        return PreparedPlayback(
+            watchDetail: detail, selectedVersion: version,
+            session: PlaybackSessionResponse(
+                sessionId: "prism-hold-session", userId: nil, profileId: nil, mediaFileId: 42,
+                playMethod: "DirectPlay", position: 0, isPaused: false, streamUrl: url.absoluteString,
+                audioTrackIndex: nil, durationSeconds: 2, subtitleUrls: nil, playbackInfo: nil
+            )
+        )
     }
 
     private func checkGroupTitleLoad(callEnded: Bool) async throws {
@@ -359,24 +414,11 @@ final class PrismHoldTests: XCTestCase {
         }
         controller.setMuted(true)
         let detail = try XCTUnwrap(model.currentWatchDetail)
-        let version = FileVersion(
-            fileId: 42, fileName: "v3_h264_aac.mp4", resolution: "160x90", codecVideo: "h264",
-            codecAudio: "aac", hdr: false, container: "mp4", fileSize: 1_000, duration: 2,
-            bitrate: 40_000, videoTracks: nil, audioTracks: nil, subtitleTracks: nil, chapters: nil,
-            intro: nil, credits: nil, recap: nil
-        )
-        let prepared = PreparedPlayback(
-            watchDetail: detail, selectedVersion: version,
-            session: PlaybackSessionResponse(
-                sessionId: "prism-hold-session", userId: nil, profileId: nil, mediaFileId: 42,
-                playMethod: "DirectPlay", position: 0, isPaused: false, streamUrl: url.absoluteString,
-                audioTrackIndex: nil, durationSeconds: 2, subtitleUrls: nil, playbackInfo: nil
-            )
-        )
+        let prepared = try preparedVideo(detail)
         // A downloaded file, so no server is asked for anything.
         model.offlinePlaybackContext = .init(downloadId: "prism-hold-download", mediaItemId: detail.contentId)
         model.activePlaybackSessionId = "offline-prism-hold-download"
-        model.currentSelectedVersion = version
+        model.currentSelectedVersion = prepared.selectedVersion
         model.duration = 0
         model.currentTime = 0
 
