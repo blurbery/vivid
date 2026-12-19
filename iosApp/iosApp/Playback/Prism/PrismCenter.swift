@@ -642,7 +642,7 @@ final class PrismCenter {
 
     /// A call can end while the group title is being prepared, before the
     /// engine even sees the load. Only the current group's Play is held.
-    func holdsAutoplay(for player: PlayerViewModel, contentId: String) -> Bool {
+    func holdsAutoplay(for player: PlayerViewModel, contentId: String?) -> Bool {
         guard self.player === player, let coordinator, coordinator.groupPlayHeld,
               let group = coordinator.groupState, group.isPlaying,
               let title = groupTitle(forContentId: contentId) else { return false }
