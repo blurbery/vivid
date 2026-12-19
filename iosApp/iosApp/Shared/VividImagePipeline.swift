@@ -182,6 +182,7 @@ enum VividSignedArtwork {
         // session token that is whole when there is one.
         let hasSessionToken = items.contains { $0.name == amazonSessionToken }
         if amazonParameters.allSatisfy({ value($0) != nil }), value("X-Amz-Expires").map(isDigits) == true,
+           value("X-Amz-Date").map(isAmazonDate) == true,
            !hasSessionToken || value(amazonSessionToken) != nil {
             signing.formUnion(amazonParameters)
             signing.insert(amazonSessionToken)
@@ -217,6 +218,14 @@ enum VividSignedArtwork {
         !text.isEmpty && text.utf8.allSatisfy { (48...57).contains($0) }
     }
 
+    /// `yyyyMMddTHHmmssZ`, as every presigned link's signing time is
+    /// written. Any other form isn't a signature the app can read.
+    private static func isAmazonDate(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard bytes.count == 16, bytes[8] == UInt8(ascii: "T"), bytes[15] == UInt8(ascii: "Z") else { return false }
+        return (bytes[0..<8] + bytes[9..<15]).allSatisfy { (48...57).contains($0) }
+    }
+
     /// 32 bytes in Base64, percent-encoded or not: 43 characters of either
     /// Base64 alphabet, with or without the `=` that pads them.
     private static func isHMACToken(_ encoded: String) -> Bool {
@@ -248,15 +257,19 @@ enum VividArtworkFreshness {
     /// When the entry was stored, by this device's clock, in Unix seconds.
     /// The pipeline adds it, as a server's `Date` can't be compared with it.
     static let storedAtHeader = "X-Vivid-Stored-At"
+    /// A random name for each copy written, so an answer about one copy is
+    /// never applied to another written in its place, even an identical one
+    /// in the same second.
+    static let copyHeader = "X-Vivid-Copy"
     /// The only headers kept with a signed link's bytes: what its lifetime
     /// and a check with the server read, and what describes the bytes.
     /// Anything else a server sends, such as `Content-Location` or
     /// `Set-Cookie`, could leave a signed link or a credential on disk.
     static let keptHeaders = [
-        "Age", "Cache-Control", "Content-Length", "Content-Type", "Date", "ETag", "Expires", "Last-Modified",
+        "Age", "Cache-Control", "Content-Length", "Content-Type", "Date", "ETag", "Expires", "Last-Modified", "Vary",
     ]
     /// Those a "not modified" answer replaces.
-    static let confirmedHeaders = ["Age", "Cache-Control", "Date", "ETag", "Expires", "Last-Modified"]
+    static let confirmedHeaders = ["Age", "Cache-Control", "Date", "ETag", "Expires", "Last-Modified", "Vary"]
 
     /// `names` as `response` has them, under exactly those names.
     static func headers(_ names: [String], of response: HTTPURLResponse) -> [String: String] {
@@ -269,6 +282,12 @@ enum VividArtworkFreshness {
     static func lifetime(of headers: [String: String], receivedAt: Date) -> TimeInterval? {
         let directives = cacheControlDirectives(of: headers)
         if directives.contains("no-store") { return nil }
+        // `Vary: *` says no stored answer matches another request, and
+        // another signature is another request. Any other `Vary` names
+        // request headers Vivid sends the same way every time.
+        if headers["Vary"]?.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == "*" }) == true {
+            return nil
+        }
         if directives.contains(where: { $0 == "no-cache" || $0.hasPrefix("no-cache=") }) { return 0 }
         var lifetime = unstatedLifetime
         if let maxAge = directives.first(where: { $0.hasPrefix("max-age=") }) {
@@ -329,6 +348,13 @@ enum VividArtworkFreshness {
         return elapsed >= 0 && elapsed < lifetime
     }
 
+    /// An entity tag without its weak marker, for telling whether a "not
+    /// modified" is about the version that was asked about.
+    static func opaqueTag(_ tag: String) -> String {
+        let trimmed = tag.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasPrefix("W/") ? String(trimmed.dropFirst(2)) : trimmed
+    }
+
     /// The request header that asks the server whether a response with
     /// `headers` has changed.
     static func validator(of headers: [String: String]) -> (field: String, value: String)? {
@@ -373,9 +399,9 @@ final class VividImageCache: @unchecked Sendable {
         let headers: [String: String]
         /// The headers on disk, which are all a later launch starts from.
         let storedHeaders: [String: String]
-        /// When this copy was written, so an answer about it is never
-        /// applied to another copy written in its place, even an identical one.
-        let storedAt: String
+        /// This copy's `copyHeader`, so an answer about it is never applied
+        /// to another copy written in its place.
+        let copy: String
         /// False when the server has to be asked before the bytes are used.
         let isFresh: Bool
     }
@@ -557,7 +583,8 @@ final class VividImageCache: @unchecked Sendable {
         }
         let isFresh = VividArtworkFreshness.isFresh(headers, receivedAt: receivedAt, now: now())
         return SignedEntry(data: stored.data, headers: headers, storedHeaders: storedHeaders,
-                           storedAt: String(Int(stamp)), isFresh: isFresh)
+                           copy: response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) ?? "",
+                           isFresh: isFresh)
     }
 
     /// Keeps a signed link's bytes under its storage link, with `headers`
@@ -605,9 +632,8 @@ final class VividImageCache: @unchecked Sendable {
         guard token.everywhere == removalsEverywhere,
               let current = responses(for: scope).cachedResponse(for: URLRequest(url: storageURL)),
               let currentResponse = current.response as? HTTPURLResponse,
-              currentResponse.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader) == entry.storedAt,
-              VividArtworkFreshness.headers(VividArtworkFreshness.keptHeaders, of: currentResponse) == entry.storedHeaders,
-              current.data == entry.data
+              !entry.copy.isEmpty,
+              currentResponse.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == entry.copy
         else { return }
         let now = self.now()
         // An answer that says nothing about caching leaves the entry's own
@@ -648,6 +674,11 @@ final class VividImageCache: @unchecked Sendable {
         confirmations.removeObject(forKey: Self.confirmationKey(storageURL, scope: scope))
         var stamped = headers
         stamped[VividArtworkFreshness.storedAtHeader] = String(Int(now.timeIntervalSince1970))
+        stamped[VividArtworkFreshness.copyHeader] = UUID().uuidString
+        // `Vary` is read above, to refuse `Vary: *`, but not stored: the
+        // cache would match it against the lookup's own request headers and
+        // never return the entry.
+        stamped["Vary"] = nil
         // Built on the storage link, so no signature is written to disk.
         guard let lifetime = VividArtworkFreshness.lifetime(of: headers, receivedAt: now),
               lifetime > 0 || VividArtworkFreshness.validator(of: headers) != nil,
@@ -890,13 +921,24 @@ final class VividImagePipeline: @unchecked Sendable {
         var urlRequest = URLRequest(url: request.url)
         let validator = stored.flatMap { VividArtworkFreshness.validator(of: $0.headers) }
         if let validator { urlRequest.setValue(validator.value, forHTTPHeaderField: validator.field) }
-        let data: Data
-        let response: HTTPURLResponse
-        do {
-            (data, response) = try await answer(
-                to: urlRequest, for: request, storesResponse: false, transfer: transfer, acceptsNotModified: validator != nil)
-        } catch let error as VividImageHTTPError where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) {
-            throw VividSignedLinkRejection(url: request.url, error: error)
+        func fetch(_ urlRequest: URLRequest, acceptsNotModified: Bool) async throws -> (Data, HTTPURLResponse) {
+            do {
+                return try await answer(
+                    to: urlRequest, for: request, storesResponse: false, transfer: transfer, acceptsNotModified: acceptsNotModified)
+            } catch let error as VividImageHTTPError where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) {
+                throw VividSignedLinkRejection(url: request.url, error: error)
+            }
+        }
+        var (data, response) = try await fetch(urlRequest, acceptsNotModified: validator != nil)
+        // A "not modified" that names another version than the one asked
+        // about doesn't vouch for the stored bytes, so they aren't relabelled
+        // with it: the image itself is asked for instead.
+        if response.statusCode == 304, let validator, validator.field == "If-None-Match",
+           let tag = response.value(forHTTPHeaderField: "ETag"),
+           VividArtworkFreshness.opaqueTag(tag) != VividArtworkFreshness.opaqueTag(validator.value) {
+            diagnostics.count("signed.mismatchedNotModified")
+            try Task.checkCancellation()
+            (data, response) = try await fetch(URLRequest(url: request.url), acceptsNotModified: false)
         }
         // Removing the artwork cancels its download, which mustn't then put
         // the entry back. A removal can still land after this check, so the

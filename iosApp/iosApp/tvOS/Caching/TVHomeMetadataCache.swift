@@ -482,7 +482,7 @@ final class TVHomeMetadataCache {
             let request = VividImageRequest(url: url, cacheScope: cacheScope)
             if !kept.contains(request.storageURL) { cache.removeCachedData(for: request) }
             cache.removeCachedImage(for: request, caches: .memory)
-            cache.removeCachedImage(for: PosterImageCache.cardWarmRequest(for: url), caches: .memory)
+            cache.removeCachedImage(for: PosterImageCache.cardRequest(for: url, cacheScope: cacheScope), caches: .memory)
         }
         return desired.filter { !cache.containsData(for: VividImageRequest(url: $0, cacheScope: cacheScope)) }
     }

@@ -426,18 +426,18 @@ final class SignedArtworkCacheTests: XCTestCase {
         SignedArtworkStub.setReply { request in
             request.value(forHTTPHeaderField: "If-None-Match") == nil
                 ? .init(headers: ["Cache-Control": Self.month, "ETag": "\"v1\""], body: body)
-                : .init(status: 304, headers: ["Cache-Control": "private, no-cache", "ETag": "\"v2\""])
+                : .init(status: 304, headers: ["Cache-Control": "private, no-cache", "ETag": "\"v1\""])
         }
         let pipeline = makePipeline()
         _ = try await pipeline.data(for: request(Self.signed(1)))
         clock.advance(by: 30 * 24 * 3600 + 1)
         // The check that finds the month over is told to ask every time from
-        // now on, and given a new tag to ask with.
+        // now on.
         _ = try await pipeline.data(for: request(Self.signed(2)))
         XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
         _ = try await pipeline.data(for: request(Self.signed(3)))
         XCTAssertEqual(SignedArtworkStub.requests.count, 3)
-        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v2\"")
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
         // An answer that says nothing about caching leaves that in place:
         // the month the first answer gave doesn't come back.
         SignedArtworkStub.setReply { _ in .init(status: 304) }
@@ -446,7 +446,7 @@ final class SignedArtworkCacheTests: XCTestCase {
             XCTAssertEqual(data, body)
         }
         XCTAssertEqual(SignedArtworkStub.requests.count, 6)
-        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v2\"")
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
     }
 
     func testAClockSetBackNeverMakesAnEntryFresh() async throws {
@@ -531,7 +531,7 @@ final class SignedArtworkCacheTests: XCTestCase {
         SignedArtworkStub.setReply { request in
             request.value(forHTTPHeaderField: "If-None-Match") == nil
                 ? .init(headers: ["Cache-Control": Self.month, "ETag": "\"v1\""], body: body)
-                : .init(status: 304, headers: ["Cache-Control": "private, no-cache", "ETag": "\"v2\""])
+                : .init(status: 304, headers: ["Cache-Control": "private, no-cache", "ETag": "\"v1\""])
         }
         let first = makePipeline()
         _ = try await first.data(for: request(Self.signed(1)))
@@ -542,7 +542,7 @@ final class SignedArtworkCacheTests: XCTestCase {
         // The next launch reads what the server last said from disk.
         let second = makePipeline()
         try await waitUntil("The withdrawn lifetime reached the disk") {
-            self.storedHeader("Cache-Control", in: second) == "private, no-cache" && self.storedHeader("ETag", in: second) == "\"v2\""
+            self.storedHeader("Cache-Control", in: second) == "private, no-cache" && self.storedHeader("ETag", in: second) == "\"v1\""
         }
         SignedArtworkStub.setReply { _ in .init(status: 304) }
         for signature in 3...4 {
@@ -550,7 +550,7 @@ final class SignedArtworkCacheTests: XCTestCase {
             XCTAssertEqual(data, body)
         }
         XCTAssertEqual(SignedArtworkStub.requests.count, 4)
-        XCTAssertEqual(SignedArtworkStub.requests.suffix(2).map(\.ifNoneMatch), ["\"v2\"", "\"v2\""])
+        XCTAssertEqual(SignedArtworkStub.requests.suffix(2).map(\.ifNoneMatch), ["\"v1\"", "\"v1\""])
 
         // And the launch after that, with no memory of either answer.
         let third = makePipeline()
@@ -559,7 +559,7 @@ final class SignedArtworkCacheTests: XCTestCase {
             XCTAssertEqual(data, body)
         }
         XCTAssertEqual(SignedArtworkStub.requests.count, 6)
-        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v2\"")
+        XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
         XCTAssertEqual(storedHeader("Cache-Control", in: third), "private, no-cache")
     }
 
@@ -645,7 +645,7 @@ final class SignedArtworkCacheTests: XCTestCase {
             .init(headers: [
                 "Age": "5", "Cache-Control": Self.month, "Content-Length": "4096", "Content-Type": "image/webp",
                 "Date": "Wed, 07 Oct 2026 12:00:00 GMT", "ETag": "\"v1\"", "Expires": "Fri, 06 Nov 2026 12:00:00 GMT",
-                "Last-Modified": "Tue, 06 Oct 2026 12:00:00 GMT",
+                "Last-Modified": "Tue, 06 Oct 2026 12:00:00 GMT", "Vary": "Accept",
                 "Content-Location": elsewhere, "Link": "<\(elsewhere)>; rel=\"canonical\"", "Location": elsewhere,
                 "Set-Cookie": "session=secret; Path=/", "X-Amz-Request-Id": "secret", "X-Signed-Link": elsewhere,
             ], body: body)
@@ -666,12 +666,16 @@ final class SignedArtworkCacheTests: XCTestCase {
         for (name, value) in stored.allHeaderFields { headers["\(name)".lowercased()] = "\(value)" }
         let stamp = VividArtworkFreshness.storedAtHeader.lowercased()
         XCTAssertEqual(headers.removeValue(forKey: stamp), String(Int(clock.now.timeIntervalSince1970)))
+        // A random name for this copy, nothing taken from the link.
+        let copy = try XCTUnwrap(headers.removeValue(forKey: VividArtworkFreshness.copyHeader.lowercased()))
+        XCTAssertNotNil(UUID(uuidString: copy))
         XCTAssertEqual(headers, [
             "age": "5", "cache-control": Self.month, "content-length": "4096", "content-type": "image/webp",
             "date": "Wed, 07 Oct 2026 12:00:00 GMT", "etag": "\"v1\"", "expires": "Fri, 06 Nov 2026 12:00:00 GMT",
             "last-modified": "Tue, 06 Oct 2026 12:00:00 GMT",
         ])
-        XCTAssertEqual(Set(headers.keys), Set(VividArtworkFreshness.keptHeaders.map { $0.lowercased() }))
+        // `Vary` isn't stored, or the cache would never return the entry.
+        XCTAssertEqual(Set(headers.keys), Set(VividArtworkFreshness.keptHeaders.map { $0.lowercased() }).subtracting(["vary"]))
         // No signature, cookie or other header's value reached the disk.
         for value in headers.values {
             XCTAssertFalse(value.contains("sig="), value)
@@ -909,12 +913,11 @@ final class SignedArtworkCacheTests: XCTestCase {
         let original = request(Self.signed(1))
         let scope = self.scope
         let freshHeaders = ["Cache-Control": Self.month, "ETag": "\"v1\""]
-        pipeline.debugBeforeSignedStore = { [weak pipeline, clock] in
+        pipeline.debugBeforeSignedStore = { [weak pipeline] in
             guard let pipeline, !refilled.withLock({ $0 }) else { return }
             refilled.withLock { $0 = true }
-            // Removed, then stored again a second later by a download.
+            // Removed, then stored again in the same second, identically.
             pipeline.cache.removeCachedData(for: original)
-            clock.advance(by: 1)
             let token = pipeline.cache.writeToken(for: scope)
             pipeline.cache.storeSigned(body, headers: freshHeaders, at: original.storageURL, scope: scope,
                                        unlessRemovedSince: token)
@@ -935,6 +938,58 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertEqual(VividArtworkFreshness.lifetime(of: headers, receivedAt: Date()), 600)
         XCTAssertEqual(VividArtworkFreshness.directiveNames(of: headers), ["private", "max-age"])
         XCTAssertNil(VividArtworkFreshness.lifetime(of: ["Cache-Control": "no-store, private=\"a\""], receivedAt: Date()))
+    }
+
+    /// A "not modified" naming another version than the one asked about
+    /// doesn't relabel the stored bytes: the image itself is fetched.
+    func testANotModifiedForAnotherVersionFetchesTheImage() async throws {
+        let first = Self.bytes(4096, seed: 1)
+        let replaced = Self.bytes(4096, seed: 2)
+        SignedArtworkStub.setReply { request in
+            request.value(forHTTPHeaderField: "If-None-Match") == nil
+                ? .init(headers: ["Cache-Control": "private, max-age=60", "ETag": "\"v1\""], body: first)
+                : .init(status: 304, headers: ["Cache-Control": "private, max-age=60", "ETag": "\"v2\""])
+        }
+        let pipeline = makePipeline()
+        _ = try await pipeline.data(for: request(Self.signed(1)))
+        clock.advance(by: 61)
+        SignedArtworkStub.setReply { request in
+            request.value(forHTTPHeaderField: "If-None-Match") == nil
+                ? .init(headers: ["Cache-Control": "private, max-age=60", "ETag": "\"v2\""], body: replaced)
+                : .init(status: 304, headers: ["Cache-Control": "private, max-age=60", "ETag": "\"v2\""])
+        }
+        let data = try await pipeline.data(for: request(Self.signed(2)))
+        XCTAssertEqual(data, replaced)
+        XCTAssertEqual(SignedArtworkStub.requests.suffix(2).map(\.ifNoneMatch), ["\"v1\"", nil])
+        try await waitUntil("The new version is stored") { self.storedHeader("ETag", in: pipeline) == "\"v2\"" }
+        // A weak marker alone isn't another version.
+        clock.advance(by: 61)
+        SignedArtworkStub.setReply { _ in .init(status: 304, headers: ["Cache-Control": "private, max-age=60", "ETag": "W/\"v2\""]) }
+        let confirmed = try await pipeline.data(for: request(Self.signed(3)))
+        XCTAssertEqual(confirmed, replaced)
+        XCTAssertEqual(SignedArtworkStub.requests.count, 4)
+    }
+
+    /// `Vary: *` keeps an answer from being reused for another signature.
+    func testAnAnswerThatVariesOnEverythingIsNotShared() async throws {
+        let body = Self.bytes(4096)
+        SignedArtworkStub.setReply { _ in .init(headers: ["Cache-Control": "max-age=3600", "Vary": "*"], body: body) }
+        let pipeline = makePipeline()
+        for signature in 1...2 { _ = try await pipeline.data(for: request(Self.signed(signature))) }
+        XCTAssertEqual(SignedArtworkStub.requests.count, 2)
+        XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(3))))
+        XCTAssertEqual(VividArtworkFreshness.lifetime(of: ["Cache-Control": "max-age=60", "Vary": "Accept"], receivedAt: Date()), 60)
+    }
+
+    /// An Amazon link whose signing time can't be read isn't treated as
+    /// signed, so it keeps its own entry.
+    func testAnAmazonLinkWithAnUnreadableDateKeepsItsAddress() {
+        let base = "https://cdn.example.com/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=key%2F20261007%2Fus-east-1%2Fs3%2Faws4_request"
+            + "&X-Amz-SignedHeaders=host&X-Amz-Expires=60&X-Amz-Signature=0f1e2d"
+        let invalid = URL(string: base + "&X-Amz-Date=invalid")!
+        XCTAssertEqual(VividSignedArtwork.storageURL(for: invalid), invalid)
+        let valid = URL(string: base + "&X-Amz-Date=20261007T120000Z")!
+        XCTAssertNotEqual(VividSignedArtwork.storageURL(for: valid), valid)
     }
 
     func testAccountSwitchCancelsASignedDownload() async throws {
