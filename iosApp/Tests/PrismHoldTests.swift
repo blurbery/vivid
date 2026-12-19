@@ -479,7 +479,7 @@ final class PrismHoldTests: XCTestCase {
     /// The group hears of it a moment later, once the title has been worked
     /// out, so `betweenPreparingAndAnnouncing` runs with it still unsent.
     private func announcedNextTitle(
-        betweenPreparingAndAnnouncing: () -> Void = {}
+        betweenPreparingAndAnnouncing: (PlayerViewModel) -> Void = { _ in }
     ) async throws -> (announced: PrismPlaybackState, session: Session) {
         let model = try makePlayerWithNothingLoaded()
         let session = joinGroup(model, mayStartGroup: false)
@@ -487,9 +487,10 @@ final class PrismHoldTests: XCTestCase {
         session.transport.clear()
 
         model.currentWatchDetail = try nextEpisode()
-        PrismCenter.shared.playerPrepared(model)
+        let start = model.vividPlaybackController.pendingStart(.automatic)
+        PrismCenter.shared.playerPrepared(model, start: start)
         XCTAssertEqual(session.transport.states, [], "Not announced yet")
-        betweenPreparingAndAnnouncing()
+        betweenPreparingAndAnnouncing(model)
 
         try await wait("The title is announced") { !session.transport.states.isEmpty }
         XCTAssertEqual(session.transport.states.count, 1)
@@ -500,7 +501,7 @@ final class PrismHoldTests: XCTestCase {
         // A Next Up countdown ran out with nothing held, and a call began
         // while the next episode was on its way: it opens paused here, so
         // the group mustn't be told it plays.
-        let (announced, session) = try await announcedNextTitle {
+        let (announced, session) = try await announcedNextTitle { _ in
             XCTAssertFalse(VividPlaybackHold.shared.isHeld)
             VividPlaybackHold.shared.holdUntilPlay()
         }
@@ -508,6 +509,27 @@ final class PrismHoldTests: XCTestCase {
         XCTAssertFalse(announced.isPlaying, "Or every other device would start it")
         XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
         XCTAssertTrue(VividPlaybackHold.shared.isHeld, "Announcing it doesn't end the hold")
+    }
+
+    func testCallEndingBeforeTheTitleAnnouncementStillAnnouncesPaused() async throws {
+        let (announced, session) = try await announcedNextTitle { model in
+            model.vividPlaybackController.audioSessionChanged(.interruptionBegan)
+            model.vividPlaybackController.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(VividPlaybackHold.shared.isHeld)
+        }
+        XCTAssertEqual(announced.title.episodeNumber, 2)
+        XCTAssertFalse(announced.isPlaying)
+        session.coordinator.requestReapply()
+        XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
+    }
+
+    func testPlayAfterACallSupersedesTheStartWaitingForItsTitle() async throws {
+        let (announced, _) = try await announcedNextTitle { model in
+            model.vividPlaybackController.audioSessionChanged(.interruptionBegan)
+            model.vividPlaybackController.audioSessionChanged(.interruptionEnded)
+            model.togglePlayPause()
+        }
+        XCTAssertTrue(announced.isPlaying)
     }
 
     func testATitlePreparedDuringAHoldIsAnnouncedToTheGroupPaused() async throws {

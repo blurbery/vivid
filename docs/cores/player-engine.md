@@ -404,6 +404,8 @@ The group's Play is checked against the hold again as it is carried out, and a P
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
 A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
 The group title itself opens paused even if the call ended before the engine started opening it.
+When Next Up or Play Now changes the title here, Prism checks the original start again after looking up the title for the group.
+If a call came and went during preparation or the lookup, Prism announces the title paused unless the viewer pressed Play again.
 The viewer's Play there, an action of theirs that changes the group's state, the ready player playing the group's current title with no hold, or a new state from the group ends that.
 A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.

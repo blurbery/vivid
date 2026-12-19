@@ -383,7 +383,7 @@ extension PlayerViewModel {
                 if let artworkURL = preparation.offlineArtworkURL {
                     self.nowPlaying.setArtworkURL(artworkURL)
                 }
-                self.publishPreparedPlayback(prepared, request: request)
+                self.publishPreparedPlayback(prepared, request: request, start: start)
                 burnedInLoad = prepared.transcodeSubtitles?.burnedIndex.map {
                     ServerBurnInFailure(
                         contentId: prepared.watchDetail.contentId,
@@ -548,7 +548,9 @@ extension PlayerViewModel {
 
     /// Publishes a prepared item: its session, title, metadata, tracks
     /// intent, quality choices, timeline and markers.
-    private func publishPreparedPlayback(_ prepared: PreparedPlayback, request: LoadRequest) {
+    private func publishPreparedPlayback(
+        _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
+    ) {
         let session = prepared.session
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
@@ -583,7 +585,7 @@ extension PlayerViewModel {
         // A Prism group never shares an intro: a session that arrives during
         // one loads the group's title over it.
         if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
-            PrismCenter.shared.playerPrepared(self)
+            PrismCenter.shared.playerPrepared(self, start: start)
         }
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
