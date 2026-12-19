@@ -4384,6 +4384,26 @@ static void test_stall(void)
     CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "after a short mpv pause, the next window: %d",
           count_prefix(STALL_WARN));
     cx_finish();
+    // A route change while mpv has had the output paused for ten minutes:
+    // the window begins at the change, so none of the pause before it is
+    // added to the window when mpv unpauses a second later.
+    stall_begin(&s);
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += SEC(600);
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    F.now = stall_t += SEC(1);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    stall_run(SEC(2) + MS(150), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "the window's request after the unpause: %d",
+          count_prefix(STALL_WARN));
+    // The window ends about 15 s after the unpause: the next one brings its
+    // request 2 s later, not ten minutes later.
+    stall_run(SEC(16), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback,
+          "a route change in a long pause put the next window off: %d", count_prefix(STALL_WARN));
+    cx_finish();
     vector_end();
 
     vector_begin("9.3.10 R4 route changes that keep coming do not put the next request off; without a park they change nothing");
