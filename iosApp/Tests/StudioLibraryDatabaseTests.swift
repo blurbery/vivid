@@ -1,4 +1,5 @@
 import SQLite3
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -139,17 +140,22 @@ final class StudioLibraryDatabaseTests: XCTestCase {
         XCTAssertEqual(reader.titleCount, 18)
     }
 
+    private final class BatchClock: Sendable {
+        let time = Mutex(Date(timeIntervalSince1970: 0))
+    }
+
     func testAnOldBatchIsCommittedHoweverLittleItAdds() throws {
         let url = folder.appendingPathComponent("j.sqlite")
+        let clock = BatchClock()
         let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 0, commitGrowth: 0.5,
-                                                maxBatchAge: 0.05)
+                                                maxBatchAge: 60, now: { clock.time.withLock { $0 } })
         let reader = try StudioLibraryDatabase(url: url, writable: false)
         try library.add(try page(100, from: 0), media: .movie, progress: .init(offset: 100, isDone: false))
         XCTAssertEqual(reader.titleCount, 100)
 
         try library.add(try page(1, from: 100), media: .movie, progress: .init(offset: 101, isDone: false))
         XCTAssertEqual(reader.titleCount, 100, "A young batch that adds little waits")
-        Thread.sleep(forTimeInterval: 0.1)
+        clock.time.withLock { $0.addTimeInterval(61) }
         try library.add(try page(1, from: 101), media: .movie, progress: .init(offset: 102, isDone: false))
         XCTAssertEqual(reader.titleCount, 102, "Past its greatest age, the batch is committed with the next page")
     }

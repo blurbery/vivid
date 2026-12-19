@@ -237,6 +237,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   If a refresh misses a title that moved between pages, Vivid keeps its last links until it sees the title again or replaces the index.
   Only posters returned by this refresh set the next refresh time and the cooldown, even if a missed title still appears in a row.
   If Silo stops signing a title's artwork, later refreshes still update the rows when that artwork changes or disappears.
+  This includes rows left on screen when matching fails and trending titles kept when their list fails to load.
   Rebuilding the index for every poster refresh wrote the whole library to disk several times a day, past iOS's limit of 1 GB of disk writes a day.
   When there are 5,000 titles' links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
   They're dropped once a library read replaces the index, or when the profile's files are removed.

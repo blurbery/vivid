@@ -470,13 +470,13 @@ final class StudiosNetworksStore {
             // `trendingResults`.
             async let lists = Self.brandLists(Self.catalogue) { [weak self] in self?.noteListsLoaded(scope) }
             async let trending = Self.trendingLists()
-            let library = try await libraryForMatching(scope)
+            let (library, reusingLibrary) = try await libraryForMatching(scope)
             libraryIsRead = true
             if loadedScope == scope { showMatchingProgress() }
             // The saved results stay on screen while TMDb is matched, and stay
             // if it fails, so expired posters take the library's fresh links now.
             if loadedScope == scope, !results.isEmpty, artworkHasLapsed {
-                await applyArtwork(from: library, scope)
+                await applyArtwork(from: library, scope, reusingLibrary: reusingLibrary)
             }
             let brandLists = try await lists
             let trendingLists = await trending
@@ -519,18 +519,18 @@ final class StudiosNetworksStore {
     /// brand names; otherwise a fresh library read. Posters that have lapsed
     /// don't make it read again: a poster refresh gets their links without
     /// rewriting the file (see `refreshArtwork`).
-    private func libraryForMatching(_ scope: Scope) async throws -> StudioLibraryDatabase {
+    private func libraryForMatching(_ scope: Scope) async throws -> (library: StudioLibraryDatabase, reused: Bool) {
         if let saved = openLibrary(scope),
            saved.meta("revision") == String(Self.indexRevision),
            let savedAt = saved.meta("savedAt").flatMap(Double.init),
            Date().timeIntervalSince1970 - savedAt < Self.refreshInterval {
-            return saved
+            return (saved, true)
         }
         // Counts as a poster refresh, so a page that waited on a read that
         // failed doesn't read the library again straight away, even after a
         // relaunch. Not once the account or profile has switched.
         if loadedScope == scope { noteArtworkRefresh(scope) }
-        return try await readLibrary(scope, reportsProgress: true)
+        return (try await readLibrary(scope, reportsProgress: true), false)
     }
 
     private func noteListsLoaded(_ scope: Scope) {
@@ -688,17 +688,19 @@ final class StudiosNetworksStore {
 
     /// Swaps a library read's poster links into the shown results and saves
     /// them, keeping when they were matched.
-    private func applyArtwork(from library: StudioLibraryDatabase, _ scope: Scope) async {
+    private func applyArtwork(from library: StudioLibraryDatabase, _ scope: Scope, reusingLibrary: Bool) async {
         let current = results
         // A saved library being matched again keeps the last poster refresh's links.
         let artwork = freshArtwork.flatMap { $0.scope == scope ? $0.links : nil }
         let refreshed = await Task.detached(priority: .utility) { () -> [String: StudioNetworkResult] in
             let shown = Set(current.values.flatMap { $0.items.map(\.contentId) })
             var fresh: [String: BrowseItem] = [:]
-            for item in library.items(contentIds: Array(shown)) { fresh[item.contentId] = artwork?.applied(to: item) ?? item }
+            for item in library.items(contentIds: Array(shown)) { fresh[item.contentId] = item }
             var tagged: [String: [String]] = [:]
             for id in current.keys { tagged[id] = library.taggedIDs(brand: id) }
-            return Self.replacingArtwork(in: current, with: fresh, tagged: tagged)
+            let rows = Self.replacingArtwork(in: current, with: fresh, tagged: tagged, reusingLibrary: reusingLibrary)
+            // Apply the overlay to whole rows so newly unsigned links are recorded too.
+            return artwork.map { Self.withArtwork($0, in: rows) } ?? rows
         }.value
         let expiry = await artworkExpiry(in: refreshed, library: library, scope)
         guard loadedScope == scope else { return }

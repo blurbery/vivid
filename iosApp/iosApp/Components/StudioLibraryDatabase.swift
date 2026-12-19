@@ -85,6 +85,7 @@ final class StudioLibraryDatabase: @unchecked Sendable {
     private let commitGrowth: Double
     /// The age at which a batch is committed however few titles it adds.
     private let maxBatchAge: TimeInterval
+    private let now: @Sendable () -> Date
     /// When the uncommitted batch of pages began; nil when none is open.
     /// Used only while holding the lock.
     private var batchStartedAt: Date?
@@ -103,11 +104,12 @@ final class StudioLibraryDatabase: @unchecked Sendable {
 
     /// Opens the file at `url`, creating it and its tables when `writable`.
     init(url: URL, writable: Bool, commitInterval: TimeInterval = 30, commitGrowth: Double = 0.25,
-         maxBatchAge: TimeInterval = 600) throws {
+         maxBatchAge: TimeInterval = 600, now: @escaping @Sendable () -> Date = { Date() }) throws {
         self.url = url
         self.commitInterval = commitInterval
         self.commitGrowth = commitGrowth
         self.maxBatchAge = maxBatchAge
+        self.now = now
         var handle: OpaquePointer?
         let flags = writable
             ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
@@ -206,7 +208,7 @@ final class StudioLibraryDatabase: @unchecked Sendable {
             guard !isBroken else { throw Failure.statement("an earlier write failed") }
             if batchStartedAt == nil {
                 try execute("BEGIN IMMEDIATE")
-                batchStartedAt = Date()
+                batchStartedAt = now()
             }
             try execute("SAVEPOINT page")
             var pageTitles: Int64 = 0
@@ -268,7 +270,7 @@ final class StudioLibraryDatabase: @unchecked Sendable {
             // Counted only now, so a page that was undone adds nothing.
             batchTitles += pageTitles
             if let batchStartedAt {
-                let age = Date().timeIntervalSince(batchStartedAt)
+                let age = now().timeIntervalSince(batchStartedAt)
                 let hasGrown = Double(batchTitles) >= commitGrowth * Double(committedTitles)
                 if age >= commitInterval, hasGrown || age >= maxBatchAge { try commitBatch() }
             }

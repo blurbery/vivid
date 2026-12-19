@@ -278,6 +278,11 @@ extension StudiosNetworksStore {
         }
         let leftOutOfRows = leftOut(lists.series + lists.recentSeries, seriesIndex)
             + leftOut(lists.movies + lists.recentMovies, movieIndex)
+        // Only rows kept from the last match can already have had their
+        // original signed links replaced by unsigned ones.
+        let retainedSeries = trendingSeries == nil ? previous?.trendingSeries ?? [] : []
+        let retainedMovies = trendingMovies == nil ? previous?.trendingMovies ?? [] : []
+        let history = previous?.formerlySignedArtwork?.intersection((retainedSeries + retainedMovies).map(\.contentId))
         return StudioNetworkResult(
             logoURL: lists.logoURL,
             movies: movies,
@@ -289,6 +294,7 @@ extension StudiosNetworksStore {
             trendingMovies: trendingMovies.map { trendingTitles($0, brandTitles: brandTitles, keepsAnime: keepsAnime) }
                 ?? previous?.trendingMovies,
             leftOutOfRows: Set(leftOutOfRows),
+            formerlySignedArtwork: history?.isEmpty == false ? history : nil,
             allIDs: all,
             matchCount: all.count
         )
@@ -313,7 +319,8 @@ extension StudiosNetworksStore {
     nonisolated static func replacingArtwork(
         in results: [String: StudioNetworkResult],
         with current: [String: BrowseItem],
-        tagged: [String: [String]]
+        tagged: [String: [String]],
+        reusingLibrary: Bool = false
     ) -> [String: StudioNetworkResult] {
         func refreshed(_ items: [BrowseItem]) -> [BrowseItem] { items.compactMap { current[$0.contentId] } }
         var updated = results
@@ -325,7 +332,7 @@ extension StudiosNetworksStore {
             result.recentMovies = refreshed(saved.recentMovies)
             result.trendingSeries = saved.trendingSeries.map(refreshed)
             result.trendingMovies = saved.trendingMovies.map(refreshed)
-            result.formerlySignedArtwork = nil
+            if !reusingLibrary { result.formerlySignedArtwork = nil }
             result.allIDs = libraryTitles(tagged: tagged[id] ?? [], matched: (result.movies + result.series).map(\.contentId))
             result.matchCount = result.allIDs.count
             updated[id] = result

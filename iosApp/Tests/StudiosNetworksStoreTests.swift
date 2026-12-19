@@ -348,8 +348,44 @@ final class StudiosNetworksStoreTests: XCTestCase {
             let refreshed = try XCTUnwrap(rows["pixar"])
             XCTAssertEqual(refreshed.movies.map(\.posterUrl), [poster, s3Poster, embyPoster])
             XCTAssertEqual(refreshed.trendingMovies?.first?.posterUrl, links.applied(to: signed).posterUrl)
+            if poster == embyPoster {
+                // A failed rematch leaves these interim rows on screen until
+                // the next poster refresh, still using the same library.
+                let current = Dictionary(uniqueKeysWithValues: refreshed.movies.map { ($0.contentId, $0) })
+                rows = StudiosNetworksStore.replacingArtwork(in: rows, with: current, tagged: [:], reusingLibrary: true)
+                let replaced = StudiosNetworksStore.replacingArtwork(in: rows, with: current, tagged: [:])
+                XCTAssertNil(replaced["pixar"]?.formerlySignedArtwork)
+            }
             // Saved rows can outlive the in-memory links of a large library.
             rows = try JSONDecoder().decode([String: StudioNetworkResult].self, from: JSONEncoder().encode(rows))
+        }
+    }
+
+    func testFailedTrendingReadKeepsArtworkHistoryOnlyForRetainedTitles() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = try StudioLibraryDatabase(url: url, writable: true)
+        defer { library.close() }
+        let movie = try item("a", "A", year: 2020, poster: siloPoster)
+        let series = try item("b", "B", year: 2020, type: "series", poster: s3Poster)
+        let unsigned = try item("c", "C", year: 2020, poster: embyPoster)
+        var result = StudioNetworkResult()
+        result.trendingMovies = [movie, unsigned]
+        result.trendingSeries = [series]
+        var links = StudioArtworkLinks()
+        for id in ["a", "b"] { links.note(try item(id, id, year: 2020, poster: embyPoster)) }
+        let previous = StudiosNetworksStore.withArtwork(links, in: ["pixar": result])
+        for moviesFailed in [true, false] {
+            let trending = StudiosNetworksStore.TrendingLists(series: moviesFailed ? [] : nil, movies: moviesFailed ? nil : [])
+            let rows = await StudiosNetworksStore.matched(["pixar": .init()], trending: trending,
+                                                          previous: previous, library: library)
+            let retained = try XCTUnwrap(rows["pixar"])
+            XCTAssertEqual(retained.formerlySignedArtwork, [moviesFailed ? "a" : "b"])
+            var removed = StudioArtworkLinks()
+            for id in ["a", "b", "c"] { removed.note(try item(id, id, year: 2020)) }
+            let refreshed = try XCTUnwrap(StudiosNetworksStore.withArtwork(removed, in: rows)["pixar"])
+            XCTAssertEqual(refreshed.trendingMovies?.map(\.posterUrl), moviesFailed ? [nil, embyPoster] : [])
+            XCTAssertEqual(refreshed.trendingSeries?.map(\.posterUrl), moviesFailed ? [] : [nil])
         }
     }
 
