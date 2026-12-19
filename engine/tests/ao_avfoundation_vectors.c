@@ -3323,6 +3323,37 @@ static void test_stall(void)
     cx_finish();
     vector_end();
 
+    vector_begin("9.3.10 S9b a seek inside a route window, late in a session: the window keeps its own end");
+    stall_begin(&s);
+    // The process has been running for half an hour.
+    F.now = stall_t += SEC(1800);
+    stall_run(MS(50), SEC(8), true);
+    int64_t t0 = stall_t;
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(2) + MS(150), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "no request in the window");
+    stall_run(SEC(1), SEC(8), false);
+    // A seek: reset and start, then the new item engages and parks again.
+    F.now = stall_t;
+    avfao_cx_reset(&CX);
+    P.timebase_ns = 0;
+    F.read_limit = 0;
+    avfao_cx_start(&CX);
+    F.read_limit = -1;
+    stall_c = 0;
+    stall_run(MS(50), SEC(1), false);
+    stall_run(MS(1850), SEC(8), false);
+    stall_run(MS(50), SEC(8), true);
+    CHECK(CX.st.deadline_cleared, "not engaged");
+    // The window began at the route change and ends 15 s after it, not half
+    // an hour later: its next request comes in the next window.
+    stall_run(t0 + SEC(19) - stall_t, SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "the next window: %d requests",
+          count_prefix(STALL_WARN));
+    cx_finish();
+    vector_end();
+
     vector_begin("9.3.10 S10 a speed change replaces the AO mid-park: nothing carries over");
     stall_begin(&s);
     stall_run(SEC(3), SEC(8), false);
@@ -5409,11 +5440,18 @@ static void test_stall(void)
     // against the reading taken before the request, so the park starts
     // again with no request of its own. Its request, then the fallback.
     stall_begin(&s);
+    // The clock moves inside the rate-1 call itself, so the evaluation the
+    // watch runs straight after its request is the one that must see it.
+    P.clock_after_rate_set = true;
+    P.clock_after_rate = stall_c + MS(50);
     stall_run(SEC(2), SEC(8), false);
-    CHECK(P.rate_one == 2 && CX.st.watch_requested, "no request");
+    P.clock_after_rate_set = false;
+    CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 1, "no request");
+    CHECK(!CX.st.watch_requested && CX.st.watch_moving,
+          "the request step did not see the clock it moved");
     stall_c += MS(50);
     stall_run(MS(50), SEC(8) - MS(50), false);
-    CHECK(!CX.st.watch_requested && CX.st.watch_moving, "a clock that moved at the request");
+    CHECK(!CX.st.watch_requested, "a clock that moved at the request");
     stall_expect(SEC(2), SEC(2), SEC(8) - MS(50));
     CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 2 && count_text(STALL_ERR) == 1,
           "rate %d", P.rate_one);
@@ -6169,8 +6207,16 @@ static void test_time_control(void)
     vector_end();
 
     vector_begin("9.3.12 T12 a title: start, play, pause, resume, seek, end");
-    tc_begin();  // start: the first reading, paused
-    int lines = 1;
+    tc_begin();
+    // start: the item is made afresh so its first reading is captured here,
+    // not cleared with the set-up's lines; it must log exactly one line.
+    avfao_cx_reset(&CX);
+    clear_lines();
+    avfao_cx_start(&CX);
+    int lines = count_prefix(TC_LINE);
+    CHECK(lines == 1 && has_line(AVFAO_WARN, "time control: paused reason=none pos=0.000"),
+          "the first reading: %d lines", lines);
+    clear_lines();
     tc_step(AVFAO_TIME_CONTROL_WAITING, AVFAO_WAITING_EVALUATING_BUFFERING_RATE);
     tc_step(AVFAO_TIME_CONTROL_PLAYING, AVFAO_WAITING_NO_REASON);
     for (int i = 0; i < 1200; i++)  // a minute of play
