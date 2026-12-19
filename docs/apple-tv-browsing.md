@@ -449,7 +449,7 @@ Catalogue grids use seven posters across, each about 217 by 326 points, with del
 
 Calendar is laid out like Library's lists, with Upcoming and Trending sub-tabs and a Calendar pill on the right where Library keeps Filter and A–Z.
 Upcoming shows the same episodes as on iPhone and iPad (see [App Design](app-design.md)), as cards grouped by day, three across; choosing one opens the series.
-Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs.
+Trending has the All, Movies and Series filters iPhone and iPad have, in a row under the sub-tabs, with the Filter pill for country, genre and anime at the row's right end and a line under the row saying what it hides or keeps (see [App design](app-design.md)).
 All shows Popular Series and Popular Movies rails of titles that came out in the past year, without badges, then rails of series and movies coming soon with local date badges; Movies and Series each show one grid, seven across, the popular titles first and then the ones coming.
 A title the profile's saved library index already has carries the In library ribbon a request card has, under its date badge when it has one.
 Choosing a poster opens the title's full page, as on iPhone and iPad: its library page when the profile has it, or its request page when the account has a request source (Silo's own requests or Seerr).

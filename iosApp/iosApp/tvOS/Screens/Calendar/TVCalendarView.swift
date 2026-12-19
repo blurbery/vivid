@@ -24,6 +24,7 @@ struct TVCalendarView: View {
 
     @State private var store = CalendarStore.shared
     @State private var tmdb = TVTMDbStore.shared
+    @State private var filters = CalendarTrendingFilterStore.shared
     @State private var showsMonth = false
     @State private var monthPick: Date?
     /// Trending narrowed to one day from its month view.
@@ -163,10 +164,10 @@ struct TVCalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, VividTheme.Skyline.barTopInset + 82)
-        .task(id: "\(tmdb.contextKey):\(page.rawValue)") {
+        .task(id: "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")") {
             switch page {
             case .upcoming: await store.loadUpcoming()
-            case .trending: await store.loadTrending()
+            case .trending: await store.loadTrendingAfterFilterChange()
             }
         }
         .onChange(of: focusRequest) { _, request in
@@ -300,11 +301,23 @@ struct TVCalendarView: View {
 
     @ViewBuilder
     private var trending: some View {
-        HStack(spacing: 14) {
-            ForEach(TrendingFilter.allCases, id: \.self) { filter in
-                Button { trendingFilter = filter } label: { Text(filter.title) }
-                    .buttonStyle(TVBrowseControlPillStyle(active: trendingFilter == filter))
-                    .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
+        let contentFilter = filters.filter
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                ForEach(TrendingFilter.allCases, id: \.self) { filter in
+                    Button { trendingFilter = filter } label: { Text(filter.title) }
+                        .buttonStyle(TVBrowseControlPillStyle(active: trendingFilter == filter))
+                        .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
+                }
+                Spacer(minLength: 14)
+                if filters.canFilter {
+                    contentFilterMenu(contentFilter)
+                }
+            }
+            if contentFilter.isActive {
+                Text(verbatim: contentFilter.summary)
+                    .font(.system(size: 22))
+                    .foregroundStyle(Color.vividSecondaryText)
             }
         }
         // The row's full width is its focus section, so Up from any poster
@@ -315,6 +328,8 @@ struct TVCalendarView: View {
         if store.hasNoTrendingTitles {
             if store.isLoadingTrending {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 360)
+            } else if store.filterHidesAllTrending {
+                filterEmptyState
             } else {
                 EmptyStateView(
                     icon: store.trendingFailed ? "wifi.exclamationmark" : "sparkles",
@@ -369,11 +384,51 @@ struct TVCalendarView: View {
         }
     }
 
+    /// The Filter pill: countries, genres and anime, for this profile.
+    private func contentFilterMenu(_ filter: CalendarTrendingFilter) -> some View {
+        Menu {
+            CalendarTrendingFilterMenuContent(filter: Binding(
+                get: { filters.filter },
+                set: { filters.filter = $0 }
+            ))
+        } label: {
+            Label {
+                if filter.isActive {
+                    Text("Filter · \(filter.activeCount)")
+                } else {
+                    Text("Filter")
+                }
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease")
+            }
+        }
+        .menuStyle(.button)
+        .buttonStyle(TVBrowseControlPillStyle(active: filter.isActive, scalesOnFocus: false))
+        .focusEffectDisabled()
+        .accessibilityHint(Text("Choose filters"))
+    }
+
+    /// Every title is filtered out. Clear filters stays focusable, so the
+    /// page never has nothing to land on.
+    private var filterEmptyState: some View {
+        VStack(spacing: 24) {
+            EmptyStateView(icon: "line.3.horizontal.decrease", title: Text("No titles match these filters"))
+            Button("Clear filters") { filters.filter = CalendarTrendingFilter() }
+                .buttonStyle(TVBrowseControlPillStyle())
+        }
+        .frame(maxWidth: .infinity, minHeight: 360)
+        .focusSection()
+    }
+
     /// One filter's grid. Its list can be empty while the other has titles,
     /// or failed to load on its own.
     @ViewBuilder
     private func filteredTrending(_ titles: [TrendingTitle], failed: Bool) -> some View {
-        if titles.isEmpty {
+        if titles.isEmpty, store.isLoadingTrending {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 360)
+        } else if titles.isEmpty, !failed, filters.filter.isActive {
+            filterEmptyState
+        } else if titles.isEmpty {
             EmptyStateView(
                 icon: failed ? "wifi.exclamationmark" : "sparkles",
                 title: Text(failed ? "Couldn't load what's coming" : "Nothing coming soon"),

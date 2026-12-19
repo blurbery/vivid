@@ -341,7 +341,7 @@ Every visit still reads the profile's Continue Watching, Next Up and Watchlist a
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
-Trending is kept on the device too and refreshes after 6 hours.
+Trending is kept on the device too and refreshes after 6 hours, or about 0.7 seconds after its filter last changes.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
@@ -353,6 +353,19 @@ On Apple TV the sheet has no buttons, and Menu closes it (see [Apple TV browsing
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
+Trending's Filter button, at the end of the All, Movies and Series row, leaves out or keeps titles by country of origin and genre, and can hide anime.
+On iPhone and iPad it's a glass capsule with a badge counting the groups that are on; on Apple TV it's a Filter pill that reads Filter · 2 when two are on.
+It opens a native menu: Country and Genre each offer Hide or Only show above a list to tick, with the ticked ones first, then Hide anime and Clear filters.
+Ticks keep the menu open, and nothing ticked means no filter.
+The groups combine, so hiding Japan and India while showing only Comedy works, and Bollywood is the country India.
+Anime is Japanese animation, by original language or country of origin, as Studios & Networks counts it, so Japanese live action stays.
+TMDb numbers movie and series genres separately, so each genre maps to both where it can; series have no Horror, Romance, Thriller, History or Music genre, so showing only those leaves no series, and movies have no Reality.
+While a filter is on, a line under the row says what it does, such as "Hiding India and Japan · Hiding Horror".
+It applies to all four rails, the Movies and Series grids, the day view and the month's marked days, but not to Upcoming.
+A change shows at once from the titles already loaded, and Trending reads its lists again for it shortly after the last tick; how "Only show" and "Hide" read TMDb is in [the relay guide](tmdb-relay.md#the-trending-filter).
+When a filter leaves Trending with no titles at all, the page says "No titles match these filters" with Clear filters.
+When titles remain but none comes out on the day picked in the month view, it says "Nothing coming out that day" as it does without a filter, and Show all goes back.
+The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.
@@ -683,7 +696,7 @@ Both surfaces use the same saved order, which syncs through iCloud.
 Deletion removes the saved connection across iCloud devices and removes its saved server only when no other profile uses it.
 It does not delete the actual media-server account or library.
 
-Saved profile order, Home sections, the Library row's order, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
+Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.

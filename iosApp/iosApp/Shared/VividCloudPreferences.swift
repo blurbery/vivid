@@ -88,6 +88,39 @@ enum VividCloudPreferencePolicy {
         return local
     }
 
+    /// The Calendar's Trending filter is saved as it's ticked, so one changed
+    /// or cleared during the same gap is read again too. It's dated now,
+    /// which lets it beat the remote copy the capture would have lost to.
+    /// `edited` says whether the viewer changed a key's filter since the
+    /// capture, which counts even when the edits end on the captured value.
+    /// A filter nobody has touched since the capture keeps its entry.
+    static func refreshingTrendingFilters(
+        _ local: [String: VividCloudPreference], captured: [String: VividCloudPreference],
+        keys: Set<String>, writer: String, now: Date = Date(),
+        edited: (String) -> Bool = { _ in false },
+        read: (String) throws -> Data?
+    ) rethrows -> [String: VividCloudPreference] {
+        var local = local
+        for key in keys where CalendarTrendingFilterStore.isDefaultsKey(key) {
+            let name = "defaults|" + key
+            let value = try read(key)
+            guard value != captured[name]?.value || edited(key) else { continue }
+            local[name] = VividCloudPreference(value: value, modifiedAt: now, writer: writer)
+        }
+        return local
+    }
+
+    /// Runs `work`, which sets its flag once it has changed what a store
+    /// caches, and tells that store on the way out, even when a later step
+    /// of the work throws. Nothing changed means nothing is told.
+    static func notifying<Value>(
+        _ notify: () -> Void, after work: (inout Bool) throws -> Value
+    ) rethrows -> Value {
+        var changed = false
+        defer { if changed { notify() } }
+        return try work(&changed)
+    }
+
     static func merge(_ local: [String: VividCloudPreference], _ remote: [String: VividCloudPreference],
                       now: Date = Date()) -> [String: VividCloudPreference] {
         var result = local
@@ -173,6 +206,11 @@ final class VividCloudPreferences {
     private var entries: [String: VividCloudPreference] = [:]
     private var loaded = false
     private var capturedOnce = false
+    /// The defaults keys the last capture read, so reconcile can tell a
+    /// value written since from one that capture never looked at.
+    private var capturedDefaultsKeys = Set<String>()
+    /// Each Trending filter's edit count when the last capture read it.
+    private var capturedFilterEdits: [String: Int] = [:]
     private var credentialSyncPending = false
     private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
@@ -391,6 +429,7 @@ final class VividCloudPreferences {
             let suffix = "\(account.serverID).\(profile)"
             keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
             keys.insert(LibraryRowOrderStore.defaultsKey(serverId: account.serverID, profileId: profile))
+            keys.insert(CalendarTrendingFilterStore.defaultsKey(serverId: account.serverID, profileId: profile))
             for key in storedKeys {
                 for prefix in ["ios.browsePrefs.", "tv.browsePrefs."] where key.hasPrefix(prefix + suffix + ".") {
                     let canonical = "vivid.browsePrefs." + String(key.dropFirst(prefix.count))
@@ -489,6 +528,7 @@ final class VividCloudPreferences {
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
+        CalendarTrendingFilterStore.shared.cloudPreferencesChanged()
         return deletion.modifiedAt
     }
 
@@ -612,6 +652,10 @@ final class VividCloudPreferences {
         let keys = defaultsKeys(accounts: accounts)
         let credentials = credentialKeys(accounts: accounts)
         for key in keys { values["defaults|" + key] = try encodedDefault(key) }
+        capturedDefaultsKeys = keys
+        capturedFilterEdits = Dictionary(uniqueKeysWithValues: keys.filter(CalendarTrendingFilterStore.isDefaultsKey).map {
+            ($0, CalendarTrendingFilterStore.editCount(forKey: $0))
+        })
         for key in credentials { values["keychain|" + key] = keychain.get(key).map { Data($0.utf8) } }
         if !accounts.isEmpty {
             let order = VividCloudAccountOrder.values(for: accounts)
@@ -686,10 +730,29 @@ final class VividCloudPreferences {
     func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
                    deletedLayouts: [String: VividCloudPreference] = [:],
                    localSignIns: [String: Date] = [:]) throws -> [String: VividCloudPreference] {
+        // The Trending filter is cached by the Calendar, and reconcile writes
+        // it to defaults before the ledger is saved. The cache is dropped
+        // whenever it was written, even if that save or a later write fails.
+        try VividCloudPreferencePolicy.notifying({ CalendarTrendingFilterStore.shared.cloudPreferencesChanged() }) { filterChanged in
+            try reconcile(remote, accounts: accounts, deletedLayouts: deletedLayouts, localSignIns: localSignIns,
+                          trendingFilterChanged: &filterChanged)
+        }
+    }
+
+    private func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
+                           deletedLayouts: [String: VividCloudPreference], localSignIns: [String: Date],
+                           trendingFilterChanged: inout Bool) throws -> [String: VividCloudPreference] {
         try load()
         let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
-        let local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
+        var local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
             entries, keys: keys, writer: writer, deletedLayouts: deletedLayouts, read: encodedDefault
+        )
+        local = try VividCloudPreferencePolicy.refreshingTrendingFilters(
+            local, captured: entries, keys: keys.intersection(capturedDefaultsKeys), writer: writer,
+            edited: { [capturedFilterEdits] key in
+                CalendarTrendingFilterStore.editCount(forKey: key) != capturedFilterEdits[key, default: 0]
+            },
+            read: encodedDefault
         )
         var candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||
@@ -726,6 +789,7 @@ final class VividCloudPreferences {
                     UserDefaults.standard.set(value, forKey: key)
                 } else { SharedDefaults.shared.removeObject(forKey: key) }
                 changed = true
+                if CalendarTrendingFilterStore.isDefaultsKey(key) { trendingFilterChanged = true }
             } else if name.hasPrefix("keychain|"), credentials.contains(String(name.dropFirst(9))),
                       Self.isRetiredCredential(String(name.dropFirst(9))) {
                 // Never restore a TMDb key from another device. Answer with a
