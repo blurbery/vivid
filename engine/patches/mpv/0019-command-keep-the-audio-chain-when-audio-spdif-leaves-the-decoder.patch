@@ -26,7 +26,8 @@ picture stood for 3.4 to 3.7 s.
 
 mp_option_change_callback() now takes UPDATE_AD off a write of
 audio-spdif that it runs at once when the write cannot change the
-decoder: the active track has a decoder, its demuxer is not a timeline,
+decoder: the active track decodes on the player thread, its demuxer
+is not a timeline,
 that decoder is not a passthrough one (its name does not begin "spdif_"),
 the chain is not on the PCM fallback of a failed passthrough attempt
 (spdif_failed, which a rebuild retries), and select_spdif_codec() finds
@@ -47,6 +48,11 @@ thread with ad-queue-enable, while the track's codec goes on describing
 the first segment. The test would then judge a codec that is no longer
 the one being decoded.
 
+A threaded decoder always rebuilds. Even without a timeline, ad_lavc
+updates the codec while receiving frames. Check the live wrapper's
+dispatch queue before reading the codec, since ad-queue-enable can
+change after the wrapper was created.
+
 So does every queued callback (writes from config files and from
 input-commands). mp_option_change_callback() keeps one queued callback
 per set of flags, so the one that runs may stand for a write of another
@@ -66,17 +72,49 @@ Public License as published by the Free Software Foundation; either
 version 2.1 of the License, or (at your option) any later version
 (LGPL-2.1-or-later).
 ---
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+index 0000000000..0000000000 100644
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -533,6 +533,12 @@
+     mp_mutex_lock(&p->cache_lock);
+     p->attached_picture = c;
+     mp_mutex_unlock(&p->cache_lock);
++}
++
++bool mp_decoder_wrapper_is_threaded(struct mp_decoder_wrapper *d)
++{
++    struct priv *p = d->f->priv;
++    return p->dec_dispatch != NULL;
+ }
+ 
+ bool mp_decoder_wrapper_get_pts_reset(struct mp_decoder_wrapper *d)
+diff --git a/filters/f_decoder_wrapper.h b/filters/f_decoder_wrapper.h
+index 0000000000..0000000000 100644
+--- a/filters/f_decoder_wrapper.h
++++ b/filters/f_decoder_wrapper.h
+@@ -43,6 +43,9 @@
+ struct mp_decoder_wrapper *mp_decoder_wrapper_create(struct mp_filter *parent,
+                                                      struct sh_stream *src);
+ 
++// Fixed when the wrapper is created, even if the queue option changes.
++bool mp_decoder_wrapper_is_threaded(struct mp_decoder_wrapper *d);
++
+ // Legacy decoder framedrop control.
+ void mp_decoder_wrapper_set_frame_drops(struct mp_decoder_wrapper *d, int num);
+ int mp_decoder_wrapper_get_frames_dropped(struct mp_decoder_wrapper *d);
 diff --git a/player/command.c b/player/command.c
 index 0000000000..0000000000 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -7850,7 +7850,47 @@
+@@ -7849,6 +7849,47 @@
+     mp_switch_track_n(mpctx, order, type, track, (tid == -1) ? 0 : FLAG_MARK_SELECTION);
      print_track_list(mpctx, "Track switched:");
      mp_wakeup_core(mpctx);
- }
++}
 +
 +extern const demuxer_desc_t demuxer_desc_timeline;
- 
++
 +// Whether a write of audio-spdif leaves the playing audio decoder as it is.
 +// That is the case when the active track is decoded to PCM, not as the
 +// fallback from a failed passthrough attempt, and the new list does not name
@@ -95,12 +133,13 @@ index 0000000000..0000000000 100644
 +    if (!track || !track->dec || !track->stream || ao_c->spdif_failed)
 +        return false;
 +
-+    // A timeline (EDL, CUE sheet, ordered chapters) is the one source of
-+    // segmented packets. With those the decoder wrapper changes codec and
-+    // decoder at a segment boundary by itself, on its own thread if it has
-+    // one, and the stream's codec need not describe the segment playing. Only
-+    // the player thread writes the codec read below for any other demuxer.
++    // A timeline's stream codec need not describe the segment playing.
 +    if (!track->demuxer || track->demuxer->desc == &demuxer_desc_timeline)
++        return false;
++
++    // Even on a single segment, ad_lavc updates the codec as it receives
++    // frames. Never inspect those fields across decoder threads.
++    if (mp_decoder_wrapper_is_threaded(track->dec))
 +        return false;
 +
 +    struct mp_codec_params *c = track->stream->codec;
@@ -113,12 +152,10 @@ index 0000000000..0000000000 100644
 +    bool keeps = !spdif->num_entries;
 +    talloc_free(spdif);
 +    return keeps;
-+}
-+
+ }
+ 
  void mp_option_change_callback(void *ctx, struct m_config_option *co, uint64_t flags,
-                                bool self_update)
- {
-@@ -7869,6 +7909,13 @@
+@@ -7869,6 +7910,13 @@
      // Run these immediately.
      if (co && !co->coalesce) {
          struct mp_option_callback callback = {.co = co, .flags = flags};
