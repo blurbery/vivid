@@ -2893,6 +2893,14 @@ static void change_hold(void)
     W.hold = true;
 }
 
+// A player getter that takes 300 ms, longer than the gap the watch allows
+// between comparisons.
+static void change_slow_read(void)
+{
+    F.now += MS(300);
+    stall_t += MS(300);
+}
+
 static void change_eof_queued(void)
 {
     W.eof_queued = true;
@@ -4358,6 +4366,24 @@ static void test_stall(void)
     CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "the next window: %d",
           count_prefix(STALL_WARN));
     cx_finish();
+    // The same without an interruption: mpv alone pauses for 0.9 s, less
+    // than the 1 s gap. The window still keeps its time.
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(5), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "no request in the window");
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += MS(900);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    stall_run(SEC(11) + MS(500), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "a short mpv pause ran the window");
+    stall_run(SEC(1) + MS(500), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "after a short mpv pause, the next window: %d",
+          count_prefix(STALL_WARN));
+    cx_finish();
     vector_end();
 
     vector_begin("9.3.10 R4 route changes that keep coming do not put the next request off; without a park they change nothing");
@@ -5458,6 +5484,29 @@ static void test_stall(void)
     cx_finish();
     vector_end();
 
+    vector_begin("9.3.10 N13 a player getter that takes longer than the comparison gap in the fallback's last commit: no fallback on that reading; the evidence is gathered again");
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    W.log_posts_at = STALL_ERR;
+    commit_change = change_slow_read;
+    commit_k = 1;
+    W.on_log = on_log_arm_query;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(count_text(STALL_ERR) == 1 && !W.on_query && !CX.fallback && F.reloads == 0,
+          "a fallback on a reading that took 300 ms: fallback %d", CX.fallback);
+    // The slow reading left a gap between comparisons, so the clock must be
+    // seen still for the stall time again before the fallback. It still
+    // stands, and the readings now come in time.
+    stall_run(SEC(1), SEC(8), false);
+    CHECK(!CX.fallback, "a fallback before the clock was seen still again for the stall time");
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1 && count_text(STALL_ERR) == 2 && P.rate_one == 2,
+          "no fallback once the reading came in time: fallback %d, rate %d", CX.fallback,
+          P.rate_one);
+    cx_finish();
+    vector_end();
+
     vector_begin("9.3.10 E1 feed steps: a title's tail parked for good: one request and nothing else; the sink reads nothing from mpv while it is parked, and there is no fallback");
     stall_steps_begin(&s);
     stall_steps(MS(100), false);
@@ -5816,12 +5865,35 @@ static void test_block(void)
     avfao_block_clear();
     static const char owners[AVFAO_BLOCK_SLOTS + 1];
     for (int n = 0; n <= AVFAO_BLOCK_SLOTS; n++) {
-        uint64_t generation = avfao_block_record(&owners[n], AVFAO_CODEC_EAC3);
+        uint64_t generation = avfao_block_record(&owners[n], AVFAO_CODEC_EAC3, SEC(100));
         avfao_block_settle(&owners[n], AVFAO_CODEC_EAC3, generation, true, SEC(100));
     }
     CHECK(!avfao_block_recorded(&owners[0], AVFAO_CODEC_EAC3), "the oldest stayed");
     for (int n = 1; n <= AVFAO_BLOCK_SLOTS; n++)
         CHECK(avfao_block_standing(&owners[n], AVFAO_CODEC_EAC3, SEC(101)), "block %d", n);
+    avfao_block_clear();
+    vector_end();
+
+    vector_begin("9.3.11 B9 every record taken, the oldest still waiting for its reload: an expired one gives way first");
+    avfao_block_clear();
+    static const char waiting[AVFAO_BLOCK_SLOTS + 1];
+    // The oldest output has fallen back and its reload is not taken yet.
+    uint64_t oldest = avfao_block_record(&waiting[0], AVFAO_CODEC_EAC3, SEC(100));
+    // Seven newer blocks, each armed by its close and expired by SEC(106).
+    for (int n = 1; n < AVFAO_BLOCK_SLOTS; n++) {
+        uint64_t generation = avfao_block_record(&waiting[n], AVFAO_CODEC_EAC3, SEC(100));
+        avfao_block_settle(&waiting[n], AVFAO_CODEC_EAC3, generation, true, SEC(100));
+    }
+    // Another output falls back once those have expired.
+    avfao_block_record(&waiting[AVFAO_BLOCK_SLOTS], AVFAO_CODEC_EAC3, SEC(106));
+    CHECK(avfao_block_recorded(&waiting[0], AVFAO_CODEC_EAC3),
+          "the waiting block gave way to the new one");
+    // Its reload is taken: the block stands for that reload.
+    avfao_block_settle(&waiting[0], AVFAO_CODEC_EAC3, oldest, true, SEC(107));
+    CHECK(avfao_block_standing(&waiting[0], AVFAO_CODEC_EAC3, SEC(108)),
+          "the reload's block did not stand");
+    CHECK(avfao_block_recorded(&waiting[AVFAO_BLOCK_SLOTS], AVFAO_CODEC_EAC3),
+          "the new block was not recorded");
     avfao_block_clear();
     vector_end();
 }
