@@ -1142,11 +1142,18 @@ final class CalendarStore {
                     merged[result.id, default: Discovered(result: result)].countries.insert(country)
                 }
             }
-            let found = merged.values.sorted { ($0.result.popularity ?? 0) > ($1.result.popularity ?? 0) }
-            return ListRead(
-                titles: found.compactMap { Self.title($0, kind: kind) },
-                isComplete: lists.allSatisfy { $0.read?.isComplete == true }
-            )
+            var found = merged.values.sorted { ($0.result.popularity ?? 0) > ($1.result.popularity ?? 0) }
+            var isComplete = lists.allSatisfy { $0.read?.isComplete == true }
+            // Hide anime still needs to know which of these films are from
+            // Japan too, such as an American and Japanese co-production.
+            if !request.tagCountries.isEmpty, !found.isEmpty {
+                let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query)
+                if await !tagger.tag(downTo: Self.lowestPopularity(found.map(\.result))) { isComplete = false }
+                for index in found.indices {
+                    found[index].countries.formUnion(tagger.countries(for: found[index].result.id))
+                }
+            }
+            return ListRead(titles: found.compactMap { Self.title($0, kind: kind) }, isComplete: isComplete)
         }
 
         // Movies from hidden countries are tagged as the list is read, so

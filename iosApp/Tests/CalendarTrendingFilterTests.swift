@@ -121,8 +121,17 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertEqual(filter.request(for: .series).tagCountries, [])
         filter.countries = ["JP", "IN"]
         XCTAssertEqual(filter.request(for: .movie).tagCountries, ["IN", "JP"])
+        // Only show the US: co-productions read for the US are checked
+        // against Japan's list too.
         filter.countryMode = .only
+        filter.countries = ["US"]
+        XCTAssertEqual(filter.request(for: .movie).tagCountries, ["JP"])
+        // Only show Japan already tags every film it reads.
+        filter.countries = ["JP", "US"]
         XCTAssertEqual(filter.request(for: .movie).tagCountries, [])
+        // An American and Japanese animated co-production in English is anime.
+        filter.countries = ["US"]
+        XCTAssertFalse(filter.matches(title(genres: [16], language: "en", countries: ["JP", "US"])))
     }
 
     func testKeyIgnoresTickOrderAndUnusedModes() {

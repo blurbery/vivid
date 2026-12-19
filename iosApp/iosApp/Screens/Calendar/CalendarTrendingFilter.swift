@@ -137,8 +137,9 @@ struct CalendarTrendingFilter: Codable, Hashable, Sendable {
             }
         }
         // TMDb's movie lists don't say a film is from Japan, so Hide anime
-        // looks Japan's list up too, for animated films not in Japanese.
-        if hidesAnime, kind == .movie, request.onlyCountries.isEmpty, !request.tagCountries.contains("JP") {
+        // looks Japan's list up too, for animated films not in Japanese,
+        // including co-productions read for another "Only show" country.
+        if hidesAnime, kind == .movie, !request.onlyCountries.contains("JP"), !request.tagCountries.contains("JP") {
             request.tagCountries.append("JP")
         }
         return request
