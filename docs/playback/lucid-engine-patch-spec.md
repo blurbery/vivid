@@ -4884,7 +4884,7 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 ### 14.2 Device checks added to 9.5
 
 Checks 76 to 88 are for mpv patch `0017` (3.4.16, 3.2.3), check 89 is for mpv patch `0018` (3.4.15) and check 90 is for mpv patch `0019` (6.9); no released engine carries any of them yet.
-Run them once with today's app, which never sets `compressed-hold` and does not pause mpv for an interruption, and again once the app does both.
+Run them once with the app as it is, which pauses mpv for an interruption or a lost route through the player's ordinary pause and waits for the viewer's Play, but never sets `compressed-hold`, and again once the app also sets the hold.
 
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
     In a debug session, print the attachments of a decoded buffer where the VO enqueues it: expect `HDR10PlusData` whose first bytes are `B5 00 3C 00 01 04`, changing from scene to scene.
@@ -4910,8 +4910,8 @@ Run them once with today's app, which never sets `compressed-hold` and does not 
     The interruption-began notification latches the system pause, and the latch stays until mpv's own `start`, unpause or `reset`.
     While it is latched expect no `compressed clock stalled` line, no rate-1 request from the watch and no fallback, however long that lasts: silence then is the latch working, not a failure of the watch.
     After mpv's unpause the watch is in the event wait: if the player is still parked, expect one `compressed clock stalled` line 2 s after the unpause and one in each later event window, and no fallback until the clock has moved for 500 ms.
-    With today's app, record whether sound comes back when the interruption ends or only after pause and play, and compare with a decoded PCM track and with today's build.
-    With the app pausing mpv and setting the hold, sound comes back when the app resumes.
+    The app pauses mpv for the interruption, so playback stays paused when it ends: check that sound and picture come back together, within the usual start time, when the viewer presses Play, and compare with a decoded PCM track and with today's build.
+    With the app also setting the hold, record the same and compare it with the run without the hold.
 78. **Route loss** (3.4.16): unplug wired headphones and switch off Bluetooth headphones during passthrough on iPhone.
     A lost route latches the system pause as an interruption does (check 77): expect no `compressed clock stalled` line and no fallback while the system keeps the player paused.
     After the app's resume, expect sound on the built-in speaker within the usual start time.
