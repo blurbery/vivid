@@ -238,6 +238,48 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertFalse(hold.isHeld)
     }
 
+    func testCallDuringFreshPreparationKeepsAutomaticLoadPaused() async throws {
+        let model = makeModel()
+        let prepared = try preparedFile(makeFile())
+        model.testRecorder?.prepareFreshPlayback = { [weak model] _ in
+            await Task.yield()
+            XCTAssertNil(model?.activeVividLoadEpoch)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.interruptionBegan)
+            XCTAssertTrue(hold.isHeld)
+            hold.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(hold.isHeld)
+            return prepared
+        }
+        model.beginFreshLoad(request: request(), progressPosition: nil)
+        await model.freshLoadTask?.value
+        XCTAssertNotNil(model.establishedVividLoadEpoch)
+        XCTAssertFalse(model.vividPlaybackController.shouldPlayWhenReady)
+        try await settle()
+        try await assertStaysPaused(model.vividPlaybackController)
+    }
+
+    func testPlayAfterHoldDuringFreshPreparationReplacesEarlierPress() async throws {
+        let model = makeModel()
+        let prepared = try preparedFile(makeFile())
+        let original = hold.viewerStamp()
+        model.testRecorder?.prepareFreshPlayback = { [weak model] _ in
+            await Task.yield()
+            let model = try XCTUnwrap(model)
+            XCTAssertNil(model.activeVividLoadEpoch)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.interruptionBegan)
+            XCTAssertFalse(hold.permitsPlay(.viewer(original)))
+            model.togglePlayPause()
+            XCTAssertFalse(hold.isHeld)
+            return prepared
+        }
+        model.beginFreshLoad(request: request(), progressPosition: nil, startOrigin: .viewer(original))
+        await model.freshLoadTask?.value
+        XCTAssertEqual(model.vividPlaybackController.playOrigin, .viewer(hold.viewerStamp()))
+        try await wait("the newer Play starts the title") { model.vividPlaybackController.engine.state == .playing }
+    }
+
     // MARK: Loads while held
 
     func testAnAutomaticLoadOpensPausedWhileHeld() async throws {
@@ -698,11 +740,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         )
     }
 
-    /// Opens `file` through `PlayerViewModel.loadVivid` as a download.
-    /// `startOrigin` nil leaves the load its default, as every reload does.
-    private func open(
-        _ file: URL, in model: PlayerViewModel, playing: Bool = true, startOrigin: PlaybackStartOrigin? = nil
-    ) async throws {
+    private func preparedFile(_ file: URL) throws -> PreparedPlayback {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let detail = try decoder.decode(WatchDetail.self, from: Data("""
@@ -719,7 +757,18 @@ final class PlayerLoadHoldTests: XCTestCase {
             streamUrl: file.absoluteString, audioTrackIndex: nil, durationSeconds: 30,
             subtitleUrls: nil, playbackInfo: nil
         )
-        let prepared = PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session)
+        return PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session)
+    }
+
+    /// Opens `file` through `PlayerViewModel.loadVivid` as a download.
+    /// `startOrigin` nil leaves the load its default, as every reload does.
+    private func open(
+        _ file: URL, in model: PlayerViewModel, playing: Bool = true, startOrigin: PlaybackStartOrigin? = nil
+    ) async throws {
+        let prepared = try preparedFile(file)
+        let session = prepared.session
+        let detail = prepared.watchDetail
+        let version = prepared.selectedVersion
         model.offlinePlaybackContext = .init(downloadId: "download-hold", mediaItemId: "hold-fixture")
         model.activePlaybackSessionId = session.sessionId
         model.currentWatchDetail = detail

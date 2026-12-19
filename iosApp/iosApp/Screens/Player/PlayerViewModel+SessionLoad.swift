@@ -134,6 +134,7 @@ extension PlayerViewModel {
         testRecorder?.freshResumePosition = resumePositionOverride
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
+        let start = vividPlaybackController.pendingStart(startOrigin)
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -145,7 +146,7 @@ extension PlayerViewModel {
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
                                     allowNearEndResume: allowNearEndResume, origin: origin,
-                                    startOrigin: startOrigin, resetSource: resetSource)
+                                    startOrigin: self.vividPlaybackController.resolvedStart(start), resetSource: resetSource)
             }
             return
         }
@@ -410,7 +411,7 @@ extension PlayerViewModel {
                     shouldPlayWhenReady: preservePlayIntent || origin == .recovery || origin == .resetReceiver
                         ? self.vividPlaybackController.shouldPlayWhenReady
                         : self.consumeSleepTimerHoldForLoad(),
-                    startOrigin: startOrigin, resetSource: resetSource
+                    startOrigin: self.vividPlaybackController.resolvedStart(start), resetSource: resetSource
                 )
                 if let resetSecondary, prepared.selectedVersion.fileId == request.preferredFileId,
                    prepared.watchDetail.contentId == request.contentId {
@@ -503,7 +504,7 @@ extension PlayerViewModel {
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
-                                                       startOrigin: startOrigin) {
+                                                       startOrigin: self.vividPlaybackController.resolvedStart(start)) {
                     return
                 }
                 self.handleBeginFreshLoadFailure(error: error, origin: resetRecovery ? .userInitiated : origin)
@@ -527,6 +528,9 @@ extension PlayerViewModel {
         #if DEBUG
         if origin == .resetReceiver, let fixture = testRecorder?.resetPlayback {
             return FreshPreparation(prepared: fixture)
+        }
+        if let prepare = testRecorder?.prepareFreshPlayback {
+            return FreshPreparation(prepared: try await prepare(resumePositionOverride))
         }
         #endif
         guard let downloadId = request.offlineDownloadId else {

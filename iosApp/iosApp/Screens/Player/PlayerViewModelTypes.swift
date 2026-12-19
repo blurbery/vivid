@@ -249,6 +249,8 @@ final class PlayerTestRecorder {
         case offlineProgress(position: Double, completed: Bool)
     }
 
+    /// Supply a local file in place of the server's async session start.
+    var prepareFreshPlayback: (@MainActor (Double?) async throws -> PreparedPlayback)?
     private(set) var entries: [Entry] = []
     var freshResumePosition: Double?
     var replanPosition: Double?

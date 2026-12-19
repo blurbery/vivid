@@ -538,9 +538,15 @@ final class NextUpHoldTests: XCTestCase {
 
         // Nobody at this device did: it's automatic, like the movie.
         let (unasked, unaskedStarts) = freshPlayer()
+        let generation = hold.generation
         XCTAssertTrue(unasked.beginCinemaIntroLookup(for: request, resumePositionOverride: nil))
+        hold.audioSessionChanged(.interruptionBegan)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld)
         try await wait("the first intro to be asked for") { !unaskedStarts.all.isEmpty }
-        XCTAssertEqual(unaskedStarts.all, [.init(contentId: "trailer1", origin: .automatic)])
+        XCTAssertEqual(unaskedStarts.all, [.init(contentId: "trailer1", origin: .automaticLoad(holdGeneration: generation))])
+        XCTAssertEqual(unasked.cinemaIntroQueue?.startGeneration, generation)
+        XCTAssertFalse(hold.permitsPlay(try XCTUnwrap(unaskedStarts.all.first).origin))
     }
 
     // MARK: Automatic skips
