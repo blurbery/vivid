@@ -35,7 +35,7 @@ Only `GET /3/<path>` for the paths the app uses, each with only the query the ap
 | `company/{id}`, `network/{id}` | none | Studios & Networks logos |
 | `movie/{id}/images`, `tv/{id}/images` | `include_image_language` (optional: up to three of a two-letter language or `null`, comma-separated) | The title logo on the page of a title that isn't in the library |
 | `find/tt…` | `external_source=imdb_id` | TMDb IDs for Emby and Jellyfin titles that only have an IMDb ID |
-| `discover/movie`, `discover/tv` | `sort_by=popularity.desc`, `include_adult=false`, `page` (1 to 10), the studio, network, streaming provider, region and date filters Studios & Networks sends, the `primary_release_date` and `first_air_date` windows the Calendar sends, and an optional `language` | Studios & Networks lists, and the Calendar's Trending movies and series: the ones coming in the next 60 days and the popular ones from the past year, two pages of each, so up to eight requests a refresh, and up to eight more in English when a translated page is missing an overview |
+| `discover/movie`, `discover/tv` | `sort_by=popularity.desc`, `include_adult=false`, `page` (1 to 10), the studio, network, streaming provider, region and date filters Studios & Networks sends, the `primary_release_date` and `first_air_date` windows the Calendar sends, the Trending filter's `with_genres` (up to 20 genre IDs separated by `\|`) and `with_origin_country` (one upper-case country code), and an optional `language` | Studios & Networks lists, and the Calendar's Trending movies and series: the ones coming in the next 60 days and the popular ones from the past year. With no filter that's two pages of each, so up to eight requests a refresh, and up to eight more in English when a translated page is missing an overview. A [Trending filter](#the-trending-filter) reads more |
 | `trending/movie/week`, `trending/tv/week` | `block` (1 to 20) | This week's worldwide trending titles, which lead Studios & Networks' Popular rows. The relay answers a block itself: it reads 25 of TMDb's pages (500 titles), keeps only each title's ID, title, date, genres, original language and countries of origin, and caches the block for six hours, because TMDb updates the list daily. A block with a failed page isn't cached, and an empty page ends the list. The whole list is 20 blocks of each, so a device reads it in 40 requests instead of 1,000 |
 
 `language` is the app's language with its region, such as `fr-FR` or `zh-CN`, so TMDb answers with titles and overviews in that language.
@@ -61,6 +61,16 @@ Studios & Networks is the busiest caller: a full refresh reads up to five pages 
 If a trending list doesn't load whole, only the trending blocks are read again, when Home or a brand page next loads an hour or more later and at most once an hour after that: about 40 requests, or up to four when the relay can't answer.
 The app keeps at most 12 TMDb requests and four trending blocks in flight, and the per-address limit leaves room for two devices refreshing at once.
 A trending block the relay hasn't cached makes 25 TMDb requests from the relay, which is why only four go at a time; once cached, every device in that region shares it.
+
+### The Trending filter
+
+The Calendar's Trending filter sends its "Only show" choices to TMDb, so the rails fill with matching titles: `with_genres` for genres, and one request per country with `with_origin_country`, because TMDb takes one country at a time.
+Its "Hide" choices are matched on the device, and each list reads on, up to five pages, until 40 titles are left.
+TMDb's movie lists don't say where a film is from, so for each hidden country the app reads that country's own list for the same dates, only as far down as the list being filtered goes, and hides the films it finds there; it tags them page by page, so the count of titles left is right before it decides to read on.
+A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and one or two pages per country for "Only show".
+Each list reads three countries at a time, so the four lists keep at most 12 country requests in flight however many countries are ticked.
+A list where any of these requests failed still shows what it read, and is read again on the next visit rather than kept for 6 hours.
+TMDb has no way to exclude a country or language, so the relay accepts no `without_` parameters.
 
 ## TVmaze
 
@@ -88,7 +98,7 @@ Workers observability is off, so request details aren't retained.
 TMDb answers are cached by Cloudflare for up to a day (the weekly trending blocks for six hours) and TVmaze answers for the times in the [TVmaze](#tvmaze) table, keyed only by the path and query.
 TMDb's terms allow caching for up to six months.
 
-The relay sees which TMDb, TVDB or IMDb IDs are looked up, which Studios & Networks lists are read, which TVmaze shows the Calendar asks for, and Vivid's language when it isn't English (for example `fr-FR`).
+The relay sees which TMDb, TVDB or IMDb IDs are looked up, which Studios & Networks lists are read, which TVmaze shows the Calendar asks for, the genre IDs and country codes a Trending filter asks for, and Vivid's language when it isn't English (for example `fr-FR`).
 TVmaze never receives the client's address.
 Libraries, watch history, account details and media-server addresses never reach it: Studios & Networks matches TMDb's lists with the library on the device.
 The in-app Privacy Policy and the [website privacy policy](../website/public/privacy.html) describe this for users.
@@ -143,7 +153,7 @@ npm run test:relay
 That runs the diagnostics relay's tests too.
 The PR checks workflow runs them on every pull request that changes `tmdb-relay/`, and its Docs check fails one that changes the relay, apart from its tests, unless it also updates this guide (and, when `worker.mjs` changes, the privacy policy and the in-app privacy text that follows it), or blurbery adds the `docs-not-needed` label.
 No workflow deploys the relay, so run them by hand again before each `npx wrangler deploy`.
-They cover every accepted path, refused paths and methods, the TVmaze routes (including the lookup redirect and its one-ID rule), query checks (including the date filters and page limits), query order sharing one cache entry, rate limiting, that nothing from the client is forwarded and the token never comes back, TMDb's error answers, an unreachable TMDb, a missing token and oversized answers.
+They cover every accepted path, refused paths and methods, the TVmaze routes (including the lookup redirect and its one-ID rule), query checks (including the date filters, the Trending filter's genre and country checks and page limits), query order sharing one cache entry, rate limiting, that nothing from the client is forwarded and the token never comes back, TMDb's error answers, an unreachable TMDb, a missing token and oversized answers.
 `npx wrangler deploy --dry-run` checks the configuration without deploying.
 
 The app side is covered by `TMDbRelayTests` in `iosApp/Tests/`: every request goes to the relay with no credential, and every failure is reported as temporary.

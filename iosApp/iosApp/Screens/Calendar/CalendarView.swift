@@ -17,6 +17,7 @@ struct CalendarView: View {
     }
     @State private var store = CalendarStore.shared
     @State private var tmdb = TVTMDbStore.shared
+    @State private var filters = CalendarTrendingFilterStore.shared
     @State private var page: Page = .upcoming
     @State private var trendingFilter: TrendingFilter = .all
     @State private var selectedTitle: TrendingTitle?
@@ -163,10 +164,10 @@ struct CalendarView: View {
             case .trending: await store.loadTrending(force: true)
             }
         }
-        .task(id: "\(tmdb.contextKey):\(page.rawValue)") {
+        .task(id: "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")") {
             switch page {
             case .upcoming: await store.loadUpcoming()
-            case .trending: await store.loadTrending()
+            case .trending: await store.loadTrendingAfterFilterChange()
             }
         }
         // A lookup still running when Calendar goes opens nothing later.
@@ -367,22 +368,26 @@ struct CalendarView: View {
 
     @ViewBuilder
     private var trending: some View {
-        HStack(spacing: 6) {
-            ForEach(TrendingFilter.allCases, id: \.self) { filter in
-                Button { trendingFilter = filter } label: {
-                    Text(filter.title)
-                        .vividFont(size: 13, weight: .semibold)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .foregroundStyle(trendingFilter == filter ? Color.black : .white)
-                        .background(trendingFilter == filter ? Color.white : Color.white.opacity(0.1), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
-            }
+        let contentFilter = filters.filter
+        // The Filter button drops its word before the choices are squeezed.
+        ViewThatFits(in: .horizontal) {
+            trendingRow(contentFilter, showsFilterTitle: true)
+            trendingRow(contentFilter, showsFilterTitle: false)
+        }
+        if contentFilter.isActive {
+            Text(verbatim: contentFilter.summary)
+                .vividFont(.small)
+                .foregroundStyle(Color.vividSecondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, -6)
         }
         if store.hasNoTrendingTitles {
             if store.isLoadingTrending {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+            } else if store.filterHidesAllTrending {
+                EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
+                    .action("Clear filters", systemImage: "xmark.circle") { filters.filter = CalendarTrendingFilter() }
+                    .frame(minHeight: 320)
             } else {
                 EmptyStateView(
                     icon: store.trendingFailed ? "wifi.exclamationmark" : "sparkles",
@@ -436,11 +441,80 @@ struct CalendarView: View {
         }
     }
 
+    /// All, Movies and Series, then the Filter button at the end.
+    private func trendingRow(_ contentFilter: CalendarTrendingFilter, showsFilterTitle: Bool) -> some View {
+        HStack(spacing: 6) {
+            ForEach(TrendingFilter.allCases, id: \.self) { filter in
+                Button { trendingFilter = filter } label: {
+                    Text(filter.title)
+                        .vividFont(size: 13, weight: .semibold)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .foregroundStyle(trendingFilter == filter ? Color.black : .white)
+                        .background(trendingFilter == filter ? Color.white : Color.white.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityAddTraits(trendingFilter == filter ? .isSelected : [])
+            }
+            Spacer(minLength: 6)
+            if filters.canFilter {
+                contentFilterMenu(contentFilter, showsTitle: showsFilterTitle)
+            }
+        }
+    }
+
+    /// The Filter button: countries, genres and anime, for this profile.
+    /// The badge counts the groups that are on.
+    private func contentFilterMenu(_ filter: CalendarTrendingFilter, showsTitle: Bool) -> some View {
+        Menu {
+            CalendarTrendingFilterMenuContent(filter: Binding(
+                get: { filters.filter },
+                set: { filters.filter = $0 }
+            ))
+        } label: {
+            contentFilterLabel(filter, showsTitle: showsTitle)
+        }
+        .accessibilityLabel(filter.isActive ? Text("Filter, \(filter.activeCount) on") : Text("Filter"))
+        .accessibilityHint(Text("Choose filters"))
+    }
+
+    private func contentFilterLabel(_ filter: CalendarTrendingFilter, showsTitle: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .vividFont(size: 13, weight: .semibold)
+            if showsTitle {
+                Text("Filter")
+                    .vividFont(size: 13, weight: .semibold)
+                    .lineLimit(1)
+            }
+            if filter.isActive {
+                Text("\(filter.activeCount)")
+                    .vividFont(size: 11, weight: .bold, design: .monospaced)
+                    .foregroundStyle(Color.vividBackground)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.vividOnSurface))
+            }
+        }
+        .foregroundStyle(Color.vividOnSurface)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .vividGlass(in: .capsule)
+        .fixedSize()
+    }
+
     /// One filter's grid. Its list can be empty while the other has titles,
     /// or failed to load on its own.
     @ViewBuilder
     private func filteredTrending(_ titles: [TrendingTitle], failed: Bool) -> some View {
-        if titles.isEmpty {
+        if titles.isEmpty, store.isLoadingTrending {
+            ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 240)
+        } else if titles.isEmpty, !failed, filters.filter.isActive {
+            EmptyStateView(icon: "line.3.horizontal.decrease", title: "No titles match these filters")
+                .action("Clear filters", systemImage: "xmark.circle") { filters.filter = CalendarTrendingFilter() }
+                .frame(minHeight: 320)
+        } else if titles.isEmpty {
             EmptyStateView(
                 icon: failed ? "wifi.exclamationmark" : "sparkles",
                 title: failed ? "Couldn't load what's coming" : "Nothing coming soon",

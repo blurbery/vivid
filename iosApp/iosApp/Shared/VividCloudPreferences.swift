@@ -391,6 +391,7 @@ final class VividCloudPreferences {
             let suffix = "\(account.serverID).\(profile)"
             keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
             keys.insert(LibraryRowOrderStore.defaultsKey(serverId: account.serverID, profileId: profile))
+            keys.insert(CalendarTrendingFilterStore.defaultsKey(serverId: account.serverID, profileId: profile))
             for key in storedKeys {
                 for prefix in ["ios.browsePrefs.", "tv.browsePrefs."] where key.hasPrefix(prefix + suffix + ".") {
                     let canonical = "vivid.browsePrefs." + String(key.dropFirst(prefix.count))
@@ -489,6 +490,7 @@ final class VividCloudPreferences {
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
+        CalendarTrendingFilterStore.shared.cloudPreferencesChanged()
         return deletion.modifiedAt
     }
 
@@ -791,6 +793,7 @@ final class VividCloudPreferences {
             HomeCollectionsStore.shared.refresh(force: true)
             TVHomeCardPreferences.shared.cloudPreferencesChanged()
             LibraryRowOrderStore.shared.cloudPreferencesChanged()
+            CalendarTrendingFilterStore.shared.cloudPreferencesChanged()
             TVTMDbStore.shared.reloadForCurrentProfile(force: true)
             TVSeerrConnectionStore.shared.cloudPreferencesChanged()
             MDBListSyncStore.shared.reload()
