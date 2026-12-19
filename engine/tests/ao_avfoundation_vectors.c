@@ -2549,9 +2549,10 @@ static bool wh_reload_pending(void *ctx)
     return W.reload_pending;
 }
 
-static bool wh_eof_queued(void *ctx)
+static bool wh_eof_queued(void *ctx, int64_t *queued_frames)
 {
     W.eof_at = W.queries;
+    *queued_frames = host_queued(ctx);
     return W.eof_queued;
 }
 
@@ -4085,7 +4086,9 @@ static void test_stall(void)
     // Posted before the fallback's line.
     W.route_pending_after = W.pause_pending_calls + 1;
     stall_run(MS(50), SEC(8), false);
-    CHECK(!CX.fallback && F.reloads == 0 && CX.st.route_wait && count_text(STALL_ERR) == 0,
+    // The action waits for the notification; until its block runs, the
+    // watch has no route event to take in.
+    CHECK(!CX.fallback && F.reloads == 0 && count_text(STALL_ERR) == 0,
           "fell back with a route change on its way");
     // The notification stays on its way here, so every later step is
     // cancelled as well.
@@ -4097,7 +4100,7 @@ static void test_stall(void)
     stall_run(SEC(2), SEC(8), false);
     W.log_posts_route = true;
     stall_run(SEC(2), SEC(8), false);
-    CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0 && CX.st.route_wait,
+    CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0,
           "fell back with a route change posted during its line");
     stall_run(SEC(10), SEC(8), false);
     CHECK(!CX.fallback, "fell back later");
@@ -4108,10 +4111,13 @@ static void test_stall(void)
     stall_begin(&s);
     W.log_posts_route = true;
     stall_run(SEC(2), SEC(8), false);
-    CHECK(P.rate_one == 1 && count_prefix(STALL_WARN) == 1 && CX.st.route_wait &&
-          !CX.st.route_requested, "rate %d", P.rate_one);
+    CHECK(P.rate_one == 1 && count_prefix(STALL_WARN) == 1 && !CX.st.route_requested,
+          "rate %d", P.rate_one);
+    // Its block runs: the notification is current, so it is a route event.
     W.log_posts_route = false;
     W.route_pending_after = 0;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    CHECK(CX.st.route_wait, "the route change was not taken in");
     // The route change started the park afresh: it is timed from the first
     // comparison after it that shows the clock standing, and the request
     // comes a stall time after that.
@@ -4120,6 +4126,30 @@ static void test_stall(void)
           CX.st.route_requested, "rate %d", P.rate_one);
     stall_run(SEC(12), SEC(8), false);
     CHECK(P.rate_one == 2 && !CX.fallback, "a second request in the window: %d", P.rate_one);
+    cx_finish();
+    // Posted before mpv's unpause and on its way while the fallback's step
+    // runs, after playback moved and parked again: the step waits for it,
+    // its block finds it older than the unpause and drops it, and the
+    // fallback follows at the next step. It never starts an event wait.
+    stall_begin(&s);
+    int64_t stale_posted_at = F.now;
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += MS(100);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    stall_run(SEC(1), SEC(8), true);
+    CHECK(!CX.st.route_wait, "the clock was not seen moving after the unpause");
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(MS(1950), SEC(8), false);
+    W.route_pending_after = W.pause_pending_calls + 1;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(!CX.fallback, "fell back with a route change on its way");
+    W.route_pending_after = 0;
+    avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_ROUTE_CHANGED, stale_posted_at);
+    CHECK(!CX.st.route_wait, "a notification older than the unpause began an event wait");
+    stall_run(MS(100), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback once the stale notification was dropped");
     cx_finish();
     vector_end();
 
@@ -4403,6 +4433,20 @@ static void test_stall(void)
     stall_run(SEC(16), SEC(8), false);
     CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback,
           "a route change in a long pause put the next window off: %d", count_prefix(STALL_WARN));
+    cx_finish();
+    // No evaluation for 60 s (a suspended app), and the first one back finds
+    // the player waiting: that opens a window, and none of the 60 s before
+    // it is added to the window.
+    stall_begin(&s);
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
+    stall_t += SEC(60);
+    stall_tick(SEC(8));
+    stall_run(SEC(2) + MS(150), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "the waiting window's request: %d", count_prefix(STALL_WARN));
+    stall_run(SEC(15), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback,
+          "a gap before a waiting player's window put the next one off: %d", count_prefix(STALL_WARN));
+    P.time_control = 0;
     cx_finish();
     vector_end();
 
