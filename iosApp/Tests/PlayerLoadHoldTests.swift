@@ -339,30 +339,58 @@ final class PlayerLoadHoldTests: XCTestCase {
     /// still opening leaves no hold, and the title still doesn't start
     /// after the call by itself.
     func testACallThatComesAndGoesWhileALoadOpensKeepsItPaused() async throws {
-        let file = try makeFile()
+        try await checkCallDuringLoad(origin: .viewer(hold.viewerStamp()))
+    }
+
+    func testACallThatComesAndGoesWhileAnAutomaticLoadOpensKeepsItPaused() async throws {
+        try await checkCallDuringLoad(origin: .automatic)
+    }
+
+    private func checkCallDuringLoad(origin: PlaybackStartOrigin) async throws {
         let model = makeModel()
         let controller: VividPlaybackController = model.vividPlaybackController
-        model.presentationViewerStart = hold.viewerStamp()
-
-        let load = Task { @MainActor in
-            try await self.open(file, in: model, startOrigin: model.presentationStartOrigin)
+        controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
+            XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
+            XCTAssertTrue(model.vividPlaybackController.shouldPlayWhenReady)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.interruptionBegan)
+            XCTAssertTrue(hold.isHeld)
+            hold.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(hold.isHeld, "nothing was paused for the call, so the hold ends with it")
         }
-        let opening = Date().addingTimeInterval(10)
-        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
-        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
-        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
-        hold.audioSessionChanged(.interruptionBegan)
-        XCTAssertTrue(hold.isHeld)
-        hold.audioSessionChanged(.interruptionEnded)
-        XCTAssertFalse(hold.isHeld, "nothing was paused for the call, so the hold ends with it")
-        try await load.value
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(makeFile(), in: model, startOrigin: origin)
 
         try await settle()
         try await assertStaysPaused(controller)
-        XCTAssertFalse(controller.shouldPlayWhenReady, "the press from before the call is not kept for after it")
+        XCTAssertFalse(controller.shouldPlayWhenReady, "the play request from before the call is dropped")
 
         model.togglePlayPause()
         try await wait("the viewer's Play starts it") { controller.engine.state == .playing }
+    }
+
+    func testPlayDuringAViewerLoadReplacesThePressFromBeforeTheHold() async throws {
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        let original = hold.viewerStamp()
+        controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            XCTAssertNil(model.establishedVividLoadEpoch)
+            let hold = VividPlaybackHold.shared
+            hold.audioSessionChanged(.personalOutputLost)
+            XCTAssertTrue(hold.isHeld)
+            XCTAssertFalse(hold.permitsPlay(.viewer(original)))
+            model.togglePlayPause()
+            XCTAssertFalse(hold.isHeld)
+        }
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(makeFile(), in: model, startOrigin: .viewer(original))
+
+        try await wait("the viewer's later Play starts the load") { controller.engine.state == .playing }
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertFalse(hold.isHeld)
     }
 
     func testTheViewersPlayWhileAHeldLoadOpensPlays() async throws {

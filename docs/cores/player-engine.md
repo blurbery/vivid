@@ -347,7 +347,9 @@ Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happ
 An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
 A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
 That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
-A start that isn't the viewer's has no stamp, so an automatic load already opening when such a call comes and goes still plays once it has gone; this is read from the code and has not been tested.
+An automatic load records the hold generation when it starts opening, so it too stays paused if a call begins and ends while it loads.
+If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
+A later hold still keeps the title paused.
 On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
 With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.

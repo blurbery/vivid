@@ -15,6 +15,9 @@ enum PlaybackStartOrigin: Equatable, Sendable {
     case viewer(ViewerStartStamp)
     /// Anything else: autoplay, Next Up, queues, intros, recovery, Prism, server commands.
     case automatic
+    /// An automatic start already in flight. A later hold invalidates it
+    /// even if the interruption ends before the engine opens.
+    case automaticLoad(holdGeneration: UInt64)
 }
 
 /// What the hold asks of a playback controller when an interruption begins,
@@ -132,6 +135,7 @@ final class VividPlaybackHold {
     func permitsPlay(_ origin: PlaybackStartOrigin) -> Bool {
         switch origin {
         case .automatic: return !isHeld
+        case .automaticLoad(let startedAt): return !isHeld && startedAt == generation
         case .viewer(let stamp): return stamp.holdGeneration == generation
         }
     }

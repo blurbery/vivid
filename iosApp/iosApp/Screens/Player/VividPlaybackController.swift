@@ -129,7 +129,13 @@ final class VividPlaybackController {
     /// engine is doing at the moment (loading, buffering, failing). A
     /// replacement load reads it when it commits, so pressing Play or Pause
     /// mid-load still counts.
-    private(set) var shouldPlayWhenReady = false
+    private(set) var playOrigin: PlaybackStartOrigin?
+    var shouldPlayWhenReady: Bool { playOrigin != nil }
+
+    /// Stamp an automatic request once. A retry keeps the original generation.
+    private func stampedOrigin(_ origin: PlaybackStartOrigin) -> PlaybackStartOrigin {
+        origin == .automatic ? .automaticLoad(holdGeneration: hold.generation) : origin
+    }
 
     /// True while playback is held paused for a call, Siri, an alarm or
     /// lost headphones. A Prism group wasn't told of the pause, and its Play
@@ -276,7 +282,7 @@ final class VividPlaybackController {
         airPlayHandOffAvailable = false
         #endif
         advanceLoadNumber()
-        self.shouldPlayWhenReady = playsWhenReady
+        playOrigin = playsWhenReady ? stampedOrigin(origin) : nil
         let epoch = LoadEpoch(rawValue: load.number)
         syncBackgroundPlaybackSetting()
         activeLoadEpoch = epoch
@@ -367,13 +373,20 @@ final class VividPlaybackController {
 
     // MARK: - Transport
 
+    func applyPlayIntentAfterLoad() {
+        guard let playOrigin, play(origin: playOrigin) else {
+            pause()
+            return
+        }
+    }
+
     /// Plays only if the app's hold permits `origin`; a permitted viewer
     /// origin ends the hold like `play()`. Returns whether it plays. A
     /// refused call changes nothing: the play intent stays as it was.
     @discardableResult
     func play(origin: PlaybackStartOrigin) -> Bool {
         guard hold.permitsPlay(origin) else { return false }
-        play()
+        play(endingHoldBy: "play", origin: origin)
         return true
     }
 
@@ -389,14 +402,14 @@ final class VividPlaybackController {
     /// opens playing. Only for a viewer's action the hold permits.
     func playWhenSeekReloads(origin: PlaybackStartOrigin) {
         guard case .viewer = origin, hold.permitsPlay(origin) else { return }
-        shouldPlayWhenReady = true
+        playOrigin = origin
     }
 
     /// The viewer's Play, now. Ends the hold.
     func play() { play(endingHoldBy: "play") }
 
-    private func play(endingHoldBy cause: String) {
-        shouldPlayWhenReady = true
+    private func play(endingHoldBy cause: String, origin: PlaybackStartOrigin? = nil) {
+        playOrigin = origin.map(stampedOrigin) ?? .viewer(hold.viewerStamp())
         endHold(by: cause)
         #if os(iOS)
         if handOffEngaged {
@@ -478,7 +491,7 @@ final class VividPlaybackController {
     }
 
     func pause() {
-        shouldPlayWhenReady = false
+        playOrigin = nil
         _ = startTransportIntent()
         #if os(iOS)
         if handOffEngaged {
@@ -657,7 +670,7 @@ final class VividPlaybackController {
         airPlayRetryTask = nil
         #endif
         invalidateActiveLoad()
-        shouldPlayWhenReady = false
+        playOrigin = nil
         // The app's hold stays: the player that replaces this one, or the
         // next automatic load, is held like this one was.
         // SwiftUI may build a model eagerly and throw it away unused. Its
