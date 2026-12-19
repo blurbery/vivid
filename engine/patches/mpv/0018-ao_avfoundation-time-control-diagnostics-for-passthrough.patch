@@ -36,7 +36,7 @@ diff --git a/audio/out/ao_avfoundation_compressed.c b/audio/out/ao_avfoundation_
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_compressed.c
 +++ b/audio/out/ao_avfoundation_compressed.c
-@@ -239,6 +239,8 @@
+@@ -233,6 +233,8 @@
          .read_frames = carrier_rate / 10,
          .last_status = -1,
          .last_time_control = -1,
@@ -45,13 +45,19 @@ index 0000000000..0000000000 100644
          .owner = cfg->owner,
      };
      avfao_startup_cfg_init(&cx->cfg, cfg->lead, cfg->grace, cfg->first_grace,
-@@ -369,8 +371,37 @@
+@@ -359,14 +361,43 @@
      v->waiting_reason = v->time_control == AVFAO_TIME_CONTROL_WAITING &&
                          ops->waiting_reason ? ops->waiting_reason(cx->ctx)
                                              : AVFAO_WAITING_NO_REASON;
 +    // The stall line has no number for the reasons named after it was added.
 +    if (v->waiting_reason > AVFAO_WAITING_OTHER)
 +        v->waiting_reason = AVFAO_WAITING_OTHER;
+     v->delivered_ns = avfao_cx_delivered(cx);
+     v->delivered_bytes = cx->delivered;
+     v->eof = cx->eof;
+     v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
+     v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
+     v->hold = ops->hold && ops->hold(cx->ctx);
 +}
 +
 +// The words of the time-control line. Vivid parses them (3.4.15). A status
@@ -83,7 +89,7 @@ index 0000000000..0000000000 100644
  static void diagnostics(struct avfao_cx *cx)
  {
      const struct avfao_cx_ops *ops = cx->ops;
-@@ -387,6 +418,26 @@
+@@ -383,6 +414,26 @@
          cx->last_time_control = time_control;
      }
  
@@ -110,7 +116,7 @@ index 0000000000..0000000000 100644
      bool detail = avfao_in_detail_window(cx->host, cx->trace);
      if (cx->heartbeat % AVFAO_HEARTBEAT_EVERY == 0 ||
          (detail && cx->heartbeat % AVFAO_HEARTBEAT_DETAIL_EVERY == 0))
-@@ -541,6 +592,8 @@
+@@ -527,6 +578,8 @@
              cx->item = true;
              cx->last_status = -1;
              cx->last_time_control = -1;
@@ -148,7 +154,7 @@ diff --git a/audio/out/ao_avfoundation_compressed_av.m b/audio/out/ao_avfoundati
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_compressed_av.m
 +++ b/audio/out/ao_avfoundation_compressed_av.m
-@@ -571,6 +571,13 @@
+@@ -573,6 +573,13 @@
          return AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
      if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason])
          return AVFAO_WAITING_NO_ITEM;
@@ -166,8 +172,8 @@ diff --git a/audio/out/ao_avfoundation_startup.h b/audio/out/ao_avfoundation_sta
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_startup.h
 +++ b/audio/out/ao_avfoundation_startup.h
-@@ -153,17 +153,23 @@
-     bool (*drain)(void *ctx);
+@@ -149,17 +149,23 @@
+     void (*refresh)(void *ctx, struct avfao_startup_view *view);
  };
  
 -// AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate and ...Playing.

@@ -2386,7 +2386,6 @@ static void test_review(void)
 
 #define STALL_WARN "compressed clock stalled at "
 #define STALL_ERR "compressed clock stayed stalled; falling back to PCM"
-#define STALL_DRAIN "the stream has ended behind a parked player; reading the rest of it for mpv"
 
 // The stall watch's fake player: the tables above, with a loader that can
 // hold a request to the end of the stream, the hold option and the reason a
@@ -2409,7 +2408,7 @@ struct fake_watch {
     bool reload_pending;    // mpv has not taken the output's reload yet
     bool eof_queued;        // mpv's queue ends with an end of file
     // drain_source(): the frames mpv still holds before its end of file, and
-    // the frames its reads have returned.
+    // the frames reads have taken of them.
     int64_t drain_left;
     int64_t drain_given;
     // pending_events reports a time jump from this call on (0: never).
@@ -2421,6 +2420,19 @@ struct fake_watch {
     // Called from inside the watch's log call, for whatever else can change
     // while a line is logged.
     void (*on_log)(void);
+    // The player's getters, counted. on_query runs once, straight after
+    // getter number query_at has read its value: whatever can change while
+    // the player is being asked.
+    int queries;
+    int query_at;
+    void (*on_query)(void);
+    // The count of player getters when the hold, mpv's queued end of file
+    // and the pending notifications were last sampled; and those three and
+    // the count itself as they were at the last rate call.
+    int hold_at, eof_at, pending_at;
+    int rate_at, rate_hold_at, rate_eof_at, rate_pending_at;
+    // Called once from inside the next rate-1 call.
+    void (*on_rate)(void);
 };
 
 static struct fake_watch W;
@@ -2436,18 +2448,74 @@ static void wx_serve(void *ctx)
         W.loader_offset += len;
 }
 
+static void wx_query(void)
+{
+    W.queries++;
+    if (W.on_query && W.queries == W.query_at) {
+        void (*run)(void) = W.on_query;
+        W.on_query = NULL;
+        run();
+    }
+}
+
+static bool wx_timebase(void *ctx, int64_t *ns)
+{
+    bool valid = cx_timebase(ctx, ns);
+    wx_query();
+    return valid;
+}
+
+static bool wx_current(void *ctx, int64_t *ns)
+{
+    bool valid = cx_current(ctx, ns);
+    wx_query();
+    return valid;
+}
+
+static int wx_status(void *ctx)
+{
+    int status = cx_status(ctx);
+    wx_query();
+    return status;
+}
+
+static int wx_time_control(void *ctx)
+{
+    int status = cx_time_control(ctx);
+    wx_query();
+    return status;
+}
+
+static void wx_set_rate(void *ctx, float rate)
+{
+    W.rate_at = W.queries;
+    W.rate_hold_at = W.hold_at;
+    W.rate_eof_at = W.eof_at;
+    W.rate_pending_at = W.pending_at;
+    cx_set_rate(ctx, rate);
+    if (rate == 1 && W.on_rate) {
+        void (*run)(void) = W.on_rate;
+        W.on_rate = NULL;
+        run();
+    }
+}
+
 static bool wx_hold(void *ctx)
 {
+    W.hold_at = W.queries;
     return W.hold;
 }
 
 static int wx_reason(void *ctx)
 {
-    return W.reason;
+    int reason = W.reason;
+    wx_query();
+    return reason;
 }
 
 static int wx_pending_events(void *ctx)
 {
+    W.pending_at = W.queries;
     W.pause_pending_calls++;
     int pending = 0;
     if (W.pause_pending_after && W.pause_pending_calls >= W.pause_pending_after)
@@ -2483,6 +2551,7 @@ static bool wh_reload_pending(void *ctx)
 
 static bool wh_eof_queued(void *ctx)
 {
+    W.eof_at = W.queries;
     return W.eof_queued;
 }
 
@@ -2504,12 +2573,12 @@ static const struct avfao_host WHOST = {.ops = &whost_ops, .ctx = NULL};
 static const struct avfao_cx_ops wx_ops = {
     .item_create = cx_item_create,
     .item_teardown = cx_item_teardown,
-    .set_rate = cx_set_rate,
+    .set_rate = wx_set_rate,
     .seek_to_start = cx_seek,
-    .timebase_time = cx_timebase,
-    .current_time = cx_current,
-    .item_status = cx_status,
-    .time_control = cx_time_control,
+    .timebase_time = wx_timebase,
+    .current_time = wx_current,
+    .item_status = wx_status,
+    .time_control = wx_time_control,
     .failure = cx_failure,
     .serve = wx_serve,
     .reader_gap = cx_gap,
@@ -2630,10 +2699,11 @@ static void stall_settle(int64_t ahead)
 }
 
 // The request comes at exactly `at` of parked evaluations and not 50 ms
-// earlier; the fallback, when one is due, the same after it.
+// earlier; the fallback, when one is due, the same after it. After movement
+// or an event the park is first timed.
 static void stall_expect(int64_t request_at, int64_t fallback_after, int64_t ahead)
 {
-    if (stall_was_moving)
+    if (stall_was_moving || CX.st.watch_moving)
         stall_settle(ahead);
     int rate = P.rate_one;
     stall_run(request_at - MS(50), ahead, false);
@@ -2666,7 +2736,7 @@ static void stall_steps_begin(const struct cx_setup *s)
 
 // mpv's queue at the end of a stream: each read returns what it asked for
 // from what is left (W.drain_left frames), and the read that empties it
-// returns the rest and reports the end of file.
+// returns the rest and reports the end of file. The watch makes no such read.
 static void drain_source(void)
 {
     stall_loop_stream();
@@ -2801,6 +2871,51 @@ static void on_log_eof_queued(void)
     F.read_limit = 0;
     F.read_eof = true;
     W.on_log = NULL;
+}
+
+// The commit step's player getters, one after another: `commit_change`
+// happens during number `commit_k` of those that follow the line being
+// logged.
+static void (*commit_change)(void);
+static int commit_k;
+static int commit_logged_at;
+
+static void on_log_arm_query(void)
+{
+    commit_logged_at = W.queries;
+    W.query_at = W.queries + commit_k;
+    W.on_query = commit_change;
+    W.on_log = NULL;
+}
+
+static void change_hold(void)
+{
+    W.hold = true;
+}
+
+static void change_eof_queued(void)
+{
+    W.eof_queued = true;
+}
+
+static void change_pause_pending(void)
+{
+    W.pause_pending_after = 1;
+}
+
+static void change_route_pending(void)
+{
+    W.route_pending_after = 1;
+}
+
+static void change_jump_pending(void)
+{
+    W.jump_pending_after = 1;
+}
+
+static void change_waiting(void)
+{
+    P.time_control = AVFAO_TIME_CONTROL_WAITING;
 }
 
 static void test_stall(void)
@@ -2946,43 +3061,24 @@ static void test_stall(void)
     cx_finish();
     vector_end();
 
-    vector_begin("9.3.10 S6c the end of file queued in mpv behind 500 ms, a full lead, parked: rate 1 once, no fallback, then the sink reads the end for mpv");
+    vector_begin("9.3.10 S6c the end of file queued in mpv behind a full lead, parked: rate 1 once and nothing else, no read and no fallback; audio queued behind the end of file makes the park an ordinary one");
     stall_begin(&s);
     // A full lead, so the sink is not reading: it has not seen the end of
     // file itself, and mpv still holds more than one read.
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
     stall_expect(SEC(2), -1, SEC(8));
-    stall_run(MS(1950), SEC(8), false);
-    CHECK(F.reads == 0 && F.stop_streaming == 0 && !CX.eof, "read early: %d", F.reads);
-    // A stall time after the request: the read that runs into the end of file.
+    // A read, if the watch made one, would run into the end of file.
     F.read_limit = 0;
     F.read_eof = true;
-    stall_run(MS(50), SEC(8), false);
-    CHECK(F.reads == 1 && CX.eof && F.stop_streaming == 1, "no drain: reads %d, eof %d",
-          F.reads, CX.eof);
     stall_run(SEC(60), SEC(8), false);
-    // The warning and the read's own verbose line, and nothing else.
-    CHECK(P.rate_one == 2 && F.nlines == 2 && count_prefix(STALL_WARN) == 1 &&
-          count_text(STALL_DRAIN) == 1 && F.reloads == 0 && !CX.fallback && F.reads == 1,
+    CHECK(P.rate_one == 2 && F.nlines == 1 && count_prefix(STALL_WARN) == 1 && F.reloads == 0 &&
+          !CX.fallback && F.reads == 0 && !CX.eof && F.stop_streaming == 0,
           "rate %d, lines %d, reloads %d, reads %d", P.rate_one, F.nlines, F.reloads, F.reads);
-    // mpv, no longer waiting for the output, starts the next file: its audio
-    // arrives and the output is started again. Still parked: the start is an
-    // event, so the request and no fallback.
-    W.eof_queued = false;
-    F.read_eof = false;
-    F.now = stall_t;
-    avfao_cx_start(&CX);
-    F.read_limit = -1;
-    CHECK(!CX.eof && P.rate_one == 3 && count_text("resuming compressed feed after audio EOF") == 1,
-          "the start: rate %d", P.rate_one);
-    clear_lines();
-    stall_expect(SEC(2), -1, SEC(8));
-    stall_run(SEC(10), SEC(8), false);
-    CHECK(P.rate_one == 4 && !CX.fallback && F.reloads == 0, "rate %d", P.rate_one);
     cx_finish();
-    // A following file's audio is queued behind the end of file before that
-    // (gapless, no video): the stream goes on and the park is an ordinary one.
+    // A following file's audio is queued behind the end of file (gapless, no
+    // video) a second after the request: the stream goes on, the request
+    // was made in this park, and the park is an ordinary one.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
@@ -2997,9 +3093,8 @@ static void test_stall(void)
     cx_finish();
     vector_end();
 
-    vector_begin("9.3.10 S6e the read of a queued end of file needs the fallback's evidence: not in a route wait, not from a player that says it is playing, not past a pending interruption; a park timed again gets no second request, and then the read");
-    // A route change after the request: mpv keeps waiting for the tail, as
-    // with the shipped sink, for as long as no clock moves.
+    vector_begin("9.3.10 S6e one request at the end of a stream, whatever times the park again (a route change, a player that says it is playing and then stops saying so, a hold, a clock that stirs), and never a read or a fallback; the next title's own tail gets its own request");
+    // A route change after the request.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
@@ -3009,13 +3104,13 @@ static void test_stall(void)
     F.read_limit = 0;
     F.read_eof = true;
     stall_run(SEC(60), SEC(8), false);
-    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && !CX.fallback &&
-          count_text(STALL_DRAIN) == 0, "read in a route wait: reads %d", F.reads);
+    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && !CX.fallback && F.nlines == 1,
+          "after a route change: reads %d, rate %d", F.reads, P.rate_one);
     // The new route plays: the tail is heard, and nothing was cut.
     stall_run(SEC(1), SEC(7), true);
     CHECK(!CX.st.route_wait && F.reads == 0 && P.rate_one == 2, "the route wait stayed");
     cx_finish();
-    // A player that says it is playing.
+    // A player that says it is playing, and then no longer does.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
@@ -3024,27 +3119,12 @@ static void test_stall(void)
     F.read_limit = 0;
     F.read_eof = true;
     stall_run(SEC(60), SEC(8), false);
-    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2, "read from a playing player: %d", F.reads);
-    // It stops saying so: the read.
     P.time_control = 0;
-    stall_run(MS(50), SEC(8), false);
-    CHECK(F.reads == 1 && CX.eof && count_text(STALL_DRAIN) == 1, "no read: %d", F.reads);
-    cx_finish();
-    // An interruption posted while the step that would read runs.
-    stall_begin(&s);
-    F.queued = CX.carrier_rate / 2;
-    W.eof_queued = true;
-    stall_expect(SEC(2), -1, SEC(8));
-    stall_run(MS(1950), SEC(8), false);
-    W.pause_pending_after = W.pause_pending_calls + 1;
-    F.read_limit = 0;
-    F.read_eof = true;
     stall_run(SEC(60), SEC(8), false);
-    CHECK(F.reads == 0 && !CX.eof && CX.st.system_pause && P.rate_one == 2 &&
-          count_text(STALL_DRAIN) == 0, "read past an interruption: reads %d", F.reads);
+    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && !CX.fallback && F.nlines == 1,
+          "after a player that said it was playing: reads %d, rate %d", F.reads, P.rate_one);
     cx_finish();
-    // A hold set and let go after the request is an event: no second
-    // request and no read, however long the clock stands after it.
+    // A hold set and let go after the request.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
@@ -3056,13 +3136,12 @@ static void test_stall(void)
     F.read_eof = true;
     stall_run(SEC(60), SEC(8), false);
     CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && count_prefix(STALL_WARN) == 1 &&
-          count_text(STALL_DRAIN) == 0 && !CX.fallback && CX.st.route_wait,
+          !CX.fallback && CX.st.route_wait,
           "after a hold: reads %d, rate %d", F.reads, P.rate_one);
     cx_finish();
     // The clock changes once after the request (20 ms in one comparison) and
-    // stands again: the park is timed again from the first comparison that
-    // shows it standing, with no second request, and the read comes two
-    // stall times after that.
+    // stands again: the park is timed again, and has no request of its own;
+    // the stream's one request has been made, so nothing follows.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
@@ -3070,42 +3149,101 @@ static void test_stall(void)
     stall_run(SEC(1), SEC(8), false);
     stall_c += MS(20);
     stall_run(MS(50), SEC(8) - MS(20), false);
-    CHECK(!CX.st.watch_requested && CX.st.watch_moving, "the change did not restart the park");
+    CHECK(!CX.st.watch_requested && CX.st.watch_moving && CX.st.watch_end_requested,
+          "the change did not restart the park");
     F.read_limit = 0;
     F.read_eof = true;
-    stall_run(MS(100), SEC(8) - MS(20), false);
-    CHECK(!CX.st.watch_moving && CX.st.watch_since_ns == stall_t, "the park was not timed");
-    stall_run(SEC(4) - MS(50), SEC(8) - MS(20), false);
-    CHECK(F.reads == 0 && P.rate_one == 2, "early: reads %d, rate %d", F.reads, P.rate_one);
-    stall_run(MS(50), SEC(8) - MS(20), false);
-    CHECK(F.reads == 1 && CX.eof && P.rate_one == 2 && count_prefix(STALL_WARN) == 1 &&
-          !CX.fallback, "after motion: reads %d, rate %d", F.reads, P.rate_one);
+    stall_run(SEC(60), SEC(8) - MS(20), false);
+    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2 && count_prefix(STALL_WARN) == 1 &&
+          !CX.fallback && !CX.st.watch_requested,
+          "after motion: reads %d, rate %d", F.reads, P.rate_one);
     cx_finish();
-    // The next title plays on the same item and its own tail parks: the
-    // read of the first title's end does not stand in the way of this one's.
+    // The tail plays on after the request, for long enough to be seen
+    // moving, and parks again: the player played, so this park at the end
+    // of the stream has a request of its own.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
     stall_expect(SEC(2), -1, SEC(8));
-    F.read_limit = 0;
-    F.read_eof = true;
-    stall_run(SEC(2), SEC(8), false);
-    CHECK(F.reads == 1 && CX.eof, "no read: %d", F.reads);
-    W.eof_queued = false;
-    F.read_eof = false;
-    F.now = stall_t;
-    avfao_cx_start(&CX);
-    CHECK(!CX.eof && P.rate_one == 3, "the start: rate %d", P.rate_one);
-    stall_run(SEC(5), SEC(8), true);
+    stall_run(SEC(1), SEC(8), true);
+    CHECK(!CX.st.watch_end_requested, "the request stood after the clock was seen moving");
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.fallback && F.reloads == 0 && F.reads == 0,
+          "after the tail played on: rate %d", P.rate_one);
+    cx_finish();
+    // The next title's audio is queued behind the end of file and plays on
+    // the same item, and its own tail parks: the first title's request does
+    // not stand in the way of this one's.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
     W.eof_queued = true;
     stall_expect(SEC(2), -1, SEC(8));
-    F.read_eof = true;
-    {
-        int reads = F.reads;
-        stall_run(SEC(2), SEC(8), false);
-        CHECK(F.reads == reads + 1 && CX.eof && P.rate_one == 4 && !CX.fallback &&
-              count_text(STALL_DRAIN) == 2, "the second tail: reads %d", F.reads - reads);
+    W.eof_queued = false;
+    stall_run(SEC(5), SEC(8), true);
+    CHECK(!CX.st.watch_end_requested && P.rate_one == 2, "the first tail's request stood");
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.fallback && F.reads == 0 && F.reloads == 0,
+          "the second tail: rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 S6f the request made at the end of a stream never stands for a later park's: the player resumes briefly and stops again, audio is then queued behind the end of file, and the new park makes its own request before any fallback");
+    for (int resumed = 50; resumed <= 450; resumed += 100) {
+        stall_begin(&s);
+        F.queued = CX.carrier_rate / 2;
+        W.eof_queued = true;
+        stall_expect(SEC(2), -1, SEC(8));
+        // The player resumes, for less than the half second that would show
+        // it moving, and stops again.
+        stall_run(MS(resumed), SEC(8), true);
+        CHECK(CX.st.watch_end_requested && !CX.st.watch_requested,
+              "resumed %d ms: the park was not timed again", resumed);
+        // The second park, still at the end of the stream: no second
+        // request, and nothing else.
+        stall_run(MS(2500), SEC(8), false);
+        CHECK(P.rate_one == 2 && !CX.fallback && !CX.st.watch_requested,
+              "resumed %d ms: rate %d in the second park", resumed, P.rate_one);
+        // A following file's audio is queued: the stream no longer ends.
+        // The park is past its stall time and has no request of its own, so
+        // the request comes first, and no fallback with it.
+        W.eof_queued = false;
+        stall_run(MS(50), SEC(8), false);
+        CHECK(P.rate_one == 3 && !CX.fallback && F.reloads == 0 &&
+              count_prefix(STALL_WARN) == 2 && count_text(STALL_ERR) == 0,
+              "resumed %d ms: rate %d, fallback %d when the stream went on", resumed,
+              P.rate_one, CX.fallback);
+        // The fallback a stall time after that request, and not before.
+        stall_run(MS(1950), SEC(8), false);
+        CHECK(!CX.fallback && F.reloads == 0, "resumed %d ms: early fallback", resumed);
+        stall_run(MS(50), SEC(8), false);
+        CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 3,
+              "resumed %d ms: no fallback after the park's own request", resumed);
+        cx_finish();
     }
+    // The stream's one request is forgotten once the stream goes on: when it
+    // ends again, with no playback seen in between, a park there gets a
+    // request.
+    stall_begin(&s);
+    F.queued = CX.carrier_rate / 2;
+    W.eof_queued = true;
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(MS(100), SEC(8), true);
+    stall_run(MS(2500), SEC(8), false);
+    W.eof_queued = false;
+    stall_run(MS(50), SEC(8), false);
+    CHECK(P.rate_one == 3 && !CX.st.watch_end_requested, "the stream went on: rate %d",
+          P.rate_one);
+    // A second later the stream ends again, and the clock stirs once more.
+    stall_run(SEC(1), SEC(8), false);
+    W.eof_queued = true;
+    stall_run(MS(100), SEC(8), true);
+    stall_expect(SEC(2), -1, SEC(8));
+    stall_run(SEC(60), SEC(8), false);
+    CHECK(P.rate_one == 4 && !CX.fallback && F.reloads == 0, "the second end: rate %d",
+          P.rate_one);
     cx_finish();
     vector_end();
 
@@ -3165,7 +3303,7 @@ static void test_stall(void)
     F.read_limit = -1;
     CHECK(!CX.st.watch_requested && !CX.st.deadline_cleared && !CX.st.watch_clock_known &&
           !CX.st.watch_timebase.known && CX.st.watch_since_ns == 0 &&
-          CX.st.watch_requests == 0, "state kept");
+          !CX.st.watch_end_requested, "state kept");
     clear_lines();
     P.rate_one = P.rate_zero = P.rate_calls = 0;
     // The new item is under start-up supervision again: its clock sits at 0
@@ -3502,14 +3640,13 @@ static void test_stall(void)
         tick_c(stall_t0 + i * MS(50), SEC(9), SEC(1));
     }
     CHECK(!CX.fallback, "early fallback");
-    // The item time was unreadable at the request, so its first reading
-    // after it came 50 ms later: it has stood for the stall time at 4.05 s.
+    // The item time was unreadable at the request. It keeps the record it
+    // had before it, was read 50 ms after it and every 100 ms since, the
+    // last time 50 ms ago, and has not differed: both clocks have stood for
+    // the stall time since the request at 4 s.
     P.current_valid = false;
     tick_c(stall_t0 + SEC(4), SEC(9), SEC(1));
-    CHECK(!CX.fallback, "fallback before the item time had stood for the stall time");
-    P.current_valid = true;
-    tick_c(stall_t0 + MS(4050), SEC(9), SEC(1));
-    CHECK(CX.fallback && F.reloads == 1, "fallback at 4.05 s");
+    CHECK(CX.fallback && F.reloads == 1, "fallback at 4 s");
     cx_finish();
     // Each of the two unreadable in turn.
     stall_begin(&s);
@@ -3519,7 +3656,7 @@ static void test_stall(void)
         P.timebase_valid = !(i % 2);
         tick_c(stall_t0 + i * MS(50), SEC(9), SEC(1));
     }
-    CHECK(P.rate_one == 2 && CX.fallback && F.reloads == 1 && F.now == stall_t0 + MS(4050),
+    CHECK(P.rate_one == 2 && CX.fallback && F.reloads == 1 && F.now == stall_t0 + SEC(4),
           "74 s: rate %d, fallback %d at %" PRId64, P.rate_one, CX.fallback, F.now);
     cx_finish();
     vector_end();
@@ -3880,6 +4017,8 @@ static void test_stall(void)
     stall_run(MS(50), SEC(8), false);
     CHECK(!CX.fallback && F.reloads == 0 && CX.st.route_wait && count_text(STALL_ERR) == 0,
           "fell back with a route change on its way");
+    // The notification stays on its way here, so every later step is
+    // cancelled as well.
     stall_run(SEC(10), SEC(8), false);
     CHECK(!CX.fallback && P.rate_one == 2, "inside the window: rate %d", P.rate_one);
     cx_finish();
@@ -3903,7 +4042,10 @@ static void test_stall(void)
           !CX.st.route_requested, "rate %d", P.rate_one);
     W.log_posts_route = false;
     W.route_pending_after = 0;
-    stall_run(MS(50), SEC(8), false);
+    // The route change started the park afresh: it is timed from the first
+    // comparison after it that shows the clock standing, and the request
+    // comes a stall time after that.
+    stall_expect(SEC(2), -1, SEC(8));
     CHECK(P.rate_one == 2 && count_prefix(STALL_WARN) == 2 && CX.st.route_wait &&
           CX.st.route_requested, "rate %d", P.rate_one);
     stall_run(SEC(12), SEC(8), false);
@@ -3915,12 +4057,18 @@ static void test_stall(void)
     stall_begin(&s);
     P.time_control = AVFAO_TIME_CONTROL_WAITING;
     W.reason = AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
+    // The wait is an event at the first evaluation that sees it, 50 ms into
+    // the park, which starts the park afresh: it is timed from the first
+    // comparison after the event that shows the clock standing, 100 ms on.
+    stall_run(MS(150), SEC(8), false);
+    CHECK(CX.st.route_wait && !CX.st.watch_moving && CX.st.watch_since_ns == stall_t,
+          "the park was not timed after the event");
     stall_expect(SEC(2), -1, SEC(8));
     CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 9.000s, "
                    "fed 9.000s, time control 1, waiting reason 2; requesting rate 1 again"),
           "stall line");
     // The window began with the first waiting evaluation, 50 ms into the park.
-    stall_run(SEC(13), SEC(8), false);
+    stall_run(SEC(13) - MS(150), SEC(8), false);
     CHECK(P.rate_one == 2, "a second request inside the window: %d", P.rate_one);
     stall_run(MS(50), SEC(8), false);
     stall_expect(SEC(2), -1, SEC(8));
@@ -4006,8 +4154,11 @@ static void test_stall(void)
     stall_begin(&s);
     F.now = stall_t;
     avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    // The park is timed from the first comparison after the route change
+    // that shows the clock standing, 150 ms after it.
     stall_expect(SEC(2), -1, SEC(8));
-    stall_run(SEC(13) - MS(50), SEC(8), false);
+    CHECK(F.now == stall_t0 + MS(2150), "request at %" PRId64, F.now - stall_t0);
+    stall_run(SEC(13) - MS(200), SEC(8), false);
     CHECK(P.rate_one == 2 && !CX.fallback, "inside the window: rate %d", P.rate_one);
     // 15 s after the route change the window is over and the next begins:
     // one more request, 2 s into it.
@@ -4054,7 +4205,7 @@ static void test_stall(void)
     stall_begin(&s);
     F.now = stall_t;
     avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
-    stall_run(SEC(2), SEC(8), false);
+    stall_run(SEC(2) + MS(150), SEC(8), false);
     CHECK(P.rate_one == 2, "no request");
     // A hold and its release inside the window.
     W.hold = true;
@@ -4064,7 +4215,7 @@ static void test_stall(void)
     CHECK(P.rate_one == 2, "hold and release: %d requests in the window", P.rate_one - 1);
     // The window stood still for the 250 ms from the last evaluation before
     // the hold to the first one after it.
-    stall_run(SEC(3), SEC(8), false);
+    stall_run(SEC(3) - MS(150), SEC(8), false);
     CHECK(P.rate_one == 2, "the window ran during the hold");
     stall_run(MS(50), SEC(8), false);
     CHECK(P.rate_one == 3 && !CX.fallback, "the next window: %d", P.rate_one - 1);
@@ -4087,7 +4238,7 @@ static void test_stall(void)
     avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
     // Stall time 15 s: the window is 16 s, and the request comes 15 s into it.
     stall_expect(SEC(15), -1, SEC(8));
-    stall_run(SEC(1) - MS(50), SEC(8), false);
+    stall_run(SEC(1) - MS(200), SEC(8), false);
     CHECK(P.rate_one == 2, "inside the first window");
     stall_run(MS(50), SEC(8), false);
     stall_expect(SEC(15), -1, SEC(8));
@@ -4442,14 +4593,13 @@ static void test_stall(void)
         tick_c(stall_t0 + i * MS(50), SEC(9), SEC(1));
     }
     CHECK(!CX.fallback, "early fallback");
-    // The clock was unreadable at the request, so its first reading after
-    // it came 50 ms later: it has stood for the stall time at 4.05 s.
+    // The clock was unreadable at the request. It keeps the record it had
+    // before it, was read 50 ms after it and every 100 ms since, the last
+    // time 50 ms ago, and has not differed: it has stood for the stall time
+    // since the request at 4 s.
     P.timebase_valid = false;
     tick_c(stall_t0 + SEC(4), SEC(9), SEC(1));
-    CHECK(!CX.fallback, "fallback before the clock had stood for the stall time");
-    P.timebase_valid = true;
-    tick_c(stall_t0 + MS(4050), SEC(9), SEC(1));
-    CHECK(CX.fallback && F.reloads == 1, "fallback at 4.05 s");
+    CHECK(CX.fallback && F.reloads == 1, "fallback at 4 s");
     cx_finish();
     vector_end();
 
@@ -4565,7 +4715,7 @@ static void test_stall(void)
     cx_finish();
     vector_end();
 
-    vector_begin("9.3.10 J4 the item's time jumped (the notification): an event, and the park is timed again; a standing clock gets the request and no fallback");
+    vector_begin("9.3.10 J4 the item's time jumped (the notification): an event, so the park starts afresh; a standing clock gets the request and no fallback");
     stall_begin(&s);
     stall_run(SEC(5), SEC(8), true);
     // The notification, the clock 6 s back, and on.
@@ -4585,7 +4735,9 @@ static void test_stall(void)
         stall_run(MS(50), SEC(8), false);
     }
     CHECK(stall_quiet(1), "during the notifications: rate %d", P.rate_one);
-    stall_run(MS(1900), SEC(8), false);
+    // The park is timed from the first comparison that shows the clock
+    // standing after the last of them, 150 ms after it.
+    stall_run(MS(2050), SEC(8), false);
     CHECK(stall_quiet(1), "early: rate %d", P.rate_one);
     stall_run(MS(50), SEC(8), false);
     CHECK(P.rate_one == 2 && !CX.fallback, "no request: rate %d", P.rate_one);
@@ -4602,11 +4754,11 @@ static void test_stall(void)
     F.now = stall_t;
     avfao_cx_system_event(&CX, AVFAO_SYSTEM_TIME_JUMPED);
     stall_c += MS(300);
-    stall_run(MS(1950), SEC(8), false);
+    stall_run(MS(2100), SEC(8), false);
     CHECK(!CX.fallback && P.rate_one == 2, "early: rate %d, fallback %d", P.rate_one,
           CX.fallback);
     stall_run(MS(50), SEC(8), false);
-    CHECK(!CX.fallback && P.rate_one == 3, "no request 2 s after the jump: %d", P.rate_one);
+    CHECK(!CX.fallback && P.rate_one == 3, "no request 2.15 s after the jump: %d", P.rate_one);
     stall_run(SEC(10), SEC(8), false);
     CHECK(!CX.fallback && F.reloads == 0 && P.rate_one == 3 && count_text(STALL_ERR) == 0,
           "a jump followed by a fallback");
@@ -4799,7 +4951,7 @@ static void test_stall(void)
     CHECK(!CX.fallback && count_text(STALL_ERR) == 1, "fell back past a time jump");
     cx_finish();
     // mpv queues the end of the stream while the error is logged: no
-    // fallback, which could only replay or cut the tail; the read instead.
+    // fallback, which could only replay or cut the tail, and nothing else.
     stall_begin(&s);
     F.queued = CX.carrier_rate / 2;
     stall_run(SEC(2), SEC(8), false);
@@ -4808,98 +4960,11 @@ static void test_stall(void)
     stall_run(SEC(2), SEC(8), false);
     CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0 && F.reads == 0,
           "fell back with the end of the stream queued");
-    stall_run(MS(50), SEC(8), false);
-    CHECK(!CX.fallback && F.reads == 1 && CX.eof && count_text(STALL_DRAIN) == 1,
-          "no read: %d", F.reads);
-    cx_finish();
-    vector_end();
-
-    vector_begin("9.3.10 N5 the end-of-file read is committed read by read: a notification posted while its line is logged stops it before the first, and one posted between two reads stops it there; a read that was cancelled is made later");
-    // An interruption while the read's line is logged.
-    stall_begin(&s);
-    F.queued = CX.carrier_rate / 2;
-    W.eof_queued = true;
-    stall_expect(SEC(2), -1, SEC(8));
-    F.read_limit = 0;
-    F.read_eof = true;
-    W.log_posts_at = STALL_DRAIN;
-    W.log_posts_pause = true;
-    stall_run(SEC(2), SEC(8), false);
-    CHECK(count_text(STALL_DRAIN) == 1 && F.reads == 0 && !CX.eof && F.stop_streaming == 0 &&
-          CX.st.system_pause, "read past an interruption: reads %d", F.reads);
     stall_run(SEC(60), SEC(8), false);
-    CHECK(F.reads == 0 && !CX.eof && count_text(STALL_DRAIN) == 1, "latched");
+    CHECK(!CX.fallback && F.reloads == 0 && F.reads == 0 && !CX.eof && P.rate_one == 2 &&
+          count_text(STALL_ERR) == 1,
+          "after the end of the stream was queued: reads %d, rate %d", F.reads, P.rate_one);
     cx_finish();
-    // A route change while it is logged: an event, so no read after it.
-    stall_begin(&s);
-    F.queued = CX.carrier_rate / 2;
-    W.eof_queued = true;
-    stall_expect(SEC(2), -1, SEC(8));
-    F.read_limit = 0;
-    F.read_eof = true;
-    W.log_posts_at = STALL_DRAIN;
-    W.log_posts_route = true;
-    stall_run(SEC(2), SEC(8), false);
-    CHECK(count_text(STALL_DRAIN) == 1 && F.reads == 0 && !CX.eof && CX.st.route_wait,
-          "read past a route change: reads %d", F.reads);
-    W.log_posts_route = false;
-    W.route_pending_after = 0;
-    stall_run(SEC(60), SEC(8), false);
-    CHECK(F.reads == 0 && !CX.eof && P.rate_one == 2, "read in the event wait");
-    cx_finish();
-    // The player reports playing while it is logged, and stops again: the
-    // read is made at the next evaluation.
-    stall_begin(&s);
-    F.queued = CX.carrier_rate / 2;
-    W.eof_queued = true;
-    stall_expect(SEC(2), -1, SEC(8));
-    F.read_limit = 0;
-    F.read_eof = true;
-    W.log_posts_at = STALL_DRAIN;
-    W.on_log = on_log_playing;
-    stall_run(SEC(2), SEC(8), false);
-    CHECK(count_text(STALL_DRAIN) == 1 && F.reads == 0 && !CX.eof,
-          "read from a player that reports playing: %d", F.reads);
-    W.on_log = NULL;
-    P.time_control = 0;
-    stall_run(MS(50), SEC(8), false);
-    // The line is logged once for a park.
-    CHECK(count_text(STALL_DRAIN) == 1 && F.reads == 1 && CX.eof, "not left for later");
-    cx_finish();
-    // Feed steps, 60,000 frames left in mpv: four reads, the last one short
-    // and with the end of file, and every frame mpv returned was consumed.
-    for (int interrupted = 0; interrupted < 2; interrupted++) {
-        stall_steps_begin(&s);
-        stall_steps(MS(100), false);
-        stall_steps(SEC(20), true);
-        F.queued = 1000;
-        W.eof_queued = true;
-        clear_lines();
-        stall_steps_settle();
-        stall_steps(SEC(4) - MS(50), false);
-        int reads = F.reads;
-        CHECK(P.rate_one == 2 && !CX.eof, "before the read: rate %d", P.rate_one);
-        W.drain_left = 60000;
-        F.on_read = drain_source;
-        // The interruption is posted during the first read: the commit
-        // before the line, the one before the first read, then this one.
-        if (interrupted)
-            W.pause_pending_after = W.pause_pending_calls + 3;
-        stall_steps(MS(50), false);
-        if (interrupted) {
-            CHECK(F.reads == reads + 1 && W.drain_given == 19200 && W.drain_left == 40800 &&
-                  !CX.eof && F.stop_streaming == 0 && CX.st.system_pause,
-                  "interrupted: reads %d, frames %" PRId64, F.reads - reads, W.drain_given);
-            stall_steps(SEC(10), false);
-            CHECK(F.reads == reads + 1 && !CX.eof, "read on while latched");
-        } else {
-            CHECK(F.reads == reads + 4 && W.drain_given == 60000 && W.drain_left == 0 &&
-                  CX.eof && F.stop_streaming == 1 && count_text(STALL_DRAIN) == 1,
-                  "reads %d, frames %" PRId64 ", eof %d", F.reads - reads, W.drain_given,
-                  CX.eof);
-        }
-        cx_finish();
-    }
     vector_end();
 
     vector_begin("9.3.10 N6 what the fallback goes on is read after the request: one reading after it and then none is no evidence; the clock has to be seen to stand for the stall time");
@@ -4999,7 +5064,11 @@ static void test_stall(void)
         stall_run(MS(50), SEC(8), false);
     }
     CHECK(!CX.fallback && P.rate_one == 2 && F.nlines == 1, "fell back on a creeping clock");
-    stall_run(MS(1950), SEC(8), false);
+    // The item time keeps its record across the request, and with it the
+    // evaluations at which it is compared: the first after the creep ends
+    // is 50 ms on, against a reading from during the creep, so the clock is
+    // still from there.
+    stall_run(SEC(2), SEC(8), false);
     CHECK(!CX.fallback, "early fallback");
     stall_run(MS(50), SEC(8), false);
     CHECK(CX.fallback && F.reloads == 1 && P.rate_one == 2, "no fallback once it stood");
@@ -5064,6 +5133,27 @@ static void test_stall(void)
     avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_INTERRUPTED, posted_at + MS(10));
     CHECK(CX.st.system_pause, "an interruption after the unpause did not latch");
     cx_finish();
+    // The bindings stamp a notification before anything else. The unpause
+    // runs between the stamp and the block, a nanosecond after the stamp:
+    // the unpause is the later of the two, for every kind of notification.
+    stall_begin(&s);
+    stall_run(SEC(1), SEC(8), false);
+    posted_at = stall_t;
+    F.now = stall_t += 1;
+    avfao_cx_pause(&CX, true);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    {
+        int64_t since = CX.st.watch_since_ns;
+        avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_INTERRUPTED, posted_at);
+        avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_ROUTE_LOST, posted_at);
+        avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_ROUTE_CHANGED, posted_at);
+        avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_TIME_JUMPED, posted_at);
+        CHECK(!CX.st.system_pause && CX.st.watch_since_ns == since && !CX.st.watch_moving,
+              "a notification stamped before the unpause took effect after it");
+    }
+    cx_finish();
     // The same across a start and across a reset.
     for (int reset = 0; reset < 2; reset++) {
         stall_begin(&s);
@@ -5084,72 +5174,177 @@ static void test_stall(void)
     }
     vector_end();
 
-    vector_begin("9.3.10 N10 an end-of-file read that takes more than one evaluation goes on at the next one, with every check made again: 64 reads, then the rest; a hold between the two stops it");
-    for (int held = 0; held < 2; held++) {
-        stall_steps_begin(&s);
-        stall_steps(MS(100), false);
-        stall_steps(SEC(20), true);
-        F.queued = 1000;
-        W.eof_queued = true;
-        clear_lines();
-        stall_steps_settle();
-        stall_steps(SEC(4) - MS(50), false);
-        int reads = F.reads;
-        CHECK(P.rate_one == 2 && !CX.eof, "before the read: rate %d", P.rate_one);
-        // The parked player takes no more data; mpv holds 70 reads' worth.
-        W.loader_cap = W.loader_offset;
-        W.drain_left = 70 * 19200;
-        F.on_read = drain_source;
-        stall_steps(MS(50), false);
-        CHECK(F.reads == reads + 64 && !CX.eof && W.drain_given == 64 * 19200 &&
-              F.stop_streaming == 0 && count_text(STALL_DRAIN) == 1,
-              "first evaluation: reads %d, eof %d", F.reads - reads, CX.eof);
-        if (held) {
-            W.hold = true;
-            stall_steps(SEC(5), false);
-            CHECK(F.reads == reads + 64 && !CX.eof, "read on under a hold");
+    vector_begin("9.3.10 P1 two stops with an event between them: the first never counts towards the second (a route change, a time jump, a hold, a player that waits; each with 50 ms of playback at the event)");
+    for (int kind = 0; kind < 4; kind++) {
+        for (int second = 600; second <= 1900; second += 650) {
+            stall_begin(&s);
+            stall_run(SEC(5), SEC(8), true);
+            // The first stop, 1.6 s.
+            stall_run(MS(1600), SEC(8), false);
+            // The event, and 50 ms of playback with it.
+            F.now = stall_t;
+            if (kind == 0)
+                avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+            if (kind == 1)
+                avfao_cx_system_event(&CX, AVFAO_SYSTEM_TIME_JUMPED);
+            if (kind == 2)
+                W.hold = true;
+            if (kind == 3)
+                P.time_control = AVFAO_TIME_CONTROL_WAITING;
+            stall_run(MS(50), SEC(8), true);
             W.hold = false;
-            stall_steps(SEC(30), false);
-            CHECK(F.reads == reads + 64 && !CX.eof && CX.st.route_wait && P.rate_one == 2,
-                  "read on in the event wait after a hold: reads %d", F.reads - reads);
-        } else {
-            stall_steps(MS(50), false);
-            CHECK(F.reads == reads + 70 && CX.eof && W.drain_given == 70 * 19200 &&
-                  W.drain_left == 0 && F.stop_streaming == 1 && count_text(STALL_DRAIN) == 1,
-                  "second evaluation: reads %d, frames %" PRId64 ", eof %d", F.reads - reads,
-                  W.drain_given, CX.eof);
-            stall_steps(SEC(10), false);
-            CHECK(F.reads == reads + 70 && !CX.fallback && P.rate_one == 2, "read after the end");
+            P.time_control = 0;
+            // The second stop, and then the player resumes by itself.
+            stall_run(MS(second), SEC(8), false);
+            stall_run(SEC(5), SEC(8), true);
+            CHECK(stall_quiet(1), "event %d, second stop %d ms: rate %d, lines %d", kind,
+                  second, P.rate_one, F.nlines);
+            cx_finish();
         }
-        cx_finish();
     }
-    // The stream window has no room for a read: none is tried, and nothing
-    // is logged, until it has.
+    // A second stop that lasts: the request a stall time after the first
+    // comparison that showed the clock standing in it, and no earlier.
     stall_begin(&s);
-    F.queued = CX.carrier_rate / 2;
-    W.eof_queued = true;
-    stall_expect(SEC(2), -1, SEC(8));
-    F.read_limit = 0;
-    F.read_eof = true;
+    stall_run(SEC(5), SEC(8), true);
+    stall_run(MS(1600), SEC(8), false);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(MS(50), SEC(8), true);
     {
-        int64_t capacity = CX.win.capacity;
-        CX.win.capacity = 0;
-        stall_run(SEC(10), SEC(8), false);
-        CHECK(F.reads == 0 && !CX.eof && count_text(STALL_DRAIN) == 0 && F.nlines == 1,
-              "read with no room: reads %d, lines %d", F.reads, F.nlines);
-        CX.win.capacity = capacity;
+        int64_t stopped = stall_t;
+        stall_settle(SEC(8));
+        CHECK(CX.st.watch_since_ns == stopped + MS(100), "park timed %" PRId64 " ms into it",
+              (CX.st.watch_since_ns - stopped) / 1000000);
+        stall_expect(SEC(2), -1, SEC(8));
+        CHECK(stall_t == stopped + MS(2100), "request %" PRId64 " ms into the second stop",
+              (stall_t - stopped) / 1000000);
     }
-    stall_run(MS(50), SEC(8), false);
-    CHECK(F.reads == 1 && CX.eof && count_text(STALL_DRAIN) == 1, "no read once there was room");
     cx_finish();
     vector_end();
 
-    vector_begin("9.3.10 E1 feed steps: a title's tail parked for good: one request, then the sink reads the end of file for mpv; no fallback, and nothing after");
+    vector_begin("9.3.10 N11 the commit step asks the player first, and samples the hold, mpv's queued end of file and the pending notifications after its last question: no player getter lies between them and the action, and whatever appears during any getter cancels the action");
+    // The order, at the request and at the fallback.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2 && W.rate_at > 0 && W.rate_hold_at == W.rate_at &&
+          W.rate_eof_at == W.rate_at && W.rate_pending_at == W.rate_at,
+          "request: getters %d, hold %d, end of file %d, pending %d", W.rate_at,
+          W.rate_hold_at, W.rate_eof_at, W.rate_pending_at);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(CX.fallback && P.rate_zero == 1 && W.rate_hold_at == W.rate_at &&
+          W.rate_eof_at == W.rate_at && W.rate_pending_at == W.rate_at,
+          "fallback: getters %d, hold %d, end of file %d, pending %d", W.rate_at,
+          W.rate_hold_at, W.rate_eof_at, W.rate_pending_at);
+    cx_finish();
+    {
+        void (*changes[])(void) = {change_hold, change_eof_queued, change_pause_pending,
+                                   change_route_pending, change_jump_pending};
+        // How many getters the commit before the fallback calls: from the
+        // error line to the fallback's own rate call.
+        stall_begin(&s);
+        stall_run(SEC(2), SEC(8), false);
+        W.log_posts_at = STALL_ERR;
+        commit_change = NULL;
+        commit_k = 0;
+        W.on_log = on_log_arm_query;
+        stall_run(SEC(2), SEC(8), false);
+        int getters = W.rate_at - commit_logged_at;
+        CHECK(CX.fallback && getters >= 5, "getters in the fallback's commit: %d", getters);
+        cx_finish();
+        for (int c = 0; c < 5; c++) {
+            for (int k = 1; k <= getters; k++) {
+                stall_begin(&s);
+                stall_run(SEC(2), SEC(8), false);
+                W.log_posts_at = STALL_ERR;
+                commit_change = changes[c];
+                commit_k = k;
+                W.on_log = on_log_arm_query;
+                stall_run(SEC(2), SEC(8), false);
+                CHECK(count_text(STALL_ERR) == 1 && !W.on_query && !CX.fallback &&
+                      F.reloads == 0 && P.rate_zero == 0,
+                      "change %d during getter %d of the fallback's commit: fallback %d", c,
+                      k, CX.fallback);
+                cx_finish();
+            }
+        }
+        // The same at the request. The end of the stream arriving does not
+        // cancel a request: it becomes the stream's one.
+        stall_begin(&s);
+        commit_change = NULL;
+        commit_k = 0;
+        W.on_log = on_log_arm_query;
+        stall_run(SEC(2), SEC(8), false);
+        getters = W.rate_at - commit_logged_at;
+        CHECK(P.rate_one == 2 && getters >= 5, "getters in the request's commit: %d", getters);
+        cx_finish();
+        for (int c = 0; c < 5; c++) {
+            for (int k = 1; k <= getters; k++) {
+                stall_begin(&s);
+                commit_change = changes[c];
+                commit_k = k;
+                W.on_log = on_log_arm_query;
+                stall_run(SEC(2), SEC(8), false);
+                if (changes[c] == change_eof_queued) {
+                    CHECK(P.rate_one == 2 && CX.st.watch_end_requested && !W.on_query,
+                          "end of file during getter %d of the request's commit: rate %d", k,
+                          P.rate_one);
+                } else {
+                    CHECK(count_prefix(STALL_WARN) == 1 && !W.on_query && P.rate_one == 1,
+                          "change %d during getter %d of the request's commit: rate %d", c, k,
+                          P.rate_one);
+                }
+                cx_finish();
+            }
+        }
+    }
+    vector_end();
+
+    vector_begin("9.3.10 N12 straight after the request an ordinary evaluation runs: a player that waits from the rate call on, or a hold set during it, is an event even when it is over by the next step, so no fallback; a clock that moves at the request starts a new park, which needs its own request");
+    // The player waits from the rate call on and has given up by the next
+    // evaluation.
+    stall_begin(&s);
+    W.on_rate = change_waiting;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2 && CX.st.route_wait && CX.st.watch_waiting && !CX.st.watch_requested,
+          "the wait was not taken in: event wait %d", CX.st.route_wait);
+    P.time_control = 0;
+    stall_run(SEC(10), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && count_text(STALL_ERR) == 0 && P.rate_one == 3,
+          "after a wait at the request: fallback %d, rate %d", CX.fallback, P.rate_one);
+    cx_finish();
+    // The hold is set during the rate call and released before the next
+    // evaluation.
+    stall_begin(&s);
+    W.on_rate = change_hold;
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2 && CX.st.route_wait && CX.st.held && !CX.st.watch_requested,
+          "the hold was not taken in: event wait %d", CX.st.route_wait);
+    W.hold = false;
+    stall_run(SEC(10), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0 && count_text(STALL_ERR) == 0 && P.rate_one == 3,
+          "after a hold at the request: fallback %d, rate %d", CX.fallback, P.rate_one);
+    cx_finish();
+    // The clock gains 50 ms at the request and stands again: a change, seen
+    // against the reading taken before the request, so the park starts
+    // again with no request of its own. Its request, then the fallback.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2 && CX.st.watch_requested, "no request");
+    stall_c += MS(50);
+    stall_run(MS(50), SEC(8) - MS(50), false);
+    CHECK(!CX.st.watch_requested && CX.st.watch_moving, "a clock that moved at the request");
+    stall_expect(SEC(2), SEC(2), SEC(8) - MS(50));
+    CHECK(P.rate_one == 3 && count_prefix(STALL_WARN) == 2 && count_text(STALL_ERR) == 1,
+          "rate %d", P.rate_one);
+    cx_finish();
+    vector_end();
+
+    vector_begin("9.3.10 E1 feed steps: a title's tail parked for good: one request and nothing else; the sink reads nothing from mpv while it is parked, and there is no fallback");
     stall_steps_begin(&s);
     stall_steps(MS(100), false);
     stall_steps(SEC(20), true);
     // mpv's decoder is done: less than one read, and the end of file, are
-    // queued, so the prefetch guard would hold an ordinary read back.
+    // queued, so the prefetch guard holds an ordinary read back.
     F.queued = 1000;
     W.eof_queued = true;
     clear_lines();
@@ -5161,22 +5356,16 @@ static void test_stall(void)
         stall_steps(MS(50), false);
         CHECK(P.rate_one == rate + 1 && F.reads == reads && !CX.eof, "request %d, reads %d",
               P.rate_one - rate, F.reads - reads);
-        stall_steps(MS(1950), false);
-        CHECK(F.reads == reads && !CX.eof, "read early");
-        // What is left, then the short read with the end of file.
+        // What mpv still holds, and its end of file, are there to be read:
+        // the watch leaves them to mpv.
         W.drain_left = 1000;
-        hook_cx = &CX;
         F.on_read = drain_source;
-        stall_steps(MS(50), false);
-        CHECK(CX.eof && F.stop_streaming == 1 && F.reads == reads + 1 && W.drain_left == 0 &&
-              W.drain_given == 1000, "no drain: eof %d, reads %d, frames %" PRId64, CX.eof,
-              F.reads - reads, W.drain_given);
-        reads = F.reads;
         stall_steps(SEC(60), false);
         CHECK(P.rate_one == rate + 1 && !CX.fallback && F.reloads == 0 && F.reads == reads &&
-              count_prefix(STALL_WARN) == 1 && count_text(STALL_ERR) == 0 &&
-              count_text(STALL_DRAIN) == 1,
-              "after the drain: requests %d, reads %d", P.rate_one - rate, F.reads - reads);
+              !CX.eof && F.stop_streaming == 0 && W.drain_left == 1000 && W.drain_given == 0 &&
+              count_prefix(STALL_WARN) == 1 && count_text(STALL_ERR) == 0,
+              "after the request: requests %d, reads %d, eof %d", P.rate_one - rate,
+              F.reads - reads, CX.eof);
     }
     cx_finish();
     vector_end();
@@ -5882,6 +6071,9 @@ static void test_time_control(void)
         stall_begin(&s);
         P.time_control = AVFAO_TIME_CONTROL_WAITING;
         W.reason = newer[i];
+        // The wait is an event (3.4.16), so the park is timed afresh from the
+        // first standing comparison after it, as in R1.
+        stall_run(MS(150), SEC(8), false);
         stall_expect(SEC(2), -1, SEC(8));
         CHECK(has_line(AVFAO_WARN, "compressed clock stalled at 1.000s, delivered 9.000s, "
                        "fed 9.000s, time control 1, waiting reason 4; requesting rate 1 again"),
