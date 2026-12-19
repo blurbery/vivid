@@ -340,6 +340,17 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   A seek that is still landing counts as buffering, and each corrective seek that doesn't bring the player into step waits twice as long before the next, so a stream that is slow to seek isn't sought over and over.
   Nothing is corrected while buffering, or for 1.5 seconds after a change is applied (corrections resume as soon as buffering ends if it ran longer), or while the viewer is paused on their own device.
   A device that plays while the group is paused, through a path that isn't the viewer's (a retry, say, or a recovery reload resuming by itself), is paused again at the group's position.
+  A device paused by a call, Siri or an alarm, or because its headphones went away, doesn't pause the group, and is held until the viewer presses Play there, in the player or in the Picture in Picture window.
+  A device the viewer had already paused in the player when the call came is held only until the call ends.
+  While a device is held on the group's title and the group is playing, the group's play and position aren't applied there, and nothing is kept to apply later.
+  It still takes the group's speed and follows a group pause.
+  Drift correction leaves a held device alone.
+  A pause or a speed change the viewer makes there while it is held is sent at the group's position, so the stale position of the held player doesn't rewind everyone.
+  The group's new title still loads there through an ordinary fresh load, which starts playing and ends the hold, like autoplay and Next Up; a later change will hold those back.
+  The same goes for a reload that a group seek or pause can cause on a Silo stream outside its seek window.
+  A device whose hold ended with the call stays paused until the viewer presses Play or the group next changes its state, as with a viewer paused on their own device.
+  When the viewer presses Play, nothing is sent to a group that is already playing, and drift correction brings the device into step.
+  See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
 - Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.
   Auto-Skip Intro and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.

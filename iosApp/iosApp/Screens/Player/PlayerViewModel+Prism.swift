@@ -35,7 +35,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // A held 2x is temporary and never the group's speed.
             rate: isHoldFastForwarding ? prismEffectivePlaybackSpeed : Double(vividPlaybackController.requestedRate),
             canNudgeRate: prismCanNudgeRate,
-            needsRenewal: prismNeedsRenewal
+            needsRenewal: prismNeedsRenewal,
+            isLocallyHeld: vividPlaybackController.isLocallyHeld
         )
     }
 
