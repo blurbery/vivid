@@ -149,13 +149,29 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
         if let expiry = other.earliestExpiry { earliestExpiry = min(earliestExpiry ?? expiry, expiry) }
     }
 
+    /// A refresh can miss a title that moved between pages.
+    mutating func retainMissing(from previous: StudioArtworkLinks?) {
+        guard let librarySavedAt, let previous, previous.librarySavedAt == librarySavedAt else { return }
+        links.merge(previous.links) { incoming, _ in incoming }
+        settleExpiry()
+    }
+
     /// The title with its fresh links, or as it was when the read didn't
     /// see it. Fresh links that aren't signed, or artwork the server
     /// removed, take the place of signed links only, which stop working; a
     /// title that never had signed artwork is left as it was.
     func applied(to item: BrowseItem) -> BrowseItem {
+        // Library lookups always start with the original database item.
+        var formerlySigned: Set<String> = []
+        return applied(to: item, formerlySigned: &formerlySigned)
+    }
+
+    func applied(to item: BrowseItem, formerlySigned: inout Set<String>) -> BrowseItem {
         guard let fresh = links[item.contentId] else { return item }
-        guard fresh.isSigned || Self.isSigned(item.posterUrl) || Self.isSigned(item.backdropUrl) else { return item }
+        if !fresh.isSigned, !formerlySigned.contains(item.contentId) {
+            guard Self.isSigned(item.posterUrl) || Self.isSigned(item.backdropUrl) else { return item }
+            formerlySigned.insert(item.contentId)
+        }
         var item = item
         item.posterUrl = fresh.poster
         item.backdropUrl = fresh.backdrop

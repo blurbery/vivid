@@ -18,6 +18,9 @@ struct StudioNetworkResult: Codable, Equatable {
     /// Titles the Popular rows leave out: talk shows, and anime unless the
     /// brand keeps it. All in Your Library still lists them.
     var leftOutOfRows: Set<String>?
+    /// Rows are saved with refreshed links. Once a signed link becomes
+    /// unsigned or disappears, the row alone no longer shows it was signed.
+    var formerlySignedArtwork: Set<String>?
     /// The content IDs of every library title the server tags with the
     /// brand, plus every TMDb match, for the All in Your Library grid. It has
     /// no cap, so it holds IDs only: a brand page reads the titles from the
@@ -322,6 +325,7 @@ extension StudiosNetworksStore {
             result.recentMovies = refreshed(saved.recentMovies)
             result.trendingSeries = saved.trendingSeries.map(refreshed)
             result.trendingMovies = saved.trendingMovies.map(refreshed)
+            result.formerlySignedArtwork = nil
             result.allIDs = libraryTitles(tagged: tagged[id] ?? [], matched: (result.movies + result.series).map(\.contentId))
             result.matchCount = result.allIDs.count
             updated[id] = result
@@ -337,16 +341,22 @@ extension StudiosNetworksStore {
         _ fresh: StudioArtworkLinks, in results: [String: StudioNetworkResult]
     ) -> [String: StudioNetworkResult] {
         guard !fresh.links.isEmpty else { return results }
-        func refreshed(_ items: [BrowseItem]) -> [BrowseItem] { items.map { fresh.applied(to: $0) } }
         var updated = results
         for (id, saved) in results {
             var result = saved
+            var formerlySigned = saved.formerlySignedArtwork ?? []
+            func refreshed(_ items: [BrowseItem]) -> [BrowseItem] {
+                items.map { item in
+                    fresh.applied(to: item, formerlySigned: &formerlySigned)
+                }
+            }
             result.movies = refreshed(saved.movies)
             result.series = refreshed(saved.series)
             result.recentSeries = refreshed(saved.recentSeries)
             result.recentMovies = refreshed(saved.recentMovies)
             result.trendingSeries = saved.trendingSeries.map(refreshed)
             result.trendingMovies = saved.trendingMovies.map(refreshed)
+            result.formerlySignedArtwork = formerlySigned.isEmpty ? nil : formerlySigned
             updated[id] = result
         }
         return updated

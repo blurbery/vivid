@@ -331,6 +331,52 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertEqual(decoded, links)
     }
 
+    func testFormerlySignedRowsFollowLaterUnsignedChangesAndRemovals() throws {
+        let signed = try item("a", "A", year: 2020, poster: siloPoster)
+        let other = try item("b", "B", year: 2020, poster: s3Poster)
+        let unsigned = try item("c", "C", year: 2020, poster: embyPoster)
+        var result = StudioNetworkResult()
+        result.movies = [signed, other, unsigned]
+        result.trendingMovies = [signed]
+        var rows = ["pixar": result]
+        for poster in [embyPoster, embyPoster + "&v=2", nil, embyPoster] {
+            var links = StudioArtworkLinks()
+            links.note(try item("a", "A", year: 2020, poster: poster))
+            links.note(other)
+            links.note(try item("c", "C", year: 2020))
+            rows = StudiosNetworksStore.withArtwork(links, in: rows)
+            let refreshed = try XCTUnwrap(rows["pixar"])
+            XCTAssertEqual(refreshed.movies.map(\.posterUrl), [poster, s3Poster, embyPoster])
+            XCTAssertEqual(refreshed.trendingMovies?.first?.posterUrl, links.applied(to: signed).posterUrl)
+            // Saved rows can outlive the in-memory links of a large library.
+            rows = try JSONDecoder().decode([String: StudioNetworkResult].self, from: JSONEncoder().encode(rows))
+        }
+    }
+
+    func testRefreshKeepsMissedLinksAndTheirExpiryOnlyForTheSameLibrary() throws {
+        let saved = try item("a", "A", year: 2020, poster: siloPoster)
+        var previous = StudioArtworkLinks()
+        previous.librarySavedAt = "1"
+        previous.note(try item("a", "A", year: 2020, poster: s3Poster))
+        previous.note(try item("b", "B", year: 2020, poster: siloPoster))
+        previous.note(try item("c", "C", year: 2020, poster: siloPoster))
+        var incoming = StudioArtworkLinks()
+        incoming.librarySavedAt = "1"
+        incoming.note(try item("b", "B", year: 2020))
+        incoming.note(try item("c", "C", year: 2020, poster: embyPoster))
+        var newerLibrary = incoming
+        newerLibrary.librarySavedAt = "2"
+        newerLibrary.retainMissing(from: previous)
+        XCTAssertNil(newerLibrary.links["a"])
+        XCTAssertNil(newerLibrary.earliestExpiry)
+
+        incoming.retainMissing(from: previous)
+        XCTAssertEqual(incoming.applied(to: saved).posterUrl, s3Poster)
+        XCTAssertEqual(incoming.earliestExpiry, SiloAPICompatibility.artworkExpiry(s3Poster))
+        XCTAssertNil(incoming.applied(to: try item("b", "B", year: 2020, poster: siloPoster)).posterUrl)
+        XCTAssertEqual(incoming.links["c"]?.poster, embyPoster)
+    }
+
     func testLargeLibrariesRefreshPostersStraightAfterARelaunch() {
         let most = StudiosNetworksStore.maxSavedArtworkLinks
         XCTAssertEqual(most, 5_000)

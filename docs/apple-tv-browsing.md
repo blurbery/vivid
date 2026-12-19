@@ -234,6 +234,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Watched ticks on brand pages come from that saved data, so they can lag by up to a day.
   Silo can sign artwork URLs for only a few hours, far less than the saved data lasts, so shortly before the first saved poster URL expires (checked when Home or a brand page appears, including after the app has been left open) Vivid quietly reads the library's pages again for their artwork links alone and swaps fresh poster URLs into the saved results without matching with TMDb again.
   That poster refresh doesn't rewrite the library index: every title's fresh links are kept apart from it, and the saved results, brand grids, Search and collection rows take them in place of the index's older signed ones.
+  If a refresh misses a title that moved between pages, Vivid keeps its last links and includes the poster's expiry when scheduling the next refresh.
+  If Silo stops signing a title's artwork, later refreshes still update the rows when that artwork changes or disappears.
   Rebuilding the index for every poster refresh wrote the whole library to disk several times a day, past iOS's limit of 1 GB of disk writes a day.
   When there are 5,000 titles' links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
   They're dropped once a library read replaces the index, or when the profile's files are removed.

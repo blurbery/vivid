@@ -646,10 +646,12 @@ final class StudiosNetworksStore {
             try Task.checkCancellation()
             guard loadedScope == scope else { return }
             let current = results
+            let previous = freshArtwork.flatMap { $0.scope == scope ? $0.links : nil }
             let (links, refreshed) = await Task.detached(priority: .utility) {
                 var links = movieLinks
                 links.merge(seriesLinks)
                 links.librarySavedAt = librarySavedAt
+                links.retainMissing(from: previous)
                 return (links, Self.withArtwork(links, in: current))
             }.value
             let shownExpiry = await Self.artworkExpiry(in: refreshed)
