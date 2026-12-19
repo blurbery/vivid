@@ -562,9 +562,13 @@ extension PlayerViewModel {
         var readiness = VividAuthenticationRecoveryReadiness()
         while ProcessInfo.processInfo.systemUptime < giveUpAt {
             try requireCurrentStreamLoad(generation)
-            // Let the reopen finish so the pending reset can replace this
-            // engine before a stale failure or readiness timeout wins.
-            if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset { return }
+            // A media services reset killed this engine: give up the reopen
+            // as cancelled, so the pending rebuild replaces it before a stale
+            // failure or readiness timeout wins, and nothing counts it as
+            // recovered.
+            if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset {
+                throw CancellationError()
+            }
             if let failure = engine.errorInfo { throw failure }
             let ready: Bool
             if let player = engine.currentAVPlayer {

@@ -466,7 +466,17 @@ extension PlayerViewModel {
                         if self.attemptProtocolV3Replan(
                             position: self.currentTime,
                             classification: loadFailure.classification,
-                            message: loadFailure.message
+                            message: loadFailure.message,
+                            // A reset's fresh session keeps what it restores
+                            // on the next route too.
+                            resetSource: resetSource,
+                            onCommitted: resetSecondary.map { secondary in
+                                { [weak self] in
+                                    guard let self else { return }
+                                    self.selectedSecondarySubtitleId = secondary
+                                    self.applySecondarySubtitleTrackSelection(secondary)
+                                }
+                            }
                         ) {
                             return
                         }

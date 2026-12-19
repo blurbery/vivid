@@ -318,8 +318,19 @@ extension PlayerViewModel {
         guard !hasReachedEndOfFile else { throw MediaServicesRebuildError.titleEnded }
 
         // Read again at the last moment, from the player and never from the
-        // dead engine: a seek made meanwhile has already moved it.
-        if currentTime.isFinite { position = max(0, currentTime) }
+        // dead engine: a seek made meanwhile has already moved it. A seek
+        // outside the opened stream is queued as a reanchor that moves the
+        // new engine once it opens; opening at it here would clamp to the
+        // stream's origin, so the rebuild keeps the position it had.
+        if currentTime.isFinite {
+            let latest = max(0, currentTime)
+            if let timeline = vividPlaybackController.activeSpec?.timeline,
+               case .local = timeline.seekDisposition(forSourceTime: latest) {
+                position = latest
+            } else if vividPlaybackController.activeSpec == nil || prepared.protocolV3 == nil {
+                position = latest
+            }
+        }
         // The new engine opens at that seek's target, so the seek has
         // nothing left to land. Left in place, its filter would take the new
         // engine's first clock report, zero as it resets, for the position.
