@@ -59,15 +59,16 @@ Answers go back with only a content type and cache header, never TMDb's own head
 
 Studios & Networks is the busiest caller: a full refresh reads up to five pages of four lists for each of 24 brands, ten of each network's film list and the 20 blocks of each weekly trending list, about 600 requests, once a day per device and profile.
 If a trending list doesn't load whole, only the trending blocks are read again, when Home or a brand page next loads an hour or more later and at most once an hour after that: about 40 requests, or up to four when the relay can't answer.
-The app keeps at most 12 TMDb requests and four trending blocks in flight, and the per-address limit leaves room for two devices refreshing at once.
+Studios & Networks keeps at most 12 TMDb requests and four trending blocks in flight, and the per-address limit leaves room for two devices refreshing at once.
+The Calendar's filtered Trending reads have their own limit, described [below](#the-trending-filter).
 A trending block the relay hasn't cached makes 25 TMDb requests from the relay, which is why only four go at a time; once cached, every device in that region shares it.
 
 ### The Trending filter
 
 The Calendar's Trending filter sends its "Only show" choices to TMDb, so the rails fill with matching titles: `with_genres` for genres, and one request per country with `with_origin_country`, because TMDb takes one country at a time.
 Its "Hide" choices are matched on the device, and each list reads on, up to five pages, until 40 titles are left.
-TMDb's movie lists don't say where a film is from, so for each hidden country the app reads that country's own list for the same dates, only as far down as the list being filtered goes, and hides the films it finds there; it tags them page by page, so the count of titles left is right before it decides to read on.
-A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and one or two pages per country for "Only show".
+TMDb's movie lists don't say where a film is from, so for each hidden country, and for Japan when Hide anime is on, the app reads that country's own list for the same dates, only as far down as the list being filtered goes, and hides the films it finds there; it tags them page by page, so the count of titles left is right before it decides to read on.
+A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and one or two pages per country for "Only show", or up to five per country when "Only show" countries are combined with hidden genres or Hide anime.
 Each list reads three countries at a time, so the four lists keep at most 12 country requests in flight however many countries are ticked.
 A list where any of these requests failed still shows what it read, and is read again on the next visit rather than kept for 6 hours.
 TMDb has no way to exclude a country or language, so the relay accepts no `without_` parameters.

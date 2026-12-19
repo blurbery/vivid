@@ -341,7 +341,7 @@ Every visit still reads the profile's Continue Watching, Next Up and Watchlist a
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
-Trending is kept on the device too and refreshes after 6 hours, or straight away when its filter changes.
+Trending is kept on the device too and refreshes after 6 hours, or about 0.7 seconds after its filter last changes.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.

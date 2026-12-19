@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 @MainActor
 final class CalendarTrendingFilterTests: XCTestCase {
@@ -107,6 +111,17 @@ final class CalendarTrendingFilterTests: XCTestCase {
 
         filter.countryMode = .only
         XCTAssertEqual(filter.request(for: .series).onlyCountries, ["IN", "JP"])
+        XCTAssertEqual(filter.request(for: .movie).tagCountries, [])
+    }
+
+    func testHideAnimeLooksJapanUpForMovies() {
+        var filter = CalendarTrendingFilter()
+        filter.hidesAnime = true
+        XCTAssertEqual(filter.request(for: .movie).tagCountries, ["JP"])
+        XCTAssertEqual(filter.request(for: .series).tagCountries, [])
+        filter.countries = ["JP", "IN"]
+        XCTAssertEqual(filter.request(for: .movie).tagCountries, ["IN", "JP"])
+        filter.countryMode = .only
         XCTAssertEqual(filter.request(for: .movie).tagCountries, [])
     }
 

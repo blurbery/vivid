@@ -136,6 +136,11 @@ struct CalendarTrendingFilter: Codable, Hashable, Sendable {
                 if kind == .movie { request.tagCountries = countries.sorted() }
             }
         }
+        // TMDb's movie lists don't say a film is from Japan, so Hide anime
+        // looks Japan's list up too, for animated films not in Japanese.
+        if hidesAnime, kind == .movie, request.onlyCountries.isEmpty, !request.tagCountries.contains("JP") {
+            request.tagCountries.append("JP")
+        }
         return request
     }
 

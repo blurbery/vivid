@@ -229,7 +229,9 @@ final class CalendarStore {
         allTrendingMovies = saved.trendingMovies.filter { $0.day >= today }
         allPopularSeries = saved.popularSeries ?? []
         allPopularMovies = saved.popularMovies ?? []
-        trendingLoadedAt = saved.trendingSavedAt
+        // Lists read with a filter keep their time apart, so a build
+        // without the filter never takes them for fresh unfiltered lists.
+        trendingLoadedAt = (saved.trendingFilterKey ?? "").isEmpty ? saved.trendingSavedAt : saved.filteredTrendingSavedAt
         trendingSeriesFailed = false
         trendingMoviesFailed = false
         popularSeriesFailed = false
@@ -1073,9 +1075,14 @@ final class CalendarStore {
         // next visit tries again even inside the 6 hours.
         trendingLoadedAt = nil
         saved.trendingSavedAt = nil
+        saved.filteredTrendingSavedAt = nil
         if !trendingFailed {
             trendingLoadedAt = Date()
-            saved.trendingSavedAt = trendingLoadedAt
+            if filter.key.isEmpty {
+                saved.trendingSavedAt = trendingLoadedAt
+            } else {
+                saved.filteredTrendingSavedAt = trendingLoadedAt
+            }
         }
         save()
     }
@@ -1115,17 +1122,17 @@ final class CalendarStore {
             // One read for each country, merged by popularity. TMDb takes
             // one country at a time.
             // With hidden genres or anime too, each country reads on, up
-            // to five pages, until its share of the 40 titles is left.
+            // to five pages, until it alone has 40 titles left, so a short
+            // country never leaves the merged list short.
             let hidesLocally = filter.hidesAnime || (filter.genreMode == .hide && !filter.genres.isEmpty)
             let pages = hidesLocally ? Self.trendingMaxPages : request.onlyCountries.count <= 2 ? 2 : 1
-            let share = (Self.trendingListSize + request.onlyCountries.count - 1) / request.onlyCountries.count
             let lists = await Self.readEach(
                 request.onlyCountries, media: media, query: query, localized: true, pages: pages,
                 enough: hidesLocally ? { @Sendable (country: String, results: [TVTMDbStore.DiscoverPage.Result]) -> Bool in
                     let titles: [TrendingTitle] = results.compactMap { result in
                         Self.title(Discovered(result: result, countries: [country]), kind: kind)
                     }
-                    return titles.filter(filter.matches).count >= share
+                    return titles.filter(filter.matches).count >= Self.trendingListSize
                 } : nil
             )
             guard lists.contains(where: { $0.read != nil }) else { return nil }
@@ -1350,6 +1357,10 @@ final class CalendarStore {
         /// The Trending filter the lists were read for. Optional, so a file
         /// saved before the filter reads as read with none.
         var trendingFilterKey: String?
+        /// When lists read with a filter were saved. Kept apart from
+        /// `trendingSavedAt`, which earlier builds read as "fresh unfiltered
+        /// lists", so they load their own after a rollback.
+        var filteredTrendingSavedAt: Date?
         /// When Upcoming last read the profile's series. A file saved by a
         /// Trending visit alone has none, so the Upcoming widget doesn't take
         /// its empty list as "nothing coming". Optional for older files.
