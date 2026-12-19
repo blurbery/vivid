@@ -283,6 +283,8 @@ extension PlayerViewModel {
         // new item's reset position against an uncommitted candidate.
         progressTask?.cancel()
         progressTask = nil
+        staleSessionRecoveryTask?.cancel()
+        staleSessionRecoveryTask = nil
         freshLoadTask?.cancel()
         protocolV3ReplanTask?.cancel()
         protocolV3ReplanTask = nil
@@ -839,7 +841,9 @@ extension PlayerViewModel {
     func attemptStaleSessionRenewal(reason: String, observedPosition: Double) -> Bool {
         guard !isDisposed, let lastLoadRequest else { return false }
 
-        let staleSessionId = activePlaybackSessionId ?? "unknown"
+        let generation = freshLoadGeneration
+        let sessionID = activePlaybackSessionId
+        let staleSessionId = sessionID ?? "unknown"
         if staleSessionRecoverySessionId == staleSessionId {
             return true
         }
@@ -866,18 +870,18 @@ extension PlayerViewModel {
 
         staleSessionRecoveryTask?.cancel()
         staleSessionRecoveryTask = Task { @MainActor [weak self] in
-            guard let self, !self.isDisposed else { return }
+            guard let self, !Task.isCancelled, !self.isDisposed else { return }
             // Silo ignores position 0 in session reports; a forced overwrite
             // would store it and clear the saved resume point.
-            if self.progressIsEligible, resumePosition > 0 {
-                _ = await self.sessionBridge.syncProgress(
-                    contentId: contentId,
-                    position: resumePosition,
-                    duration: durationHint,
-                    forceOverwrite: true
-                )
+            if self.activePlaybackSessionId == sessionID, self.progressIsEligible, resumePosition > 0 {
+                await self.syncRenewalProgress(contentId: contentId, position: resumePosition, duration: durationHint)
             }
-            guard !Task.isCancelled, !self.isDisposed else { return }
+            // A cancelled task no longer owns the handle. Release it before
+            // beginFreshLoad cancels outstanding renewals.
+            guard !Task.isCancelled else { return }
+            self.staleSessionRecoveryTask = nil
+            guard !self.isDisposed, self.freshLoadGeneration == generation,
+                  self.activePlaybackSessionId == sessionID else { return }
 
             self.progressTask?.cancel()
             self.beginFreshLoad(
@@ -887,11 +891,20 @@ extension PlayerViewModel {
                 allowNearEndResume: true,
                 origin: .recovery
             )
-            // The renewal is the load's from here. A newer renewal cancels
-            // this task before taking the handle, so only its owner clears it.
-            if !Task.isCancelled { self.staleSessionRecoveryTask = nil }
         }
         return true
+    }
+
+    private func syncRenewalProgress(contentId: String, position: Double, duration: Double) async {
+        #if DEBUG
+        if let sync = testRecorder?.syncRenewalProgress {
+            await sync()
+            return
+        }
+        #endif
+        _ = await sessionBridge.syncProgress(
+            contentId: contentId, position: position, duration: duration, forceOverwrite: true
+        )
     }
 
     func isPlaybackSessionMissingMessage(_ message: String) -> Bool {

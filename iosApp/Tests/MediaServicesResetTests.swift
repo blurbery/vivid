@@ -595,6 +595,59 @@ final class MediaServicesResetTests: XCTestCase {
         try await assertStaysPaused(player.controller)
     }
 
+    func testPrismTitleSupersedesResetRenewalWhileProgressSyncs() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: false, reanchors: true)
+        let model = player.model
+        model.hasStartedPlayback = true
+        player.recorder.resetReplanError = .http(statusCode: 404, body: "Playback session not found")
+        let sync = StartupGate()
+        defer { sync.release() }
+        player.recorder.syncRenewalProgress = { await sync.wait() }
+
+        hold.mediaServicesWereReset()
+        try await wait("the missing session's progress sync starts") { sync.isWaiting }
+        let renewal = try XCTUnwrap(model.staleSessionRecoveryTask)
+        model.prismLoad(contentId: "replacement", fileId: nil, position: 4)
+        // Keep the real load transition but stop before contacting a server.
+        model.freshLoadTask?.cancel()
+        let generation = model.freshLoadGeneration
+        model.debugFreshLoadInterceptor = { _, _ in
+            XCTFail("The previous title tried to start another load")
+            return true
+        }
+        XCTAssertTrue(renewal.isCancelled)
+        sync.release()
+        await renewal.value
+
+        XCTAssertNil(model.staleSessionRecoveryTask)
+        XCTAssertEqual(model.freshLoadGeneration, generation)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, "replacement")
+        XCTAssertEqual(player.recorder.freshResumePosition, 4)
+    }
+
+    func testRenewalStopsWhenTheSessionChangesDuringProgressSync() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: false, reanchors: true)
+        let model = player.model
+        model.hasStartedPlayback = true
+        let sync = StartupGate()
+        defer { sync.release() }
+        player.recorder.syncRenewalProgress = { await sync.wait() }
+        model.debugFreshLoadInterceptor = { _, _ in
+            XCTFail("The missing session no longer belongs to this load")
+            return true
+        }
+
+        XCTAssertTrue(model.attemptStaleSessionRenewal(reason: "progress", observedPosition: 10))
+        try await wait("progress sync starts") { sync.isWaiting }
+        let renewal = try XCTUnwrap(model.staleSessionRecoveryTask)
+        model.activePlaybackSessionId = "new-session"
+        sync.release()
+        await renewal.value
+
+        XCTAssertNil(model.staleSessionRecoveryTask)
+        XCTAssertEqual(model.activePlaybackSessionId, "new-session")
+    }
+
     func testResetReanchorOpensAtTheLaterSeekInsideTheOldWindow() async throws {
         let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, hlsOffset: 12)
         let model = player.model

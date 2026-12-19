@@ -481,6 +481,8 @@ What it leaves alone, and what it waits for:
   An end the player had already taken before the reset stays as it is.
   A rewind that rebuilds the engine drops a Play left at the end, but keeps a Play pressed with the seek, including Keep Watching.
 - A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
+  If Silo has lost the session, starting a new load cancels the renewal even while Vivid is saving the old title’s progress.
+  Vivid checks that the same load and session are still active before it renews them.
 - A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
   If the second reset stops the new engine opening, Vivid tries the same source and position again.
   Nothing rebuilds a second time without a new reset.
