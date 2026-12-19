@@ -211,6 +211,9 @@ final class VividPlaybackController {
     /// The media services resets this controller has seen. Each one leaves
     /// an engine built before it dead.
     private(set) var mediaServicesResets: UInt64 = 0
+    /// The load the last reset invalidated. A replacement gets a new epoch
+    /// before finishLoad records the reset count of its new engine.
+    private(set) var invalidatedEngineEpoch: LoadEpoch?
     private var transport = Transport()
     private var airPlay = AirPlayTracking()
     #if os(iOS)
@@ -1544,6 +1547,7 @@ extension VividPlaybackController: VividPlaybackHoldMember {
     /// owns the sources and the viewer's choices a new engine needs.
     func mediaServicesWereReset() {
         mediaServicesResets &+= 1
+        invalidatedEngineEpoch = activeLoadPredatesMediaServicesReset ? activeLoadEpoch : nil
         #if os(iOS)
         receiverLostToReset = handOffEngaged
         #endif

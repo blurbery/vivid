@@ -14,7 +14,7 @@ extension PlayerViewModel {
         // The pending flag clears as soon as a rebuild starts. Until the
         // replacement takes over, the invalidated engine can still report
         // time and EOF for this epoch. Leave any already confirmed end alone.
-        if scopedEvent.epoch == vividPlaybackController.activeLoadEpoch,
+        if scopedEvent.epoch == vividPlaybackController.invalidatedEngineEpoch,
            vividPlaybackController.activeLoadPredatesMediaServicesReset {
             switch scopedEvent.event {
             case .failure, .transportRestoreFailed, .playerTime, .ended: return
