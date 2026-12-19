@@ -775,6 +775,11 @@ Shared preferences and connections belong to the matching server account and vie
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
+The Calendar's Trending filter syncs per server and profile, while the lists stay on the device.
+Before fetching iCloud records, Vivid notes each filter's local edit count.
+It captures the preferences again after each fetch, keeping the original counts through save conflicts.
+After applying account changes, Vivid reads each remaining filter again before merging.
+A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
