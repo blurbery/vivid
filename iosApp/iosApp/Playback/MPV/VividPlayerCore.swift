@@ -7,6 +7,29 @@ import UIKit
 /// The layer Lucid draws into, passed to mpv as `wid`. One per core.
 final class VividSampleBufferLayer: AVSampleBufferDisplayLayer {}
 
+/// Keeps the layer whose address mpv holds as `wid` alive until mpv is gone.
+///
+/// mpv stores only the address. Lucid's video output takes its own reference
+/// when it is created, and mpv creates one on its own threads at file start
+/// and after every `vid=auto`, until `mpv_terminate_destroy` returns.
+/// `dispose` takes the surface down before that, so without this hold an
+/// output created at that moment would use a freed layer.
+///
+/// `@unchecked Sendable`: the layer is stored once, never used, and cleared
+/// once on main after the destroy step.
+private final class VividHostLayerHold: @unchecked Sendable {
+    private var layer: VividSampleBufferLayer?
+
+    init(_ layer: VividSampleBufferLayer) {
+        self.layer = layer
+    }
+
+    /// Lets go of the layer on main, where a layer's teardown belongs.
+    func releaseOnMain() {
+        DispatchQueue.main.async { self.layer = nil }
+    }
+}
+
 /// The UIKit half of Vivid's Lucid bridge. It owns the video surface and
 /// wires it to the engine, Match Content and EDR, external screens and the
 /// app lifecycle.
@@ -26,6 +49,8 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
     final var sampleBufferDisplayLayer: VividSampleBufferLayer? { surface?.layer }
 
     private var surface: VividPlayerVideoSurface?
+    /// The `wid` layer, held from `initialize` until mpv is destroyed.
+    private var layerHold: VividHostLayerHold?
     private var lifecycle: VividPlayerLifecycleObserver?
     private var presentsVideo = false
     private var isInitialised = false
@@ -46,8 +71,9 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
         // video output always finds it there.
         let surface = VividPlayerVideoSurface(window: window, hostView: hostView)
         self.surface = surface
-        guard let layer = surface.layer,
-              startContext(wid: Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))) else {
+        guard let layer = surface.layer, startContext(wid: holdForWid(layer)) else {
+            // A failed start leaves no context that could use the address.
+            layerHold = nil
             surface.tearDown()
             return false
         }
@@ -64,6 +90,13 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
         #endif
         isInitialised = true
         return true
+    }
+
+    /// The layer's address, for `wid`. mpv keeps only the address, so from
+    /// here the core keeps the layer for it.
+    private func holdForWid(_ layer: VividSampleBufferLayer) -> Int64 {
+        layerHold = VividHostLayerHold(layer)
+        return Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
     }
 
     /// Only the first call does anything, and only it calls `completion`, on
@@ -84,7 +117,15 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
         #if os(iOS)
         VividExternalDisplay.shared.detach(self)
         #endif
-        shutDownEngine(completion: completion)
+        // mpv can still create a video output from the layer's address until
+        // the destroy step has run, so the layer is let go only after it. The
+        // surface comes out of the view tree now, as before.
+        let hold = layerHold
+        layerHold = nil
+        shutDownEngine {
+            hold?.releaseOnMain()
+            completion?()
+        }
         surface?.tearDown()
         isInitialised = false
     }

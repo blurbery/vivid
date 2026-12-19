@@ -348,12 +348,17 @@ The VO reads them through an `m_config_cache` whose wakeup callback calls `vo_wa
 ### 2.4 `wid`
 
 - `wid` is the upstream option (int64, default -1, flagged `UPDATE_VO`).
-  The bridge writes the host layer's object address as an int64 before `mpv_initialize`, without retaining it.
+  The bridge writes the host layer's object address as an int64 before `mpv_initialize`.
+  The option holds only the address, so the bridge keeps the layer alive from then until `mpv_terminate_destroy` has returned.
 - The VO reads `wid` once, at creation.
   With -1, creation logs an error and fails, so mpv reports a video output failure for any file with video.
   Any other value is taken, without validation, to be the address of an `AVSampleBufferDisplayLayer` (a subclass is fine).
-- The VO keeps its own strong reference to the host layer from creation to teardown, so the host may remove the layer from its tree, or drop its own reference, while the VO is alive.
+- The VO keeps its own strong reference to the host layer from creation to teardown, so the host may remove the layer from its tree while the VO is alive.
   The bridge relies on this when it disposes a player.
+- That reference does not cover the time before a VO exists or between two VOs.
+  mpv creates a VO from the stored address on its own threads, at file start and after every `vid=auto` (4.16.1), at any moment until it is destroyed, so the host must not release the layer before then.
+  The bridge holds the layer until its queued `mpv_terminate_destroy` has returned, then releases it on main.
+  Without that hold, closing a player while it returned to the foreground freed the layer on main while mpv was creating a VO from its address.
 - Because `wid` is `UPDATE_VO`, writing it at run time rebuilds the VO.
   The bridge never does this.
 
@@ -367,8 +372,8 @@ The VO reads them through an `m_config_cache` whose wakeup callback calls `vo_wa
 
 | Requirement | Detail |
 | --- | --- |
-| The host layer is an `AVSampleBufferDisplayLayer`, alive until the VO has taken its reference. | 2.4. |
-| The host layer has a superlayer whenever the VO is created. | The subtitle layer goes into that superlayer as a sibling. Without one, it goes inside the host layer and a warning is logged; subtitles still work, but the system can no longer present the video layer directly. The VO is created again after every `vid=no` then `vid=auto` cycle (4.16.1), so this must hold then too. |
+| The host layer is an `AVSampleBufferDisplayLayer`, alive from the moment `wid` is set until `mpv_terminate_destroy` has returned. | 2.4. The VO takes its own reference only at creation, and mpv can create a VO at any moment before it is destroyed (4.16.1). |
+| The host layer has a superlayer whenever the VO is created. | The subtitle layer goes into that superlayer as a sibling. Without one, it goes inside the host layer and a warning is logged; subtitles still work, but the system can no longer present the video layer directly. The VO is created again after every `vid=no` then `vid=auto` cycle (4.16.1), so this must hold then too. The one exception is a VO that mpv creates after the bridge has started disposing: the bridge has already taken the container out of the view tree, so that VO gets the fallback and its warning, which nobody sees because mpv is being destroyed. |
 | Move the parent, never the host layer alone. | The subtitle layer stays in whichever superlayer it was put in at creation. The bridge moves the container view, which carries both layers. |
 | Geometry is read from `bounds` and `contentsScale`. | Output pixel width is the larger of 1 and the integer part (truncated) of `bounds.size.width × scale + 0.5`, where the multiplication and the addition are one fused multiply-add in double precision, rounded once; the same for height. `scale` is `contentsScale` when it is above 0, otherwise `UIScreen.main.scale` (not `nativeScale`). If either bounds dimension is 0 or negative, `frame.size` is used instead. The read is a synchronous hop to main. |
 | `bounds` and `contentsScale` are written only with final values, with animations disabled. | A notification counts as a change unless its old and new values are both present and equal, so a missing value counts too (4.15.2). While subtitles are on the separate layer, a change makes the VO resync subtitle geometry and flush the subtitle layer with removal, which briefly blanks a displayed subtitle; while compositing, it does nothing more. Writing an identical value does nothing. |
@@ -1817,7 +1822,7 @@ The VO thread is never main, so in practice every synchronous hop blocks the VO 
 
 | Object | Owner and lifetime |
 | --- | --- |
-| Host layer | App-owned; the VO holds a strong reference from creation to teardown. |
+| Host layer | App-owned, and kept alive by the app until mpv is destroyed (2.4); the VO holds a strong reference from creation to teardown. |
 | Subtitle layer | VO-owned; created at creation, removed and released at teardown. |
 | Timebase | VO-owned; both layers' `controlTimebase` until teardown clears it. |
 | Pools, cached format description, cached subtitle image and buffer | VO-owned; released at teardown. |
