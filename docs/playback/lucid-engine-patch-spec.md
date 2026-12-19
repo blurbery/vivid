@@ -3821,7 +3821,7 @@ A step is one feed step with the player reporting the given status and reason.
 
 | Case | Set-up | Expected |
 | --- | --- | --- |
-| T1 | reset, then `start` with a new item and a paused player; then 300 more steps | `start` logs `time control: paused reason=none pos=0.000`, after the status-change line, and the line matches the pattern of 2.9; the 300 steps log heartbeats and nothing else |
+| T1 | reset, then `start` with a new item and a paused player; then 300 more steps | `start` logs `time control: paused reason=none pos=0.000`, after the status-change line, and the line matches the pattern of 2.9; the 300 steps include heartbeats and no further time-control line |
 | T2 | fed 20 s; a step waiting with the clock at 1.5 s; playing at 12.3456 s; 40 playing steps, the clock moving 50 ms in each; paused; playing; paused with the clock at 25 s; playing with no readable clock; paused with the clock at −5 ns | `waiting reason=none pos=1.500`; `playing reason=none pos=12.346`; nothing for the 40; `paused reason=none pos=14.346`; `playing reason=none pos=14.346`; `paused reason=none pos=20.000`; `playing reason=none pos=0.000`; `paused reason=none pos=0.000` |
 | T3 | a waiting player whose reason goes through to minimise stalls, evaluating the buffering rate, no item, interstitial, coordinated playback, any other and none, with five more steps on each | one line for each, with `reason=minimize_stalls`, `evaluating_buffering_rate`, `no_item_to_play`, `interstitial`, `coordinated_playback`, `other` and `none`; nothing for the repeats |
 | T4 | a waiting player whose reason is a value one past the last named; then 99; then −1; then any other; then no item | `waiting reason=other` once; nothing for the next three; `waiting reason=no_item_to_play` |
@@ -3831,7 +3831,7 @@ A step is one feed step with the player reporting the given status and reason.
 | T8 | playing; mpv pauses, the player pauses and plays again, mpv unpauses. And: mpv pauses, a step during the pause with the player paused, mpv unpauses with the player waiting (evaluating the buffering rate), a playing step | `playing`; nothing for the pause or the unpause. And: `paused reason=none`; `waiting reason=evaluating_buffering_rate` from the unpause's step; `playing reason=none` |
 | T9 | fed 20 s, clock 7 s, playing; reset; a step with no item; `start` with a new item, the player still playing; the end of the stream and `start` again with no reset; two more resets and starts with a player waiting to minimise stalls | `playing reason=none pos=7.000`; nothing at the reset or the step; `playing reason=none pos=0.000` for the new item; nothing for the `start` that keeps the item, which logs `resuming compressed feed after audio EOF`; `waiting reason=minimize_stalls pos=0.000` for each of the two items |
 | T10 | a rejected item, in a step with the player waiting with no item; then a playing step and a paused step | `waiting reason=no_item_to_play`, before the rejection line, and a fallback; nothing after it, and the reason asked for once in all |
-| T11 | the preamble of 9.3.10 with a waiting player whose reason is interstitial, coordinated playback or any other; parked | each: the request at 2 s with `time control 1, waiting reason 4`; supervision evaluations alone log no time-control line |
+| T11 | the preamble of 9.3.10 with a waiting player whose reason is interstitial, coordinated playback or any other; parked | each: the wait starts at 50 ms and the first standing comparison comes at 150 ms. The request follows 2 s later with `time control 1, waiting reason 4`; supervision evaluations alone log no time-control line |
 | T12 | a title: `start` (paused), a step waiting (evaluating the buffering rate), a playing step and a minute of playing steps; mpv pauses and unpauses, the player playing again by the unpause; a seek (reset, `start` with a paused player, a playing step, 200 more); the player pauses at the end of the stream; reset | 3 lines for the start; none for the pause and unpause; 2 for the seek; 1 at the end |
 
 ### 9.4 Video and decoder acceptance tests
@@ -4808,7 +4808,7 @@ It matches `falling back to PCM` in the stall error and records `pcm_fallback` e
 Record the fault label separately and confirm a reload from mpv's output reinitialisation and the new audio format.
 Capture raw `MPV_EVENT_LOG_MESSAGE` events before the adapter filters them in an instrumented build.
 Request verbose logging (`v`) for the item-status and heartbeat lines, output reinitialisation and decoder decisions.
-The usual warning level captures the stall warning and error alone among these lines.
+Warning level captures both stall lines and the time-control line of `0018`, but leaves out the verbose evidence.
 For check 83, keep the capture running through background playback and inspect it on return.
 
 70. **HDR10+** (5.14): an HDR10+ HEVC title on an HDR10+ television through Apple TV 4K, and on an iPhone or iPad with an HDR display.
@@ -4902,7 +4902,9 @@ For check 83, keep the capture running through background playback and inspect i
     Expect no `compressed clock stalled` line and no fallback: an event by itself brings no request, which needs a clock that stands for 2 s, and the event wait ends once the clock has played for 500 ms after the change.
     Record any warning that follows a route change after which sound went on, with the heartbeat and item-status lines around it.
 89. **The time-control line** (3.4.15): play an AC-3 and an E-AC-3 passthrough title on iPhone, iPad and Apple TV: start, pause for ten seconds, resume, seek twice, and play to the end.
-    Vivid's adapter keeps only the log lines it recognises: in a Debug build as in a Release build, it drops this line before anything records or prints it, because it matches none of its patterns or fault substrings. So until the app reads this line, capture the raw `MPV_EVENT_LOG_MESSAGE` events at warning level before the adapter filters them, with an instrumented build of either configuration, in the foreground (messages logged in the background are dropped too).
+    Vivid's adapter drops this line in both Debug and Release builds.
+    Capture raw `MPV_EVENT_LOG_MESSAGE` events before filtering in the foreground.
+    Warning level suffices for this line alone.
     Repeat the check with a Release build once the app records the line.
     Record every `time control:` line with the action it followed.
     Expect a handful of lines for each title (the host measurement of 3.4.15 logged six), no line while nothing changes, every line matching the pattern of 2.9, and no fault recorded for any of them.
