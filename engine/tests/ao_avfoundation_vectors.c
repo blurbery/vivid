@@ -2902,6 +2902,13 @@ static void change_slow_read(void)
     stall_t += MS(300);
 }
 
+// A player getter that takes 100 ms, well within the gap.
+static void change_read_takes_100ms(void)
+{
+    F.now += MS(100);
+    stall_t += MS(100);
+}
+
 static void change_eof_queued(void)
 {
     W.eof_queued = true;
@@ -5568,6 +5575,30 @@ static void test_stall(void)
     CHECK(CX.fallback && F.reloads == 1 && count_text(STALL_ERR) == 2 && P.rate_one == 2,
           "no fallback once the reading came in time: fallback %d, rate %d", CX.fallback,
           P.rate_one);
+    cx_finish();
+    // The clocks stop answering 200 ms before the fallback is due, and the
+    // last commit's first getter takes 100 ms: the getters answer within
+    // 250 ms, but the clocks were last compared 300 ms before they did. No
+    // fallback on that evidence; once the clocks answer again, it follows.
+    stall_begin(&s);
+    stall_run(SEC(2), SEC(8), false);
+    CHECK(P.rate_one == 2, "no request");
+    stall_run(MS(1800), SEC(8), false);
+    P.timebase_valid = false;
+    P.current_valid = false;
+    W.log_posts_at = STALL_ERR;
+    commit_change = change_read_takes_100ms;
+    commit_k = 1;
+    W.on_log = on_log_arm_query;
+    stall_run(MS(400), SEC(8), false);
+    CHECK(!CX.fallback && F.reloads == 0,
+          "a fallback on comparisons older than 250 ms when the getters answered: fallback %d",
+          CX.fallback);
+    P.timebase_valid = true;
+    P.current_valid = true;
+    stall_run(SEC(3), SEC(8), false);
+    CHECK(CX.fallback && F.reloads == 1, "no fallback once the clocks answered again: fallback %d",
+          CX.fallback);
     cx_finish();
     vector_end();
 
