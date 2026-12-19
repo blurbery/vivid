@@ -45,8 +45,9 @@ What the watch reads, and why:
   real time gets the request and nothing more. An unreadable clock is
   unknown, not 0;
 - a park is timed from the first comparison that shows a clock standing
-  after one that showed a change, so a stop shorter than the stall time
-  never brings an action;
+  after one that showed a change, or after an event, so no action is due
+  until a clock has been seen standing for a stall time, and a stop from
+  before a change or an event never counts towards a later one;
 - what the resource loader has handed to the player, not the fed duration:
   the whole bursts in the contiguous prefix it has responded with, counted
   from a burst index the stream window now keeps
@@ -57,27 +58,34 @@ What the watch reads, and why:
 - events: an audio session route change, the hold below,
   AVPlayerItemTimeJumpedNotification for the sink's item, mpv's own start,
   unpause and reset, a player that begins to wait, and engagement itself.
-  After any of them the earlier readings are forgotten and the watch is in
-  the event wait: it asks for rate 1 at most once in every window (15 s,
-  or the stall time and a second when that is more), and neither falls
-  back nor reads the end of a stream. The wait ends only when a clock has
-  been seen moving: comparisons that each gained half the host time or
-  more, one after another for half a second, all read after the event.
-  Engagement does not end it. A window does not run while the hold is set
-  or a system pause is latched;
+  After any of them the earlier readings are forgotten, the park starts
+  afresh (its timer and its request), and the watch is in the event wait:
+  it asks for rate 1 at most once in every window (15 s, or the stall time
+  and a second when that is more), and never falls back. The wait ends only
+  when a clock has been seen moving: comparisons that each gained half the
+  host time or more, one after another for half a second, all read after
+  the event. Engagement does not end it. A window does not run while the
+  hold is set or a system pause is latched;
 - audio session interruptions and a lost route (old device unavailable),
   observed on iOS and tvOS, latch a system pause: no request at all until
-  mpv's own start, unpause or reset, which are events. A notification that
-  was posted before mpv's last start, unpause or reset and reaches the
-  output's queue after it is dropped, so it cannot latch the pause again;
-- the commit step. The request, the fallback and every read at the end of
-  a stream are taken only after everything above has been read again,
-  straight before the call and after its line was logged: the hold, the
-  player's status, both clocks, what was delivered and queued, and the
-  notifications that have been posted but have not reached the output's
-  queue, which are counted on the posting thread. The evaluation is run
-  again on what was read, and unless it asks for the same action the
-  action is dropped, to come up again at a later evaluation;
+  mpv's own start, unpause or reset, which are events. The bindings stamp a
+  notification with the host time before anything else. One that was posted
+  before mpv's last start, unpause or reset and reaches the output's queue
+  after it is dropped, so it cannot latch the pause again;
+- the commit step. The request and the fallback are taken only after
+  everything above has been read again, straight before the call and after
+  its line was logged. The player is asked first (its status and both
+  clocks). What was delivered, what mpv has queued and the hold are sampled
+  after its last answer, and the notifications that have been posted but
+  have not reached the output's queue, which are counted on the posting
+  thread, last of all: no player call lies between those samples and the
+  action. The evaluation is run again on what was read, and unless it asks
+  for the same action the action is dropped, to come up again at a later
+  evaluation. Straight after a request the watch counts the fallback's
+  stall time from a fresh timestamp, keeps each clock's earlier reading, so
+  that a clock that moves at the request is a change, and runs one ordinary
+  evaluation on everything read again, so that a player that now waits, or
+  a hold, is taken in at once;
 - the new option ao-avfoundation-compressed-hold, which the app sets while
   a system pause or a route change is in progress. It is its own option
   group, read at every feed step through an m_config_cache that only the
@@ -88,19 +96,14 @@ What the watch reads, and why:
   evaluation without it;
 - the end of a stream: the sink's end of file, or mpv's queue ending with
   one (the new mp_async_queue_ends_with_eof() in filters/f_async_queue.c,
-  read under the queue's lock). Rate 1 may be asked for once in such a
-  park and there is no fallback, because the reload would seek and replay
-  or cut the end. Instead, a stall time after an ignored request and on
-  the evidence the fallback needs, the sink reads what mpv still holds up
-  to its end of file, whatever the lead, as far as the stream window has
-  room, each read committed by itself, and goes on at the next evaluation
-  if one was not enough: mpv then stops counting the output as playing, so
-  its pause at the end of the file, or the next file of a playlist, is not
-  held up by a parked player. A park that is timed again after the one request gets no second
-  request, and the read a stall time later than a request would have been.
-  In the event wait there is no read: mpv goes on waiting for the tail, as
-  before this patch. With less than one read queued in mpv there is no
-  fallback either.
+  read under the queue's lock). Rate 1 is asked for at most once there,
+  however often the park is timed again, and there is no fallback, because
+  the reload would seek and replay or cut the end. The watch never reads
+  from mpv: mpv ends the title by its own timing, as before this patch.
+  That one request never stands for a later park's: if audio is queued
+  behind the end of file, the next park makes its own request before any
+  fallback. With less than one read queued in mpv there is no fallback
+  either.
 
 Evaluations more than 1 s apart (a suspended process) start the watch
 again, and an unpause or a start times it from its own rate-1 request. A
@@ -130,9 +133,7 @@ delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting
 rate 1 again" and the error "compressed clock stayed stalled; falling back
 to PCM", which Vivid records under its existing "falling back to PCM"
 fault. Either can appear without its action when the commit step drops the
-action after the line was logged. A third line, verbose, comes
-before the read at the end of a stream: "the stream has ended behind a
-parked player; reading the rest of it for mpv".
+action after the line was logged.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
 Like the mpv files it adds or changes, it is free software; you can
@@ -327,7 +328,7 @@ diff --git a/audio/out/ao_avfoundation_compressed.c b/audio/out/ao_avfoundation_
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_compressed.c
 +++ b/audio/out/ao_avfoundation_compressed.c
-@@ -43,11 +43,45 @@
+@@ -43,11 +43,39 @@
      return avfao_cx_clock(ctx);
  }
  
@@ -355,11 +356,6 @@ index 0000000000..0000000000 100644
 +    supervision_view(ctx, view);
 +}
 +
-+static bool startup_drain(void *ctx)
-+{
-+    return avfao_cx_drain(ctx);
-+}
-+
  static const struct avfao_startup_ops startup_ops = {
      .request_rate = startup_request_rate,
      .seek_to_start = startup_seek_to_start,
@@ -369,11 +365,10 @@ index 0000000000..0000000000 100644
 +    .delivered_bytes = startup_delivered_bytes,
 +    .pending_events = startup_pending_events,
 +    .refresh = startup_refresh,
-+    .drain = startup_drain,
  };
  
  static int64_t clamp_fed(const struct avfao_cx *cx, int64_t t)
-@@ -76,8 +110,106 @@
+@@ -76,8 +104,106 @@
      if (cx->item && cx->ops->current_time(cx->ctx, &current) && current > position)
          position = current;
      return clamp_fed(cx, position);
@@ -480,7 +475,7 @@ index 0000000000..0000000000 100644
  static void reset_item_state(struct avfao_cx *cx)
  {
      cx->iec.carry_len = 0;
-@@ -86,6 +218,9 @@
+@@ -86,6 +212,9 @@
      cx->consumed_frames = 0;
      cx->dropped_ns = 0;
      cx->eof = false;
@@ -490,7 +485,7 @@ index 0000000000..0000000000 100644
      avfao_startup_new_item(&cx->st);
  }
  
-@@ -104,12 +239,17 @@
+@@ -104,12 +233,17 @@
          .read_frames = carrier_rate / 10,
          .last_status = -1,
          .last_time_control = -1,
@@ -509,7 +504,7 @@ index 0000000000..0000000000 100644
      {
          avfao_log(host, AVFAO_FATAL, "failed to allocate the passthrough buffers\n");
          avfao_cx_uninit(cx);
-@@ -124,12 +264,20 @@
+@@ -124,12 +258,20 @@
      avfao_window_free(&cx->win);
  }
  
@@ -531,82 +526,41 @@ index 0000000000..0000000000 100644
      cx->ops->set_rate(cx->ctx, 0);
      cx->ops->timer(cx->ctx, false);
      cx->host->ops->request_reload(cx->host->ctx);
-@@ -142,7 +290,8 @@
- 
- // One read from mpv into the carry-over buffer, then unwrapping. Returns
- // whether it was successful: frames came back, no end of file, no fallback.
--static bool read_once(struct avfao_cx *cx)
-+// A draining read is not held back by the prefetch guard.
-+static bool read_once(struct avfao_cx *cx, bool draining)
- {
-     const struct avfao_host *host = cx->host;
-     int64_t frames = (cx->iec.carry_size - cx->iec.carry_len) / AVFAO_CARRIER_FRAME_BYTES;
-@@ -152,7 +301,8 @@
-         return false;
- 
-     int64_t reserve = cx->fed_ns - avfao_cx_feed_position(cx);
--    if (avfao_prefetch_skip(reserve, host->ops->queued_frames(host->ctx), frames))
-+    if (!draining &&
-+        avfao_prefetch_skip(reserve, host->ops->queued_frames(host->ctx), frames))
-         return false;
- 
-     // mpv takes this end time as its audio clock. It is built from the
-@@ -185,7 +335,7 @@
- static void anchor_read(struct avfao_cx *cx)
- {
-     cx->st.anchor_pacing_ns = avfao_now(cx->host);
--    if (read_once(cx))
-+    if (read_once(cx, false))
-         cx->st.anchors++;
- }
- 
-@@ -201,6 +351,26 @@
+@@ -199,6 +341,30 @@
+         .item_ready = with_status &&
+                       cx->ops->item_status(cx->ctx) == AVFAO_ITEM_READY,
      };
- }
- 
++}
++
 +// What supervision reads on top of the view above: the hold, and the stall
-+// watch's inputs (3.4.16). Nothing here calls the player; it only reads.
++// watch's inputs (3.4.16). Nothing here changes the player; it only reads.
++// The player is asked first, because its getters can take time. What does
++// not come from the player and can change meanwhile (mpv's queue and its end
++// of file, the hold) is sampled after the last of them, so that the commit
++// step acts on samples with no player call between them and the action.
 +static void supervision_inputs(const struct avfao_cx *cx, struct avfao_startup_view *v)
 +{
 +    const struct avfao_cx_ops *ops = cx->ops;
-+    v->hold = ops->hold && ops->hold(cx->ctx);
 +    v->pacing_valid = avfao_cx_pacing_clock(cx, &v->pacing_ns);
 +    v->timebase_valid = ops->timebase_time(cx->ctx, &v->timebase_ns);
 +    v->item_time_valid = ops->current_time(cx->ctx, &v->item_time_ns);
-+    v->delivered_ns = avfao_cx_delivered(cx);
-+    v->delivered_bytes = cx->delivered;
-+    v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
-+    v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
-+    v->read_room = window_has_room(cx);
 +    v->time_control = ops->time_control(cx->ctx);
 +    v->waiting_reason = v->time_control == AVFAO_TIME_CONTROL_WAITING &&
 +                        ops->waiting_reason ? ops->waiting_reason(cx->ctx)
 +                                            : AVFAO_WAITING_NO_REASON;
-+}
-+
++    v->delivered_ns = avfao_cx_delivered(cx);
++    v->delivered_bytes = cx->delivered;
++    v->eof = cx->eof;
++    v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
++    v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
++    v->hold = ops->hold && ops->hold(cx->ctx);
+ }
+ 
  static void diagnostics(struct avfao_cx *cx)
- {
-     const struct avfao_cx_ops *ops = cx->ops;
-@@ -256,19 +426,64 @@
-         int64_t target = position > 0 ? cx->cfg.lead_ns : 2 * cx->cfg.lead_ns;
-         if (cx->fed_ns - position >= target)
-             return;
--        if (!read_once(cx))
-+        if (!read_once(cx, false))
-             return;
+@@ -261,14 +427,49 @@
      }
  }
  
-+bool avfao_cx_drain(struct avfao_cx *cx)
-+{
-+    // The stream has ended in mpv's queue, so these reads run into its end
-+    // of file: the last one comes back short, which is what tells mpv that
-+    // the output has taken everything.
-+    if (cx->eof || cx->fallback || !cx->item || !window_has_room(cx))
-+        return false;
-+    return read_once(cx, true);
-+}
-+
 +// Everything supervision goes on, read now.
 +static void supervision_view(const struct avfao_cx *cx, struct avfao_startup_view *v)
 +{
@@ -654,7 +608,7 @@ index 0000000000..0000000000 100644
  void avfao_cx_step(struct avfao_cx *cx)
  {
      if (cx->fallback || !cx->item)
-@@ -302,12 +517,16 @@
+@@ -302,12 +503,16 @@
  enum avfao_serve avfao_cx_serve_request(struct avfao_cx *cx, int64_t offset,
                                          int64_t end, int64_t *len)
  {
@@ -672,7 +626,7 @@ index 0000000000..0000000000 100644
      // mpv starts the AO again, without a reset, when audio arrives after an
      // end of file: clear it before anything can read from mpv.
      if (cx->eof)
-@@ -329,6 +548,8 @@
+@@ -329,6 +534,8 @@
          }
      } else if (cx->st.rate_requested) {
          cx->ops->set_rate(cx->ctx, 1);
@@ -681,7 +635,7 @@ index 0000000000..0000000000 100644
      }
  
      avfao_trace_edge(cx->host, cx->trace, "start", avfao_cx_clock(cx), cx->fed_ns);
-@@ -340,6 +561,14 @@
+@@ -340,6 +547,14 @@
  {
      avfao_trace_edge(cx->host, cx->trace, "reset", avfao_cx_clock(cx), cx->fed_ns);
      cx->playing = false;
@@ -696,7 +650,7 @@ index 0000000000..0000000000 100644
      cx->ops->timer(cx->ctx, false);
      if (cx->item) {
          cx->ops->item_teardown(cx->ctx);
-@@ -360,6 +589,7 @@
+@@ -360,6 +575,7 @@
      }
  
      cx->playing = true;
@@ -790,7 +744,7 @@ index 0000000000..0000000000 100644
  
  // Transport, on the AO queue.
  void avfao_cx_start(struct avfao_cx *cx);
-@@ -125,7 +170,24 @@
+@@ -125,7 +170,20 @@
  // duration.
  int64_t avfao_cx_clock(const struct avfao_cx *cx);
  int64_t avfao_cx_feed_position(const struct avfao_cx *cx);
@@ -800,10 +754,6 @@ index 0000000000..0000000000 100644
 +// The duration the loader has handed to the player: the whole bursts in the
 +// stream's contiguous prefix that it has responded with.
 +int64_t avfao_cx_delivered(const struct avfao_cx *cx);
-+// One read of what mpv still holds of a stream that has ended, whatever the
-+// lead. The read that reaches the end of file is what makes mpv stop
-+// counting the output as playing. False when there is nothing more to read.
-+bool avfao_cx_drain(struct avfao_cx *cx);
  
 +// A notification, on the AO queue: one posted now, or one that was posted
 +// at posted_ns on the host clock. One posted before mpv's last start,
@@ -832,7 +782,7 @@ index 0000000000..0000000000 100644
  // Serves the elementary stream to AVFoundation from the stream window. All
  // callbacks arrive on the AO queue; the lock also guards against anything
  // arriving after invalidation.
-@@ -228,13 +233,174 @@
+@@ -228,6 +233,165 @@
      }
      [lock unlock];
      return gap;
@@ -893,13 +843,15 @@ index 0000000000..0000000000 100644
 +{
 +    bool pauses = event == AVFAO_SYSTEM_INTERRUPTED || event == AVFAO_SYSTEM_ROUTE_LOST;
 +    bool routes = event == AVFAO_SYSTEM_ROUTE_LOST || event == AVFAO_SYSTEM_ROUTE_CHANGED;
++    // When it was posted, on the clock the sink reads: by the time the
++    // block runs, mpv may have started or unpaused the output since. Taken
++    // before anything else, so that a start or an unpause that runs while
++    // this thread is on its way to the queue is the later of the two.
++    int64_t posted = mp_time_ns();
 +    if (pauses)
 +        atomic_fetch_add(&pending_pause, 1);
 +    if (routes)
 +        atomic_fetch_add(&pending_route, 1);
-+    // When it was posted, on the clock the sink reads: by the time the
-+    // block runs, mpv may have started or unpaused the output since.
-+    int64_t posted = mp_time_ns();
 +    dispatch_async(queue, ^{
 +        if (!stopped)
 +            avfao_cx_system_event_posted(cx, event, posted);
@@ -929,8 +881,8 @@ index 0000000000..0000000000 100644
 +                                  object:nil queue:nil
 +                              usingBlock:^(NSNotification *note) {
 +        id item = note.object;
-+        atomic_fetch_add(&pending_jump, 1);
 +        int64_t posted = mp_time_ns();
++        atomic_fetch_add(&pending_jump, 1);
 +        dispatch_async(queue, ^{
 +            if (!stopped && item && item == *current_item)
 +                avfao_cx_system_event_posted(cx, AVFAO_SYSTEM_TIME_JUMPED, posted);
@@ -970,7 +922,7 @@ index 0000000000..0000000000 100644
 +                          ? AVFAO_SYSTEM_ROUTE_LOST : AVFAO_SYSTEM_ROUTE_CHANGED];
 +    }] retain];
 +#endif
- }
++}
 +
 +- (void)removeObservers
 +{
@@ -993,10 +945,10 @@ index 0000000000..0000000000 100644
 +- (void)stop
 +{
 +    stopped = YES;
-+}
+ }
  @end
  
- // ---- player and item operations for the C side
+@@ -235,6 +399,10 @@
  
  _Static_assert(AVFAO_ITEM_READY == AVPlayerItemStatusReadyToPlay,
                 "the C side's ready status must match AVPlayerItemStatusReadyToPlay");
@@ -1007,10 +959,12 @@ index 0000000000..0000000000 100644
  
  static struct priv *priv_of(void *ctx)
  {
-@@ -379,6 +545,35 @@
+@@ -377,6 +545,35 @@
+         dispatch_source_set_timer(p->feed_timer, DISPATCH_TIME_FOREVER,
+                                   DISPATCH_TIME_FOREVER, 0);
      }
- }
- 
++}
++
 +// On the AO queue, like every other use of the cache.
 +static bool op_hold(void *ctx)
 +{
@@ -1038,12 +992,10 @@ index 0000000000..0000000000 100644
 +    if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason])
 +        return AVFAO_WAITING_NO_ITEM;
 +    return AVFAO_WAITING_OTHER;
-+}
-+
+ }
+ 
  static const struct avfao_cx_ops cx_ops = {
-     .item_create = op_item_create,
-     .item_teardown = op_item_teardown,
-@@ -392,6 +587,9 @@
+@@ -392,6 +589,9 @@
      .serve = op_serve,
      .reader_gap = op_reader_gap,
      .timer = op_timer,
@@ -1053,7 +1005,7 @@ index 0000000000..0000000000 100644
  };
  
  // ---- opening and closing
-@@ -439,6 +637,7 @@
+@@ -439,6 +639,7 @@
          .first_grace = p->compressed_first_start_grace,
          .anchor_start = p->compressed_anchor_start,
          .anchor_resume = p->compressed_anchor_resume,
@@ -1061,7 +1013,7 @@ index 0000000000..0000000000 100644
      };
      if (!avfao_cx_init(&p->cx, &p->host, &cx_ops, ao, &p->trace, codec,
                         ao->samplerate, &cfg))
-@@ -446,6 +645,12 @@
+@@ -446,6 +647,12 @@
      p->cx_ready = true;
  
      ao->device_buffer = (int)(p->compressed_buffer * ao->samplerate);
@@ -1074,7 +1026,7 @@ index 0000000000..0000000000 100644
      return true;
  }
  
-@@ -460,6 +665,10 @@
+@@ -460,6 +667,10 @@
      p->loader = nil;
      [p->player release];
      p->player = nil;
@@ -1085,7 +1037,7 @@ index 0000000000..0000000000 100644
      if (p->cx_ready)
          avfao_cx_uninit(&p->cx);
      p->cx_ready = false;
-@@ -480,10 +689,17 @@
+@@ -480,10 +691,17 @@
      struct priv *p = ao->priv;
      dispatch_source_t timer = p->feed_timer;
      MPAVFStreamLoader *loader = p->loader;
@@ -1470,7 +1422,7 @@ index 0000000000..0000000000 100644
      st->seek_attempted = false;
      st->watermark_ns = 0;
      st->deadline_set = false;
-@@ -44,6 +45,18 @@
+@@ -44,6 +45,17 @@
      st->resume_pending = false;
      st->resume_clock_ns = 0;
      st->resume_ns = 0;
@@ -1480,16 +1432,15 @@ index 0000000000..0000000000 100644
 +    st->watch_clock_ns = 0;
 +    st->watch_moving = false;
 +    st->watch_waiting = false;
-+    st->watch_drain_noted = false;
 +    st->watch_since_ns = 0;
 +    st->watch_seen_ns = 0;
 +    st->watch_delivered = 0;
 +    st->watch_requested = false;
-+    st->watch_requests = 0;
++    st->watch_end_requested = false;
  }
  
  void avfao_startup_cfg_init(struct avfao_startup_cfg *cfg, double lead,
-@@ -65,8 +78,422 @@
+@@ -65,8 +77,421 @@
  {
      st->deadline_set = true;
      st->deadline_ns = when;
@@ -1497,11 +1448,13 @@ index 0000000000..0000000000 100644
 +
 +// An event: something outside the watch touched the player or its route.
 +// What the clocks showed before it says nothing about what they do after
-+// it, so their readings are forgotten, and the event wait is on: one rate-1
-+// request in every window and nothing else, until a clock has been seen
-+// moving. A window that is running keeps its start and its request, so that
-+// events that keep coming neither put the next request off nor bring
-+// another.
++// it, so their readings are forgotten and the park starts afresh: it is
++// timed from the event, and again from the first comparison after it that
++// shows a clock standing, and it needs its own request. A stop from before
++// the event never counts towards one after it. The event wait is on: one
++// rate-1 request in every window and nothing else, until a clock has been
++// seen moving. A window that is running keeps its start and its request, so
++// events that keep coming bring no second request in one window.
 +static void watch_event(struct avfao_startup *st, int64_t now)
 +{
 +    if (!st->route_wait) {
@@ -1511,6 +1464,9 @@ index 0000000000..0000000000 100644
 +    st->route_wait = true;
 +    st->watch_timebase = (struct avfao_clock_track){0};
 +    st->watch_item_time = (struct avfao_clock_track){0};
++    st->watch_moving = true;
++    st->watch_since_ns = now;
++    st->watch_requested = false;
 +}
 +
 +void avfao_startup_system_pause(struct avfao_startup *st)
@@ -1530,13 +1486,10 @@ index 0000000000..0000000000 100644
 +    watch_event(st, now_ns);
 +}
 +
-+// The clock was moved, not played: the park is timed again as well.
++// The clock was moved, not played.
 +void avfao_startup_time_jumped(struct avfao_startup *st, int64_t now_ns)
 +{
 +    watch_event(st, now_ns);
-+    st->watch_moving = false;
-+    st->watch_since_ns = now_ns;
-+    st->watch_requested = false;
 +}
 +
 +// Times the park from now and forgets the request made for it. An unknown
@@ -1563,8 +1516,7 @@ index 0000000000..0000000000 100644
 +    watch_restart(st, valid, clock_ns, delivered, now);
 +    st->watch_timebase = (struct avfao_clock_track){0};
 +    st->watch_item_time = (struct avfao_clock_track){0};
-+    st->watch_requests = 0;
-+    st->watch_drain_noted = false;
++    st->watch_end_requested = false;
 +}
 +
 +void avfao_startup_watch_restart(struct avfao_startup *st, int64_t now_ns,
@@ -1656,7 +1608,6 @@ index 0000000000..0000000000 100644
 +enum watch_action {
 +    WATCH_NOTHING,
 +    WATCH_REQUEST,      // rate 1 again
-+    WATCH_DRAIN,        // read the end of the stream for mpv
 +    WATCH_FALLBACK,
 +};
 +
@@ -1685,6 +1636,14 @@ index 0000000000..0000000000 100644
 +    if (waiting && !st->watch_waiting)
 +        watch_event(st, now);
 +    st->watch_waiting = waiting;
++
++    // The end of a stream (read by the sink, or queued in mpv) gets one
++    // request and nothing else. Once the stream no longer ends (audio was
++    // queued after it), that request is history: it never stands for the
++    // request a later park needs.
++    bool ending = view->eof || view->eof_queued;
++    if (!ending)
++        st->watch_end_requested = false;
 +
 +    // A window does not run while the app holds the sink or the system has
 +    // paused the player: it has as long left afterwards as it had before.
@@ -1728,7 +1687,7 @@ index 0000000000..0000000000 100644
 +    // over.
 +    if ((seen & TRACK_MOVING) && !waiting) {
 +        st->route_wait = false;
-+        st->watch_requests = 0;
++        st->watch_end_requested = false;
 +    }
 +
 +    // A clock is somewhere else, wherever it went: not parked.
@@ -1747,9 +1706,10 @@ index 0000000000..0000000000 100644
 +        return WATCH_NOTHING;
 +    }
 +
-+    // A clock that had changed is seen to stand: the park begins at this
-+    // evaluation, not at the last one that saw it change, so a stop that is
-+    // shorter than the stall time has always ended before an action is due.
++    // A clock that had changed, or whose record an event started afresh, is
++    // seen to stand: the park is timed from this evaluation, the first proof
++    // of the stop, not from the change or the event before it. So no action
++    // is due until the clock has been seen standing for a stall time.
 +    if (st->watch_moving && (seen & TRACK_STANDING)) {
 +        st->watch_since_ns = now;
 +        st->watch_moving = false;
@@ -1768,7 +1728,6 @@ index 0000000000..0000000000 100644
 +        return WATCH_NOTHING;
 +
 +    // An action is due.
-+    bool ending = view->eof || view->eof_queued;
 +
 +    // No request for a player that says it is playing, and nothing after
 +    // one either.
@@ -1776,37 +1735,25 @@ index 0000000000..0000000000 100644
 +        return WATCH_NOTHING;
 +
 +    if (!st->watch_requested) {
-+        // At the end of a stream, one request for each park and no more: a
-+        // park that was timed again after it (a hold, a window, a clock that
-+        // stirred) is judged from here as if the request had just been made,
-+        // so the read below can still follow.
-+        if (ending && st->watch_requests > 0) {
-+            st->watch_requested = true;
-+            st->watch_since_ns = now;
++        // At the end of a stream, one request and no more, however often
++        // the park is timed again (a hold, a window, a clock that stirred).
++        if (ending && st->watch_end_requested)
 +            return WATCH_NOTHING;
-+        }
 +        // In the event wait, one request for each window.
 +        if (st->route_wait && st->route_requested)
 +            return WATCH_NOTHING;
 +        return WATCH_REQUEST;
 +    }
 +
++    // The end of a stream: nothing after the request. A reload could only
++    // replay or cut the tail, and mpv ends the title by its own timing, as
++    // it does without the watch.
++    if (ending)
++        return WATCH_NOTHING;
++
 +    // Nothing more in the event wait, and nothing without the evidence.
 +    if (st->route_wait || !watch_dead(st, now, stall))
 +        return WATCH_NOTHING;
-+
-+    // The end of a stream: a reload could only replay or cut it. If mpv has
-+    // queued the end and the sink, its lead full behind a parked player,
-+    // has not read that far, read it now, as far as the stream window has
-+    // room: mpv then stops counting the output as playing, and what waits
-+    // on that (a pause at the end, the next file) goes ahead. Until the end
-+    // of file has been read, every evaluation that still finds all of this
-+    // reads on.
-+    if (ending) {
-+        if (!view->eof_queued || view->eof || !view->read_room)
-+            return WATCH_NOTHING;
-+        return WATCH_DRAIN;
-+    }
 +
 +    // No fallback with nothing queued in mpv to reload into.
 +    if (view->source_dry)
@@ -1814,11 +1761,27 @@ index 0000000000..0000000000 100644
 +    return WATCH_FALLBACK;
  }
  
-+// The commit step: straight before the watch calls the player, reads from
-+// mpv or falls back, everything it goes on is read again, and the action is
-+// taken only if the same evaluation, run on what was just read, still asks
-+// for it and no notification is on its way to the sink. Otherwise nothing is
-+// done and nothing more is logged; whatever is still due comes up again at a
++// An evaluation on everything read again, now.
++static enum watch_action watch_again(struct avfao_startup *st,
++                                     const struct avfao_startup_cfg *cfg,
++                                     struct avfao_startup_view *view,
++                                     const struct avfao_startup_ops *ops, void *ctx)
++{
++    ops->refresh(ctx, view);
++    bool hold_released = st->held && !view->hold;
++    st->held = view->hold;
++    return watch_evaluate(st, cfg, view, hold_released);
++}
++
++// The commit step: straight before the watch calls the player or falls
++// back, everything it goes on is read again, and the action is taken only if
++// the same evaluation, run on what was just read, still asks for it and no
++// notification is on its way to the sink. The refresh asks the player first
++// and samples the hold and mpv's queue after it; the evaluation calls
++// nothing; the pending notifications are sampled last. So nothing is asked
++// of the player between those samples and the action, and what remains
++// unseen is only a change after its own sample. Otherwise nothing is done
++// and nothing more is logged; whatever is still due comes up again at a
 +// later evaluation. A route change that is on its way is a route event at
 +// once, and an interruption or a lost route latches the system pause at
 +// once; a time jump is left to its own block, which knows whose item it was.
@@ -1827,10 +1790,7 @@ index 0000000000..0000000000 100644
 +                         const struct avfao_startup_ops *ops, void *ctx,
 +                         enum watch_action action)
 +{
-+    ops->refresh(ctx, view);
-+    bool hold_released = st->held && !view->hold;
-+    st->held = view->hold;
-+    bool due = watch_evaluate(st, cfg, view, hold_released) == action;
++    bool due = watch_again(st, cfg, view, ops, ctx) == action;
 +
 +    int pending = ops->pending_events(ctx);
 +    if (pending & AVFAO_PENDING_ROUTE)
@@ -1867,38 +1827,28 @@ index 0000000000..0000000000 100644
 +        if (!watch_commit(st, cfg, &view, ops, ctx, action))
 +            return;
 +        st->watch_requested = true;
-+        st->watch_requests++;
++        if (view.eof || view.eof_queued)
++            st->watch_end_requested = true;
 +        if (st->route_wait)
 +            st->route_requested = true;
 +        ops->request_rate(ctx);
-+        // What the fallback goes on is read after the request: the clocks'
-+        // earlier readings are replaced by the ones taken now.
-+        ops->refresh(ctx, &view);
-+        st->watch_since_ns = view.now_ns;
-+        st->watch_timebase = (struct avfao_clock_track){0};
-+        st->watch_item_time = (struct avfao_clock_track){0};
-+        watch_track(&st->watch_timebase, view.timebase_valid, view.timebase_ns,
-+                    view.now_ns);
-+        watch_track(&st->watch_item_time, view.item_time_valid, view.item_time_ns,
-+                    view.now_ns);
-+        return;
-+    }
-+
-+    if (action == WATCH_DRAIN) {
-+        // Logged once for a park, however many evaluations the read takes.
-+        if (!st->watch_drain_noted) {
-+            st->watch_drain_noted = true;
-+            avfao_log(host, AVFAO_V, "the stream has ended behind a parked player; "
-+                      "reading the rest of it for mpv\n");
-+        }
-+        // Every read takes from mpv's queue, so every read is committed by
-+        // itself. What these do not reach is left for the next evaluation.
-+        for (int n = 0; n < AVFAO_STALL_DRAIN_READS; n++) {
-+            if (!watch_commit(st, cfg, &view, ops, ctx, action))
-+                return;
-+            if (!ops->drain(ctx))
-+                return;
-+        }
++        // The fallback is judged on what follows the request: the stall
++        // time, and the time the clocks must have been still, are counted
++        // from here. Each clock keeps the reading the commit took straight
++        // before the request, so a clock that moves at the request is seen
++        // as a change, which starts a new park with a request of its own.
++        int64_t after = avfao_now(host);
++        st->watch_since_ns = after;
++        st->watch_timebase.still_ns = after;
++        st->watch_timebase.moving_ns = 0;
++        st->watch_item_time.still_ns = after;
++        st->watch_item_time.moving_ns = 0;
++        // Then an ordinary evaluation, straight away, so that whatever the
++        // request brought about at once (a player that now waits) and
++        // whatever else has happened (the hold) is taken in like at any
++        // other evaluation, before anything is made of the request. No
++        // action can come of it: the stall time has just begun.
++        watch_again(st, cfg, &view, ops, ctx);
 +        return;
 +    }
 +
@@ -1912,7 +1862,7 @@ index 0000000000..0000000000 100644
  void avfao_supervise(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
                       const struct avfao_startup_view *view,
                       const struct avfao_host *host,
-@@ -74,6 +501,17 @@
+@@ -74,6 +499,17 @@
  {
      int64_t now = view->now_ns;
  
@@ -1930,7 +1880,7 @@ index 0000000000..0000000000 100644
      if (!st->rate_requested) {
          bool primed = view->fed_ns >= AVFAO_PRIMED_NS || view->eof;
          if (!primed) {
-@@ -84,6 +522,7 @@
+@@ -84,6 +520,7 @@
          ops->request_rate(ctx);
          st->rate_requested = true;
          st->rate1_ns = now;
@@ -1938,7 +1888,7 @@ index 0000000000..0000000000 100644
          st->anchor_pacing_ns = 0;
          st->anchors = 0;
          set_deadline(st, now + (st->initial_mode ? cfg->initial_grace_ns
-@@ -91,19 +530,38 @@
+@@ -91,19 +528,38 @@
          return;
      }
  
@@ -1978,7 +1928,7 @@ index 0000000000..0000000000 100644
      // A slow source keeps extending the deadline after the seek, as long as
      // the stream keeps growing towards the start-up lead.
      if (st->seek_attempted && view->fed_ns > st->watermark_ns &&
-@@ -120,7 +578,7 @@
+@@ -120,7 +576,7 @@
      // Before a title's first engagement, give an item that is not ready yet
      // up to the ordinary grace.
      if (!st->seek_attempted && st->initial_mode && !view->item_ready &&
@@ -1987,7 +1937,7 @@ index 0000000000..0000000000 100644
          return;
  
      if (!st->seek_attempted) {
-@@ -161,6 +619,8 @@
+@@ -161,6 +617,8 @@
      st->resume_ns = now_ns;
      st->anchor_pacing_ns = 0;
      st->anchors = 0;
@@ -2000,7 +1950,7 @@ diff --git a/audio/out/ao_avfoundation_startup.h b/audio/out/ao_avfoundation_sta
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_startup.h
 +++ b/audio/out/ao_avfoundation_startup.h
-@@ -29,7 +29,46 @@
+@@ -29,7 +29,44 @@
  #define AVFAO_ANCHOR_PACING_NS (100 * AVFAO_NS_PER_MS)
  #define AVFAO_ANCHOR_START_EXTRA_NS (4 * AVFAO_NS_PER_S)
  #define AVFAO_ANCHOR_RESUME_NS (2 * AVFAO_NS_PER_S)
@@ -2027,8 +1977,6 @@ index 0000000000..0000000000 100644
 +// until a clock has been seen moving. The window is this long, or a second
 +// longer than the stall time when that is more.
 +#define AVFAO_ROUTE_GRACE_NS (15 * AVFAO_NS_PER_S)
-+// The most reads the end-of-file read makes in one evaluation.
-+#define AVFAO_STALL_DRAIN_READS 64
  
 +// One of the player's two clocks as the stall watch follows it.
 +struct avfao_clock_track {
@@ -2047,7 +1995,7 @@ index 0000000000..0000000000 100644
  struct avfao_startup_cfg {
      int64_t grace_ns;          // compressed-start-grace
      int64_t initial_grace_ns;  // min(compressed-first-start-grace, grace)
-@@ -43,10 +82,26 @@
+@@ -43,10 +80,26 @@
      bool initial_mode;          // until the AO's first engagement
      int64_t anchor_pacing_ns;   // last anchor read, or mpv's clock origin
      int anchors;
@@ -2074,7 +2022,7 @@ index 0000000000..0000000000 100644
      bool seek_attempted;
      int64_t watermark_ns;
      bool deadline_set;
-@@ -55,22 +110,87 @@
+@@ -55,22 +108,84 @@
      bool resume_pending;
      int64_t resume_clock_ns;
      int64_t resume_ns;
@@ -2087,12 +2035,14 @@ index 0000000000..0000000000 100644
 +    // one that shows a clock standing.
 +    bool watch_moving;
 +    bool watch_waiting;         // the player was waiting at the last evaluation
-+    bool watch_drain_noted;     // the read of the end of the stream was logged
 +    int64_t watch_since_ns;     // when the park, or its rate-1 request, began
 +    int64_t watch_seen_ns;      // the last evaluation
 +    int64_t watch_delivered;    // bytes delivered at the last evaluation
-+    bool watch_requested;       // rate 1 requested since the park was timed
-+    int watch_requests;         // rate-1 requests since a clock was last moving
++    bool watch_requested;       // rate 1 requested in this park
++    // Rate 1 was requested with the stream ending, and since then the stream
++    // has not stopped ending and no clock has been seen moving: no more
++    // requests. It never stands for the request of a park.
++    bool watch_end_requested;
  };
  
 -// The only player calls supervision makes, plus the compressed clock.
@@ -2111,15 +2061,11 @@ index 0000000000..0000000000 100644
 +    // The AVFAO_PENDING_ notifications that have been posted and have not
 +    // reached the sink yet. Asked straight before every action.
 +    int (*pending_events)(void *ctx);
-+    // Reads everything the stall watch goes on again, now: the hold, the
-+    // player's status and both its clocks, what was delivered and what mpv
-+    // has queued.
++    // Reads everything the stall watch goes on again, now. The player
++    // first (its status and both its clocks), then what does not come from
++    // the player and can change while it is asked: what was delivered, what
++    // mpv has queued and whether that ends the stream, and the hold last.
 +    void (*refresh)(void *ctx, struct avfao_startup_view *view);
-+    // One read of a stream that has ended in mpv's queue, whatever the
-+    // lead. False when no more can be read now: the end of file was read,
-+    // which is what tells mpv the output has taken everything, or the read
-+    // failed, or the stream window is full.
-+    bool (*drain)(void *ctx);
  };
  
 +// AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate and ...Playing.
@@ -2157,13 +2103,12 @@ index 0000000000..0000000000 100644
 +    int64_t delivered_bytes;   // the stream offset they reach, to see it advance
 +    bool source_dry;           // mpv has less than one read queued
 +    bool eof_queued;           // the stream in mpv's queue has ended
-+    bool read_room;            // the stream window can take another read
 +    int time_control;          // AVPlayer timeControlStatus
 +    int waiting_reason;        // enum avfao_waiting
  };
  
  void avfao_startup_init(struct avfao_startup *st);
-@@ -80,12 +200,29 @@
+@@ -80,12 +195,28 @@
                              double grace, double first_grace,
                              bool anchor_start, bool anchor_resume);
  
@@ -2181,11 +2126,10 @@ index 0000000000..0000000000 100644
 +void avfao_startup_system_pause(struct avfao_startup *st);
 +void avfao_startup_explicit(struct avfao_startup *st, int64_t now_ns);
 +// A route change, or any other event: the stall watch forgets what the
-+// clocks showed, and until one has been seen moving it makes one rate-1
-+// request in every window and nothing else.
++// clocks showed and times the park afresh, and until a clock has been seen
++// moving it makes one rate-1 request in every window and nothing else.
 +void avfao_startup_route_event(struct avfao_startup *st, int64_t now_ns);
-+// The item's time jumped (AVPlayerItemTimeJumpedNotification): an event,
-+// and the park is timed again.
++// The item's time jumped (AVPlayerItemTimeJumpedNotification): an event.
 +void avfao_startup_time_jumped(struct avfao_startup *st, int64_t now_ns);
 +// Times the stall watch from now (a start that asks for rate 1 again).
 +void avfao_startup_watch_restart(struct avfao_startup *st, int64_t now_ns,
