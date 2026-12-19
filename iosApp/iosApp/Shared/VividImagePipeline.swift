@@ -222,9 +222,21 @@ enum VividSignedArtwork {
     /// written. Any other form isn't a signature the app can read.
     private static func isAmazonDate(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
-        guard bytes.count == 16, bytes[8] == UInt8(ascii: "T"), bytes[15] == UInt8(ascii: "Z") else { return false }
-        return (bytes[0..<8] + bytes[9..<15]).allSatisfy { (48...57).contains($0) }
+        guard bytes.count == 16, bytes[8] == UInt8(ascii: "T"), bytes[15] == UInt8(ascii: "Z"),
+              (bytes[0..<8] + bytes[9..<15]).allSatisfy({ (48...57).contains($0) })
+        else { return false }
+        // A real time, not just its shape: no thirteenth month.
+        return amazonDateFormatter.date(from: text) != nil
     }
+
+    private static let amazonDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        formatter.isLenient = false
+        return formatter
+    }()
 
     /// 32 bytes in Base64, percent-encoded or not: 43 characters of either
     /// Base64 alphabet, with or without the `=` that pads them.

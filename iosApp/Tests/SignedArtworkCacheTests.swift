@@ -902,17 +902,18 @@ final class SignedArtworkCacheTests: XCTestCase {
         let body = Self.bytes(4096)
         SignedArtworkStub.setReply { request in
             request.value(forHTTPHeaderField: "If-None-Match") == nil
-                ? .init(headers: ["Cache-Control": Self.month, "ETag": "\"v1\""], body: body)
+                ? .init(headers: ["Cache-Control": "private, no-cache", "ETag": "\"v1\""], body: body)
                 : .init(status: 304, headers: ["Cache-Control": "no-store"])
         }
         let pipeline = makePipeline()
         defer { pipeline.debugBeforeSignedStore = nil }
+        // `no-cache`, so the next load checks straight away: the first copy,
+        // its replacement and the answer all fall in the same second.
         _ = try await pipeline.data(for: request(Self.signed(1)))
-        clock.advance(by: 30 * 24 * 3600 + 1)
         let refilled = OSAllocatedUnfairLock(initialState: false)
         let original = request(Self.signed(1))
         let scope = self.scope
-        let freshHeaders = ["Cache-Control": Self.month, "ETag": "\"v1\""]
+        let freshHeaders = ["Cache-Control": "private, no-cache", "ETag": "\"v1\""]
         pipeline.debugBeforeSignedStore = { [weak pipeline] in
             guard let pipeline, !refilled.withLock({ $0 }) else { return }
             refilled.withLock { $0 = true }
@@ -986,8 +987,10 @@ final class SignedArtworkCacheTests: XCTestCase {
     func testAnAmazonLinkWithAnUnreadableDateKeepsItsAddress() {
         let base = "https://cdn.example.com/a.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=key%2F20261007%2Fus-east-1%2Fs3%2Faws4_request"
             + "&X-Amz-SignedHeaders=host&X-Amz-Expires=60&X-Amz-Signature=0f1e2d"
-        let invalid = URL(string: base + "&X-Amz-Date=invalid")!
-        XCTAssertEqual(VividSignedArtwork.storageURL(for: invalid), invalid)
+        for date in ["invalid", "20261399T999999Z", "20260230T120000Z"] {
+            let invalid = URL(string: base + "&X-Amz-Date=\(date)")!
+            XCTAssertEqual(VividSignedArtwork.storageURL(for: invalid), invalid, date)
+        }
         let valid = URL(string: base + "&X-Amz-Date=20261007T120000Z")!
         XCTAssertNotEqual(VividSignedArtwork.storageURL(for: valid), valid)
     }
