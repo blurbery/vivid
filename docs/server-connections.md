@@ -456,11 +456,12 @@ That covers the artwork cache only: Home's saved rows keep their full links, as 
 Vivid uses a signed link's entry for as long as the server's caching headers allow, or four hours when the response has none, and never longer than 30 days.
 After that it asks the server whether the artwork has changed, using the entry's `ETag` or `Last-Modified`, and downloads it again only if it has; a stale entry with neither is downloaded again.
 A response the server marks `no-store` or `Vary: *` is not kept, and one marked `no-cache` is checked with the server every time it is read from disk.
-If the server sends `Vary: *` with the image or a `304 Not Modified` response, any request waiting with a different signature asks the server separately.
+If the server sends `no-store` or `Vary: *` with the image or a `304 Not Modified` response, any request waiting with a different signature asks the server separately.
 A "not modified" answer that names a different `ETag` from the one Vivid asked about doesn't vouch for the saved image, so Vivid downloads the image instead.
 When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
 A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
 An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
+A confirmation that changes only the headers leaves the same image on disk, so a later `no-store` for that image still removes it.
 When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.
 The system's disk cache writes after it is asked to, and until an entry's write has reached the disk it drops another write to the same entry, keeping the earlier one; a removal is applied late in the same way.
 So for a signed link's entry Vivid answers from the latest change straight away, and a change that came within a second of another is checked after a second, and again after two and four more if needed, and given to the disk cache again when the disk holds something else.

@@ -898,6 +898,35 @@ final class SignedArtworkCacheTests: XCTestCase {
         }
     }
 
+    func testLaterNoStoreRemovesTheBodyAnEarlierConfirmationRewrote() throws {
+        let cache = makePipeline().cache
+        let url = request(Self.signed(1)).storageURL
+        let seed = cache.beginSignedDownload(at: url, scope: scope)
+        cache.storeSigned(Self.bytes(4096), headers: ["Cache-Control": "no-cache", "ETag": "\"v1\""],
+                          at: url, scope: scope, unlessRemovedSince: seed)
+        cache.endSignedDownload(seed)
+        // Two retries read the same stale body before either answer arrives.
+        let first = cache.beginSignedDownload(at: url, scope: scope)
+        let second = cache.beginSignedDownload(at: url, scope: scope)
+        defer {
+            cache.endSignedDownload(first)
+            cache.endSignedDownload(second)
+        }
+        let stale = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
+        XCTAssertFalse(stale.isFresh)
+        cache.confirmSigned(stale, headers: ["Cache-Control": Self.month], at: url, scope: scope,
+                            unlessRemovedSince: first)
+        let rewritten = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
+        XCTAssertTrue(rewritten.isFresh)
+        XCTAssertEqual(rewritten.copy, stale.copy)
+        let response = try XCTUnwrap(cache.storedResponse(at: url, scope: scope)?.response as? HTTPURLResponse)
+        let revision = try XCTUnwrap(response.value(forHTTPHeaderField: VividArtworkFreshness.revisionHeader))
+        XCTAssertNotEqual(revision, stale.copy)
+        cache.confirmSigned(stale, headers: ["Cache-Control": "no-store"], at: url, scope: scope,
+                            unlessRemovedSince: second)
+        XCTAssertNil(cache.signedEntry(at: url, scope: scope))
+    }
+
     /// A check that finds its copy removed and downloaded again while it
     /// waited leaves the new copy alone, even when the bytes and headers
     /// are the same.
@@ -1188,9 +1217,17 @@ final class SignedArtworkCacheTests: XCTestCase {
     /// `Vary: *` also keeps an answer from a caller that joined the download
     /// with another signature: that one asks the server itself.
     func testAnAnswerThatVariesOnEverythingIsNotGivenToAnotherSignatureWaiting() async throws {
+        try await checkAnAnswerIsNotShared(headers: ["Cache-Control": "max-age=3600", "Vary": "*"])
+    }
+
+    func testAnAnswerWithNoStoreIsNotGivenToAnotherSignatureWaiting() async throws {
+        try await checkAnAnswerIsNotShared(headers: ["Cache-Control": "private, no-store"])
+    }
+
+    private func checkAnAnswerIsNotShared(headers: [String: String]) async throws {
         SignedArtworkStub.setReply { request in
             let second = request.url?.absoluteString == Self.signed(2)
-            return .init(headers: ["Cache-Control": "max-age=3600", "Vary": "*"], body: Self.bytes(4096, seed: second ? 2 : 1))
+            return .init(headers: headers, body: Self.bytes(4096, seed: second ? 2 : 1))
         }
         SignedArtworkStub.holdResponses()
         let pipeline = makePipeline()
@@ -1211,6 +1248,14 @@ final class SignedArtworkCacheTests: XCTestCase {
     }
 
     func testANotModifiedAnswerThatVariesOnEverythingIsNotGivenToAnotherSignatureWaiting() async throws {
+        try await checkANotModifiedAnswerIsNotShared(headers: ["Vary": "*"])
+    }
+
+    func testANotModifiedAnswerWithNoStoreIsNotGivenToAnotherSignatureWaiting() async throws {
+        try await checkANotModifiedAnswerIsNotShared(headers: ["Cache-Control": "private, no-store"])
+    }
+
+    private func checkANotModifiedAnswerIsNotShared(headers: [String: String]) async throws {
         let stored = Self.bytes(4096, seed: 1)
         let replacement = Self.bytes(4096, seed: 2)
         let original = request(Self.signed(1))
@@ -1221,7 +1266,7 @@ final class SignedArtworkCacheTests: XCTestCase {
 
         SignedArtworkStub.setReply { request in
             request.url == original.url
-                ? .init(status: 304, headers: ["Vary": "*"])
+                ? .init(status: 304, headers: headers)
                 : .init(headers: ["Cache-Control": Self.month], body: replacement)
         }
         SignedArtworkStub.holdResponses()
