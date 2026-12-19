@@ -544,10 +544,10 @@ final class SampleBufferPiPSource {
 
     var isPaused: Bool { engine?.state != .playing }
 
+    /// The window's Play and Pause are the viewer's own, so the engine's
+    /// owner carries them out like the player's buttons.
     func setPlaying(_ value: Bool) {
-        // The controller hears of it first, then the engine as before.
         engine?.windowTransportRequested(playing: value)
-        if value { engine?.play() } else { engine?.pause() }
     }
 
     /// The whole duration once it's known, otherwise an open range.

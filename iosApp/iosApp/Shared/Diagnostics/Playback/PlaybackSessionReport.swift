@@ -181,7 +181,7 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// before this record did isn't in it.
         var localHolds: [String: Int]?
         /// What ended each hold → count: play, window_play (the Picture in
-        /// Picture window), interruption_ended, stop or session_end. A hold
+        /// Picture window), interruption_ended or session_end. A hold
         /// still open when the record was saved isn't here yet.
         var localHoldEnds: [String: Int]?
         /// Seconds spent in holds that have ended.

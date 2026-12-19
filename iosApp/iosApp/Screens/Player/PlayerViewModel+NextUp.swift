@@ -398,8 +398,10 @@ extension PlayerViewModel {
         guard canOpenNextUpForCredits else { return false }
         nextUpCreditsDismissed = false
         // The count runs on a timer, so it mustn't run over a paused frame.
+        // Skip Credits and Menu aren't the viewer's Play, so during a
+        // playback hold the credits stay paused, and no count starts.
         if !isPlaying {
-            vividPlaybackController.play()
+            vividPlaybackController.play(origin: .automatic)
         }
         beginNextUpPostroll(videoEnded: false, source: .credits)
         return true
@@ -434,9 +436,12 @@ extension PlayerViewModel {
         if !wasShowingBeforeEnd && !videoEnded {
             nextUpAutoplayCancelled = false
         }
+        // Not during a playback hold: the postroll then shows without a
+        // count, as `startNextUpCountdownIfNeeded` leaves it.
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
-           nextUpEpisode != nil, !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem {
-            playNextEpisodeNow()
+           nextUpEpisode != nil, !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem,
+           !playbackHoldDefersNextUpAutoplay {
+            playNextEpisode(startOrigin: .automatic)
             return
         }
         startNextUpCountdownIfNeeded()
@@ -444,9 +449,18 @@ extension PlayerViewModel {
 
     // MARK: - Countdown
 
+    /// True during a playback hold (a call, Siri, an alarm, lost
+    /// headphones), when nothing automatic may start playback. Next Up then
+    /// plays nothing on by itself: a count stops, or doesn't start, and the
+    /// screen stays up until the viewer picks. Asked again wherever a count
+    /// would play on, as a hold can begin while one runs.
+    private var playbackHoldDefersNextUpAutoplay: Bool {
+        !VividPlaybackHold.shared.permitsPlay(.automatic)
+    }
+
     /// Before the end the countdown follows the time left in the episode.
     /// After it, a ten-second countdown runs. None runs while the sleep timer
-    /// is waiting for the end of the episode.
+    /// is waiting for the end of the episode, or during a playback hold.
     func startNextUpCountdownIfNeeded() {
         cancelNextUpCountdown()
         prepareNextEpisodeStart()
@@ -464,9 +478,16 @@ extension PlayerViewModel {
             updateNextUpCountdownForActivePlayback(at: currentTime)
             return
         }
+        // No timed count starts during a playback hold. Nothing brings it
+        // back when the hold ends: the viewer plays on with Play Now, or
+        // their Play lets the credits run to the end.
+        guard !playbackHoldDefersNextUpAutoplay else { return }
 
         nextUpCountdownTotalSeconds = Self.nextUpCountdownDefaultSeconds
         nextUpCountdownSeconds = Self.nextUpCountdownDefaultSeconds
+        // A hold that begins and ends between two seconds of the count
+        // still stops it: any hold since the count began moves this on.
+        let holdGeneration = VividPlaybackHold.shared.generation
         nextUpCountdownTask = Task { @MainActor [weak self] in
             // The model is only held between sleeps, so the count can't keep
             // a closed player alive now that it also runs during credits.
@@ -474,11 +495,18 @@ extension PlayerViewModel {
             while remaining > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !Task.isCancelled, !self.isDisposed else { return }
+                // A hold that began during the count stops it for good.
+                guard !self.playbackHoldDefersNextUpAutoplay,
+                      VividPlaybackHold.shared.generation == holdGeneration else {
+                    self.cancelNextUpCountdown()
+                    return
+                }
                 remaining -= 1
                 self.nextUpCountdownSeconds = remaining
             }
-            guard let self, !Task.isCancelled, !self.isDisposed else { return }
-            self.playNextEpisodeNow()
+            guard let self, !Task.isCancelled, !self.isDisposed,
+                  VividPlaybackHold.shared.generation == holdGeneration else { return }
+            self.playNextEpisode(startOrigin: .automatic)
         }
     }
 
@@ -516,8 +544,11 @@ extension PlayerViewModel {
             seconds: max(0, Int(ceil(remaining))),
             total: openedFromHUD ? Int(hudThreshold) : max(1, settings.nextUpPromptSeconds)
         )
-        if remaining <= 0.35 {
-            playNextEpisodeNow()
+        // The play intent can lag a hold's pause by a time report, so the
+        // hold is asked here too. The count stays where it stopped, and
+        // plays on once the viewer's Play has ended the hold.
+        if remaining <= 0.35, !playbackHoldDefersNextUpAutoplay {
+            playNextEpisode(startOrigin: .automatic)
         }
     }
 
@@ -567,6 +598,9 @@ extension PlayerViewModel {
         // An autoplay load failure can restore the postroll after disposing
         // the old playback, leaving nothing to resume.
         guard hasActiveVividSession, !isNextUpTransitioning else { return false }
+        // The viewer's own action, stamped as it happens: its Play ends a
+        // playback hold.
+        let viewerStart = PlaybackStartOrigin.viewer(VividPlaybackHold.shared.viewerStamp())
 
         let shouldResumeAfterEnd = nextUpScreenVideoEnded || hasReachedEndOfFile
         // Only a return during the credits counts: leaving a prompt opened
@@ -584,14 +618,19 @@ extension PlayerViewModel {
             // Resuming at the exact end would show the postroll again, so
             // replay the last ten seconds.
             hasReachedEndOfFile = false
+            // The viewer's own press ends a hold now, so what follows is
+            // exactly as with no hold: a seek in range plays here, and a
+            // seek that reloads keeps the play or pause the player had.
+            let permitted = VividPlaybackHold.shared.acceptViewerStart(viewerStart)
             let reloadsPlaybackPipeline = commitSeek(to: max(0, duration - 10), source: "nextUpBack")
             if !reloadsPlaybackPipeline {
-                vividPlaybackController.play()
+                vividPlaybackController.play(origin: viewerStart)
             }
-            prismNote(.play)
+            // A group isn't told of a Play a hold refused.
+            if permitted { prismNote(.play) }
         } else if !isPlaying {
-            vividPlaybackController.play()
-            prismNote(.play)
+            vividPlaybackController.play(origin: viewerStart)
+            if VividPlaybackHold.shared.permitsPlay(viewerStart) { prismNote(.play) }
         }
         scheduleHideControls()
         return true
@@ -605,13 +644,29 @@ extension PlayerViewModel {
         return PlayerNextUpEpisode(episode: episode, seriesId: queue.seriesId, seriesTitle: queue.seriesTitle)
     }
 
+    /// The viewer's Play Now (the Next Up button, or Play/Pause on the Siri
+    /// Remote while Next Up shows). An explicit action, stamped here as it
+    /// happens, so it plays on through a playback hold and ends it.
     func playNextEpisodeNow() {
+        playNextEpisode(startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
+    }
+
+    /// Leaves the current item for the one Next Up shows. `startOrigin` is
+    /// the viewer's Play Now, or `.automatic` for the countdowns and the end
+    /// of the episode. An origin a playback hold refuses only stops the
+    /// count: no next title is loaded, reserved in the queue or sent to a
+    /// Prism group, and Next Up stays up.
+    func playNextEpisode(startOrigin: PlaybackStartOrigin) {
+        guard VividPlaybackHold.shared.permitsPlay(startOrigin) else {
+            cancelNextUpCountdown()
+            return
+        }
         if let entry = queuedNextUpEntry {
             guard queuedSuccessor?.id == entry.id else {
                 cancelNextUpAutoPlay()
                 return
             }
-            playQueuedItem(entry)
+            playQueuedItem(entry, startOrigin: startOrigin)
             return
         }
         revalidateOfflineNextUp()
@@ -648,6 +703,9 @@ extension PlayerViewModel {
         // End of Episode was about the episode being left. Autoplay can't
         // get here while it's on, so this is the viewer pressing Play Now.
         sleepTimer.itemEnded()
+        // The viewer's Play Now that does load the next title ends a hold
+        // now, so the title is announced to a Prism group as playing.
+        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         let request = nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: offlineDownloadId)
         // The presenter's artwork hints describe the item it opened, so the
         // next episode fetches its own.
@@ -656,7 +714,8 @@ extension PlayerViewModel {
             request: request,
             progressPosition: completionProgressPositionForCurrentItem(),
             finalizeCurrentSession: true,
-            origin: .autoplay
+            origin: .autoplay,
+            startOrigin: startOrigin
         )
     }
 

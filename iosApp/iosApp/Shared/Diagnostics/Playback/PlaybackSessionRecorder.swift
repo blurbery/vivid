@@ -196,7 +196,7 @@ final class PlaybackSessionRecorder {
         accumulator?.localHoldBegan(reason: reason, pausing: pausing, at: now)
     }
 
-    /// What ended that hold: play, window_play, interruption_ended or stop.
+    /// What ended that hold: play, window_play or interruption_ended.
     /// The end of a hold that began before this record is ignored.
     func localHold(ended cause: String) { accumulator?.localHoldEnded(by: cause, at: now) }
 

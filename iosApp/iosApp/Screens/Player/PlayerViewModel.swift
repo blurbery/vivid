@@ -180,6 +180,12 @@ class PlayerViewModel {
     @ObservationIgnored var handoffDrain: HandoffDrain?
     @ObservationIgnored var handoffRetired = false
     var handoffSpeed: Double?
+    /// When the viewer asked for this presentation's title (a tap, a deep
+    /// link, an accepted hand-off), stamped at that moment by the router's
+    /// caller. Nil when nobody at this device did: a Prism group's title, a
+    /// queue's next item. The first load takes it as its start origin, so a
+    /// request made before playback was held doesn't play through the hold.
+    @ObservationIgnored var presentationViewerStart: ViewerStartStamp?
     var remoteDismissToken: UUID?
 
     // MARK: Tracks, chapters and markers
@@ -297,6 +303,10 @@ class PlayerViewModel {
     /// Test-only. Stands in for opening the stream again and waiting for it
     /// to play, given the position it reopens at.
     @ObservationIgnored var debugDirectStreamReopenLoader: (@MainActor (Double) async throws -> Void)?
+    /// Test-only. Sees each fresh load's request and start origin before
+    /// anything is retired, prepared or sent; returning true ends the load
+    /// there.
+    @ObservationIgnored var debugFreshLoadInterceptor: (@MainActor (LoadRequest, PlaybackStartOrigin) -> Bool)?
     #endif
     #if os(tvOS)
     /// Presentation only: the measured read-ahead, falling back to the
@@ -1045,6 +1055,12 @@ class PlayerViewModel {
     /// AirPlay hand-off probes for first. While the probe or a hand-off owns
     /// the route Lucid's plan is left alone; a speaker gets the usual check
     /// once the probe has its answer.
+    ///
+    /// Nothing here plays. When headphones went away, `VividPlaybackHold`
+    /// reads the same notification and pauses and holds the player. A replan
+    /// started here doesn't depend on which of the two ran first: its load
+    /// takes the play intent as it finds it after the server has answered,
+    /// and asks the hold again when it opens.
     private func audioOutputRouteDidChange() {
         #if os(iOS)
         evaluateAirPlayRoute()
@@ -1102,6 +1118,9 @@ class PlayerViewModel {
     /// stops no server session.
     func cleanup() {
         guard !isDisposed else { return }
+        // A closed player is no longer one a call holds, even while its
+        // clean-up still runs.
+        VividPlaybackHold.shared.remove(vividPlaybackController)
         detachPlaybackQueue()
         shuffleQueue = nil
         cinemaIntroLookupTask?.cancel()

@@ -341,7 +341,10 @@ final class PrismCenter {
         } else {
             router?.presentPlayer(
                 contentId: resolution.item.itemID, fileId: fileId,
-                startFromBeginning: position == nil, resumePosition: position
+                startFromBeginning: position == nil, resumePosition: position,
+                // The group's title, not a start the viewer made here, so it
+                // opens paused while playback is held.
+                viewerStart: nil
             )
         }
     }
@@ -687,11 +690,29 @@ final class PrismCenter {
     /// The player reached its first picture: a pending state applies now.
     /// Every new load starts playing, and a reload (a seek outside the
     /// loaded stream, a quality or track change) may come back playing while
-    /// the group is paused, so the group's state is applied again.
+    /// the group is paused, so the group's state is applied again. A load
+    /// that opened paused because playback is held stays paused: the group's
+    /// Play isn't applied to a held player.
     func playerStarted(_ player: PlayerViewModel) {
         guard player === self.player else { return }
         coordinator?.requestReapply()
     }
+
+    #if DEBUG
+    /// For XCTest, which can't hold a SharePlay session: runs `coordinator`
+    /// against `player` as a session would, with `title` as the group title
+    /// the player shows. Passing nil ends it.
+    func attachForTesting(_ coordinator: PrismSyncCoordinator?, player: PlayerViewModel?, title: PrismTitle?) {
+        self.coordinator = coordinator
+        self.player = player
+        coordinator?.target = player
+        if let contentId = player?.currentWatchDetail?.contentId, let title {
+            playerItem = (contentId, title)
+        } else {
+            playerItem = nil
+        }
+    }
+    #endif
 
     /// Closing the player leaves the session.
     func playerClosed(_ player: PlayerViewModel) {
@@ -776,8 +797,8 @@ final class PrismCenter {
         self.resolution = resolution
         let groupPosition = coordinator?.groupState?.position(atSenderTime: PrismSyncCoordinator.systemClock())
         player.prismLoad(contentId: contentId, fileId: fileId, position: groupPosition ?? player.currentTime)
-        // The reload starts playing; the group's play or pause, speed and
-        // position apply again once it's ready.
+        // The reload starts playing, unless playback is held; the group's
+        // play or pause, speed and position apply again once it's ready.
         coordinator?.requestReapply()
         return true
     }

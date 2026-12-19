@@ -191,6 +191,10 @@ final class DeviceHandoff {
     func receive(_ router: AppRouter) {
         guard let id = offerID, canReveal(id: id), router.canReceiveHandoff, let record = incoming, let key = incomingScope,
               router.authState == .authenticated, router.presentedPlayer == nil else { return }
+        // The viewer accepted the offer now. The player opens only once the
+        // other device answers, so this moment is what a hold on playback
+        // that begins meanwhile is judged against.
+        let acceptedAt = VividPlaybackHold.shared.viewerStamp()
         var claim = record
         claim.receiver = UUID()
         claim.phase = .claimed
@@ -234,7 +238,8 @@ final class DeviceHandoff {
                     router.presentPlayer(contentId: item.contentId, fileId: item.fileId,
                                          audioTrackIndex: item.audioTrackIndex,
                                          subtitleTrackIndex: item.subtitleTrackIndex,
-                                         resumePosition: item.position, handoffID: id)
+                                         resumePosition: item.position, handoffID: id,
+                                         viewerStart: acceptedAt)
                 case .committed:
                     guard let player, attached, player.handoffStillPlaying(id),
                           let receipt = next.cleaned(by: last, consumed: true) else { return }

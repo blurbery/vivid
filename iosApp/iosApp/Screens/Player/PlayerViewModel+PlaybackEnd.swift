@@ -28,10 +28,11 @@ extension PlayerViewModel {
         guard !hasReachedEndOfFile else { return }
         // An intro's end, wherever its timing puts it, only moves on: it
         // completes nothing, opens no Next Up and isn't the item the Sleep
-        // Timer waits for.
+        // Timer waits for. Nobody asked for what follows, so it loads paused
+        // during a playback hold.
         if isPlayingCinemaIntro, cinemaIntroQueue != nil {
             hasReachedEndOfFile = true
-            skipCinemaIntro()
+            leaveCinemaIntro(startOrigin: .automatic)
             return
         }
         let observedPosition = currentTime

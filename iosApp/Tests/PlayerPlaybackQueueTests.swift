@@ -242,6 +242,163 @@ final class PlayerPlaybackQueueTests: XCTestCase {
         XCTAssertEqual(model.lastLoadRequest?.carriedBandwidthCap, .inEffect(10_000))
     }
 
+    // MARK: Playback holds
+
+    /// A call or lost headphones over a player that was playing. The hold is
+    /// the app's, so it is taken down again after the test.
+    private func holdPlayback(of model: PlayerViewModel) {
+        addTeardownBlock { @MainActor in VividPlaybackHold.shared.resetForTesting() }
+        VividPlaybackHold.shared.resetForTesting()
+        VividPlaybackHold.shared.holdUntilPlay()
+        model.vividPlaybackController.pause()
+    }
+
+    func testNextUpDoesNotAdvanceTheQueueDuringAHold() throws {
+        let model = try player()
+        defer { model.cleanup() }
+        let queue = model.playbackQueue
+        let film = PlaybackQueueEntry(contentId: "film", title: "Film")
+        queue.add(film, next: false)
+        model.showNextUpNow()
+        holdPlayback(of: model)
+        let loads = model.freshLoadGeneration
+
+        // The end of Next Up's count, and the last moments of the title.
+        model.playNextEpisode(startOrigin: .automatic)
+        model.currentTime = PlayerPolishFixture.duration - 0.1
+        model.updateNextUpPresentation(for: model.currentTime)
+
+        // The entry stays in the queue, unreserved, and nothing loads.
+        XCTAssertNil(queue.reservedID)
+        XCTAssertNil(model.pendingQueueEntry)
+        XCTAssertEqual(queue.entries, [film])
+        XCTAssertEqual(model.freshLoadGeneration, loads)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.contentId)
+        XCTAssertEqual(model.queuedNextUpEntry, film)
+        XCTAssertTrue(VividPlaybackHold.shared.isHeld)
+
+        // An automatic start of the entry itself is refused the same way.
+        model.playQueuedItem(film, startOrigin: .automatic)
+        XCTAssertNil(queue.reservedID)
+        XCTAssertEqual(model.freshLoadGeneration, loads)
+    }
+
+    func testTheViewersPickStartsAQueuedItemDuringAHold() throws {
+        let model = try player()
+        defer { model.cleanup() }
+        let queue = model.playbackQueue
+        let first = PlaybackQueueEntry(contentId: "one", title: "First")
+        let second = PlaybackQueueEntry(contentId: "two", title: "Second")
+        queue.add(first, next: false)
+        queue.add(second, next: false)
+        holdPlayback(of: model)
+        var origins: [PlaybackStartOrigin] = []
+        model.debugFreshLoadInterceptor = { _, origin in
+            origins.append(origin)
+            return false
+        }
+
+        // Picked from the queue list in the player.
+        model.playQueuedItem(second)
+
+        XCTAssertEqual(queue.reservedID, second.id)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, second.contentId)
+        // The load carries the viewer's action, stamped during the hold, so
+        // it plays and ends the hold when it reaches the controller.
+        XCTAssertEqual(origins, [.viewer(VividPlaybackHold.shared.viewerStamp())])
+        XCTAssertTrue(VividPlaybackHold.shared.permitsPlay(try XCTUnwrap(origins.first)))
+    }
+
+    func testPlayNowStartsTheQueuedItemDuringAHold() throws {
+        let model = try player()
+        defer { model.cleanup() }
+        let queue = model.playbackQueue
+        let film = PlaybackQueueEntry(contentId: "film", title: "Film")
+        queue.add(film, next: false)
+        model.showNextUpNow()
+        holdPlayback(of: model)
+
+        model.playNextEpisodeNow()
+
+        XCTAssertEqual(queue.reservedID, film.id)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, film.contentId)
+    }
+
+    func testAPickFromTheQueueOutsideThePlayerCarriesWhenItWasMade() throws {
+        addTeardownBlock { @MainActor in VividPlaybackHold.shared.resetForTesting() }
+        VividPlaybackHold.shared.resetForTesting()
+        let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
+        let item = PlaybackQueueEntry(contentId: "queued", title: "Film")
+        queue.add(item, next: false)
+
+        // A tap that presents straight away is stamped as it happens.
+        let router = AppRouter()
+        router.authState = .authenticated
+        queue.present(item, router: router)
+        XCTAssertEqual(router.presentedPlayer?.viewerStart, VividPlaybackHold.shared.viewerStamp())
+        queue.finish(item.id, started: false)
+
+        // A pick delivered later keeps the stamp it was made with, which a
+        // hold that began in between then refuses.
+        let picked = VividPlaybackHold.shared.viewerStamp()
+        VividPlaybackHold.shared.holdUntilPlay()
+        let later = AppRouter()
+        later.authState = .authenticated
+        queue.present(item, router: later, viewerStart: picked)
+        XCTAssertEqual(later.presentedPlayer?.viewerStart, picked)
+        XCTAssertFalse(VividPlaybackHold.shared.permitsPlay(.viewer(picked)))
+    }
+
+    func testAPickInThePlayerMadeBeforeAHoldDoesNotStartAfterIt() throws {
+        let model = try player()
+        defer { model.cleanup() }
+        let queue = model.playbackQueue
+        let film = PlaybackQueueEntry(contentId: "film", title: "Film")
+        queue.add(film, next: false)
+        VividPlaybackHold.shared.resetForTesting()
+
+        // Picked in the queue sheet, then the call came in while it closed.
+        let picked = VividPlaybackHold.shared.viewerStamp()
+        holdPlayback(of: model)
+        let loads = model.freshLoadGeneration
+        model.playQueuedItem(film, viewerStart: picked)
+
+        // The entry stays in the queue, unreserved, and nothing loads.
+        XCTAssertNil(queue.reservedID)
+        XCTAssertNil(model.pendingQueueEntry)
+        XCTAssertEqual(queue.entries, [film])
+        XCTAssertEqual(model.freshLoadGeneration, loads)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.contentId)
+        XCTAssertTrue(VividPlaybackHold.shared.isHeld)
+
+        // Picked again during the hold.
+        var origins: [PlaybackStartOrigin] = []
+        model.debugFreshLoadInterceptor = { _, origin in
+            origins.append(origin)
+            return false
+        }
+        let again = VividPlaybackHold.shared.viewerStamp()
+        model.playQueuedItem(film, viewerStart: again)
+        XCTAssertEqual(queue.reservedID, film.id)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, film.contentId)
+        XCTAssertEqual(origins, [.viewer(again)])
+        XCTAssertTrue(VividPlaybackHold.shared.permitsPlay(.viewer(again)))
+    }
+
+    func testWithNoHoldAPickInThePlayerDeliveredLateStillStarts() throws {
+        addTeardownBlock { @MainActor in VividPlaybackHold.shared.resetForTesting() }
+        VividPlaybackHold.shared.resetForTesting()
+        let model = try player()
+        defer { model.cleanup() }
+        let film = PlaybackQueueEntry(contentId: "film", title: "Film")
+        model.playbackQueue.add(film, next: false)
+
+        let picked = VividPlaybackHold.shared.viewerStamp()
+        model.playQueuedItem(film, viewerStart: picked)
+        XCTAssertEqual(model.playbackQueue.reservedID, film.id)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, film.contentId)
+    }
+
     func testDownloadNeverConsumesTheStreamingQueue() throws {
         let model = try player(offline: true)
         let item = PlaybackQueueEntry(contentId: "movie", title: "Film")

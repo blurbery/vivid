@@ -30,8 +30,10 @@ extension PlayerViewModel: PrismPlaybackTarget {
             isReady: prismIsReady,
             // A seek still landing, or a quality change reloading, counts as
             // busy: the frozen position would otherwise read as drift and
-            // send another seek over the one in flight.
-            isBuffering: isBuffering || isLoading || seekTargetTime != nil || isQualitySwitching,
+            // send another seek over the one in flight. Lucid's own seek
+            // counts as long as it runs, after the model stops waiting on it.
+            isBuffering: isBuffering || isLoading || seekTargetTime != nil || isQualitySwitching
+                || vividPlaybackController.isSeeking,
             // A held 2x is temporary and never the group's speed.
             rate: isHoldFastForwarding ? prismEffectivePlaybackSpeed : Double(vividPlaybackController.requestedRate),
             canNudgeRate: prismCanNudgeRate,
@@ -79,7 +81,9 @@ extension PlayerViewModel: PrismPlaybackTarget {
         switch command {
         case .play:
             guard !hasReachedEndOfFile else { return }
-            vividPlaybackController.play()
+            // The group's Play is never the viewer's: refused while playback
+            // is held for a call or lost headphones, and the hold stays.
+            vividPlaybackController.play(origin: .automatic)
         case .pause:
             vividPlaybackController.pause()
         case .seek(let target):
@@ -95,7 +99,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
 
     /// Loads the title again as a fresh session at the group's position, as
     /// Retry would, so a player the server stopped (Silo ending a session
-    /// after its paused timeout, say) catches up when the group plays.
+    /// after its paused timeout, say) catches up when the group plays. While
+    /// playback is held it opens paused, like every load the group causes.
     func prismRenew(at position: Double) {
         guard prismNeedsRenewal, let last = lastLoadRequest, position.isFinite else { return }
         var request = last
@@ -107,11 +112,14 @@ extension PlayerViewModel: PrismPlaybackTarget {
             request: request,
             progressPosition: currentTime,
             resumePositionOverride: max(0, position),
-            allowNearEndResume: true
+            allowNearEndResume: true,
+            startOrigin: .automatic
         )
     }
 
-    /// Reports something the viewer did. Does nothing without a session.
+    /// Reports something the viewer did. Does nothing without a session. A
+    /// Play that was refused because playback is held isn't sent: the
+    /// coordinator drops a Play from a player that is still held.
     func prismNote(_ intent: PrismLocalIntent) {
         guard PrismCenter.shared.coordinator != nil, !isPlayingCinemaIntro else { return }
         PrismCenter.shared.localIntent(intent, from: self)
@@ -130,7 +138,9 @@ extension PlayerViewModel: PrismPlaybackTarget {
     }
 
     /// Loads an item for the group: the group's title found on this server,
-    /// or another version of it. `position` nil resumes as Play would.
+    /// or another version of it. `position` nil resumes as Play would. The
+    /// load is the group's, not a start the viewer made here, so it opens
+    /// paused while playback is held.
     func prismLoad(contentId: String, fileId: Int?, position: Double?) {
         guard !isDisposed, acceptsPrismFile(contentId: contentId, fileId: fileId) else { return }
         // The group owns this start even if it chose the same title as
@@ -168,7 +178,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
             progressPosition: sameItem ? currentTime : completionProgressPositionForCurrentItem(),
             finalizeCurrentSession: true,
             resumePositionOverride: position,
-            allowNearEndResume: true
+            allowNearEndResume: true,
+            startOrigin: .automatic
         )
     }
 

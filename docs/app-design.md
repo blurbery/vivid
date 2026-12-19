@@ -1116,9 +1116,10 @@ None of them changes played time, warm-up, the other totals or the timeline, and
   Headphones lost outside an interruption when Vivid didn't mean to be playing hold nothing, so they aren't counted.
   Headphones lost during an interruption keep the hold that is already open, under the name it began with, until Play.
   A hold that a replacement load carries into a new record isn't counted there, and nor is its end, unless a later interruption or lost output pauses playback under it.
-  What ended each hold is counted as `play`, `window_play` (the Picture in Picture window), `interruption_ended`, `stop` or `session_end`, with the total seconds held and the last 10 ended holds, such as `interruption>play 42 s at 1325 s`.
+  What ended each hold is counted as `play`, `window_play` (the Picture in Picture window), `interruption_ended` or `session_end`, with the total seconds held and the last 10 ended holds, such as `interruption>play 42 s at 1325 s`.
   A hold still open when the record was saved is in the first count only.
-  The controller reports these to the recorder at the places it sets and clears a hold, and the report changes nothing in the player.
+  The app's hold reports these to the recorder at the places it sets and clears a hold, and the report changes nothing in the player.
+  Stopping, reloading or replacing a player doesn't end a hold, so it isn't counted as an end.
 
 Lucid's passthrough `AVPlayer` has a `timeControlStatus` and a reason for waiting, which would say directly that its clock is parked, but the engine only writes the status to its verbose log, which release builds don't request, so the record doesn't have them yet.
 Startup is split into the time to the first frame and the time until the playhead first moves; until then a shown first frame is held and isn't played time.

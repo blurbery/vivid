@@ -118,34 +118,29 @@ final class VividPlaybackController {
     /// reach nothing. A system media control mustn't report success then.
     var hasActiveLoad: Bool { activeLoadEpoch != nil && activeSpec != nil }
 
+    /// The load has finished opening, so the engine holds its session.
+    var hasCommittedActiveLoad: Bool { load.committed && hasActiveLoad }
+
     /// The last Play or Pause the viewer asked for, kept apart from what the
     /// engine is doing at the moment (loading, buffering, failing). A
     /// replacement load reads it when it commits, so pressing Play or Pause
     /// mid-load still counts.
     private(set) var shouldPlayWhenReady = false
 
-    /// True while the player is held paused for a call, Siri, an alarm or
+    /// True while playback is held paused for a call, Siri, an alarm or
     /// lost headphones. A Prism group wasn't told of the pause, and its Play
-    /// isn't applied here meanwhile.
-    var isLocallyHeld: Bool { heldUntilPlay || audioInterrupted }
-    /// An interruption or lost headphones paused playback, or headphones
-    /// went away during an interruption. Only the viewer's Play, here or in
-    /// the Picture in Picture window, and `stop()` clear it: the end of an
-    /// interruption doesn't.
-    private var heldUntilPlay = false
-    /// A call, Siri or an alarm has the audio session, which also holds a
-    /// player that was already paused until the interruption ends.
-    private var audioInterrupted = false
-    /// The Picture in Picture window's Play started the engine, which the
-    /// play intent doesn't record. Its Pause, or any Play or Pause here,
-    /// ends it.
-    private var playingFromWindow = false
-    /// An interruption began or headphones went away, so the next Play asks
-    /// for the audio session before the engine starts.
-    private var reactivatesAudioSessionOnPlay = false
-    /// Best effort, as a refusal leaves Play exactly as it was before. A
-    /// refusal (the call still has the session, say) keeps the request for
-    /// the next Play.
+    /// isn't applied here meanwhile. The hold is the app's
+    /// (`VividPlaybackHold`), shared by every controller, so a controller
+    /// made during a hold is held too.
+    var isLocallyHeld: Bool { hold.isHeld }
+    /// Whether an automatic path (autoplay, Next Up, a group, a server
+    /// command) may ask for playback at the moment.
+    var permitsAutomaticPlay: Bool { hold.permitsPlay(.automatic) }
+    private var hold: VividPlaybackHold { .shared }
+    /// Asks for the audio session on the first Play after an interruption
+    /// began or headphones went away. Best effort, as a refusal leaves Play
+    /// exactly as it was before. A refusal (the call still has the session,
+    /// say) keeps the request for the next Play.
     var activateAudioSession: () -> Bool = {
         #if os(iOS) || os(tvOS)
         return (try? AVAudioSession.sharedInstance().setActive(true)) != nil
@@ -233,7 +228,8 @@ final class VividPlaybackController {
         #endif
         syncBackgroundPlaybackSetting()
         watchEngine()
-        engine.observeWindowTransport { [weak self] in self?.windowTransportRequested(playing: $0) }
+        hold.add(self)
+        engine.handleWindowTransport { [weak self] in self?.windowTransportRequested(playing: $0) }
         #if os(iOS)
         airPlayVideo.onSignal = { [weak self] in self?.airPlayVideoSignal($0) }
         #endif
@@ -254,15 +250,20 @@ final class VividPlaybackController {
     @discardableResult
     func beginLoad(
         _ spec: VividLoadSpec,
-        shouldPlayWhenReady: Bool = true
+        shouldPlayWhenReady: Bool = true,
+        origin: PlaybackStartOrigin = .automatic
     ) -> LoadEpoch {
+        // A hold keeps the load paused, unless the viewer asked for the
+        // title after the hold began, which ends the hold like their Play.
+        let playsWhenReady = shouldPlayWhenReady && hold.permitsPlay(origin)
+        if playsWhenReady, case .viewer = origin { endHold(by: "play") }
         #if os(iOS)
         handleHandOff(.loadReplaced)
         // The player says again once this load has settled.
         airPlayHandOffAvailable = false
         #endif
         advanceLoadNumber()
-        self.shouldPlayWhenReady = shouldPlayWhenReady
+        self.shouldPlayWhenReady = playsWhenReady
         let epoch = LoadEpoch(rawValue: load.number)
         syncBackgroundPlaybackSetting()
         activeLoadEpoch = epoch
@@ -341,11 +342,22 @@ final class VividPlaybackController {
 
     // MARK: - Transport
 
-    func play() {
+    /// Plays only if the app's hold permits `origin`; a permitted viewer
+    /// origin ends the hold like `play()`. Returns whether it plays. A
+    /// refused call changes nothing: the play intent stays as it was.
+    @discardableResult
+    func play(origin: PlaybackStartOrigin) -> Bool {
+        guard hold.permitsPlay(origin) else { return false }
+        play()
+        return true
+    }
+
+    /// The viewer's Play, now. Ends the hold.
+    func play() { play(endingHoldBy: "play") }
+
+    private func play(endingHoldBy cause: String) {
         shouldPlayWhenReady = true
-        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "play") }
-        clearHolds()
-        playingFromWindow = false
+        endHold(by: cause)
         #if os(iOS)
         if handOffEngaged {
             _ = startTransportIntent()
@@ -385,9 +397,9 @@ final class VividPlaybackController {
                 && self.activeSpec != nil
                 && self.engine.videoRoute != .none
             guard stillWanted else { return }
-            if self.reactivatesAudioSessionOnPlay, self.activateAudioSession() {
-                self.reactivatesAudioSessionOnPlay = false
-            }
+            // A hold that began while a restore was awaited paused this
+            // controller, which retired the intent above.
+            self.activateAudioSessionIfNeeded()
             self.engine.play()
             self.engine.setRate(self.transport.rate)
             self.transport.restore = nil
@@ -410,7 +422,6 @@ final class VividPlaybackController {
 
     func pause() {
         shouldPlayWhenReady = false
-        playingFromWindow = false
         _ = startTransportIntent()
         #if os(iOS)
         if handOffEngaged {
@@ -590,9 +601,8 @@ final class VividPlaybackController {
         #endif
         invalidateActiveLoad()
         shouldPlayWhenReady = false
-        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "stop") }
-        clearHolds()
-        reactivatesAudioSessionOnPlay = false
+        // The app's hold stays: the player that replaces this one, or the
+        // next automatic load, is held like this one was.
         // SwiftUI may build a model eagerly and throw it away unused. Its
         // clean-up must leave another engine's audio session and the active
         // player's display criteria alone.
@@ -622,7 +632,6 @@ final class VividPlaybackController {
     /// Pause.
     private func advanceLoadNumber() {
         load.number &+= 1
-        playingFromWindow = false
         _ = startTransportIntent()
     }
 
@@ -879,16 +888,11 @@ final class VividPlaybackController {
             .store(in: &engineObservers)
         #if os(iOS) || os(tvOS)
         // The audio session posts route changes on a secondary thread.
+        // Pausing for an interruption or lost headphones is the app's hold's
+        // to do, once for every controller (`VividPlaybackHold`).
         NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] notification in
-                self?.updateExternalPlaybackStatus()
-                self?.audioSessionChanged(Self.audioSessionChange(for: notification))
-            }
-            .store(in: &engineObservers)
-        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.audioSessionChanged(Self.audioSessionChange(for: $0)) }
+            .sink { [weak self] _ in self?.updateExternalPlaybackStatus() }
             .store(in: &engineObservers)
         #endif
     }
@@ -905,68 +909,38 @@ final class VividPlaybackController {
         case personalOutputLost
     }
 
-    /// Pauses for an interruption or lost headphones, through the same
-    /// `pause()` as the viewer's, so the controls, Now Playing and the play
-    /// intent agree. Lucid's passthrough output doesn't restart its clock
-    /// after the system parks it, and an ordinary pause and Play does.
-    /// Nothing here ever plays: the viewer's next Play does that.
+    /// An interruption or lost headphones, as the audio session reported
+    /// it. The app's hold answers for every controller at once: it pauses
+    /// each one that was playing through its ordinary `pause()`, so the
+    /// controls, Now Playing and the play intent agree. Nothing here ever
+    /// plays: the viewer's next Play does that.
     func audioSessionChanged(_ change: AudioSessionChange?) {
-        guard let change else { return }
-        if change == .interruptionEnded {
-            // A hold that paused playback stays until the viewer's Play.
-            if audioInterrupted, !heldUntilPlay { PlaybackSessionRecorder.shared.localHold(ended: "interruption_ended") }
-            audioInterrupted = false
-            return
-        }
-        guard load.committed, hasActiveLoad else { return }
-        #if os(iOS)
-        // An engaged hand-off plays on the receiver, which this device's
-        // audio session doesn't carry.
-        if handOffEngaged { return }
-        #endif
-        reactivatesAudioSessionOnPlay = true
-        if change == .interruptionBeganForLostRoute { return }
+        hold.audioSessionChanged(change)
+    }
+
+    /// Ends the app's hold for the viewer's Play, here, in the Picture in
+    /// Picture window, or by starting a title.
+    private func endHold(by cause: String) {
         // For the latest-playback record only.
-        let wasHeld = isLocallyHeld
-        // Held even when already paused, so a Prism group that plays during
-        // a call doesn't start the engine under it.
-        if change == .interruptionBegan { audioInterrupted = true }
-        // Headphones lost during a call stay held when the call ends.
-        if change == .personalOutputLost, audioInterrupted { heldUntilPlay = true }
-        // Picture in Picture's Play starts the engine without the play intent.
-        let pauses = shouldPlayWhenReady || playingFromWindow
-        // For the latest-playback record only: a hold that begins, or one
-        // that pauses. A paused hold a replacement load carried into a new
-        // record isn't begun again there.
-        if pauses || (!wasHeld && isLocallyHeld) {
-            PlaybackSessionRecorder.shared.localHold(
-                began: change == .personalOutputLost ? "output_lost" : "interruption", pausing: pauses)
+        if hold.isHeld { PlaybackSessionRecorder.shared.localHold(ended: cause) }
+        hold.end()
+    }
+
+    /// The first Play after an interruption began or headphones went away
+    /// asks for the audio session before the engine starts.
+    private func activateAudioSessionIfNeeded() {
+        if hold.needsAudioSessionActivation, activateAudioSession() {
+            hold.audioSessionActivated()
         }
-        guard pauses else { return }
-        heldUntilPlay = true
-        pause()
     }
 
-    private func clearHolds() {
-        heldUntilPlay = false
-        audioInterrupted = false
-    }
-
-    /// The Picture in Picture window's Play and Pause go straight to the
-    /// engine, and the engine says so here first. Its Play is the viewer's,
-    /// so it ends a hold and asks for the audio session like a Play here.
-    /// Its Pause leaves the play intent as it was.
+    /// The Picture in Picture window's Play and Pause are the viewer's own,
+    /// so they go through `play()` and `pause()` like the player's buttons:
+    /// the play intent follows them, a Play still waiting can't win over the
+    /// window's Pause, and the window's Play ends a hold, asks for the audio
+    /// session and plays at the speed last asked for.
     private func windowTransportRequested(playing: Bool) {
-        #if os(iOS)
-        if handOffEngaged { return }
-        #endif
-        playingFromWindow = playing
-        guard playing else { return }
-        if isLocallyHeld { PlaybackSessionRecorder.shared.localHold(ended: "window_play") }
-        clearHolds()
-        if reactivatesAudioSessionOnPlay, activateAudioSession() {
-            reactivatesAudioSessionOnPlay = false
-        }
+        if playing { play(endingHoldBy: "window_play") } else { pause() }
     }
 
     #if os(iOS) || os(tvOS)
@@ -1300,6 +1274,8 @@ final class VividPlaybackController {
             recordHandOff("start transcode=\(stream.isTranscode)")
             // The existing spinner covers the receiver's startup.
             emit(.phase(.loading))
+            // A held player has no play intent, and the receiver reads the
+            // hold itself before it plays.
             airPlayVideo.play(stream, atSourceTime: position, autoplay: shouldPlayWhenReady, rate: transport.rate)
             if airPlayVideo.needsNewStream(forSourceTime: position) {
                 // A seek made during the commit went before this stream's
@@ -1310,10 +1286,11 @@ final class VividPlaybackController {
             onControllerEvent?(.airPlayHandOff(.resumeLucid(at: position)))
         case .resumeLucidInPlace:
             // Lucid never lost its session: it plays on where it paused, as
-            // the viewer last asked. Paused, the engine's own state goes out
-            // again, since its pause was held back while engaged.
-            if shouldPlayWhenReady {
-                play()
+            // the viewer last asked, unless a hold is in place. Paused, the
+            // engine's own state goes out again, since its pause was held
+            // back while engaged.
+            if shouldPlayWhenReady, play(origin: .automatic) {
+                // Playing on.
             } else {
                 emit(.state(engine.state))
                 emit(.phase(engine.playbackPhase))
@@ -1437,6 +1414,16 @@ final class VividPlaybackController {
         DiagTrace.breadcrumb(.essential, category: .playback, tag: "airplay_video_handoff", message: message)
     }
     #endif
+}
+
+extension VividPlaybackController: VividPlaybackHoldMember {
+    var hasPlaybackToHold: Bool { hasCommittedActiveLoad }
+
+    var wantsPlayback: Bool { shouldPlayWhenReady }
+
+    /// The same `pause()` as the viewer's. During an AirPlay hand-off that
+    /// pauses the receiver, which is what plays the title then.
+    func pauseForHold() { pause() }
 }
 
 /// Whether `play()` may rebuild a torn-down session, or must leave the load

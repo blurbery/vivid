@@ -3,7 +3,11 @@
 import AVFoundation
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A call, Siri, an alarm or lost headphones pause the player through its
 /// ordinary pause, and only the viewer's Play starts it again or ends the
@@ -11,6 +15,18 @@ import XCTest
 @MainActor
 final class AudioInterruptionTests: XCTestCase {
     // MARK: Fixtures
+
+    // The hold is the app's, so one a test left behind would hold every
+    // test after it.
+    override func setUp() async throws {
+        try await super.setUp()
+        VividPlaybackHold.shared.resetForTesting()
+    }
+
+    override func tearDown() async throws {
+        VividPlaybackHold.shared.resetForTesting()
+        try await super.tearDown()
+    }
 
     /// How often a controller asked for the audio session.
     @MainActor
@@ -24,16 +40,19 @@ final class AudioInterruptionTests: XCTestCase {
     }
 
     private func interruption(
-        _ type: AVAudioSession.InterruptionType, shouldResume: Bool = false,
-        reason: AVAudioSession.InterruptionReason? = nil
+        _ type: AVAudioSession.InterruptionType, shouldResume: Bool = false
     ) -> Notification {
-        var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
-        if shouldResume {
-            info[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue
-        }
-        if let reason { info[AVAudioSessionInterruptionReasonKey] = reason.rawValue }
-        return Notification(name: AVAudioSession.interruptionNotification, object: nil, userInfo: info)
+        PlaybackHoldFixture.interruption(type, shouldResume: shouldResume)
     }
+
+    #if os(iOS)
+    /// An interruption's reason is only read on iPhone and iPad.
+    private func interruption(
+        _ type: AVAudioSession.InterruptionType, reason: AVAudioSession.InterruptionReason
+    ) -> Notification {
+        PlaybackHoldFixture.interruption(type, reason: reason)
+    }
+    #endif
 
     private func wait(
         _ what: String, file: StaticString = #filePath, line: UInt = #line, until condition: () -> Bool
@@ -60,11 +79,10 @@ final class AudioInterruptionTests: XCTestCase {
         video: Bool = false,
         _ body: @MainActor (VividPlaybackController, _ activations: ActivationCount) async throws -> Void
     ) async throws {
-        let fixtures = VividPlaybackBoundaryTests()
-        let file = try fixtures.embeddedMediaFixture(durationSeconds: 30)
+        let file = try PlaybackHoldFixture.audioFile(seconds: 30)
         defer { try? FileManager.default.removeItem(at: file) }
         let controller = try VividPlaybackController()
-        let window = fixtures.playbackWindow(for: controller.engine)
+        let window = PlaybackHoldFixture.window(for: controller.engine)
         defer { window.isHidden = true; window.rootViewController = nil }
         let activations = ActivationCount()
         controller.activateAudioSession = { [weak controller] in
@@ -116,10 +134,12 @@ final class AudioInterruptionTests: XCTestCase {
 
     func testInterruptionNotificationsAreRead() {
         XCTAssertEqual(VividPlaybackController.audioSessionChange(for: interruption(.began)), .interruptionBegan)
+        #if os(iOS)
         XCTAssertEqual(
             VividPlaybackController.audioSessionChange(for: interruption(.began, reason: .default)),
             .interruptionBegan
         )
+        #endif
         XCTAssertEqual(VividPlaybackController.audioSessionChange(for: interruption(.ended)), .interruptionEnded)
         XCTAssertEqual(
             VividPlaybackController.audioSessionChange(for: interruption(.ended, shouldResume: true)),
@@ -130,10 +150,12 @@ final class AudioInterruptionTests: XCTestCase {
     }
 
     func testARouteDisconnectedInterruptionIsReadAsItsOwnChange() {
+        #if os(iOS)
         XCTAssertEqual(
             VividPlaybackController.audioSessionChange(for: interruption(.began, reason: .routeDisconnected)),
             .interruptionBeganForLostRoute
         )
+        #endif
         let began = AVAudioSession.InterruptionType.began.rawValue
         let ended = AVAudioSession.InterruptionType.ended.rawValue
         XCTAssertEqual(
@@ -240,14 +262,20 @@ final class AudioInterruptionTests: XCTestCase {
         try await withLoadedController { controller, _ in
             let recorder = PlaybackSessionRecorder.shared
             XCTAssertTrue(recorder.isRecording)
+            #if os(iOS)
             NotificationCenter.default.post(self.interruption(.began, reason: .default))
+            #else
+            NotificationCenter.default.post(self.interruption(.began))
+            #endif
             try await self.wait("The interruption pauses") { controller.engine.state == .paused }
             NotificationCenter.default.post(self.interruption(.ended, shouldResume: true))
             try await self.wait("The record has the interruption") { recorder.latest()?.totals.interruptionsEnded == 1 }
             var totals = try XCTUnwrap(recorder.latest()?.totals)
             XCTAssertEqual(totals.interruptionsBegan, 1)
             XCTAssertEqual(totals.interruptionsEndedShouldResume, 1)
+            #if os(iOS)
             XCTAssertEqual(totals.interruptionReasons, ["default": 1])
+            #endif
             XCTAssertEqual(totals.localHolds, ["interruption": 1])
             XCTAssertNil(totals.localHoldEnds, "The end of the interruption doesn't end a hold that paused")
 
@@ -340,13 +368,13 @@ final class AudioInterruptionTests: XCTestCase {
         }
     }
 
-    /// The other side of a carried hold: a replacement load that is meant
-    /// to play sets the play intent again without ending the hold. An
-    /// interruption then pauses, so the new record counts it, although the
-    /// controller was already held.
-    func testAnInterruptionThatPausesUnderACarriedHoldIsCountedInTheNewRecord() async throws {
+    /// The other side of a carried hold: a replacement load that would
+    /// have played opens with the play intent off, as the hold is still in
+    /// place. Another interruption then pauses nothing, so the new record
+    /// counts no hold, and Play there ends the one it never saw begin.
+    func testAnAutomaticLoadUnderACarriedHoldStaysPausedAndIsNotCountedAgain() async throws {
         try XCTSkipUnless(PlaybackSessionRecorder.isEnabled)
-        let next = try VividPlaybackBoundaryTests().embeddedMediaFixture(durationSeconds: 30)
+        let next = try PlaybackHoldFixture.audioFile(seconds: 30)
         defer { try? FileManager.default.removeItem(at: next) }
         try await withLoadedController { controller, _ in
             let recorder = PlaybackSessionRecorder.shared
@@ -361,19 +389,16 @@ final class AudioInterruptionTests: XCTestCase {
             try await controller.finishLoad(epoch)
             XCTAssertTrue(recorder.isRecording)
             XCTAssertTrue(controller.isLocallyHeld, "The load doesn't end the hold")
-            XCTAssertTrue(controller.shouldPlayWhenReady)
+            XCTAssertFalse(controller.shouldPlayWhenReady, "A load nobody asked for stays paused under a hold")
             XCTAssertNil(recorder.latest()?.totals.localHolds)
 
             controller.audioSessionChanged(.interruptionBegan)
-            XCTAssertFalse(controller.shouldPlayWhenReady, "It paused")
-            var totals = try XCTUnwrap(recorder.latest()?.totals)
-            XCTAssertEqual(totals.localHolds, ["interruption": 1])
-            XCTAssertNil(totals.localHoldEnds)
+            XCTAssertNil(recorder.latest()?.totals.localHolds, "Nothing was playing, and the hold isn't new")
 
             controller.play()
             XCTAssertFalse(controller.isLocallyHeld)
-            totals = try XCTUnwrap(recorder.latest()?.totals)
-            XCTAssertEqual(totals.localHoldEnds, ["play": 1])
+            XCTAssertNil(recorder.latest()?.totals.localHoldEnds, "Its end isn't in the new record either")
+            try await self.wait("Play starts the new load") { controller.engine.state == .playing }
         }
     }
 
@@ -418,6 +443,7 @@ final class AudioInterruptionTests: XCTestCase {
         }
     }
 
+    #if os(iOS)
     func testARouteDisconnectedInterruptionSetsUpTheSessionRequestWithoutPausing() async throws {
         try await withLoadedController { controller, activations in
             // iOS posts this with the route change that follows.
@@ -442,6 +468,7 @@ final class AudioInterruptionTests: XCTestCase {
             XCTAssertEqual(activations.value, 1)
         }
     }
+    #endif
 
     func testARouteDisconnectedInterruptionAloneAsksForTheSessionOnTheNextPlay() async throws {
         try await withLoadedController { controller, activations in
@@ -504,8 +531,9 @@ final class AudioInterruptionTests: XCTestCase {
 
     // MARK: Picture in Picture
 
-    /// The window's Play and Pause, which go to the engine through the
-    /// picture source without passing the controller's `play()` or `pause()`.
+    #if os(iOS)
+    /// The window's Play and Pause, which reach the controller's `play()`
+    /// and `pause()` through the picture source.
     private func pictureSource(of controller: VividPlaybackController) throws -> SampleBufferPiPSource {
         try XCTUnwrap(controller.engine.softwarePiPSource, "A video load offers its picture to Picture in Picture")
     }
@@ -520,9 +548,10 @@ final class AudioInterruptionTests: XCTestCase {
 
             source.setPlaying(true)
             XCTAssertFalse(controller.isLocallyHeld, "The window's Play is the viewer's")
-            XCTAssertEqual(activations.value, 1, "Asked for before the engine plays")
-            XCTAssertEqual(activations.engineStates, [.paused], "Asked for before the engine plays")
+            XCTAssertTrue(controller.shouldPlayWhenReady, "And the play intent follows it")
             try await self.wait("The window's Play starts the engine") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 1)
+            XCTAssertEqual(activations.engineStates, [.paused], "Asked for before the engine plays")
         }
     }
 
@@ -538,9 +567,9 @@ final class AudioInterruptionTests: XCTestCase {
 
             source.setPlaying(true)
             XCTAssertFalse(controller.isLocallyHeld)
-            XCTAssertEqual(activations.value, 1, "Asked for before the engine plays")
-            XCTAssertEqual(activations.engineStates, [.paused], "Asked for before the engine plays")
             try await self.wait("The window's Play starts the engine") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 1)
+            XCTAssertEqual(activations.engineStates, [.paused], "Asked for before the engine plays")
 
             // Once only: the next Play, from either place, leaves it alone.
             source.setPlaying(false)
@@ -559,8 +588,8 @@ final class AudioInterruptionTests: XCTestCase {
             controller.pause()
             try await self.wait("The pause lands") { controller.engine.state == .paused }
             source.setPlaying(true)
+            XCTAssertTrue(controller.shouldPlayWhenReady, "The window's Play sets the play intent")
             try await self.wait("The window's Play starts the engine") { controller.engine.state == .playing }
-            XCTAssertFalse(controller.shouldPlayWhenReady, "The window doesn't record the play intent")
 
             controller.audioSessionChanged(.interruptionBegan)
             try await self.wait("The interruption pauses") { controller.engine.state == .paused }
@@ -575,8 +604,8 @@ final class AudioInterruptionTests: XCTestCase {
 
             source.setPlaying(true)
             XCTAssertFalse(controller.isLocallyHeld)
-            XCTAssertEqual(activations.value, 1)
             try await self.wait("The window's Play starts the engine") { controller.engine.state == .playing }
+            XCTAssertEqual(activations.value, 1)
         }
     }
 
@@ -607,17 +636,23 @@ final class AudioInterruptionTests: XCTestCase {
         }
     }
 
-    func testAPauseFromPictureInPictureLeavesThePlayIntentAlone() async throws {
+    /// The window's Pause is the viewer's, like the player's own: the play
+    /// intent goes off with it, so an interruption over it holds only until
+    /// it ends, and lost headphones hold nothing.
+    func testAPauseFromPictureInPictureClearsThePlayIntent() async throws {
         try await withLoadedController(video: true) { controller, _ in
             let source = try self.pictureSource(of: controller)
             source.setPlaying(false)
+            XCTAssertFalse(controller.shouldPlayWhenReady, "The window's Pause is a Pause")
             try await self.wait("The window's Pause reaches the engine") { controller.engine.state == .paused }
-            XCTAssertTrue(controller.shouldPlayWhenReady, "As before: the window doesn't change the play intent")
             XCTAssertFalse(controller.isLocallyHeld)
 
-            // After the window's Play and Pause with the play intent off,
-            // nothing is playing, so lost headphones hold nothing.
-            controller.pause()
+            controller.audioSessionChanged(.interruptionBegan)
+            XCTAssertTrue(controller.isLocallyHeld)
+            controller.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(controller.isLocallyHeld, "It paused nothing, so nothing is held once it ends")
+
+            // After the window's Play and Pause nothing is playing either.
             source.setPlaying(true)
             try await self.wait("The window's Play starts the engine") { controller.engine.state == .playing }
             source.setPlaying(false)
@@ -627,13 +662,15 @@ final class AudioInterruptionTests: XCTestCase {
             XCTAssertFalse(controller.isLocallyHeld)
         }
     }
+    #endif
 
     // MARK: What the engine reports
 
-    /// Only the controller's Play and the window's Play end a hold. The
-    /// engine is started and paused here directly, past both, to show that
-    /// the states it then reports leave the hold as it is. This does not
-    /// reproduce a report arriving late for an earlier Play.
+    /// Only the viewer's Play ends a hold: the controller's, which the
+    /// window's goes through too. The engine is started and paused here
+    /// directly, past the controller, to show that the states it then
+    /// reports leave the hold as it is. This does not reproduce a report
+    /// arriving late for an earlier Play.
     func testEngineStateReportsNeverEndAHold() async throws {
         try await withLoadedController { controller, _ in
             var reported: [PlaybackState] = []
@@ -660,40 +697,50 @@ final class AudioInterruptionTests: XCTestCase {
 
     // MARK: Who acts
 
-    func testAControllerWithoutACommittedLoadDoesNothing() throws {
+    func testAPlayerWithNothingCommittedIsHeldOnlyForACall() throws {
         let controller = try VividPlaybackController()
         defer { controller.stop() }
-        controller.audioSessionChanged(.interruptionBegan)
+        // Lost headphones with nothing loaded have nothing to hold.
         controller.audioSessionChanged(.personalOutputLost)
         XCTAssertFalse(controller.isLocallyHeld)
 
-        // Begun but not yet opened: the load in flight owns the start.
+        // A call holds an open player even between loads, until it ends.
+        controller.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(controller.isLocallyHeld)
+        controller.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(controller.isLocallyHeld)
+
+        // Begun but not yet opened: what it opens waits for the call.
         let spec = try VividLoadSpec(directURL: URL(string: "https://example.invalid/video.mp4")!,
                                      headers: [:], startPosition: 0, audioOnly: false)
         _ = controller.beginLoad(spec, shouldPlayWhenReady: true)
         controller.audioSessionChanged(.interruptionBegan)
-        controller.audioSessionChanged(.personalOutputLost)
-        XCTAssertFalse(controller.isLocallyHeld)
-        XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertTrue(controller.isLocallyHeld)
+        XCTAssertFalse(controller.permitsAutomaticPlay)
+        controller.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(controller.isLocallyHeld, "Nothing was paused for it, so it ends with the call")
     }
 
-    func testStoppingClearsTheHold() async throws {
+    /// The hold is the app's, not one player's: a player that is stopped,
+    /// for a reload or for the player that replaces it, leaves it in place.
+    func testStoppingKeepsTheHold() async throws {
         try await withLoadedController { controller, _ in
             controller.audioSessionChanged(.interruptionBegan)
             controller.stop()
-            XCTAssertFalse(controller.isLocallyHeld)
+            XCTAssertTrue(controller.isLocallyHeld)
+            XCTAssertFalse(controller.shouldPlayWhenReady)
+            XCTAssertFalse(controller.permitsAutomaticPlay)
         }
     }
 
     // MARK: Prism
 
     func testThePlayerShowsThePauseAndTellsPrismItIsHeld() async throws {
-        let fixtures = VividPlaybackBoundaryTests()
-        let file = try fixtures.embeddedMediaFixture(durationSeconds: 30)
+        let file = try PlaybackHoldFixture.audioFile(seconds: 30)
         defer { try? FileManager.default.removeItem(at: file) }
         let model = try PlayerPolishFixture.make(in: self).model
         let controller: VividPlaybackController = model.vividPlaybackController
-        let window = fixtures.playbackWindow(for: controller.engine)
+        let window = PlaybackHoldFixture.window(for: controller.engine)
         defer { window.isHidden = true; window.rootViewController = nil }
         controller.setMuted(true)
         // Real media in the fixture's player, so its load is committed.

@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
+import Foundation
+import SwiftUI
+import XCTest
+@testable import Vivid
+
+/// While playback is held for a call or lost headphones, a load starts
+/// playing only when the viewer asked for it on this device after the hold
+/// began. Every other load (a title asked for earlier, a recovery, a reopen,
+/// a renewal, a quality or track reload) opens paused and leaves the hold in
+/// place. With no hold, loads play or stay paused exactly as they were asked.
+///
+/// The loads are real: `PlayerViewModel.loadVivid`, the one path every load
+/// takes, opens a silent file written for the test, as a download so that no
+/// server is asked for anything.
+@MainActor
+final class PlayerLoadHoldTests: XCTestCase {
+    private var hold: VividPlaybackHold { .shared }
+
+    // The hold is the app's and outlives every player, so each test starts
+    // and ends without one.
+    override func setUp() async throws {
+        try await super.setUp()
+        VividPlaybackHold.shared.resetForTesting()
+    }
+
+    override func tearDown() async throws {
+        VividPlaybackHold.shared.resetForTesting()
+        try await super.tearDown()
+    }
+
+    // MARK: The router
+
+    func testAPresentedPlayerIsNotTheViewersUnlessStamped() {
+        let router = AppRouter()
+        router.presentPlayer(contentId: "movie")
+        XCTAssertNil(router.presentedPlayer?.viewerStart, "the default is nobody's action")
+        router.presentOfflinePlayer(downloadId: "download", contentId: "movie")
+        XCTAssertNil(router.presentedPlayer?.viewerStart)
+
+        let stamp = hold.viewerStamp()
+        router.presentPlayer(contentId: "movie", viewerStart: stamp)
+        XCTAssertEqual(router.presentedPlayer?.viewerStart, stamp)
+        router.presentOfflinePlayer(downloadId: "download", contentId: "movie", viewerStart: stamp)
+        XCTAssertEqual(router.presentedPlayer?.viewerStart, stamp)
+    }
+
+    func testAPlayerPageCarriesAStampOnlyWhenItWasPushedWithOne() {
+        let router = AppRouter()
+        let page = Route.player(contentId: "movie", startFromBeginning: false, resumePosition: nil)
+        router.navigate(to: page)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+
+        let stamp = hold.viewerStamp()
+        router.navigate(to: page, viewerStart: stamp)
+        XCTAssertEqual(router.viewerStart(forPlayerRoute: page), stamp)
+
+        // The same page pushed again by something else isn't the viewer's.
+        router.navigate(to: page)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+        router.navigate(to: page, viewerStart: stamp)
+        router.replaceCurrent(with: page)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+    }
+
+    func testAPlayerPagesStampGoesWithThePage() {
+        let router = AppRouter()
+        let page = Route.player(contentId: "movie", startFromBeginning: false, resumePosition: nil)
+        let stamp = hold.viewerStamp()
+
+        // Back, then the same page pushed by something that didn't stamp it.
+        router.navigate(to: page, viewerStart: stamp)
+        router.goBack()
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page), "the page has gone")
+        router.path.append(page)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page), "an equal page pushed later isn't the viewer's")
+        router.popToRoot()
+
+        // The navigation stack pops by writing the path itself.
+        router.navigate(to: page, viewerStart: stamp)
+        router.path.removeLast()
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+
+        // A page pushed over the player and popped leaves the player its stamp.
+        router.navigate(to: page, viewerStart: stamp)
+        router.navigate(to: .settings)
+        XCTAssertEqual(router.viewerStart(forPlayerRoute: page), stamp)
+        router.goBack()
+        XCTAssertEqual(router.viewerStart(forPlayerRoute: page), stamp)
+
+        // An equal page pushed over it without a stamp doesn't share it.
+        router.navigate(to: page)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+        router.goBack()
+        XCTAssertEqual(router.viewerStart(forPlayerRoute: page), stamp, "the first page keeps its own")
+
+        // Replaced, reset, or the stack swapped whole.
+        router.replaceCurrent(with: .settings)
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+        router.navigate(to: page, viewerStart: stamp)
+        router.resetToHome()
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+        router.navigate(to: page, viewerStart: stamp)
+        router.path = NavigationPath([Route.settings])
+        XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+    }
+
+    func testAPlayerPagePushedAfterAHoldBeganKeepsTheStampOfItsPress() throws {
+        let router = AppRouter()
+        let page = Route.player(contentId: "movie", startFromBeginning: false, resumePosition: nil)
+
+        // Pressed, then the call came in before the page was pushed.
+        let pressedAt = hold.viewerStamp()
+        hold.holdUntilPlay()
+        router.navigate(to: page, viewerStart: pressedAt)
+        let carried = try XCTUnwrap(router.viewerStart(forPlayerRoute: page))
+        XCTAssertEqual(carried, pressedAt)
+        XCTAssertFalse(hold.permitsPlay(.viewer(carried)))
+
+        // Back, and pressed again during the hold.
+        router.goBack()
+        router.navigate(to: page, viewerStart: hold.viewerStamp())
+        let fresh = try XCTUnwrap(router.viewerStart(forPlayerRoute: page))
+        XCTAssertTrue(hold.permitsPlay(.viewer(fresh)), "the earlier page's stamp went with it")
+    }
+
+    func testAStampIsJudgedAgainstTheHoldThatIsInPlaceWhenItPlays() {
+        let before = hold.viewerStamp()
+        XCTAssertTrue(hold.permitsPlay(.viewer(before)))
+        XCTAssertTrue(hold.permitsPlay(.automatic))
+
+        hold.holdUntilPlay()
+        XCTAssertFalse(hold.permitsPlay(.viewer(before)), "asked for before the hold began")
+        XCTAssertFalse(hold.permitsPlay(.automatic))
+        XCTAssertTrue(hold.permitsPlay(.viewer(hold.viewerStamp())), "asked for during the hold")
+    }
+
+    // MARK: Which start a load is given
+
+    func testAPresentationsFirstLoadTakesItsStamp() async {
+        let unstamped = makeModel(hosted: false)
+        let seen = interceptFreshLoads(of: unstamped)
+        unstamped.loadAndPlay(contentId: "movie", startFromBeginning: false, offlineDownloadId: "download")
+        XCTAssertEqual(seen.origins, [.automatic], "appearing isn't the viewer's action")
+
+        let stamp = hold.viewerStamp()
+        let stamped = makeModel(hosted: false)
+        let seenStamped = interceptFreshLoads(of: stamped)
+        stamped.presentationViewerStart = stamp
+        stamped.loadAndPlay(contentId: "movie", startFromBeginning: false, offlineDownloadId: "download")
+        XCTAssertEqual(seenStamped.origins, [.viewer(stamp)])
+        XCTAssertEqual(seenStamped.requests.map(\.offlineDownloadId), ["download"])
+
+        // A hold that begins before the delayed player loads outranks it.
+        hold.holdUntilPlay()
+        XCTAssertFalse(hold.permitsPlay(seenStamped.origins[0]))
+    }
+
+    func testATransferFromAnotherDeviceIsOnlyTheViewersFromItsAcceptance() {
+        let transfer = DeviceHandoffSnapshot(
+            contentId: "episode", fileId: 2, sourceID: nil, position: 90,
+            speed: 1, audioTrackIndex: nil, subtitleTrackIndex: -1)
+
+        let unstamped = makeModel(hosted: false)
+        let seen = interceptFreshLoads(of: unstamped)
+        unstamped.acceptHandoff(transfer, requestID: UUID())
+        unstamped.loadAndPlay(contentId: "episode", startFromBeginning: false)
+        XCTAssertEqual(seen.origins, [.automatic], "a transfer alone isn't consent to play")
+
+        // Accepted, then held before the other device answered.
+        let acceptedAt = hold.viewerStamp()
+        hold.holdUntilPlay()
+        let accepted = makeModel(hosted: false)
+        let seenAccepted = interceptFreshLoads(of: accepted)
+        accepted.acceptHandoff(transfer, requestID: UUID())
+        accepted.presentationViewerStart = acceptedAt
+        accepted.loadAndPlay(contentId: "episode", startFromBeginning: false)
+        XCTAssertEqual(seenAccepted.origins, [.viewer(acceptedAt)])
+        XCTAssertFalse(hold.permitsPlay(seenAccepted.origins[0]))
+
+        // Accepted during the hold.
+        let during = hold.viewerStamp()
+        let late = makeModel(hosted: false)
+        let seenLate = interceptFreshLoads(of: late)
+        late.acceptHandoff(transfer, requestID: UUID())
+        late.presentationViewerStart = during
+        late.loadAndPlay(contentId: "episode", startFromBeginning: false)
+        XCTAssertEqual(seenLate.origins, [.viewer(during)])
+        XCTAssertTrue(hold.permitsPlay(seenLate.origins[0]))
+    }
+
+    func testRetryIsTheViewersStartAndOtherReloadsAreNot() async throws {
+        let model = makeModel(hosted: false)
+        let seen = interceptFreshLoads(of: model)
+        model.lastLoadRequest = request()
+        hold.holdUntilPlay()
+
+        model.retry()
+        XCTAssertEqual(seen.origins, [.viewer(hold.viewerStamp())], "Retry is a button the viewer pressed")
+        XCTAssertTrue(hold.permitsPlay(seen.origins[0]))
+
+        // A quality pick reloads the stream but isn't a Play.
+        model.switchQuality(ApplePlaybackQuality.originalId)
+        XCTAssertEqual(seen.origins.count, 2)
+        XCTAssertEqual(seen.origins.last, .automatic)
+
+        // A session the server lost is renewed without anybody asking.
+        model.currentTime = 0
+        XCTAssertTrue(model.attemptStaleSessionRenewal(reason: "test", observedPosition: 0))
+        try await wait("the renewal reaches its load") { seen.origins.count == 3 }
+        XCTAssertEqual(seen.origins.last, .automatic)
+        XCTAssertTrue(hold.isHeld, "asking for a load ends nothing")
+    }
+
+    // MARK: Loads with no hold
+
+    func testWithNoHoldLoadsPlayOrStayPausedAsAsked() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+
+        try await open(file, in: model)
+        try await wait("an automatic load plays") { controller.engine.state == .playing }
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+
+        try await open(file, in: model, playing: false)
+        try await settle()
+        try await assertStaysPaused(controller, "a load asked to stay paused does")
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+
+        try await open(file, in: model, startOrigin: .viewer(hold.viewerStamp()))
+        try await wait("the viewer's load plays") { controller.engine.state == .playing }
+        XCTAssertFalse(hold.isHeld)
+    }
+
+    // MARK: Loads while held
+
+    func testAnAutomaticLoadOpensPausedWhileHeld() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        hold.holdUntilPlay()
+
+        // A play intent read before the hold (a recovery's `resumePlaying`,
+        // a fresh load's default) is asked for again when the load opens.
+        try await open(file, in: model, playing: true)
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertTrue(hold.isHeld, "loading ends nothing")
+        XCTAssertNil(model.error)
+    }
+
+    func testATitleAskedForBeforeTheHoldOpensPaused() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        // Tapped, then the call came in before the player had loaded.
+        model.presentationViewerStart = hold.viewerStamp()
+        hold.holdUntilPlay()
+
+        try await open(file, in: model, startOrigin: model.presentationStartOrigin)
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        XCTAssertTrue(hold.isHeld)
+    }
+
+    func testATitleAskedForDuringTheHoldPlaysAndEndsIt() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        hold.holdUntilPlay()
+        model.presentationViewerStart = hold.viewerStamp()
+
+        try await open(file, in: model, startOrigin: model.presentationStartOrigin)
+        try await wait("the title the viewer picked plays") { controller.engine.state == .playing }
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertFalse(hold.isHeld, "the viewer's own start ends the hold")
+    }
+
+    func testAHoldThatBeginsWhileALoadOpensKeepsItPaused() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+
+        let load = Task { @MainActor in try await self.open(file, in: model) }
+        while model.activeVividLoadEpoch == nil { await Task.yield() }
+        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
+        hold.holdUntilPlay()
+        try await load.value
+
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady, "the intent kept from before the hold is dropped")
+        XCTAssertTrue(hold.isHeld)
+    }
+
+    func testTheViewersPlayWhileAHeldLoadOpensPlays() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        hold.holdUntilPlay()
+
+        let load = Task { @MainActor in try await self.open(file, in: model) }
+        while model.activeVividLoadEpoch == nil { await Task.yield() }
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        // The Play button, a gesture, the keyboard and the Siri Remote.
+        model.togglePlayPause()
+        try await load.value
+
+        try await wait("the viewer's Play starts the load") { controller.engine.state == .playing }
+        XCTAssertFalse(hold.isHeld)
+    }
+
+    func testReloadsOfATitlePausedForACallStayPausedUntilTheViewersPlay() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        try await open(file, in: model)
+        try await wait("the title plays") { controller.engine.state == .playing }
+
+        controller.audioSessionChanged(.interruptionBegan)
+        try await wait("the call pauses it") { controller.engine.state == .paused }
+        controller.audioSessionChanged(.interruptionEnded)
+        XCTAssertTrue(hold.isHeld)
+
+        // A recovery, a reopen or a replan carries the play intent as it is.
+        try await open(file, in: model, playing: controller.shouldPlayWhenReady)
+        try await settle()
+        try await assertStaysPaused(controller, "a reload that keeps the intent")
+        // A fresh load (a renewal, a quality or burn-in reload) asks to play.
+        try await open(file, in: model, playing: true)
+        try await settle()
+        try await assertStaysPaused(controller, "a reload that asks to play")
+        XCTAssertTrue(hold.isHeld)
+
+        model.togglePlayPause()
+        try await wait("the viewer's Play starts it") { controller.engine.state == .playing }
+        XCTAssertFalse(hold.isHeld)
+
+        // With the hold over, the same reloads play again.
+        try await open(file, in: model, playing: controller.shouldPlayWhenReady)
+        try await wait("a reload plays once the hold is over") { controller.engine.state == .playing }
+    }
+
+    func testAReplacementPlayerIsHeldLikeTheOneItReplaced() async throws {
+        let file = try makeFile()
+        let first = makeModel()
+        try await open(file, in: first)
+        try await wait("the first player plays") { first.vividPlaybackController.engine.state == .playing }
+        first.vividPlaybackController.audioSessionChanged(.personalOutputLost)
+        try await wait("lost headphones pause it") { first.vividPlaybackController.engine.state == .paused }
+
+        // A new player for the same or another title, that nobody asked for.
+        let replacement = makeModel()
+        try await open(file, in: replacement, startOrigin: replacement.presentationStartOrigin)
+        try await settle()
+        try await assertStaysPaused(replacement.vividPlaybackController)
+        XCTAssertTrue(hold.isHeld)
+    }
+
+    // MARK: Actions delivered after a wait
+
+    func testAQueuePickMadeBeforeAHoldOpensPausedOnceItsSheetHasClosed() async throws {
+        let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
+        let item = PlaybackQueueEntry(contentId: "hold-fixture", title: "Film")
+        queue.add(item, next: false)
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+
+        // Picked in the queue sheet, then the call came in while it closed.
+        let picked = MobileQueueSelection(item)
+        XCTAssertEqual(picked.pickedAt, hold.viewerStamp(), "stamped at the pick")
+        hold.holdUntilPlay()
+        let router = AppRouter()
+        router.authState = .authenticated
+        queue.present(picked.entry, router: router, viewerStart: picked.pickedAt)
+        let presentation = try XCTUnwrap(router.presentedPlayer)
+        XCTAssertEqual(presentation.viewerStart, picked.pickedAt)
+
+        model.presentationViewerStart = presentation.viewerStart
+        try await open(file, in: model, startOrigin: model.presentationStartOrigin)
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        XCTAssertTrue(hold.isHeld)
+        queue.finish(item.id, started: false)
+
+        // Picked again during the hold.
+        let again = MobileQueueSelection(item)
+        let second = AppRouter()
+        second.authState = .authenticated
+        queue.present(again.entry, router: second, viewerStart: again.pickedAt)
+        model.presentationViewerStart = try XCTUnwrap(second.presentedPlayer?.viewerStart)
+        try await open(file, in: model, startOrigin: model.presentationStartOrigin)
+        try await wait("the entry the viewer picked plays") { controller.engine.state == .playing }
+        XCTAssertFalse(hold.isHeld)
+    }
+
+    func testAPhonePagesDelayedStartKeepsTheStampOfItsPress() throws {
+        let session = MobileDetailSession()
+        let episode = MobilePlayRequest(
+            contentId: "episode", fileId: nil, audioTrackIndex: nil, startFromBeginning: true, resumePosition: nil)
+
+        // A press that streams straight away is stamped as it happens.
+        let direct = AppRouter()
+        session.stream(episode, router: direct)
+        XCTAssertEqual(direct.presentedPlayer?.viewerStart, hold.viewerStamp())
+
+        // Shuffle pressed, then a call before the episodes were gathered.
+        let pressedAt = hold.viewerStamp()
+        hold.holdUntilPlay()
+        let late = AppRouter()
+        session.stream(episode, router: late, viewerStart: pressedAt)
+        let carried = try XCTUnwrap(late.presentedPlayer?.viewerStart)
+        XCTAssertEqual(carried, pressedAt)
+        XCTAssertFalse(hold.permitsPlay(.viewer(carried)), "pressed before the hold began")
+
+        // Pressed during the hold, whether it waits or not.
+        let during = hold.viewerStamp()
+        let waited = AppRouter()
+        session.stream(episode, router: waited, viewerStart: during)
+        XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(waited.presentedPlayer?.viewerStart))))
+        let straight = AppRouter()
+        session.stream(episode, router: straight)
+        XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(straight.presentedPlayer?.viewerStart))))
+    }
+
+    func testAPlayPressThatWaitedForItsEpisodeKeepsItsStamp() throws {
+        // `playEpisode` asks about a downloaded copy or an unreachable server
+        // before it streams, and neither is the case here.
+        try XCTSkipUnless(ConnectionMonitor.shared.isServerReachable, "the server is marked unreachable")
+        let session = MobileDetailSession()
+
+        // Play pressed before the next episode was known, then a call.
+        let pressedAt = hold.viewerStamp()
+        hold.holdUntilPlay()
+        let late = AppRouter()
+        session.playEpisode("episode", fromBeginning: false, fileChoice: nil, isSeries: true, router: late,
+                            viewerStart: pressedAt)
+        let carried = try XCTUnwrap(late.presentedPlayer?.viewerStart)
+        XCTAssertEqual(carried, pressedAt)
+        XCTAssertFalse(hold.permitsPlay(.viewer(carried)))
+
+        // Resume or Start Over in the alert, or a press once the episode is
+        // known, is a press of its own.
+        let now = AppRouter()
+        session.playEpisode("episode", fromBeginning: true, fileChoice: nil, isSeries: true, router: now)
+        XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(now.presentedPlayer?.viewerStart))))
+    }
+
+    func testChooseForMeKeepsTheStampOfThePlayPress() async throws {
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: Data("""
+            {"contentId":"choice","type":"movie","title":"Movie","versions":[],"userData":{}}
+            """.utf8))
+        let version = FileVersion(fileId: 42, fileName: "choice.mkv", resolution: nil, codecVideo: nil,
+                                  codecAudio: "pcm", hdr: false, container: "mkv", fileSize: 1_000,
+                                  duration: 30, bitrate: 768_000, videoTracks: nil, audioTracks: nil,
+                                  subtitleTracks: nil, chapters: nil)
+        let model = MovieChoiceModel()
+        model.debugShow(detail, version: version)
+
+        // Play pressed, then a call before the page's task ran its checks.
+        let pressedAt = hold.viewerStamp()
+        hold.holdUntilPlay()
+        let late = AppRouter()
+        await model.play(router: late, viewerStart: pressedAt)
+        let presentation = try XCTUnwrap(late.presentedPlayer)
+        XCTAssertEqual(presentation.contentId, "choice")
+        XCTAssertEqual(presentation.fileId, 42)
+        XCTAssertEqual(presentation.viewerStart, pressedAt)
+        XCTAssertFalse(hold.permitsPlay(.viewer(pressedAt)), "pressed before the hold began")
+
+        // Pressed during the hold.
+        let during = AppRouter()
+        await model.play(router: during, viewerStart: hold.viewerStamp())
+        XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(during.presentedPlayer?.viewerStart))))
+    }
+
+    // MARK: Links
+
+    func testALinkThatWaitedForSignInKeepsTheStampOfItsArrival() async throws {
+        let model = AppRootModel()
+        model.returnLocked = { false }
+        model.selectingAccount = { false }
+        model.selectedAccount = { "owner" }
+        let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
+
+        let arrival = hold.viewerStamp()
+        model.handleDeepLink(url)
+        XCTAssertEqual(model.pendingDeepLink, url, "nobody is signed in yet")
+        hold.holdUntilPlay()
+
+        model.router.authState = .authenticated
+        model.openPendingDeepLink()
+        try await wait("the link opens the player") { model.router.presentedPlayer != nil }
+        let waited = try XCTUnwrap(model.router.presentedPlayer?.viewerStart)
+        XCTAssertEqual(waited, arrival)
+        XCTAssertFalse(hold.permitsPlay(.viewer(waited)), "it arrived before the hold began")
+
+        // The same link arriving now, during the hold, is a new action.
+        model.router.presentedPlayer = nil
+        model.handleDeepLink(url)
+        try await wait("the link opens the player") { model.router.presentedPlayer != nil }
+        let fresh = try XCTUnwrap(model.router.presentedPlayer?.viewerStart)
+        XCTAssertTrue(hold.permitsPlay(.viewer(fresh)))
+    }
+
+    // MARK: Fixtures
+
+    /// The starts and requests a model's fresh loads were given. The loads
+    /// end there, so nothing is prepared or sent.
+    @MainActor
+    private final class FreshLoads {
+        var origins: [PlaybackStartOrigin] = []
+        var requests: [PlayerViewModel.LoadRequest] = []
+    }
+
+    private func interceptFreshLoads(of model: PlayerViewModel) -> FreshLoads {
+        let seen = FreshLoads()
+        model.debugFreshLoadInterceptor = { request, origin in
+            seen.requests.append(request)
+            seen.origins.append(origin)
+            return true
+        }
+        return seen
+    }
+
+    /// A player view model, with its surface on screen when it opens media.
+    /// A recorder is installed, so progress is recorded instead of being
+    /// sent.
+    private func makeModel(hosted: Bool = true) -> PlayerViewModel {
+        let model = PlayerViewModel()
+        model.testRecorder = PlayerTestRecorder()
+        model.vividPlaybackController.setMuted(true)
+        model.vividPlaybackController.activateAudioSession = { true }
+        let window = hosted ? VividPlaybackBoundaryTests().playbackWindow(for: model.vividPlaybackController.engine) : nil
+        let retainedWindow = window.map { TeardownBox($0) }
+        let retained = TeardownBox(model)
+        addTeardownBlock { @MainActor in
+            if let model = retained.object {
+                model.cleanup()
+                await model.waitForCleanupCompletion()
+            }
+            retained.object = nil
+            retainedWindow?.object?.isHidden = true
+            retainedWindow?.object?.rootViewController = nil
+            retainedWindow?.object = nil
+        }
+        return model
+    }
+
+    /// Thirty seconds of silence, removed after the test.
+    private func makeFile() throws -> URL {
+        let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(durationSeconds: 30)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        return file
+    }
+
+    private func request() -> PlayerViewModel.LoadRequest {
+        PlayerViewModel.LoadRequest(
+            contentId: "hold-fixture", preferredFileId: 42, preferredAudioTrackIndex: nil,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+        )
+    }
+
+    /// Opens `file` through `PlayerViewModel.loadVivid` as a download.
+    /// `startOrigin` nil leaves the load its default, as every reload does.
+    private func open(
+        _ file: URL, in model: PlayerViewModel, playing: Bool = true, startOrigin: PlaybackStartOrigin? = nil
+    ) async throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let detail = try decoder.decode(WatchDetail.self, from: Data("""
+            {"content_id":"hold-fixture","type":"movie","title":"Hold fixture"}
+            """.utf8))
+        // No video codec: the file is sound only.
+        let version = FileVersion(fileId: 42, fileName: "hold-fixture.mkv", resolution: nil, codecVideo: nil,
+                                  codecAudio: "pcm", hdr: false, container: "mkv", fileSize: 1_000,
+                                  duration: 30, bitrate: 768_000, videoTracks: nil, audioTracks: nil,
+                                  subtitleTracks: nil, chapters: nil)
+        let session = PlaybackSessionResponse(
+            sessionId: "offline-download-hold", userId: nil, profileId: nil, mediaFileId: 42,
+            playMethod: "DirectPlay", position: 0, isPaused: false,
+            streamUrl: file.absoluteString, audioTrackIndex: nil, durationSeconds: 30,
+            subtitleUrls: nil, playbackInfo: nil
+        )
+        let prepared = PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session)
+        model.offlinePlaybackContext = .init(downloadId: "download-hold", mediaItemId: "hold-fixture")
+        model.activePlaybackSessionId = session.sessionId
+        model.currentWatchDetail = detail
+        model.currentSelectedVersion = version
+        model.currentTime = 0
+        model.hasReachedEndOfFile = false
+        model.lastLoadRequest = request()
+        let stream = StreamRequest(url: file, headers: [:], serverUrl: "")
+        if let startOrigin {
+            try await model.loadVivid(
+                prepared: prepared, streamRequest: stream,
+                expectedStreamLoadGeneration: model.streamLoadGeneration,
+                shouldPlayWhenReady: playing, startOrigin: startOrigin
+            )
+        } else {
+            try await model.loadVivid(
+                prepared: prepared, streamRequest: stream,
+                expectedStreamLoadGeneration: model.streamLoadGeneration,
+                shouldPlayWhenReady: playing
+            )
+        }
+    }
+
+    private func wait(
+        _ what: String, file: StaticString = #filePath, line: UInt = #line, until condition: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while !condition() && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition(), what, file: file, line: line)
+    }
+
+    /// Long enough for a Play that shouldn't happen to have shown.
+    private func settle() async throws {
+        try await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// After `settle()`: the engine hasn't started, and it comes to rest
+    /// paused.
+    private func assertStaysPaused(
+        _ controller: VividPlaybackController, _ message: String = "",
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        XCTAssertNotEqual(controller.engine.state, .playing, message, file: file, line: line)
+        try await wait("Comes to rest paused. \(message)", file: file, line: line) {
+            controller.engine.state == .paused
+        }
+    }
+}

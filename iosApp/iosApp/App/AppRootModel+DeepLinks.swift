@@ -12,6 +12,31 @@ func shouldPresentProfileSelectionAfterRecovery(isLoggedIn: Bool, activeProfileI
     isLoggedIn && activeProfileID == nil
 }
 
+/// When each link that may start playback arrived, so one that waits for
+/// sign-in or a profile is judged against a hold on playback by its arrival,
+/// not by when it finally opens.
+@MainActor
+enum DeepLinkArrival {
+    private static var stamps: [URL: ViewerStartStamp] = [:]
+
+    /// A link arrived now: the viewer's action (a widget, Siri, Top Shelf,
+    /// a notification).
+    static func arrived(_ url: URL) -> ViewerStartStamp {
+        let stamp = VividPlaybackHold.shared.viewerStamp()
+        stamps[url] = stamp
+        return stamp
+    }
+
+    /// The stamp of a link opened again after waiting. Nil when its arrival
+    /// wasn't seen, and it then counts as nobody's action.
+    static func stamp(of url: URL) -> ViewerStartStamp? { stamps[url] }
+
+    /// Keeps only the link still waiting, if any.
+    static func keepOnly(_ waiting: URL?) {
+        stamps = stamps.filter { $0.key == waiting }
+    }
+}
+
 /// `vivid://item/<id>`, `vivid://play/<id>`, `vivid://downloads` and
 /// `vivid://search?q=<term>`. A link that can't act yet waits until someone
 /// is signed in with a profile. Any other host, such as the widgets'
@@ -26,7 +51,16 @@ extension AppRootModel {
         handleDeepLink(url)
     }
 
+    /// Acts on a link that arrived now.
     func handleDeepLink(_ url: URL) {
+        handleDeepLink(url, viewerStart: DeepLinkArrival.arrived(url))
+    }
+
+    /// `viewerStart` is when the link arrived: now, or earlier for one that
+    /// waited. Only `vivid://play` uses it, as the start of its playback.
+    private func handleDeepLink(_ url: URL, viewerStart: ViewerStartStamp?) {
+        // Whatever this call leaves waiting keeps its arrival; the rest go.
+        defer { DeepLinkArrival.keepOnly(pendingDeepLink) }
         guard url.scheme?.lowercased() == "vivid", let host = url.host?.lowercased() else { return }
 
         // Acting on a search link stops playback and resets the screens on
@@ -130,9 +164,11 @@ extension AppRootModel {
             Task { @MainActor in
                 #if os(iOS)
                 // The iPhone and iPad player is a cover, not a page on the stack.
-                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true)
+                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart)
                 #else
-                router.navigate(to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil))
+                router.navigate(
+                    to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil),
+                    viewerStart: viewerStart)
                 #endif
             }
         default:
@@ -164,6 +200,7 @@ extension AppRootModel {
         #else
         if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
         #endif
-        handleDeepLink(url)
+        // Opened with the stamp of its arrival, not of this moment.
+        handleDeepLink(url, viewerStart: DeepLinkArrival.stamp(of: url))
     }
 }

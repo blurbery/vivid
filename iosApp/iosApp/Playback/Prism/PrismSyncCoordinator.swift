@@ -47,6 +47,7 @@ final class PrismSyncCoordinator {
     private(set) var isApplyingGroupCommand = false
     private(set) var isRunning = false
     private var tickTask: Task<Void, Never>?
+    private var holdObservation: HoldObservation?
 
     init(
         transport: any PrismTransport,
@@ -72,6 +73,7 @@ final class PrismSyncCoordinator {
     func start(tickInterval: Duration? = .seconds(1)) {
         guard !isRunning else { return }
         isRunning = true
+        observeHolds()
         let now = clock()
         step { $0.start(now: now) }
         guard let tickInterval else { return }
@@ -89,6 +91,7 @@ final class PrismSyncCoordinator {
         isRunning = false
         tickTask?.cancel()
         tickTask = nil
+        holdObservation = nil
         target = nil
         onLoadTitle = nil
         onStateChange = nil
@@ -100,6 +103,11 @@ final class PrismSyncCoordinator {
     func localIntent(_ intent: PrismLocalIntent) {
         guard isRunning, !isApplyingGroupCommand else { return }
         let snapshot = target?.prismSnapshot ?? .idle
+        // Only the viewer's own Play ends a hold, and it has by the time it
+        // is reported. A Play reported by a player that is still held was
+        // refused (the resume after a scrub, a server's command), so it
+        // didn't happen and isn't the group's.
+        if intent == .play, snapshot.isLocallyHeld { return }
         let now = clock()
         step { $0.handleLocalIntent(intent, snapshot: snapshot, now: now) }
     }
@@ -140,6 +148,44 @@ final class PrismSyncCoordinator {
         step { $0.tick(snapshot: snapshot, now: now) }
     }
 
+    // MARK: - Holds
+
+    /// Removes its observer when released, so a coordinator that is dropped
+    /// without `stop()` leaves nothing behind.
+    private final class HoldObservation {
+        private let token: any NSObjectProtocol
+
+        init(_ token: any NSObjectProtocol) {
+            self.token = token
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    /// A hold shorter than a tick would never be seen, so each one is
+    /// sampled the moment it begins.
+    private func observeHolds() {
+        let token = NotificationCenter.default.addObserver(
+            forName: VividPlaybackHold.holdBeganNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            // Posted on the main thread, by the hold itself.
+            MainActor.assumeIsolated { self?.holdBegan() }
+        }
+        holdObservation = HoldObservation(token)
+    }
+
+    /// The player was just held for a call, Siri, an alarm or lost
+    /// headphones. Reads the player as `tick()` does, so the engine knows of
+    /// the hold now instead of up to a tick later. Unlike a tick it sends and
+    /// applies nothing: no clock probe, no offer of this device's playback
+    /// and no pending state.
+    func holdBegan() {
+        guard isRunning, let snapshot = target?.prismSnapshot else { return }
+        engine.holdBegan(snapshot: snapshot)
+    }
+
     // MARK: - Effects
 
     /// Runs one engine step and carries out its effects. The state is read
@@ -161,6 +207,10 @@ final class PrismSyncCoordinator {
             case .send(let message, let peer):
                 transport.send(message, to: peer)
             case .apply(let command):
+                // Asked again as each Play is carried out: the engine decided
+                // on a snapshot read before these effects began, and only
+                // the viewer's own Play starts a held player.
+                if command == .play, target?.prismSnapshot.isLocallyHeld == true { continue }
                 isApplyingGroupCommand = true
                 target?.prismApply(command)
                 isApplyingGroupCommand = false

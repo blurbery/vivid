@@ -11,6 +11,11 @@ extension PlayerViewModel {
     /// saved series preferences or Settings apply again. An audio track
     /// picked on the detail page carries its language to next episodes, as a
     /// pick in the player does.
+    ///
+    /// Whether the viewer asked for it is `presentationViewerStart`, set by
+    /// the presenting view before this call: being called isn't the viewer's
+    /// action. A transfer from another device is the same, and counts as
+    /// asked for from the moment the viewer accepted it here.
     func loadAndPlay(
         contentId: String,
         presentationID: UUID? = nil,
@@ -25,11 +30,15 @@ extension PlayerViewModel {
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
     ) {
+        let startOrigin = presentationStartOrigin
         if let transfer = incomingHandoff?.snapshot {
             guard transfer.contentId == contentId, offlineDownloadId == nil else {
                 abandonHandoff()
                 return
             }
+            // A transfer the viewer accepted ends a hold now, before its
+            // title is announced to a Prism group.
+            VividPlaybackHold.shared.acceptViewerStart(startOrigin)
             seriesProfileID = TVSavedAccountStore.shared.activeID
             viewingAudioSeedOrdinal = transfer.audioTrackIndex
             let request = LoadRequest(
@@ -39,7 +48,8 @@ extension PlayerViewModel {
                 preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
             )
             beginFreshLoad(request: request, progressPosition: nil,
-                           resumePositionOverride: transfer.position, allowNearEndResume: true)
+                           resumePositionOverride: transfer.position, allowNearEndResume: true,
+                           startOrigin: startOrigin)
             return
         }
         var request = LoadRequest(
@@ -61,6 +71,9 @@ extension PlayerViewModel {
             onQueueStartRejected?()
             return
         }
+        // A title the viewer started ends a hold now, before its title is
+        // announced to a Prism group; a request from before the hold doesn't.
+        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
@@ -74,8 +87,16 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            resumePositionOverride: resumePositionOverride
+            resumePositionOverride: resumePositionOverride,
+            startOrigin: startOrigin
         )
+    }
+
+    /// The start origin of the load a presentation asks for: the viewer's,
+    /// stamped at their action, or automatic when nobody at this device
+    /// asked for the title.
+    var presentationStartOrigin: PlaybackStartOrigin {
+        presentationViewerStart.map { .viewer($0) } ?? .automatic
     }
 
     /// Replaces whatever is loaded with `request`.
@@ -91,15 +112,25 @@ extension PlayerViewModel {
     /// Until the task exits it's the only handler of a failure of this load
     /// (`freshLoadOwnsFailureHandling`); `origin` decides how that failure is
     /// shown.
+    ///
+    /// `startOrigin` says whether the viewer asked for this load on this
+    /// device. While playback is held (a call, lost headphones) only such a
+    /// load, asked for after the hold began, starts playing; every other
+    /// load opens paused. `origin` doesn't say this: `.userInitiated` is also
+    /// the default of automatic callers.
     func beginFreshLoad(
         request: LoadRequest,
         progressPosition: Double?,
         finalizeCurrentSession: Bool = false,
         resumePositionOverride: Double? = nil,
         allowNearEndResume: Bool = false,
-        origin: LoadOrigin = .userInitiated
+        origin: LoadOrigin = .userInitiated,
+        startOrigin: PlaybackStartOrigin = .automatic
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        #if DEBUG
+        if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
+        #endif
         // Keep the outgoing epoch and session intact until CloudKit decides.
         if let publication = DeviceHandoff.shared.pendingPublication(for: self) {
             let generation = freshLoadGeneration
@@ -109,7 +140,8 @@ extension PlayerViewModel {
                 self.beginFreshLoad(request: request, progressPosition: progressPosition,
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
-                                    allowNearEndResume: allowNearEndResume, origin: origin)
+                                    allowNearEndResume: allowNearEndResume, origin: origin,
+                                    startOrigin: startOrigin)
             }
             return
         }
@@ -369,7 +401,8 @@ extension PlayerViewModel {
                     // was being prepared.
                     shouldPlayWhenReady: origin == .recovery
                         ? self.vividPlaybackController.shouldPlayWhenReady
-                        : self.consumeSleepTimerHoldForLoad()
+                        : self.consumeSleepTimerHoldForLoad(),
+                    startOrigin: startOrigin
                 )
                 await self.sessionBridge.reportNativePlaybackStarted(prepared)
                 if prepared.protocolV3 != nil {
@@ -433,7 +466,8 @@ extension PlayerViewModel {
                 guard isCurrentLoad() else { return }
                 Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
                 if let burnedInLoad,
-                   self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin) {
+                   self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
+                                                       startOrigin: startOrigin) {
                     return
                 }
                 self.handleBeginFreshLoadFailure(error: error, origin: origin)

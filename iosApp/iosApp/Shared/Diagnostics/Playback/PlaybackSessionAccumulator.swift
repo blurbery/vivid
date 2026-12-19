@@ -428,7 +428,7 @@ struct PlaybackSessionAccumulator {
         Self.count(key, in: &totals.localHolds)
     }
 
-    /// What ended the hold: play, window_play, interruption_ended, stop or
+    /// What ended the hold: play, window_play, interruption_ended or
     /// session_end. Nothing is recorded when no hold is open, as when the
     /// hold began before this record did.
     mutating func localHoldEnded(by cause: String, at now: TimeInterval) {

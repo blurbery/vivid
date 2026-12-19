@@ -170,6 +170,13 @@ targets:
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       # The latest-playback record is shared with iPhone and iPad.
       - path: Tests/PlaybackSessionAccumulatorTests.swift
+      # Pausing for a call or lost headphones, and the hold it leaves, are
+      # the same on Apple TV. The Picture in Picture, AirPlay and
+      # route-disconnected cases are iPhone and iPad only.
+      - path: Tests/AudioInterruptionTests.swift
+      - path: Tests/PlaybackHoldTests.swift
+      # Next Up, cinema intros, skips and server commands during that hold.
+      - path: Tests/NextUpHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
