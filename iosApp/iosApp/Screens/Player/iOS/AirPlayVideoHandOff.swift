@@ -104,7 +104,9 @@ final class AirPlayVideoHandOff {
     /// Source-axis position the receiver starts at, kept up to date by seeks
     /// made before it's ready.
     private var startTarget: Double = 0
-    private var initialSeekDone = false
+    /// The stream's first seek has landed and the play or pause asked for
+    /// has been applied behind it.
+    private(set) var initialSeekDone = false
     /// What the viewer asked for. The receiver's own pauses (its remote, or
     /// pausing as it disconnects) don't change it.
     private var wantsPlay = false

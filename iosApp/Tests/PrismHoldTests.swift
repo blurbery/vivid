@@ -2,7 +2,11 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Prism while playback is held for a call, Siri, an alarm or lost
 /// headphones: nothing the group does starts the player, a Play that was
@@ -98,11 +102,10 @@ final class PrismHoldTests: XCTestCase {
     /// The fixture's player with thirty seconds of real, muted sound loaded
     /// and playing, so its load is committed and a hold can pause it.
     private func openPlayer() async throws -> LoadedPlayer {
-        let fixtures = VividPlaybackBoundaryTests()
-        let file = try fixtures.embeddedMediaFixture(durationSeconds: 30)
+        let file = try PlaybackHoldFixture.audioFile(seconds: 30)
         let model = try PlayerPolishFixture.make(in: self).model
         let controller: VividPlaybackController = model.vividPlaybackController
-        let window = fixtures.playbackWindow(for: controller.engine)
+        let window = PlaybackHoldFixture.window(for: controller.engine)
         addTeardownBlock { @MainActor in
             window.isHidden = true
             window.rootViewController = nil
@@ -341,7 +344,7 @@ final class PrismHoldTests: XCTestCase {
         let model = try makePlayerWithNothingLoaded()
         let controller: VividPlaybackController = model.vividPlaybackController
         let player = LoadedPlayer(model: model, controller: controller)
-        let window = VividPlaybackBoundaryTests().playbackWindow(for: controller.engine)
+        let window = PlaybackHoldFixture.window(for: controller.engine)
         addTeardownBlock { @MainActor in
             window.isHidden = true
             window.rootViewController = nil

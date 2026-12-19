@@ -22,7 +22,8 @@ enum PlaybackStartOrigin: Equatable, Sendable {
 @MainActor
 protocol VividPlaybackHoldMember: AnyObject {
     /// A committed load, which is what an interruption or a lost output can
-    /// pause. A load still opening owns its own start.
+    /// pause. A load still opening has nothing to pause, and the hold a call
+    /// or lost headphones begin over it keeps what it opens paused.
     var hasPlaybackToHold: Bool { get }
     /// The viewer wanted it playing.
     var wantsPlayback: Bool { get }
@@ -119,12 +120,14 @@ final class VividPlaybackHold {
     }
 
     /// Whether `origin` may start playback now: `.automatic` only when not
-    /// held; `.viewer(stamp)` when not held, or when the stamp was captured
-    /// after the current hold began and nothing has added to it since.
+    /// held; `.viewer(stamp)` when no hold has begun, or been added to,
+    /// since the stamp was captured. That refuses a stamp from before a hold
+    /// even after the hold ended by itself (a call over a title still
+    /// loading, say), so an action delivered late doesn't start playback
+    /// after a call that came and went meanwhile.
     func permitsPlay(_ origin: PlaybackStartOrigin) -> Bool {
-        guard isHeld else { return true }
         switch origin {
-        case .automatic: return false
+        case .automatic: return !isHeld
         case .viewer(let stamp): return stamp.holdGeneration == generation
         }
     }
@@ -205,11 +208,16 @@ final class VividPlaybackHold {
         // viewer asked for before it mustn't open playing after it. And
         // while a player is open, a call holds it even between loads (the
         // viewer's Play Now still preparing its title, say), so what that
-        // load opens waits for the call to end. With no player at all,
+        // load opens waits for the call to end. Headphones that go away
+        // over a player with nothing committed yet (its title still being
+        // prepared or opened) hold it too, until the viewer's Play, so the
+        // title doesn't start on the speaker. With no player at all,
         // nothing is held.
         let wasHeld = isHeld
         let callOverAPlayer = change == .interruptionBegan && (!players.isEmpty || !awaitedPlayers.isEmpty)
-        guard wasHeld || !active.isEmpty || callOverAPlayer else { return }
+        let outputLostOverALoad = change == .personalOutputLost
+            && (players.contains { !$0.hasPlaybackToHold } || !awaitedPlayers.isEmpty)
+        guard wasHeld || !active.isEmpty || callOverAPlayer || outputLostOverALoad else { return }
         needsAudioSessionActivation = true
         if change == .interruptionBeganForLostRoute {
             // The route change that comes with it does the pausing. A hold
@@ -224,9 +232,9 @@ final class VividPlaybackHold {
             pendingInterruptions.append(.ordinary)
             interruptionBegan()
         }
-        // Headphones lost during a call, or during a hold of any kind, stay
-        // held until the viewer's Play.
-        if change == .personalOutputLost, wasHeld { holdUntilPlay() }
+        // Headphones lost during a call, during a hold of any kind, or over
+        // a title still loading stay held until the viewer's Play.
+        if change == .personalOutputLost, wasHeld || outputLostOverALoad { holdUntilPlay() }
         let playing = active.filter(\.wantsPlayback)
         let pauses = !playing.isEmpty
         // For the latest-playback record only: a hold that begins, or one

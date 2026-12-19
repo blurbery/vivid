@@ -3,7 +3,11 @@
 import Foundation
 import SwiftUI
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// While playback is held for a call or lost headphones, a load starts
 /// playing only when the viewer asked for it on this device after the hold
@@ -300,6 +304,67 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertTrue(hold.isHeld)
     }
 
+    /// Headphones that go away while the title the viewer picked is still
+    /// opening: it was armed to play, and opens paused instead of starting
+    /// on the speaker.
+    func testHeadphonesLostWhileALoadOpensKeepItPaused() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        model.presentationViewerStart = hold.viewerStamp()
+
+        let load = Task { @MainActor in
+            try await self.open(file, in: model, startOrigin: model.presentationStartOrigin)
+        }
+        let opening = Date().addingTimeInterval(10)
+        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
+        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
+        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
+        XCTAssertTrue(controller.shouldPlayWhenReady, "the load is armed to play")
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(hold.isHeld, "lost headphones hold a title that is still loading")
+        try await load.value
+
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        XCTAssertTrue(hold.isHeld, "until the viewer's Play")
+
+        model.togglePlayPause()
+        try await wait("the viewer's Play starts it") { controller.engine.state == .playing }
+        XCTAssertFalse(hold.isHeld)
+    }
+
+    /// A call that begins and ends while the title the viewer picked is
+    /// still opening leaves no hold, and the title still doesn't start
+    /// after the call by itself.
+    func testACallThatComesAndGoesWhileALoadOpensKeepsItPaused() async throws {
+        let file = try makeFile()
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        model.presentationViewerStart = hold.viewerStamp()
+
+        let load = Task { @MainActor in
+            try await self.open(file, in: model, startOrigin: model.presentationStartOrigin)
+        }
+        let opening = Date().addingTimeInterval(10)
+        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
+        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
+        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.isHeld)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld, "nothing was paused for the call, so the hold ends with it")
+        try await load.value
+
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertFalse(controller.shouldPlayWhenReady, "the press from before the call is not kept for after it")
+
+        model.togglePlayPause()
+        try await wait("the viewer's Play starts it") { controller.engine.state == .playing }
+    }
+
     func testTheViewersPlayWhileAHeldLoadOpensPlays() async throws {
         let file = try makeFile()
         let model = makeModel()
@@ -368,6 +433,8 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Actions delivered after a wait
 
+    // The queue sheet and the phone pages are iPhone and iPad only.
+    #if os(iOS)
     func testAQueuePickMadeBeforeAHoldOpensPausedOnceItsSheetHasClosed() async throws {
         let queue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
         let item = PlaybackQueueEntry(contentId: "hold-fixture", title: "Film")
@@ -456,6 +523,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         session.playEpisode("episode", fromBeginning: true, fileChoice: nil, isSeries: true, router: now)
         XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(now.presentedPlayer?.viewerStart))))
     }
+    #endif
 
     func testChooseForMeKeepsTheStampOfThePlayPress() async throws {
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data("""
@@ -487,6 +555,8 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Links
 
+    // The link is held for sign-in by the iPhone and iPad root model.
+    #if os(iOS)
     func testALinkThatWaitedForSignInKeepsTheStampOfItsArrival() async throws {
         let model = AppRootModel()
         model.returnLocked = { false }
@@ -513,6 +583,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         let fresh = try XCTUnwrap(model.router.presentedPlayer?.viewerStart)
         XCTAssertTrue(hold.permitsPlay(.viewer(fresh)))
     }
+    #endif
 
     // MARK: Fixtures
 
@@ -542,7 +613,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         model.testRecorder = PlayerTestRecorder()
         model.vividPlaybackController.setMuted(true)
         model.vividPlaybackController.activateAudioSession = { true }
-        let window = hosted ? VividPlaybackBoundaryTests().playbackWindow(for: model.vividPlaybackController.engine) : nil
+        let window = hosted ? PlaybackHoldFixture.window(for: model.vividPlaybackController.engine) : nil
         let retainedWindow = window.map { TeardownBox($0) }
         let retained = TeardownBox(model)
         addTeardownBlock { @MainActor in
@@ -560,7 +631,7 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     /// Thirty seconds of silence, removed after the test.
     private func makeFile() throws -> URL {
-        let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(durationSeconds: 30)
+        let file = try PlaybackHoldFixture.audioFile(seconds: 30)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         return file
     }

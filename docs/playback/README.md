@@ -346,6 +346,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   A device that plays while the group is paused, through a path that isn't the viewer's (a retry, say, or a recovery reload resuming by itself), is paused again at the group's position.
   A device paused by a call, Siri or an alarm, or because its headphones went away, doesn't pause the group, and is held until the viewer presses Play there, in the player or in the Picture in Picture window.
   A device the viewer had already paused in the player when the call came is held only until the call ends.
+  Headphones that go away while the device is still loading its title hold it until the viewer presses Play, like a device that was playing.
   Prism sees a hold the moment it begins, not at the next tick, and nothing is sent or applied because of that.
   While a device is held on the group's title and the group is playing, the group's play and position aren't applied there, and nothing is kept to apply later.
   The group's Play is checked against the hold again as it is carried out, so a hold that begins while a seek ahead of it is applied still stops it.
@@ -353,6 +354,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   Drift correction leaves a held device alone.
   The group's new title still loads on a held device, but it opens paused and the hold stays.
   The group's Play isn't applied to that title even if the call ends before its first picture, until the viewer's own action there or a new state from the group.
+  That is so whether the group asked for the title during the call or just before it began.
   So does a renewal after a stopped session, and any reload a seek causes on a stream that can't reach the target, such as a Silo stream outside its seek window, whoever made the seek.
   Keep Watching after the end, Play Now and a pick from the queue are the viewer's own and end the hold at the press, so what follows runs as with no hold.
   A title a held device moves on to by itself (an intro's film, say) is announced to the group paused, even when the hold began after the title was prepared and before it was announced, and the viewer's Play there then starts the group.
@@ -364,6 +366,8 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   A held device that a group pause moved to the pause position is seen there while still held, so its Play doesn't seek again.
   A Play after a hold the group played on through also moves the device to the group's position.
   A device whose hold ended with the call stays paused until the viewer presses Play or the group next changes its state, as with a viewer paused on their own device.
+  Unlike a viewer paused on their own device, a reload there that reaches its first picture doesn't take the group's Play from before or during the call, and a device that was stopped on an error isn't renewed by it.
+  An action of the viewer's that changes nothing for the group, such as a seek in the old title while the group's title loads, doesn't end that either.
   When the viewer presses Play, nothing is sent to a group that is already playing, and drift correction keeps the device in step after it joins.
   See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.

@@ -93,10 +93,17 @@ final class NextUpHoldTests: XCTestCase {
     private func command(_ name: String, admin: Bool = false) throws -> PlaybackRealtimeCommandEnvelope {
         let issuer = admin ? #","issued_by":{"kind":"admin"}"# : ""
         let message = #"{"type":"command","command_id":"c-\#(name)","session_id":"fixture-session","name":"\#(name)"\#(issuer),"payload":{"position":30}}"#
+        // A fixture the parser refuses is a failure, never a skip: the hold
+        // assertions after it would otherwise go unrun.
         guard case .command(let parsed)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
-            throw XCTSkip("The command should parse")
+            XCTFail("The \(name) command fixture should parse as a command")
+            throw CommandFixtureError.notACommand(name)
         }
         return parsed
+    }
+
+    private enum CommandFixtureError: Error {
+        case notACommand(String)
     }
 
     // MARK: The count before the end
@@ -280,17 +287,18 @@ final class NextUpHoldTests: XCTestCase {
         XCTAssertEqual(starts.all, [])
 
         model.playNextEpisodeNow()
+        // The press itself ends the hold, before any load reaches the
+        // controller (which would end it too).
+        XCTAssertFalse(hold.isHeld, "Play Now ends the hold at the press")
 
         let start = try XCTUnwrap(starts.all.first)
         XCTAssertEqual(starts.all.count, 1)
         XCTAssertEqual(start.contentId, PlayerPolishFixture.nextContentId)
         XCTAssertEqual(start.origin, .viewer(hold.viewerStamp()))
         XCTAssertTrue(hold.permitsPlay(start.origin))
-        // The load that origin reaches the controller with plays, and ends
-        // the hold as the viewer's Play does.
+        // The load that origin reaches the controller with plays.
         model.vividPlaybackController.beginLoad(try loadSpec(), shouldPlayWhenReady: true, origin: start.origin)
         XCTAssertTrue(model.vividPlaybackController.shouldPlayWhenReady)
-        XCTAssertFalse(hold.isHeld)
     }
 
     func testKeepWatchingDuringAHoldPlaysAndEndsTheHold() throws {
@@ -305,6 +313,54 @@ final class NextUpHoldTests: XCTestCase {
         XCTAssertTrue(model.vividPlaybackController.shouldPlayWhenReady)
         XCTAssertFalse(hold.isHeld)
         XCTAssertEqual(starts.all, [])
+    }
+
+    /// The title ended under a hold, whose pause dropped the play intent,
+    /// and the last ten seconds are outside what the stream can seek to. The
+    /// reload that seek causes opens playing, as Keep Watching is a Play.
+    func testKeepWatchingAfterTheEndDuringAHoldPlaysTheReloadItsSeekCauses() async throws {
+        let (model, _, starts) = try player(position: 3_599)
+        // A stream that can't seek, so the rewind needs another load.
+        let stream = try VividLoadSpec(
+            validating: PlaybackEndFixtures.plan(
+                sessionId: "fixture-session", durationSeconds: PlayerPolishFixture.duration, canSeekAnywhere: false),
+            sessionID: "fixture-session",
+            matchContentEnabled: false,
+            sourceURLOverride: URL(string: "https://media.example.invalid/stream/fixture-session"),
+            panelIsInHDRMode: false
+        )
+        let epoch = model.vividPlaybackController.beginLoad(stream, shouldPlayWhenReady: true)
+        model.activeVividLoadEpoch = epoch
+        model.establishedVividLoadEpoch = epoch
+        model.startedVividLoadEpoch = epoch
+        holdPlayback(of: model)
+        XCTAssertFalse(model.vividPlaybackController.shouldPlayWhenReady, "The hold's pause dropped the play intent")
+        model.hasReachedEndOfFile = true
+        model.showNextUpScreen = true
+        model.nextUpScreenVideoEnded = true
+
+        XCTAssertTrue(model.keepWatchingCurrentEpisode())
+
+        XCTAssertFalse(hold.isHeld, "Keep Watching ends the hold at the press")
+        XCTAssertTrue(
+            model.vividPlaybackController.shouldPlayWhenReady, "The reload the seek causes takes the viewer's Play")
+        try await wait("the seek to reload the title") { !starts.all.isEmpty }
+        XCTAssertEqual(starts.all, [.init(contentId: PlayerPolishFixture.contentId, origin: .automatic)])
+        XCTAssertTrue(hold.permitsPlay(.automatic), "Nothing holds the reload paused")
+        XCTAssertTrue(model.vividPlaybackController.shouldPlayWhenReady)
+    }
+
+    /// A press from before the hold is refused, so it carries no Play into
+    /// a reload either.
+    func testASeekReloadTakesNoPlayFromAPressBeforeTheHold() throws {
+        let (model, _, _) = try player(position: 3_590)
+        let before = PlaybackStartOrigin.viewer(hold.viewerStamp())
+        holdPlayback(of: model)
+        model.vividPlaybackController.playWhenSeekReloads(origin: before)
+        XCTAssertFalse(model.vividPlaybackController.shouldPlayWhenReady)
+        model.vividPlaybackController.playWhenSeekReloads(origin: .automatic)
+        XCTAssertFalse(model.vividPlaybackController.shouldPlayWhenReady)
+        XCTAssertTrue(hold.isHeld)
     }
 
     // MARK: The credits prompt
@@ -397,6 +453,7 @@ final class NextUpHoldTests: XCTestCase {
         holdPlayback(of: model)
 
         model.skipCinemaIntro()
+        XCTAssertFalse(hold.isHeld, "Skip ends the hold at the press")
         XCTAssertEqual(starts.all, [.init(contentId: "preroll1", origin: .viewer(hold.viewerStamp()))])
         XCTAssertTrue(hold.permitsPlay(try XCTUnwrap(starts.all.last).origin))
 
@@ -405,6 +462,36 @@ final class NextUpHoldTests: XCTestCase {
         model.cinemaIntroQueue?.index = 0
         model.skipCinemaIntro(all: true)
         XCTAssertEqual(starts.all.last, .init(contentId: "movie1", origin: .viewer(hold.viewerStamp())))
+    }
+
+    /// The intro the viewer's Skip moved on to can't be prepared, so the
+    /// film takes its place by itself. The Skip had already ended the hold,
+    /// so the film isn't held back.
+    func testAnIntroThatFailsAfterTheViewersSkipLoadsTheMovieUnheld() throws {
+        let (model, starts) = try playerOnFirstIntro()
+        holdPlayback(of: model)
+
+        model.skipCinemaIntro()
+        XCTAssertTrue(model.skipFailedCinemaIntro("The media could not be opened."))
+
+        XCTAssertEqual(starts.all.last, .init(contentId: "movie1", origin: .automatic))
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertTrue(hold.permitsPlay(.automatic), "The film opens playing, as Skip asked")
+    }
+
+    /// The failure stays automatic: a call that begins after the Skip still
+    /// keeps the film that follows paused.
+    func testAnIntroThatFailsDuringANewHoldAfterTheViewersSkipLoadsTheMoviePaused() throws {
+        let (model, starts) = try playerOnFirstIntro()
+        holdPlayback(of: model)
+
+        model.skipCinemaIntro()
+        XCTAssertFalse(hold.isHeld)
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(model.skipFailedCinemaIntro("The media could not be opened."))
+
+        XCTAssertEqual(starts.all.last, .init(contentId: "movie1", origin: .automatic))
+        XCTAssertFalse(hold.permitsPlay(.automatic))
     }
 
     func testAPresentationsFirstIntroStartsAsThePresentationWasAskedFor() async throws {

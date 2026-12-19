@@ -205,6 +205,10 @@ extension PlayerViewModel {
     /// follows then loads paused during a playback hold.
     func leaveCinemaIntro(all: Bool = false, startOrigin: PlaybackStartOrigin) {
         guard !isDisposed, isPlayingCinemaIntro, var queue = cinemaIntroQueue else { return }
+        // The viewer's Skip ends a hold at the press, not when what follows
+        // opens: if the next intro then can't be prepared, the film it gives
+        // way to loads as automatic and would otherwise open paused.
+        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         let position = completionProgressPositionForCurrentItem()
         // The intro's position is nothing the next item played. Left in
         // place, a Retry of a movie whose first load failed would start the

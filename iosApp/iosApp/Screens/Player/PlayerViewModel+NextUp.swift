@@ -620,11 +620,14 @@ extension PlayerViewModel {
             hasReachedEndOfFile = false
             // The viewer's own press ends a hold now, so what follows is
             // exactly as with no hold: a seek in range plays here, and a
-            // seek that reloads keeps the play or pause the player had.
+            // seek that reloads or reanchors opens playing, as the hold's
+            // pause had dropped the play intent the title ended with.
             let permitted = VividPlaybackHold.shared.acceptViewerStart(viewerStart)
             let reloadsPlaybackPipeline = commitSeek(to: max(0, duration - 10), source: "nextUpBack")
             if !reloadsPlaybackPipeline {
                 vividPlaybackController.play(origin: viewerStart)
+            } else {
+                vividPlaybackController.playWhenSeekReloads(origin: viewerStart)
             }
             // A group isn't told of a Play a hold refused.
             if permitted { prismNote(.play) }

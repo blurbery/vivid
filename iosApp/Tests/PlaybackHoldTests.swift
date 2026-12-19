@@ -265,8 +265,27 @@ final class PlaybackHoldTests: XCTestCase {
 
         hold.end()
         XCTAssertTrue(hold.permitsPlay(.automatic))
-        XCTAssertTrue(hold.permitsPlay(.viewer(before)), "With no hold, any stamp plays")
-        XCTAssertTrue(hold.permitsPlay(.viewer(during)))
+        // A hold that has ended still stands between an earlier press and
+        // its delivery: only a press made since it was last added to plays.
+        XCTAssertFalse(hold.permitsPlay(.viewer(before)), "Asked for before a hold that has since ended")
+        XCTAssertFalse(hold.permitsPlay(.viewer(during)), "Asked for before the hold was added to")
+        XCTAssertTrue(hold.permitsPlay(.viewer(hold.viewerStamp())))
+    }
+
+    /// A call that comes and goes over a paused player or a title still
+    /// loading ends by itself. A press from before it, delivered after it,
+    /// still doesn't start playback; one made during it or after it does.
+    func testAPressFromBeforeAHoldThatEndedByItselfDoesNotPlay() {
+        let before = hold.viewerStamp()
+        hold.interruptionBegan()
+        let during = hold.viewerStamp()
+        hold.interruptionEnded()
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertTrue(hold.permitsPlay(.automatic))
+        XCTAssertFalse(hold.permitsPlay(.viewer(before)))
+        XCTAssertFalse(hold.acceptViewerStart(.viewer(before)))
+        XCTAssertTrue(hold.permitsPlay(.viewer(during)), "Pressed during the call, with nothing added since")
+        XCTAssertTrue(hold.acceptViewerStart(.viewer(hold.viewerStamp())))
     }
 
     // MARK: play(origin:)
@@ -761,15 +780,38 @@ final class PlaybackHoldTests: XCTestCase {
 
     func testACallOverALoadStillOpeningHoldsItUntilTheCallEnds() throws {
         let controller = try makeController()
-        _ = controller.beginLoad(try spec())
+        let pressed = hold.viewerStamp()
+        _ = controller.beginLoad(try spec(), origin: .viewer(pressed))
         hold.audioSessionChanged(.interruptionBegan)
         XCTAssertTrue(hold.isHeld, "What the load opens waits for the call")
         XCTAssertFalse(hold.permitsPlay(.automatic))
         hold.audioSessionChanged(.interruptionEnded)
         XCTAssertFalse(hold.isHeld)
-        // Lost headphones with nothing committed and no hold hold nothing.
+        XCTAssertFalse(
+            hold.permitsPlay(.viewer(pressed)), "The title asked for before the call doesn't start after it by itself")
+    }
+
+    func testLostHeadphonesOverALoadStillOpeningHoldItUntilPlay() throws {
+        let controller = try makeController()
+        let pressed = hold.viewerStamp()
+        _ = controller.beginLoad(try spec(), origin: .viewer(pressed))
+        XCTAssertTrue(controller.shouldPlayWhenReady, "The load is armed to play")
         hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(hold.isHeld, "What the load opens doesn't start on the speaker")
+        XCTAssertTrue(hold.heldUntilPlay)
+        XCTAssertFalse(hold.permitsPlay(.automatic))
+        XCTAssertFalse(hold.permitsPlay(.viewer(pressed)), "Asked for while the headphones were still there")
+        XCTAssertFalse(controller.play(origin: .viewer(pressed)))
+        // Only the viewer's Play ends it.
+        XCTAssertTrue(controller.play(origin: .viewer(hold.viewerStamp())))
         XCTAssertFalse(hold.isHeld)
+    }
+
+    func testLostHeadphonesOverAPausedPlayerStillHoldNothing() async throws {
+        let controller = try await loadedController(playing: false)
+        hold.audioSessionChanged(.personalOutputLost)
+        XCTAssertFalse(hold.isHeld, "A title the viewer paused has a committed load and nothing to pause")
+        _ = controller
     }
 
     // MARK: Picture in Picture
@@ -829,23 +871,40 @@ final class PlaybackHoldTests: XCTestCase {
     func testTheWindowsPlayAppliesASpeedSetWhilePaused() async throws {
         let controller = try await loadedController()
         let source = pictureSource(of: controller)
+        let engine = controller.engine
         controller.setRate(0.5)
-        try await Task.sleep(for: .milliseconds(300))
+        // The engine writes a speed in a task of its own.
+        await engine.rateTask?.value
+        XCTAssertEqual(engine.requestedRate, 0.5, "The first speed reached the engine")
         controller.pause()
-        try await wait("The pause lands") { controller.engine.state == .paused }
+        try await wait("The pause lands") { engine.state == .paused }
         // A Prism group's speed, say, arriving while paused.
         controller.setRate(2)
         XCTAssertEqual(controller.requestedRate, 2)
+        XCTAssertEqual(engine.requestedRate, 0.5, "A speed set while paused waits for Play")
 
         source.setPlaying(true)
-        try await wait("The window's Play starts the engine") { controller.engine.state == .playing }
-        // Once the speed has settled, two seconds on the clock are four of
-        // the title at 2x, and one at the 0.5x the engine last had.
-        try await Task.sleep(for: .milliseconds(1_200))
-        let from = controller.engine.currentTime
+        try await wait("The window's Play starts the engine") { engine.state == .playing }
+        try await wait("The window's Play sends the speed") { engine.requestedRate == 2 }
+        await engine.rateTask?.value
+        // Measured against the time that really passed, and only once the
+        // clock is running: Lucid can take over a second to start the sound
+        // again after Play, and a test that is resumed late would otherwise
+        // pass at 1x or fail at 2x. The title runs at about twice the clock,
+        // and at half of it with the 0.5x the engine last had.
+        XCTAssertEqual(engine.appliedRate, 2, "Lucid took the speed")
+        let restedAt = engine.currentTime
+        try await wait("The clock runs after the window's Play") { engine.currentTime > restedAt + 0.3 }
+        let clock = ContinuousClock()
+        let began = clock.now
+        let from = engine.currentTime
         try await Task.sleep(for: .seconds(2))
-        XCTAssertGreaterThan(controller.engine.currentTime - from, 2.8,
-                             "The window's Play plays at the speed last asked for")
+        let played = engine.currentTime - from
+        let elapsed = began.duration(to: clock.now)
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        XCTAssertGreaterThan(
+            played / seconds, 1.4,
+            "The window's Play plays at the speed last asked for: \(played) s of the title in \(seconds) s")
     }
     #endif
 
@@ -879,7 +938,10 @@ final class PlaybackHoldTests: XCTestCase {
         hold.holdUntilPlay()
         handOff.play(stream, atSourceTime: 0, autoplay: true, rate: 1)
         XCTAssertTrue(handOff.isPaused, "Autoplay is refused while held")
-        try await Task.sleep(for: .seconds(1.5))
+        // The hold stays in place until the first seek has landed and
+        // applied the play or pause asked for, however long start-up takes.
+        try await wait("The stream's first seek lands", seconds: 20) { handOff.initialSeekDone }
+        XCTAssertTrue(hold.isHeld)
         XCTAssertEqual(handOff.playerRate, 0, "The stream's first seek doesn't start it")
 
         // A speed change, and a Play that isn't the viewer's, start nothing.
