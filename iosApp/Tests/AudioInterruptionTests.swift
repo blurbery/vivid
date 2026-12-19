@@ -210,7 +210,11 @@ final class AudioInterruptionTests: XCTestCase {
                 XCTAssertTrue(controller.isPaused)
 
                 NotificationCenter.default.post(self.interruption(.ended, shouldResume: shouldResume))
-                try await self.settle()
+                // The end has been handled once the hold no longer counts
+                // the interruption; time alone wouldn't show that.
+                try await self.wait("The end of the interruption reaches the hold") {
+                    !VividPlaybackHold.shared.audioInterrupted
+                }
                 XCTAssertTrue(controller.isLocallyHeld, "The end of the interruption doesn't end the hold")
                 XCTAssertFalse(controller.shouldPlayWhenReady, "shouldResume=\(shouldResume)")
                 try await self.assertStaysPaused(controller, "shouldResume=\(shouldResume)")
@@ -448,7 +452,12 @@ final class AudioInterruptionTests: XCTestCase {
         try await withLoadedController { controller, activations in
             // iOS posts this with the route change that follows.
             NotificationCenter.default.post(self.interruption(.began, reason: .routeDisconnected))
-            try await self.settle()
+            // Handled once the hold has set up the session request: still
+            // playing is also how things stood before it arrived.
+            try await self.wait("The interruption reaches the hold") {
+                VividPlaybackHold.shared.needsAudioSessionActivation
+            }
+            XCTAssertTrue(VividPlaybackHold.shared.awaitsLostRouteInterruptionEnd)
             XCTAssertFalse(controller.isLocallyHeld)
             XCTAssertTrue(controller.shouldPlayWhenReady)
             XCTAssertEqual(controller.engine.state, .playing, "The route change does the pausing")
@@ -697,12 +706,16 @@ final class AudioInterruptionTests: XCTestCase {
 
     // MARK: Who acts
 
-    func testAPlayerWithNothingCommittedIsHeldOnlyForACall() throws {
+    func testAPlayerWithNothingCommittedIsHeldForACallAndForLostHeadphones() throws {
         let controller = try VividPlaybackController()
         defer { controller.stop() }
-        // Lost headphones with nothing loaded have nothing to hold.
+        // Headphones lost while an open player still prepares its title
+        // hold it until the viewer's Play, so it doesn't start on the
+        // speaker.
         controller.audioSessionChanged(.personalOutputLost)
-        XCTAssertFalse(controller.isLocallyHeld)
+        XCTAssertTrue(controller.isLocallyHeld)
+        XCTAssertFalse(controller.permitsAutomaticPlay)
+        VividPlaybackHold.shared.end()
 
         // A call holds an open player even between loads, until it ends.
         controller.audioSessionChanged(.interruptionBegan)
@@ -719,7 +732,18 @@ final class AudioInterruptionTests: XCTestCase {
         XCTAssertFalse(controller.permitsAutomaticPlay)
         controller.audioSessionChanged(.interruptionEnded)
         XCTAssertFalse(controller.isLocallyHeld, "Nothing was paused for it, so it ends with the call")
+
+        // Headphones lost over the load still opening: it was armed to play,
+        // and stays paused until the viewer's Play.
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        controller.audioSessionChanged(.personalOutputLost)
+        XCTAssertTrue(controller.isLocallyHeld)
+        XCTAssertFalse(controller.play(origin: .automatic), "What the load opens doesn't start by itself")
+        controller.audioSessionChanged(.interruptionBegan)
+        controller.audioSessionChanged(.interruptionEnded)
+        XCTAssertTrue(controller.isLocallyHeld, "Unlike a call's, this hold doesn't end by itself")
     }
+
 
     /// The hold is the app's, not one player's: a player that is stopped,
     /// for a reload or for the player that replaces it, leaves it in place.

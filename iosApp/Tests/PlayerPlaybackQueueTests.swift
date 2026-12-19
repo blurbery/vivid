@@ -301,6 +301,9 @@ final class PlayerPlaybackQueueTests: XCTestCase {
         // Picked from the queue list in the player.
         model.playQueuedItem(second)
 
+        // The pick itself ends the hold, before the controller opens the
+        // title (which would end it too).
+        XCTAssertFalse(VividPlaybackHold.shared.isHeld, "The pick ends the hold at the press")
         XCTAssertEqual(queue.reservedID, second.id)
         XCTAssertEqual(model.lastLoadRequest?.contentId, second.contentId)
         // The load carries the viewer's action, stamped during the hold, so
@@ -320,6 +323,7 @@ final class PlayerPlaybackQueueTests: XCTestCase {
 
         model.playNextEpisodeNow()
 
+        XCTAssertFalse(VividPlaybackHold.shared.isHeld, "Play Now ends the hold at the press")
         XCTAssertEqual(queue.reservedID, film.id)
         XCTAssertEqual(model.lastLoadRequest?.contentId, film.contentId)
     }
@@ -379,6 +383,7 @@ final class PlayerPlaybackQueueTests: XCTestCase {
         }
         let again = VividPlaybackHold.shared.viewerStamp()
         model.playQueuedItem(film, viewerStart: again)
+        XCTAssertFalse(VividPlaybackHold.shared.isHeld, "The pick made during the hold ends it at once")
         XCTAssertEqual(queue.reservedID, film.id)
         XCTAssertEqual(model.lastLoadRequest?.contentId, film.contentId)
         XCTAssertEqual(origins, [.viewer(again)])

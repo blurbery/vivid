@@ -151,6 +151,16 @@ struct PrismSyncEngine: Sendable {
     /// the player settled at the group's position, or the viewer seeks or
     /// the title changes.
     private(set) var positionIsBehindGroup = false
+    /// The group was playing while this device was held: on the group's
+    /// title, while loading it (asked for before or during the hold), or
+    /// stopped on an error. That state's Play, position and renewal stay
+    /// unapplied even after the hold ends by itself (a call that ends before
+    /// the title's first picture, a reload that reaches its own, a tick that
+    /// finds the player on Retry), as the group's Play from before or during
+    /// a hold isn't kept for later. The viewer's Play here, an action of
+    /// theirs that changes the group's state, or a new state from the group
+    /// ends it.
+    private(set) var groupPlayHeld = false
     /// The title most recently asked of the host, so a load isn't asked
     /// for twice.
     private(set) var requestedTitle: PrismTitle?
@@ -245,13 +255,23 @@ struct PrismSyncEngine: Sendable {
     /// applied or sent.
     mutating func holdBegan(snapshot: PrismPlayerSnapshot) {
         noteHeldBehindGroup(snapshot: snapshot)
+        noteGroupPlayHeld(snapshot: snapshot)
         // A group Play still waiting to be applied (the player wasn't
         // ready) is dropped, as the held branch of `reconcile` drops it: a
         // hold that ends before the next tick must not leave it to play.
+        // While the group's title is still on its way here the load stays
+        // pending so it can finish, and `groupPlayHeld` keeps it paused.
         if snapshot.isLocallyHeld, let group = groupState, group.isPlaying,
            let title = snapshot.title, title.isSameContent(as: group.title) {
             hasPendingApply = false
         }
+    }
+
+    /// A held player, whatever it shows, doesn't take the Play of a group
+    /// that is playing, now or once the hold has ended by itself.
+    private mutating func noteGroupPlayHeld(snapshot: PrismPlayerSnapshot) {
+        guard snapshot.isLocallyHeld, groupState?.isPlaying == true else { return }
+        groupPlayHeld = true
     }
 
     /// A held player on the group's title falls behind a group that plays.
@@ -304,6 +324,11 @@ struct PrismSyncEngine: Sendable {
         var resumesBehindGroup = false
         switch intent {
         case .play:
+            // The viewer's Play is theirs whether or not it changes the
+            // group's state. Any other action only ends the kept Play when
+            // it does change it, below: a seek in the old title while the
+            // group's loads, say, changes nothing and plays nothing.
+            groupPlayHeld = false
             // Still behind after this: the seek below hasn't landed yet, and
             // a pause before it does must not send the old position.
             resumesBehindGroup = positionIsBehindGroup && showsGroupTitle
@@ -350,6 +375,7 @@ struct PrismSyncEngine: Sendable {
         next.anchorTime = now
         next.revision = revision
         groupState = next
+        groupPlayHeld = false
         stateSource = nil
         correctiveSeeks = 0
         settleUntil = now + configuration.settleInterval
@@ -472,6 +498,8 @@ struct PrismSyncEngine: Sendable {
         groupState = adopted
         stateSource = (peer, incoming.anchorTime)
         correctiveSeeks = 0
+        // A new group action, after the hold or not, is applied as it comes.
+        groupPlayHeld = false
         return reconcile(snapshot: snapshot, now: now)
     }
 
@@ -486,6 +514,7 @@ struct PrismSyncEngine: Sendable {
             // Another title is another position. No title at all is the
             // same one reloading, still behind until it's seen in step.
             if snapshot.title != nil { positionIsBehindGroup = false }
+            noteGroupPlayHeld(snapshot: snapshot)
             if let requestedTitle, requestedTitle.isSameContent(as: group.title) { return [] }
             requestedTitle = group.title
             return [.loadTitle(group.title)]
@@ -493,11 +522,13 @@ struct PrismSyncEngine: Sendable {
         // The player shows the group's title, so a later move away from it
         // (and back) may ask for a load again.
         requestedTitle = nil
-        if snapshot.isLocallyHeld, group.isPlaying {
+        noteGroupPlayHeld(snapshot: snapshot)
+        if snapshot.isLocallyHeld || groupPlayHeld, group.isPlaying {
             // Held paused: the group's Play and position aren't applied, now
-            // or when the hold clears. The viewer's Play starts the player
-            // and drift correction brings it into step. The group's speed is
-            // kept, and a group that pauses is still followed, below.
+            // or when the hold clears, and a player stopped on an error isn't
+            // renewed. The viewer's Play starts the player and drift
+            // correction brings it into step. The group's speed is kept, and
+            // a group that pauses is still followed, below.
             hasPendingApply = false
             positionIsBehindGroup = true
             guard isNudging || abs(snapshot.rate - group.rate) >= 0.01 else { return [] }
@@ -554,6 +585,10 @@ struct PrismSyncEngine: Sendable {
             if let helloSentAt { self.helloSentAt = min(helloSentAt, now) }
         }
         lastTick = now
+        // Playing with no hold is the viewer's doing (their Play in the
+        // Picture in Picture window or on the Lock Screen, say), so the
+        // group's state applies to this player again.
+        if !snapshot.isLocallyHeld, snapshot.isPlaying { groupPlayHeld = false }
         var effects: [PrismEffect] = []
         for peer in peers.sorted() {
             effects.append(contentsOf: pingIfDue(peer, now: now))
@@ -597,6 +632,7 @@ struct PrismSyncEngine: Sendable {
         // Picture window can still be landing when the hold begins.
         guard !snapshot.isLocallyHeld else {
             noteHeldBehindGroup(snapshot: snapshot)
+            noteGroupPlayHeld(snapshot: snapshot)
             // Still seen, so a held player the group's pause brought to its
             // position isn't moved there again by the viewer's Play.
             notePausedInStep(snapshot: snapshot, now: now)

@@ -380,6 +380,14 @@ final class VividPlaybackController {
     /// Keep Watching has authorised Play, but the old engine at EOF
     /// cannot play. Carry the intent into the replacement load instead.
     func playAfterMediaServicesRebuild(origin: PlaybackStartOrigin) {
+        playWhenSeekReloads(origin: origin)
+    }
+
+    /// Keep Watching's Play when its seek back from the end can't stay on
+    /// the loaded stream: the engine at the end has nothing to play, so the
+    /// reload or reanchor the seek causes takes the play intent instead and
+    /// opens playing. Only for a viewer's action the hold permits.
+    func playWhenSeekReloads(origin: PlaybackStartOrigin) {
         guard case .viewer = origin, hold.permitsPlay(origin) else { return }
         shouldPlayWhenReady = true
     }

@@ -179,6 +179,10 @@ targets:
       - path: Tests/MediaServicesResetTests.swift
       # Next Up, cinema intros, skips and server commands during that hold.
       - path: Tests/NextUpHoldTests.swift
+      # Loads and a Prism group during a hold. The cases for the iPhone and
+      # iPad router, pages and queue sheet are compiled out on Apple TV.
+      - path: Tests/PlayerLoadHoldTests.swift
+      - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift

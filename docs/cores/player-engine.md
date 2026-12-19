@@ -330,6 +330,8 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
 - When headphones, a Bluetooth or USB output or a car goes away (a route change of `oldDeviceUnavailable` whose previous outputs included one), playing players pause the same way, following Apple's guidance, and playback is held until Play.
   AirPlay, HDMI and the built-in speaker don't count.
   An output that goes away during an interruption holds playback until Play even when it was already paused.
+  So does one that goes away while a player is open with nothing committed yet (its title still being prepared or opened), or while a hand-off the viewer accepted is on its way: the title then opens paused instead of starting on the speaker.
+  A title the viewer had paused is committed and has nothing to pause, so losing the output over it holds nothing.
 - The first Play after an interruption began, of either kind, or after one of those outputs went away asks for the audio session again (`setActive(true)`) before the engine starts.
   A refusal doesn't stop the Play, and the next Play asks again, from whichever player makes it.
 - Play and Pause in the Picture in Picture window go through the controller's `play()` and `pause()`, like the player's own.
@@ -344,13 +346,17 @@ That is the player's Play, its gestures and keyboard, the Siri Remote, Play on t
 Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happened after the hold began and after anything added to it, so a request made before a call that is delivered during it, such as a hand-off, a link waiting for sign-in or Choose for me, opens paused.
 An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
 A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
+That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
+A start that isn't the viewer's has no stamp, so an automatic load already opening when such a call comes and goes still plays once it has gone; this is read from the code and has not been tested.
 On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
-With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption holds nothing.
+With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.
 A player page appearing on screen is never the viewer's action.
 `VividPlaybackController.beginLoad(_:shouldPlayWhenReady:origin:)` takes the origin, automatic by default, and `PlayerViewModel.beginFreshLoad` and `loadVivid` pass it on: an automatic load opens paused while held and asks the hold again once the engine has opened.
 Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
-A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
+A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end, Skip on a cinema intro or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
+The hold's pause had dropped the play intent the title ended with, so when Keep Watching's seek back can't stay on the loaded stream, the reload or reanchor it causes takes the viewer's Play (`VividPlaybackController.playWhenSeekReloads`) and opens playing.
+Skip ends the hold before the next intro is prepared, so a film that takes the place of an intro that then can't load isn't held back, while a hold that begins after the Skip still keeps that film paused.
 
 Everything else waits during a hold:
 
@@ -370,6 +376,8 @@ None of this is sent to a Prism group; see [Keeping in step](../playback/README.
 While the group is playing, its Play and position aren't applied to a held device on the same title, and drift correction leaves the device alone.
 The group's Play is checked against the hold again as it is carried out, and a Play refused for a hold is never sent to the group.
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
+A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
+The viewer's Play there, an action of theirs that changes the group's state, the player being seen playing with no hold, or a new state from the group ends that.
 A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.
 Prism sees a hold the moment it begins (`VividPlaybackHold.holdBeganNotification`), not at its next tick.
