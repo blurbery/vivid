@@ -187,6 +187,7 @@ targets:
       - path: Tests/VividPlayerCoreTests.swift
       - path: Tests/VividPlayerDisplayCriteriaTests.swift
       - path: Tests/VividPlayerEngineTests.swift
+      - path: Tests/VividPlayerLayerLifetimeTests.swift
       # Volume Boost and Enhanced Dialogue measured through Lucid's own mpv and FFmpeg.
       - path: Tests/LucidAudioEnhancementTests.swift
       # Deinterlacing measured through Lucid's own mpv and FFmpeg, with its
