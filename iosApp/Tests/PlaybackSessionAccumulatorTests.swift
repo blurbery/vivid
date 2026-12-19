@@ -635,7 +635,7 @@ final class PlaybackSessionAccumulatorTests: XCTestCase {
         XCTAssertEqual(session.totals.routeChanges, ["old_device_unavailable": 1], "the list entry isn't a second count")
         XCTAssertEqual(session.totals.audioOutputChanges, 0, "the existing count has its own call")
         // Anything that isn't a short token is replaced, never kept.
-        routeChange(&session, "override", from: "Sam's AirPods Pro", to: "https://x.example.com", at: 1330)
+        routeChange(&session, "override", from: "Example Headphones", to: "https://x.example.com", at: 1330)
         XCTAssertEqual(session.totals.recentRouteChanges?.last, "override:other>other at 1330 s")
         for index in 0..<30 {
             routeChange(&session, "reason\(index)", from: "speaker", to: "airplay", at: 1400 + Double(index))
