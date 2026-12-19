@@ -121,10 +121,19 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
     }
 
     var links: [String: Links] = [:]
-    /// When the first signed poster link in the whole library stops working,
-    /// the same thing the library file's `posterExpiry` records. nil when
-    /// none is signed.
-    var earliestExpiry: Date?
+    /// Includes posters kept for titles the latest read missed.
+    var earliestExpiry: Date? {
+        links.values.lazy.compactMap { $0.poster.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
+    }
+
+    /// Only links returned by this read set the next refresh, even after a relaunch.
+    private(set) var refreshExpiry: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case links, librarySavedAt
+        case refreshExpiry = "earliestExpiry"
+    }
+
     /// The `savedAt` of the library file these links are newer than, so
     /// links saved for an older file are never used with a newer one.
     var librarySavedAt: String?
@@ -133,27 +142,24 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
     /// as when it moves between pages during the read, keeps the later
     /// links; `settleExpiry()` then drops the earlier ones' expiry.
     mutating func note(_ item: BrowseItem) {
-        let posterExpiry = item.posterUrl.flatMap(SiloAPICompatibility.artworkExpiry)
-        if let posterExpiry { earliestExpiry = min(earliestExpiry ?? posterExpiry, posterExpiry) }
         links[item.contentId] = Links(poster: item.posterUrl, backdrop: item.backdropUrl)
     }
 
-    /// Sets `earliestExpiry` from the links kept, once a read is complete.
+    /// Settle the read’s expiry before bringing back any missed titles.
     mutating func settleExpiry() {
-        earliestExpiry = links.values.lazy.compactMap { $0.poster.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
+        refreshExpiry = earliestExpiry
     }
 
     /// Adds another type's read.
     mutating func merge(_ other: StudioArtworkLinks) {
         links.merge(other.links) { _, new in new }
-        if let expiry = other.earliestExpiry { earliestExpiry = min(earliestExpiry ?? expiry, expiry) }
     }
 
     /// A refresh can miss a title that moved between pages.
     mutating func retainMissing(from previous: StudioArtworkLinks?) {
+        settleExpiry()
         guard let librarySavedAt, let previous, previous.librarySavedAt == librarySavedAt else { return }
         links.merge(previous.links) { incoming, _ in incoming }
-        settleExpiry()
     }
 
     /// The title with its fresh links, or as it was when the read didn't
@@ -367,7 +373,6 @@ extension StudiosNetworksStore {
             isComplete = !more
         }
         guard isComplete else { throw IncompleteArtworkRead() }
-        links.settleExpiry()
         return links
     }
 

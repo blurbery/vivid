@@ -377,6 +377,29 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertEqual(incoming.links["c"]?.poster, embyPoster)
     }
 
+    func testMissedPosterInsideRefreshLeadDoesNotStallFreshLinks() throws {
+        let now = Date(timeIntervalSince1970: 1_790_999_700)
+        let saved = try item("a", "A", year: 2020, poster: s3Poster)
+        var previous = StudioArtworkLinks()
+        previous.librarySavedAt = "1"
+        previous.note(try item("a", "A", year: 2020, poster: siloPoster))
+        var incoming = StudioArtworkLinks()
+        incoming.librarySavedAt = "1"
+        incoming.note(try item("b", "B", year: 2020, poster: s3Poster))
+        incoming.retainMissing(from: previous)
+
+        XCTAssertEqual(incoming.applied(to: saved).posterUrl, siloPoster)
+        XCTAssertTrue(StudiosNetworksStore.artworkHasLapsed(expiresAt: incoming.earliestExpiry, now: now))
+        XCTAssertEqual(incoming.refreshExpiry, SiloAPICompatibility.artworkExpiry(s3Poster))
+        let stalled = StudiosNetworksStore.artworkHasLapsed(expiresAt: incoming.refreshExpiry, now: now)
+        XCTAssertFalse(stalled)
+        XCTAssertFalse(StudiosNetworksStore.artworkCooldownPersists(
+            stalled: stalled, linkCount: StudiosNetworksStore.maxSavedArtworkLinks + 1, saved: false
+        ))
+        let restored = try JSONDecoder().decode(StudioArtworkLinks.self, from: JSONEncoder().encode(incoming))
+        XCTAssertEqual(restored.refreshExpiry, incoming.refreshExpiry)
+    }
+
     func testLargeLibrariesRefreshPostersStraightAfterARelaunch() {
         let most = StudiosNetworksStore.maxSavedArtworkLinks
         XCTAssertEqual(most, 5_000)
@@ -405,6 +428,7 @@ final class StudiosNetworksStoreTests: XCTestCase {
         links.note(try item("a", "A", year: 2020, poster: soon))
         links.note(try item("a", "A", year: 2020, poster: later))
         links.settleExpiry()
+        XCTAssertEqual(links.refreshExpiry, Date(timeIntervalSince1970: 1_790_007_200))
         XCTAssertEqual(links.links["a"]?.poster, later)
         XCTAssertEqual(links.earliestExpiry, Date(timeIntervalSince1970: 1_790_007_200),
                        "The link it no longer holds doesn't count")

@@ -654,7 +654,6 @@ final class StudiosNetworksStore {
                 links.retainMissing(from: previous)
                 return (links, Self.withArtwork(links, in: current))
             }.value
-            let shownExpiry = await Self.artworkExpiry(in: refreshed)
             // A switch to another profile and back cancels this refresh but
             // leaves its scope the current one, and a library read that
             // replaced the file meanwhile has newer links than these. Either
@@ -663,7 +662,7 @@ final class StudiosNetworksStore {
             guard loadedScope == scope, openLibrary(scope)?.meta("savedAt") == librarySavedAt else { return }
             freshArtwork = (scope, links)
             results = refreshed
-            artworkExpiresAt = [shownExpiry, links.earliestExpiry].compactMap { $0 }.min()
+            artworkExpiresAt = links.refreshExpiry
             // Open grids and movie pages read their titles again.
             movieLookupRevision &+= 1
             // Links that still lapse straight away won't be helped by asking
@@ -710,21 +709,15 @@ final class StudiosNetworksStore {
                          scope.cacheURL("results"))
     }
 
-    /// The earliest signed poster link among the results and the saved
-    /// library behind their grids, or the last poster refresh's links in
-    /// place of the saved library's.
+    /// A completed poster refresh covers the whole library. Shown rows
+    /// can still carry older links for titles that read missed.
     private func artworkExpiry(
         in results: [String: StudioNetworkResult], library: StudioLibraryDatabase?, _ scope: Scope
     ) async -> Date? {
+        if let fresh = freshArtwork, fresh.scope == scope { return fresh.links.refreshExpiry }
         let shown = await Self.artworkExpiry(in: results)
-        let saved: Date?
-        if let fresh = freshArtwork, fresh.scope == scope {
-            saved = fresh.links.earliestExpiry
-        } else if let library {
-            saved = await Self.posterExpiry(of: library)
-        } else {
-            saved = nil
-        }
+        guard let library else { return shown }
+        let saved = await Self.posterExpiry(of: library)
         return [shown, saved].compactMap { $0 }.min()
     }
 
