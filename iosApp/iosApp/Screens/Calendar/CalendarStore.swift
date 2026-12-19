@@ -187,6 +187,13 @@ final class CalendarStore {
     var trendingFailed: Bool { seriesFailed || moviesFailed }
     private(set) var popularSeriesFailed = false
     private(set) var popularMoviesFailed = false
+    /// The last read couldn't check which films are from a hidden country,
+    /// or from Japan for Hide anime, so a movie rail may still show some the
+    /// filter hides. Nothing shows this yet, and it isn't saved: such a read
+    /// counts as failed, so the lists are read again on the next visit.
+    var trendingExclusionsUnchecked: Bool { trendingMoviesUnchecked || popularMoviesUnchecked }
+    private var trendingMoviesUnchecked = false
+    private var popularMoviesUnchecked = false
     /// Either of a filter's own two lists failed, for that filter's grid.
     var seriesFailed: Bool { trendingSeriesFailed || popularSeriesFailed }
     var moviesFailed: Bool { trendingMoviesFailed || popularMoviesFailed }
@@ -236,6 +243,8 @@ final class CalendarStore {
         trendingMoviesFailed = false
         popularSeriesFailed = false
         popularMoviesFailed = false
+        trendingMoviesUnchecked = false
+        popularMoviesUnchecked = false
     }
 
     // MARK: Upcoming
@@ -1045,9 +1054,11 @@ final class CalendarStore {
         if let popularMoviesResult {
             allPopularMovies = popularMoviesResult.titles
             saved.popularMovies = popularMoviesResult.titles
+            popularMoviesUnchecked = !popularMoviesResult.exclusionsChecked
         } else if replacesAll {
             allPopularMovies = []
             saved.popularMovies = nil
+            popularMoviesUnchecked = false
         }
         if let seriesResult {
             allTrendingSeries = seriesResult.titles
@@ -1059,9 +1070,11 @@ final class CalendarStore {
         if let moviesResult {
             allTrendingMovies = moviesResult.titles
             saved.trendingMovies = moviesResult.titles
+            trendingMoviesUnchecked = !moviesResult.exclusionsChecked
         } else if replacesAll {
             allTrendingMovies = []
             saved.trendingMovies = []
+            trendingMoviesUnchecked = false
         }
         saved.trendingFilterKey = filter.key
         // A list that failed, or that a filtered read left incomplete, is
@@ -1089,15 +1102,23 @@ final class CalendarStore {
 
     /// One Trending list as read: its titles, and whether every request
     /// for it answered.
-    private struct ListRead {
+    struct ListRead {
         var titles: [TrendingTitle]
         var isComplete: Bool
+        /// False when a lookup that says which films are from a hidden
+        /// country, or from Japan for Hide anime, failed. The titles are
+        /// then the ones read, with those films still among them.
+        var exclusionsChecked = true
     }
 
-    /// Several of TMDb's pages, and whether every one answered.
-    private struct PagesRead: Sendable {
-        var results: [TVTMDbStore.DiscoverPage.Result]
-        var isComplete: Bool
+    /// One page of a TMDb list, or nil when the request failed. The tests
+    /// stand in for the relay with this.
+    typealias DiscoverFetch = @Sendable (
+        _ media: String, _ query: [String: String], _ page: Int, _ localized: Bool
+    ) async -> TVTMDbStore.DiscoverPage?
+
+    nonisolated static let relayFetch: DiscoverFetch = { media, query, page, localized in
+        try? await TVTMDbStore.shared.discover(media: media, query: query, page: page, localized: localized)
     }
 
     /// A list's per-country reads go this many at a time, so ticking many
@@ -1106,10 +1127,10 @@ final class CalendarStore {
     nonisolated static let countryReadsAtOnce = 3
 
     /// The most popular titles in the window, for the filter. With no filter
-    /// that's two pages. "Only show" choices go to TMDb; with "Hide" ones,
-    /// pages are read until enough titles are left, up to five. Results
-    /// without a poster or a date are left out. Nil when the list couldn't
-    /// be read at all.
+    /// that's two pages. "Only show" choices go to TMDb, a read for each
+    /// country (see `onlyCountryList`); with "Hide" ones, pages are read
+    /// until enough titles are left, up to five. Results without a poster
+    /// or a date are left out. Nil when the list couldn't be read at all.
     private func trending(
         media: String, kind: TrendingTitle.Kind, query window: [String: String], filter: CalendarTrendingFilter
     ) async -> ListRead? {
@@ -1119,41 +1140,8 @@ final class CalendarStore {
         if let genres = request.genres { query["with_genres"] = genres }
 
         if !request.onlyCountries.isEmpty {
-            // One read for each country, merged by popularity. TMDb takes
-            // one country at a time.
-            // With hidden genres or anime too, each country reads on, up
-            // to five pages, until it alone has 40 titles left, so a short
-            // country never leaves the merged list short.
-            let hidesLocally = filter.hidesAnime || (filter.genreMode == .hide && !filter.genres.isEmpty)
-            let pages = hidesLocally ? Self.trendingMaxPages : request.onlyCountries.count <= 2 ? 2 : 1
-            let lists = await Self.readEach(
-                request.onlyCountries, media: media, query: query, localized: true, pages: pages,
-                enough: hidesLocally ? { @Sendable (country: String, results: [TVTMDbStore.DiscoverPage.Result]) -> Bool in
-                    let titles: [TrendingTitle] = results.compactMap { result in
-                        Self.title(Discovered(result: result, countries: [country]), kind: kind)
-                    }
-                    return titles.filter(filter.matches).count >= Self.trendingListSize
-                } : nil
-            )
-            guard lists.contains(where: { $0.read != nil }) else { return nil }
-            var merged: [Int: Discovered] = [:]
-            for (country, read) in lists {
-                for result in read?.results ?? [] {
-                    merged[result.id, default: Discovered(result: result)].countries.insert(country)
-                }
-            }
-            var found = merged.values.sorted { ($0.result.popularity ?? 0) > ($1.result.popularity ?? 0) }
-            var isComplete = lists.allSatisfy { $0.read?.isComplete == true }
-            // Hide anime still needs to know which of these films are from
-            // Japan too, such as an American and Japanese co-production.
-            if !request.tagCountries.isEmpty, !found.isEmpty {
-                let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query)
-                if await !tagger.tag(downTo: Self.lowestPopularity(found.map(\.result))) { isComplete = false }
-                for index in found.indices {
-                    found[index].countries.formUnion(tagger.countries(for: found[index].result.id))
-                }
-            }
-            return ListRead(titles: found.compactMap { Self.title($0, kind: kind) }, isComplete: isComplete)
+            return await Self.onlyCountryList(
+                request, media: media, kind: kind, query: query, filter: filter, fetch: Self.relayFetch)
         }
 
         // Movies from hidden countries are tagged as the list is read, so
@@ -1178,11 +1166,110 @@ final class CalendarStore {
                 .filter(filter.matches).count
             if left >= Self.trendingListSize { break }
         }
-        if await !tagger.tag(downTo: Self.lowestPopularity(results)) { isComplete = false }
+        // The last pass says whether every lookup got as far down as the
+        // list: one that failed earlier is tried again from where it stopped.
+        let tagged = await tagger.tag(downTo: Self.lowestPopularity(results))
+        if !tagged { isComplete = false }
         return ListRead(
             titles: results.compactMap { Self.title(Discovered(result: $0, countries: tagger.countries(for: $0.id)), kind: kind) },
-            isComplete: isComplete
+            isComplete: isComplete, exclusionsChecked: tagged
         )
+    }
+
+    /// "Only show" countries: one read for each, merged by popularity,
+    /// because TMDb takes one country at a time. Every country reads its
+    /// first page. After that a country reads on, up to five pages, only
+    /// while the list is short of 40 titles or the last title it read is
+    /// still more popular than the 40th: only then could its next page hold
+    /// a title that belongs in the list. So a title from any country's
+    /// second page isn't missed, and co-productions that several countries
+    /// share don't leave the list short.
+    ///
+    /// The count is of the titles the filter keeps, after Hide anime's
+    /// lookup of Japan's list has tagged the co-productions read so far, so
+    /// a film that lookup drops is never counted as one of the 40. When
+    /// Japan is one of several countries its own read is that lookup: it
+    /// goes as far down as the 40th title, so it covers every title shown.
+    static func onlyCountryList(
+        _ request: CalendarTrendingFilter.Request, media: String, kind: TrendingTitle.Kind,
+        query: [String: String], filter: CalendarTrendingFilter, fetch: @escaping DiscoverFetch
+    ) async -> ListRead? {
+        var reads = Dictionary(request.onlyCountries.map { ($0, CountryRead()) }, uniquingKeysWith: { first, _ in first })
+        let tagger = CountryTagger(countries: request.tagCountries, media: media, query: query, fetch: fetch)
+        var found: [Discovered] = []
+        var tagged = true
+        var due = reads.keys.sorted()
+        while !due.isEmpty {
+            let pages = await nextPages(of: due, reads: reads, media: media, query: query, fetch: fetch)
+            for (country, page) in pages { reads[country]?.add(page) }
+            found = merged(reads)
+            if Task.isCancelled { break }
+            if !request.tagCountries.isEmpty, !found.isEmpty {
+                tagged = await tagger.tag(downTo: lowestPopularity(found.map(\.result)))
+                for index in found.indices {
+                    found[index].countries.formUnion(tagger.countries(for: found[index].result.id))
+                }
+            }
+            let kept = found.compactMap { item in
+                title(item, kind: kind).map(filter.matches) == true ? item.result.popularity ?? 0 : nil
+            }
+            due = countriesToReadOn(reads, kept: kept)
+        }
+        guard reads.values.contains(where: { $0.pagesRead > 0 }) else { return nil }
+        // Japan's own read stands in for the lookup when it's one of several
+        // countries, so a failed one leaves its co-productions unchecked.
+        let japanFailed = filter.hidesAnime && kind == .movie && reads.count > 1 && reads["JP"]?.failed == true
+        return ListRead(
+            titles: found.compactMap { title($0, kind: kind) },
+            isComplete: tagged && !reads.values.contains(where: \.failed),
+            exclusionsChecked: tagged && !japanFailed
+        )
+    }
+
+    /// One "Only show" country's list, as far as it has been read.
+    struct CountryRead: Sendable {
+        var results: [TVTMDbStore.DiscoverPage.Result] = []
+        var pagesRead = 0
+        /// The least popular title read: nothing on a later page beats it.
+        var lowest = Double.infinity
+        /// TMDb has no more pages, or the list has read its five.
+        var isDone = false
+        /// A page didn't answer. The list keeps what it read before.
+        var failed = false
+
+        mutating func add(_ page: TVTMDbStore.DiscoverPage?) {
+            guard let page else { failed = true; return }
+            pagesRead += 1
+            results += page.results
+            if let lowest = page.results.compactMap(\.popularity).min() { self.lowest = min(self.lowest, lowest) }
+            if (page.totalPages ?? 1) <= pagesRead || page.results.isEmpty || pagesRead >= CalendarStore.trendingMaxPages {
+                isDone = true
+            }
+        }
+    }
+
+    /// The countries whose next page could still hold one of the list's 40
+    /// titles: every one with pages left while fewer are kept, then only
+    /// those whose last title read is more popular than the 40th kept.
+    /// `kept` is the popularity of each title the filter keeps.
+    nonisolated static func countriesToReadOn(_ reads: [String: CountryRead], kept: [Double]) -> [String] {
+        let floor = kept.count >= trendingListSize ? kept.sorted(by: >)[trendingListSize - 1] : -Double.infinity
+        return reads.filter { !$0.value.isDone && !$0.value.failed && $0.value.lowest > floor }.keys.sorted()
+    }
+
+    /// Every country's titles, most popular first, each with the countries
+    /// it was read for.
+    private static func merged(_ reads: [String: CountryRead]) -> [Discovered] {
+        var merged: [Int: Discovered] = [:]
+        for (country, read) in reads {
+            for result in read.results {
+                merged[result.id, default: Discovered(result: result)].countries.insert(country)
+            }
+        }
+        return merged.values.sorted { lhs, rhs in
+            let left = lhs.result.popularity ?? 0, right = rhs.result.popularity ?? 0
+            return left != right ? left > right : lhs.result.id < rhs.result.id
+        }
     }
 
     /// A discover result with the countries the store found it in.
@@ -1212,56 +1299,31 @@ final class CalendarStore {
         query.merging(["with_origin_country": country]) { _, new in new }
     }
 
-    /// Reads each country's list, `countryReadsAtOnce` at a time, starting
-    /// the next as each one finishes, as Upcoming's lookups do.
-    private static func readEach(
-        _ countries: [String], media: String, query: [String: String], localized: Bool, pages: Int,
-        enough: (@Sendable (String, [TVTMDbStore.DiscoverPage.Result]) -> Bool)? = nil
-    ) async -> [(country: String, read: PagesRead?)] {
-        var lists: [(country: String, read: PagesRead?)] = []
+    /// Reads the next page of each of these countries' lists,
+    /// `countryReadsAtOnce` at a time, starting the next as each one
+    /// finishes, as Upcoming's lookups do.
+    private static func nextPages(
+        of countries: [String], reads: [String: CountryRead], media: String, query: [String: String],
+        fetch: @escaping DiscoverFetch
+    ) async -> [(country: String, page: TVTMDbStore.DiscoverPage?)] {
+        var pages: [(country: String, page: TVTMDbStore.DiscoverPage?)] = []
         var next = 0
-        await withTaskGroup(of: (String, PagesRead?).self) { group in
+        await withTaskGroup(of: (String, TVTMDbStore.DiscoverPage?).self) { group in
             func start() {
                 guard next < countries.count else { return }
                 let country = countries[next]
                 let countryQuery = countryQuery(query, country)
+                let page = (reads[country]?.pagesRead ?? 0) + 1
                 next += 1
-                let until: (@Sendable ([TVTMDbStore.DiscoverPage.Result]) -> Bool)? = enough.map { enough in
-                    { @Sendable results in enough(country, results) }
-                }
-                group.addTask {
-                    (country, await discoverPages(media: media, query: countryQuery, localized: localized, pages: pages, until: until))
-                }
+                group.addTask { (country, await fetch(media, countryQuery, page, true)) }
             }
             for _ in 0..<countryReadsAtOnce { start() }
-            for await (country, read) in group {
-                lists.append((country: country, read: read))
+            for await (country, page) in group {
+                pages.append((country: country, page: page))
                 if !Task.isCancelled { start() }
             }
         }
-        return lists
-    }
-
-    /// Up to `pages` of TMDb's pages, stopping early at the last one or once
-    /// `until` is satisfied by everything read so far. Nil
-    /// when the first page fails; a later page that fails ends the list
-    /// there, incomplete.
-    private static func discoverPages(
-        media: String, query: [String: String], localized: Bool, pages: Int,
-        until: (@Sendable ([TVTMDbStore.DiscoverPage.Result]) -> Bool)? = nil
-    ) async -> PagesRead? {
-        var read = PagesRead(results: [], isComplete: true)
-        for page in 1...max(1, pages) {
-            guard let result = try? await TVTMDbStore.shared.discover(media: media, query: query, page: page, localized: localized) else {
-                if page == 1 { return nil }
-                read.isComplete = false
-                break
-            }
-            read.results += result.results
-            if (result.totalPages ?? 1) <= page || result.results.isEmpty || Task.isCancelled { break }
-            if let until, until(read.results) { break }
-        }
-        return read
+        return pages
     }
 
     /// TMDb's movie lists don't say where a film is from, so each hidden
@@ -1280,11 +1342,16 @@ final class CalendarStore {
         private var progress: [String: Progress]
         private let media: String
         private let query: [String: String]
+        private let fetch: DiscoverFetch
 
-        init(countries: [String], media: String, query: [String: String]) {
+        init(
+            countries: [String], media: String, query: [String: String],
+            fetch: @escaping DiscoverFetch = CalendarStore.relayFetch
+        ) {
             progress = Dictionary(uniqueKeysWithValues: countries.map { ($0, Progress()) })
             self.media = media
             self.query = query
+            self.fetch = fetch
         }
 
         func countries(for id: Int) -> Set<String> {
@@ -1298,7 +1365,7 @@ final class CalendarStore {
             let reads = progress.sorted { $0.key < $1.key }.map {
                 (country: $0.key, progress: $0.value, query: CalendarStore.countryQuery(query, $0.key))
             }
-            let media = media
+            let media = media, fetch = fetch
             var next = 0
             var finished: [(String, Progress, Bool)] = []
             await withTaskGroup(of: (String, Progress, Bool).self) { group in
@@ -1307,7 +1374,8 @@ final class CalendarStore {
                     let read = reads[next]
                     next += 1
                     group.addTask {
-                        let (progress, ok) = await Self.read(read.progress, media: media, query: read.query, floor: floor)
+                        let (progress, ok) = await Self.read(
+                            read.progress, media: media, query: read.query, floor: floor, fetch: fetch)
                         return (read.country, progress, ok)
                     }
                 }
@@ -1325,13 +1393,11 @@ final class CalendarStore {
         }
 
         private static func read(
-            _ start: Progress, media: String, query: [String: String], floor: Double
+            _ start: Progress, media: String, query: [String: String], floor: Double, fetch: DiscoverFetch
         ) async -> (Progress, Bool) {
             var progress = start
             while !progress.isDone, progress.pagesRead < CalendarStore.trendingMaxPages, progress.lowest >= floor {
-                guard let page = try? await TVTMDbStore.shared.discover(
-                    media: media, query: query, page: progress.pagesRead + 1, localized: false
-                ) else { return (progress, false) }
+                guard let page = await fetch(media, query, progress.pagesRead + 1, false) else { return (progress, false) }
                 progress.pagesRead += 1
                 progress.ids.formUnion(page.results.map(\.id))
                 if let lowest = page.results.compactMap(\.popularity).min() { progress.lowest = lowest }

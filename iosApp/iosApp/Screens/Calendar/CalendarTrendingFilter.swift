@@ -139,6 +139,8 @@ struct CalendarTrendingFilter: Codable, Hashable, Sendable {
         // TMDb's movie lists don't say a film is from Japan, so Hide anime
         // looks Japan's list up too, for animated films not in Japanese,
         // including co-productions read for another "Only show" country.
+        // With Japan among the "Only show" countries its own read is that
+        // lookup: the store reads it as far down as the titles it shows.
         if hidesAnime, kind == .movie, !request.onlyCountries.contains("JP"), !request.tagCountries.contains("JP") {
             request.tagCountries.append("JP")
         }
@@ -304,7 +306,14 @@ final class CalendarTrendingFilterStore {
     /// Where a filter is kept. `VividCloudPreferences` syncs keys of this
     /// shape for every saved account.
     nonisolated static func defaultsKey(serverId: String, profileId: String) -> String {
-        "vivid.calendarTrendingFilter.v1.\(serverId).\(profileId)"
+        defaultsKeyPrefix + "\(serverId).\(profileId)"
+    }
+
+    private nonisolated static let defaultsKeyPrefix = "vivid.calendarTrendingFilter.v1."
+
+    /// Whether a defaults key holds some profile's filter.
+    nonisolated static func isDefaultsKey(_ key: String) -> Bool {
+        key.hasPrefix(defaultsKeyPrefix)
     }
 
     private var activeKey: String? {

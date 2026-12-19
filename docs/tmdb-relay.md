@@ -68,9 +68,18 @@ A trending block the relay hasn't cached makes 25 TMDb requests from the relay, 
 The Calendar's Trending filter sends its "Only show" choices to TMDb, so the rails fill with matching titles: `with_genres` for genres, and one request per country with `with_origin_country`, because TMDb takes one country at a time.
 Its "Hide" choices are matched on the device, and each list reads on, up to five pages, until 40 titles are left.
 TMDb's movie lists don't say where a film is from, so for each hidden country, and for Japan when Hide anime is on, the app reads that country's own list for the same dates, only as far down as the list being filtered goes, and hides the films it finds there; it tags them page by page, so the count of titles left is right before it decides to read on.
-A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and one or two pages per country for "Only show", or up to five per country when "Only show" countries are combined with hidden genres or Hide anime.
+Each "Only show" country reads its first page, and the lists are merged by popularity.
+After that a country reads its next page, up to five, only while the merged list is short of 40 titles or the last title that country read is still more popular than the 40th, because only then could its next page hold a title that belongs in the list.
+So a title from a country's second page isn't missed, and co-productions that several countries share don't leave the list short.
+The 40 are counted after the "Hide" choices and after the films read so far have been tagged, so a co-production that Hide anime drops never counts towards a full list.
+When Japan is one of several "Only show" countries, its own read stands in for the Hide anime lookup: it goes as far down as the 40th title, so it covers every title shown.
+A filtered refresh therefore makes more requests than the eight above: about 20 for a hidden country or genre, plus a few for each hidden country's films, and for "Only show" one page per country plus a few more for the countries with the most popular titles, or up to five per country when hidden genres or Hide anime leave the list short.
 Each list reads three countries at a time, so the four lists keep at most 12 country requests in flight however many countries are ticked.
-A list where any of these requests failed still shows what it read, and is read again on the next visit rather than kept for 6 hours.
+A list where a request that decides its titles failed, a page of the list or a hidden country's lookup, still shows what it read, and is read again on the next visit rather than kept for 6 hours.
+When the app's language isn't English, a page with an overview TMDb hasn't translated is asked for again in English to fill it in; that second request is best effort, so if it fails the page is used as translated and the list still counts as read.
+When a hidden country's lookup, or Japan's for Hide anime, fails, the films it would have tagged can't be told apart from the rest, so they stay in the list unless their original language marks the country.
+Trending then shows films from a country the viewer chose to hide, without saying the check failed, until the next visit reads the lists again.
+The store records that the exclusion went unchecked (`CalendarStore.trendingExclusionsUnchecked`), but nothing shows it yet.
 TMDb has no way to exclude a country or language, so the relay accepts no `without_` parameters.
 
 ## TVmaze
@@ -107,6 +116,8 @@ The in-app Privacy Policy and the [website privacy policy](../website/public/pri
 > [!IMPORTANT]
 > The relay must be deployed, with the token set, and the privacy policy must be live, before an app build that uses the relay ships.
 > Without the relay, TMDb features in that build show nothing.
+> The same goes for a change to what the relay accepts: deploy the new `worker.mjs` before a build that sends the new requests ships.
+> The Trending filter's `with_genres` and `with_origin_country` are such a change: a relay deployed before them answers those requests `400`, and filtered Trending lists fail to load.
 
 ## Setup
 

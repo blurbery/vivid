@@ -221,4 +221,163 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertNil(title.genreIds)
         XCTAssertNil(title.countries)
     }
+
+    // MARK: Reading "Only show" countries
+
+    /// Stands in for the relay: each country's films, most popular first,
+    /// in TMDb's pages of 20, and the requests made for them.
+    private final class Relay: @unchecked Sendable {
+        private let lock = NSLock()
+        private let lists: [String: [TVTMDbStore.DiscoverPage.Result]]
+        private let failing: Set<String>
+        private var made: [String] = []
+
+        init(_ lists: [String: [TVTMDbStore.DiscoverPage.Result]], failing: Set<String> = []) {
+            self.lists = lists
+            self.failing = failing
+        }
+
+        /// Each request as "US#2", sorted.
+        var requests: [String] { lock.withLock { made.sorted() } }
+
+        var fetch: CalendarStore.DiscoverFetch {
+            { [self] _, query, page, _ in
+                let country = query["with_origin_country"] ?? ""
+                lock.withLock { made.append("\(country)#\(page)") }
+                guard !failing.contains(country) else { return nil }
+                let list = lists[country] ?? []
+                let start = (page - 1) * 20
+                return TVTMDbStore.DiscoverPage(
+                    results: start < list.count ? Array(list[start..<min(start + 20, list.count)]) : [],
+                    totalPages: max(1, (list.count + 19) / 20)
+                )
+            }
+        }
+    }
+
+    private func film(
+        _ id: Int, popularity: Double, genres: [Int] = [18], language: String = "en"
+    ) -> TVTMDbStore.DiscoverPage.Result {
+        TVTMDbStore.DiscoverPage.Result(
+            id: id, popularity: popularity, title: "Film \(id)", name: nil, releaseDate: "2031-01-15",
+            firstAirDate: nil, posterPath: "/poster.jpg", overview: nil, genreIds: genres,
+            originalLanguage: language, originCountry: nil
+        )
+    }
+
+    /// `count` films numbered from `first`, each one less popular than the last.
+    private func films(from first: Int, count: Int, top: Double) -> [TVTMDbStore.DiscoverPage.Result] {
+        (0..<count).map { film(first + $0, popularity: top - Double($0)) }
+    }
+
+    private func onlyShow(_ countries: Set<String>, hidesAnime: Bool = false) -> CalendarTrendingFilter {
+        var filter = CalendarTrendingFilter()
+        filter.countryMode = .only
+        filter.countries = countries
+        filter.hidesAnime = hidesAnime
+        return filter
+    }
+
+    private func read(_ filter: CalendarTrendingFilter, from relay: Relay) async -> CalendarStore.ListRead? {
+        await CalendarStore.onlyCountryList(
+            filter.request(for: .movie), media: "movie", kind: .movie, query: [:], filter: filter, fetch: relay.fetch)
+    }
+
+    /// What the rail shows: the first 40 titles the filter keeps.
+    private func shown(_ list: CalendarStore.ListRead?, _ filter: CalendarTrendingFilter) -> [Int] {
+        (list?.titles ?? []).filter(filter.matches).prefix(CalendarStore.trendingListSize).map(\.tmdbId)
+    }
+
+    func testThreeOnlyCountriesReadOnForTitlesOnASecondPage() async {
+        // Every American film is more popular than any British or French one.
+        let relay = Relay([
+            "US": films(from: 1, count: 60, top: 999),
+            "GB": films(from: 101, count: 40, top: 499),
+            "FR": films(from: 201, count: 40, top: 299),
+        ])
+        let filter = onlyShow(["US", "GB", "FR"])
+        let list = await read(filter, from: relay)
+        XCTAssertEqual(shown(list, filter), Array(1...40))
+        XCTAssertEqual(list?.isComplete, true)
+        // Only the country still reading above the 40th title reads on.
+        XCTAssertEqual(relay.requests, ["FR#1", "GB#1", "US#1", "US#2"])
+    }
+
+    func testCoProductionsSharedByEveryCountryDontLeaveTheListShort() async {
+        let shared = films(from: 1, count: 20, top: 999)
+        let relay = Relay([
+            "CA": shared + films(from: 301, count: 40, top: 700),
+            "GB": shared + films(from: 201, count: 40, top: 800),
+            "US": shared + films(from: 101, count: 40, top: 900),
+        ])
+        let filter = onlyShow(["CA", "GB", "US"])
+        let list = await read(filter, from: relay)
+        XCTAssertEqual(shown(list, filter), Array(1...20) + Array(101...120))
+        XCTAssertEqual(list?.titles.first { $0.tmdbId == 1 }?.countries, ["CA", "GB", "US"])
+        XCTAssertEqual(list?.isComplete, true)
+        XCTAssertEqual(relay.requests, ["CA#1", "CA#2", "GB#1", "GB#2", "US#1", "US#2"])
+    }
+
+    func testAnAnimeCoProductionIsNotCountedTowardsAFullList() async {
+        // Film 5 is animated, in English, and on Japan's list too.
+        var american = films(from: 1, count: 60, top: 999)
+        american[4] = film(5, popularity: 995, genres: [16])
+        let relay = Relay(["US": american, "JP": [film(5, popularity: 995, genres: [16])] + films(from: 501, count: 19, top: 400)])
+        let filter = onlyShow(["US"], hidesAnime: true)
+        let list = await read(filter, from: relay)
+        let ids = shown(list, filter)
+        XCTAssertEqual(ids.count, CalendarStore.trendingListSize)
+        XCTAssertFalse(ids.contains(5))
+        XCTAssertEqual(ids.last, 41)
+        XCTAssertEqual(list?.isComplete, true)
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        XCTAssertEqual(relay.requests, ["JP#1", "US#1", "US#2", "US#3"])
+    }
+
+    func testJapanAmongSeveralCountriesIsReadFarEnoughToMarkItsCoProductions() async {
+        // Three quarters of each Japanese page is anime, so Japan alone
+        // never fills the list, and film 11 is on its third page.
+        func japanese(from first: Int, top: Double) -> [TVTMDbStore.DiscoverPage.Result] {
+            (0..<20).map { film(first + $0, popularity: top - Double($0), genres: $0 < 15 ? [16] : [18], language: "ja") }
+        }
+        var american = films(from: 1, count: 40, top: 160)
+        american[10] = film(11, popularity: 150, genres: [16])
+        let relay = Relay([
+            "JP": japanese(from: 1001, top: 200) + japanese(from: 1021, top: 180)
+                + [film(11, popularity: 150, genres: [16])] + films(from: 1041, count: 19, top: 149),
+            "US": american,
+        ])
+        let filter = onlyShow(["JP", "US"], hidesAnime: true)
+        XCTAssertEqual(filter.request(for: .movie).tagCountries, [])
+        let list = await read(filter, from: relay)
+        XCTAssertEqual(list?.titles.first { $0.tmdbId == 11 }?.countries, ["JP", "US"])
+        let ids = shown(list, filter)
+        XCTAssertEqual(ids.count, CalendarStore.trendingListSize)
+        XCTAssertFalse(ids.contains(11))
+        XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "JP#3", "US#1", "US#2"])
+    }
+
+    func testAFailedReadIsIncompleteAndSaysWhenAnExclusionWentUnchecked() async {
+        var american = films(from: 1, count: 20, top: 999)
+        american[4] = film(5, popularity: 995, genres: [16])
+        // One of two countries doesn't answer: the other's titles still show.
+        var filter = onlyShow(["GB", "US"])
+        var list = await read(filter, from: Relay(["US": american], failing: ["GB"]))
+        XCTAssertEqual(shown(list, filter).count, 20)
+        XCTAssertEqual(list?.isComplete, false)
+        XCTAssertEqual(list?.exclusionsChecked, true)
+        // Japan's lookup doesn't answer: the co-production stays, unchecked.
+        filter = onlyShow(["US"], hidesAnime: true)
+        list = await read(filter, from: Relay(["US": american], failing: ["JP"]))
+        XCTAssertTrue(shown(list, filter).contains(5))
+        XCTAssertEqual(list?.isComplete, false)
+        XCTAssertEqual(list?.exclusionsChecked, false)
+        // The same when Japan's own read is the lookup.
+        filter = onlyShow(["JP", "US"], hidesAnime: true)
+        list = await read(filter, from: Relay(["US": american], failing: ["JP"]))
+        XCTAssertEqual(list?.exclusionsChecked, false)
+        // Nothing answers: there's no list.
+        list = await read(filter, from: Relay([:], failing: ["JP", "US"]))
+        XCTAssertNil(list)
+    }
 }
