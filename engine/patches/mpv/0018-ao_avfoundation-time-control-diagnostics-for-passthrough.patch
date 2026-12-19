@@ -162,7 +162,7 @@ diff --git a/audio/out/ao_avfoundation_compressed_av.m b/audio/out/ao_avfoundati
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_compressed_av.m
 +++ b/audio/out/ao_avfoundation_compressed_av.m
-@@ -576,6 +576,13 @@
+@@ -580,6 +580,13 @@
          return AVFAO_WAITING_EVALUATING_BUFFERING_RATE;
      if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason])
          return AVFAO_WAITING_NO_ITEM;
