@@ -1250,11 +1250,13 @@ final class CalendarStore {
 
     /// The countries whose next page could still hold one of the list's 40
     /// titles: every one with pages left while fewer are kept, then only
-    /// those whose last title read is more popular than the 40th kept.
+    /// those whose last title read is at least as popular as the 40th kept.
     /// `kept` is the popularity of each title the filter keeps.
     nonisolated static func countriesToReadOn(_ reads: [String: CountryRead], kept: [Double]) -> [String] {
         let floor = kept.count >= trendingListSize ? kept.sorted(by: >)[trendingListSize - 1] : -Double.infinity
-        return reads.filter { !$0.value.isDone && !$0.value.failed && $0.value.lowest > floor }.keys.sorted()
+        // A tie with the 40th still reads on: a title as popular as it can
+        // be on the next page, such as a co-production that page tags.
+        return reads.filter { !$0.value.isDone && !$0.value.failed && $0.value.lowest >= floor }.keys.sorted()
     }
 
     /// Every country's titles, most popular first, each with the countries

@@ -334,6 +334,23 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertEqual(relay.requests, ["JP#1", "US#1", "US#2", "US#3"])
     }
 
+    func testACountryTiedWithTheFortiethTitleReadsOnAndTagsItsCoProduction() async {
+        // Every title on both first pages is as popular as the others, so the
+        // 40th kept title ties with the last one each country read. Film 7 is
+        // animated, in English, and on Japan's second page.
+        var american = (1...20).map { film($0, popularity: 100) }
+        american[6] = film(7, popularity: 100, genres: [16])
+        let japanese = (501...520).map { film($0, popularity: 100, language: "ja") }
+            + [film(7, popularity: 100, genres: [16])]
+            + (521...539).map { film($0, popularity: 90, language: "ja") }
+        let relay = Relay(["US": american, "JP": japanese])
+        let filter = onlyShow(["US", "JP"], hidesAnime: true)
+        let list = await read(filter, from: relay)
+        XCTAssertFalse(shown(list, filter).contains(7), "the tie stopped Japan before the page that tags film 7")
+        XCTAssertEqual(list?.titles.first { $0.tmdbId == 7 }?.countries, ["JP", "US"])
+        XCTAssertEqual(relay.requests, ["JP#1", "JP#2", "US#1"])
+    }
+
     func testJapanAmongSeveralCountriesIsReadFarEnoughToMarkItsCoProductions() async {
         // Three quarters of each Japanese page is anime, so Japan alone
         // never fills the list, and film 11 is on its third page.
