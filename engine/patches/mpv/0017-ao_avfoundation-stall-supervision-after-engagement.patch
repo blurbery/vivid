@@ -1440,12 +1440,10 @@ index 0000000000..0000000000 100644
  }
  
  void avfao_startup_cfg_init(struct avfao_startup_cfg *cfg, double lead,
-@@ -65,8 +77,421 @@
- {
-     st->deadline_set = true;
+@@ -67,6 +79,428 @@
      st->deadline_ns = when;
-+}
-+
+ }
+ 
 +// An event: something outside the watch touched the player or its route.
 +// What the clocks showed before it says nothing about what they do after
 +// it, so their readings are forgotten and the park starts afresh: it is
@@ -1476,6 +1474,11 @@ index 0000000000..0000000000 100644
 +
 +void avfao_startup_explicit(struct avfao_startup *st, int64_t now_ns)
 +{
++    // No evaluation ran while mpv had the output paused or stopped: a
++    // running window keeps what it had left, before the park is timed
++    // afresh from this request.
++    if (st->route_wait && now_ns - st->watch_seen_ns > AVFAO_STALL_GAP_NS)
++        st->route_ns += now_ns - st->watch_seen_ns;
 +    st->system_pause = false;
 +    st->explicit_ns = now_ns;
 +    watch_event(st, now_ns);
@@ -1645,9 +1648,12 @@ index 0000000000..0000000000 100644
 +    if (!ending)
 +        st->watch_end_requested = false;
 +
-+    // A window does not run while the app holds the sink or the system has
-+    // paused the player: it has as long left afterwards as it had before.
-+    if ((view->hold || hold_released || st->system_pause) && st->route_wait)
++    // A window does not run while the app holds the sink, the system has
++    // paused the player, or the sink is not running (mpv paused the output,
++    // or the app was suspended): it has as long left afterwards as it had
++    // before.
++    if (st->route_wait && (view->hold || hold_released || st->system_pause ||
++                           now - st->watch_seen_ns > AVFAO_STALL_GAP_NS))
 +        st->route_ns += now - st->watch_seen_ns;
 +
 +    // The hold, and its release, are events.
@@ -1759,8 +1765,8 @@ index 0000000000..0000000000 100644
 +    if (view->source_dry)
 +        return WATCH_NOTHING;
 +    return WATCH_FALLBACK;
- }
- 
++}
++
 +// An evaluation on everything read again, now.
 +static enum watch_action watch_again(struct avfao_startup *st,
 +                                     const struct avfao_startup_cfg *cfg,
@@ -1783,8 +1789,11 @@ index 0000000000..0000000000 100644
 +// unseen is only a change after its own sample. Otherwise nothing is done
 +// and nothing more is logged; whatever is still due comes up again at a
 +// later evaluation. A route change that is on its way is a route event at
-+// once, and an interruption or a lost route latches the system pause at
-+// once; a time jump is left to its own block, which knows whose item it was.
++// once. An interruption or a lost route that is on its way only cancels the
++// action and times the park afresh: the count carries no time, so it may be
++// one posted before mpv's last start, unpause or reset, which its own block
++// drops; a fresh one latches the system pause when its block runs. A time
++// jump is left to its own block, which knows whose item it was.
 +static bool watch_commit(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
 +                         struct avfao_startup_view *view,
 +                         const struct avfao_startup_ops *ops, void *ctx,
@@ -1795,10 +1804,8 @@ index 0000000000..0000000000 100644
 +    int pending = ops->pending_events(ctx);
 +    if (pending & AVFAO_PENDING_ROUTE)
 +        watch_event(st, view->now_ns);
-+    if (pending & AVFAO_PENDING_PAUSE) {
-+        st->system_pause = true;
++    if (pending & AVFAO_PENDING_PAUSE)
 +        watch_restart(st, false, 0, view->delivered_bytes, view->now_ns);
-+    }
 +    return due && !pending;
 +}
 +
@@ -1862,7 +1869,7 @@ index 0000000000..0000000000 100644
  void avfao_supervise(struct avfao_startup *st, const struct avfao_startup_cfg *cfg,
                       const struct avfao_startup_view *view,
                       const struct avfao_host *host,
-@@ -74,6 +499,17 @@
+@@ -74,6 +508,17 @@
  {
      int64_t now = view->now_ns;
  
@@ -1880,7 +1887,7 @@ index 0000000000..0000000000 100644
      if (!st->rate_requested) {
          bool primed = view->fed_ns >= AVFAO_PRIMED_NS || view->eof;
          if (!primed) {
-@@ -84,6 +520,7 @@
+@@ -84,6 +529,7 @@
          ops->request_rate(ctx);
          st->rate_requested = true;
          st->rate1_ns = now;
@@ -1888,7 +1895,7 @@ index 0000000000..0000000000 100644
          st->anchor_pacing_ns = 0;
          st->anchors = 0;
          set_deadline(st, now + (st->initial_mode ? cfg->initial_grace_ns
-@@ -91,19 +528,38 @@
+@@ -91,19 +537,38 @@
          return;
      }
  
@@ -1928,7 +1935,7 @@ index 0000000000..0000000000 100644
      // A slow source keeps extending the deadline after the seek, as long as
      // the stream keeps growing towards the start-up lead.
      if (st->seek_attempted && view->fed_ns > st->watermark_ns &&
-@@ -120,7 +576,7 @@
+@@ -120,7 +585,7 @@
      // Before a title's first engagement, give an item that is not ready yet
      // up to the ordinary grace.
      if (!st->seek_attempted && st->initial_mode && !view->item_ready &&
@@ -1937,7 +1944,7 @@ index 0000000000..0000000000 100644
          return;
  
      if (!st->seek_attempted) {
-@@ -161,6 +617,8 @@
+@@ -161,6 +626,8 @@
      st->resume_ns = now_ns;
      st->anchor_pacing_ns = 0;
      st->anchors = 0;

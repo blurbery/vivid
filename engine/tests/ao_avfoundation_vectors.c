@@ -3961,9 +3961,15 @@ static void test_stall(void)
     W.pause_pending_after = 1;
     stall_run(MS(50), SEC(8), false);
     CHECK(W.pause_pending_calls == 1, "asked %d times", W.pause_pending_calls);
-    CHECK(stall_quiet(1) && CX.st.system_pause, "request made: rate %d", P.rate_one);
+    // The step makes no request, and does not latch the pause itself: the
+    // count has no time, so the notification may be a stale one that its
+    // own block will drop. The park is timed afresh.
+    CHECK(stall_quiet(1) && !CX.st.system_pause, "request made: rate %d", P.rate_one);
     stall_run(SEC(60), SEC(8), false);
-    CHECK(stall_quiet(1), "latched: rate %d", P.rate_one);
+    CHECK(stall_quiet(1), "while pending: rate %d", P.rate_one);
+    // Its block runs: a fresh interruption latches the pause then.
+    avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_INTERRUPTED, stall_t);
+    CHECK(CX.st.system_pause, "a fresh interruption did not latch");
     cx_finish();
     stall_begin(&s);
     stall_run(SEC(2), SEC(8), false);
@@ -3973,10 +3979,10 @@ static void test_stall(void)
     CHECK(W.pause_pending_calls == 2, "asked %d times", W.pause_pending_calls);
     W.pause_pending_after = 3;
     stall_run(MS(50), SEC(8), false);
-    CHECK(!CX.fallback && F.reloads == 0 && CX.st.system_pause && count_text(STALL_ERR) == 0,
+    CHECK(!CX.fallback && F.reloads == 0 && !CX.st.system_pause && count_text(STALL_ERR) == 0,
           "fell back");
     stall_run(SEC(60), SEC(8), false);
-    CHECK(!CX.fallback && P.rate_one == 2, "latched");
+    CHECK(!CX.fallback && P.rate_one == 2, "while pending");
     cx_finish();
     // Posted while the warning is being logged: the warning stands, the
     // request is not made.
@@ -3984,10 +3990,10 @@ static void test_stall(void)
     W.log_posts_pause = true;
     stall_run(SEC(2), SEC(8), false);
     CHECK(count_prefix(STALL_WARN) == 1 && P.rate_one == 1 && P.rate_calls == 1 &&
-          CX.st.system_pause && !CX.st.watch_requested,
+          !CX.st.system_pause && !CX.st.watch_requested,
           "requested after an interruption: rate %d", P.rate_one);
     stall_run(SEC(60), SEC(8), false);
-    CHECK(P.rate_one == 1 && F.nlines == 1 && !CX.fallback, "latched");
+    CHECK(P.rate_one == 1 && F.nlines == 1 && !CX.fallback, "while pending");
     cx_finish();
     // Posted while the error is being logged: no fallback.
     stall_begin(&s);
@@ -3995,16 +4001,41 @@ static void test_stall(void)
     W.log_posts_pause = true;
     stall_run(SEC(2), SEC(8), false);
     CHECK(count_text(STALL_ERR) == 1 && !CX.fallback && F.reloads == 0 && P.rate_zero == 0 &&
-          CX.st.system_pause, "fell back after an interruption");
+          !CX.st.system_pause, "fell back after an interruption");
     stall_run(SEC(60), SEC(8), false);
-    CHECK(!CX.fallback && P.rate_one == 2 && count_text(STALL_ERR) == 1, "latched");
+    CHECK(!CX.fallback && P.rate_one == 2 && count_text(STALL_ERR) == 1, "while pending");
     cx_finish();
     // Posted well before the deadline, its block still waiting behind the
     // step: the same.
     stall_begin(&s);
     W.pause_pending_after = 1;
     stall_run(SEC(10), SEC(8), false);
-    CHECK(stall_quiet(1) && CX.st.system_pause, "rate %d", P.rate_one);
+    CHECK(stall_quiet(1) && !CX.st.system_pause, "rate %d", P.rate_one);
+    cx_finish();
+    // A stale interruption, counted when the step commits and posted before
+    // mpv's last unpause, must not leave the watch off: the step does not
+    // latch, the block drops it, and the next park gets its request.
+    stall_begin(&s);
+    stall_run(SEC(1), SEC(8), false);
+    {
+        int64_t posted_at = stall_t;
+        F.now = stall_t += MS(10);
+        avfao_cx_pause(&CX, true);
+        F.read_limit = 0;
+        avfao_cx_pause(&CX, false);
+        F.read_limit = -1;
+        int base = P.rate_one;
+        W.pause_pending_after = W.pause_pending_calls + 1;
+        stall_run(SEC(3), SEC(8), false);
+        CHECK(P.rate_one == base && !CX.st.system_pause, "acted while pending: rate %d",
+              P.rate_one - base);
+        avfao_cx_system_event_posted(&CX, AVFAO_SYSTEM_INTERRUPTED, posted_at);
+        W.pause_pending_after = 0;
+        CHECK(!CX.st.system_pause, "the stale interruption latched");
+        stall_run(SEC(2), SEC(8), false);
+        CHECK(P.rate_one == base + 1, "no request after the stale one was dropped: rate %d",
+              P.rate_one - base);
+    }
     cx_finish();
     vector_end();
 
@@ -4246,6 +4277,35 @@ static void test_stall(void)
     CHECK(P.rate_one == 5 && !CX.fallback, "grace 15: %d requests in 74 s", P.rate_one - 1);
     cx_finish();
     s = default_setup();
+    vector_end();
+
+    vector_begin("9.3.10 R8 a window does not run while mpv has the output paused: after the unpause it has what it had left");
+    for (int latched = 0; latched < 2; latched++) {
+        stall_begin(&s);
+        F.now = stall_t;
+        avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+        stall_run(SEC(2) + MS(150), SEC(8), false);
+        CHECK(count_prefix(STALL_WARN) == 1, "no request in the window");
+        // 5 s into the window: an interruption (or none), then mpv pauses
+        // the output for 15 s. No feed step runs while it is paused.
+        stall_run(SEC(5) - SEC(2) - MS(150), SEC(8), false);
+        if (latched)
+            avfao_cx_system_event(&CX, AVFAO_SYSTEM_INTERRUPTED);
+        avfao_cx_pause(&CX, true);
+        F.now = stall_t += SEC(15);
+        F.read_limit = 0;
+        avfao_cx_pause(&CX, false);
+        F.read_limit = -1;
+        // The window had about 10 s left: no second watch request in it.
+        stall_run(SEC(9), SEC(8), false);
+        CHECK(count_prefix(STALL_WARN) == 1, "%s pause: a request %d s into a window that had 10 s left",
+              latched ? "a latched" : "an mpv", 9);
+        // Once it is over, the next window brings its request.
+        stall_run(SEC(4), SEC(8), false);
+        CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "the next window: %d",
+              count_prefix(STALL_WARN));
+        cx_finish();
+    }
     vector_end();
 
     vector_begin("9.3.10 R4 route changes that keep coming do not put the next request off; without a park they change nothing");
