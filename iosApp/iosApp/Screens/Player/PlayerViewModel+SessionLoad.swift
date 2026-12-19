@@ -121,6 +121,7 @@ extension PlayerViewModel {
     func beginFreshLoad(
         request: LoadRequest,
         progressPosition: Double?,
+        preservePlayIntent: Bool = false,
         finalizeCurrentSession: Bool = false,
         resumePositionOverride: Double? = nil,
         allowNearEndResume: Bool = false,
@@ -140,6 +141,7 @@ extension PlayerViewModel {
                 _ = await publication.result
                 guard let self, !self.isDisposed, self.freshLoadGeneration == generation else { return }
                 self.beginFreshLoad(request: request, progressPosition: progressPosition,
+                                    preservePlayIntent: preservePlayIntent,
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
                                     allowNearEndResume: allowNearEndResume, origin: origin,
@@ -402,10 +404,10 @@ extension PlayerViewModel {
                     prepared: prepared,
                     streamRequest: streamRequest,
                     expectedStreamLoadGeneration: streamGeneration,
-                    // Recovery keeps the viewer's play or pause; anything else
+                    // Recovery and rewinds from the end keep the play intent. Anything else
                     // starts playing, unless the sleep timer ran out while it
                     // was being prepared.
-                    shouldPlayWhenReady: origin == .recovery || origin == .resetReceiver
+                    shouldPlayWhenReady: preservePlayIntent || origin == .recovery || origin == .resetReceiver
                         ? self.vividPlaybackController.shouldPlayWhenReady
                         : self.consumeSleepTimerHoldForLoad(),
                     startOrigin: startOrigin, resetSource: resetSource

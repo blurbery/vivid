@@ -144,6 +144,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var rateTask: Task<Void, Never>?
     var endConfirmationTask: Task<Void, Never>?
     var wantsPlay = false
+    /// Play was asked for at the end of the file, or while the end was still
+    /// being confirmed. mpv was seen to stay paused on the last picture then
+    /// without reporting it, so a rewind drops that request.
+    var playRequestedAtEnd = false
     var rawTracks: [[String: Any]] = []
     var videoTrack: [String: Any] = [:]
     /// The resume starts on the keyframe at or before the saved position.

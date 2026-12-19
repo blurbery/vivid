@@ -69,6 +69,20 @@ With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a 
 Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
 Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
 
+### The end of a title
+
+With `keep-open=yes`, mpv pauses itself on the last picture at the end of a file, and the title stays loaded so the viewer can rewind from Next Up.
+Play at the end doesn't restart the title: with the pinned mpv, the adapter's unpause was seen to leave mpv paused on the last picture, with no change to `pause` reported, so the adapter still held the request to play.
+A rewind from the end lands paused and waits for Play, whether or not Play was pressed at the end first.
+For that, `VividMPVPlayer.seek(to:)` drops a Play pressed at the end, or in the quarter second before the adapter confirms the end, and writes `pause` ahead of the seek, without waiting for mpv to take it, so mpv is paused before the playhead leaves the end.
+A request to play made before the end, such as playback running into an end that turns out to be false, is left alone, and so is a Play pressed during an end that is called off before it's confirmed.
+Before this, a rewind after Play at the end left the adapter reporting playing over a paused mpv, with the clock on the seek target until a Pause and Play.
+The player's own request to play is dropped with it, for any rewind from the end that lands paused, so a reload, an AirPlay hand-off or a speed change made while the rewind waits doesn't start playback.
+That applies when the target needs a new plan or a fresh load too.
+A Play pressed in the same turn as the seek belongs to it and plays on from the target: Next Up's Keep Watching presses Play just after asking for its rewind, and a Prism device that presses Play at the end is sent the group's position just after.
+`PlayerViewModel.commitSeek` takes a `VividPlaybackController.SeekRequest` as the seek is asked for, which records whether a Play was still on its way to the engine, and the controller compares it when the seek runs; either order plays, and the adapter writes the unpause again behind the seek when the Play had already reached mpv at the end.
+`PlaybackEndSeekTests` covers these rewinds and both orders in the iOS and tvOS simulators; none has been tested on devices yet.
+
 ## Audio support
 
 At normal speed, AC-3 and E-AC-3 use compressed output through the Apple AVPlayer resource loader, unless Volume Boost, Enhanced Dialogue or Night Mode is on.

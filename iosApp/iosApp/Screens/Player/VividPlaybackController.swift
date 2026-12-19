@@ -608,7 +608,28 @@ final class VividPlaybackController {
         return engine.isSeeking
     }
 
-    func seek(toSourceTime sourceSeconds: Double) async -> SeekResult {
+    /// Taken when a seek is asked for, ahead of the task that runs it, so
+    /// the seek can tell a Play pressed with it from one pressed earlier.
+    struct SeekRequest {
+        fileprivate let intent: UInt64
+        fileprivate let playWasWaiting: Bool
+    }
+
+    /// Call when the seek is asked for, and pass the result to `seek`.
+    func seekRequest(playsFromTarget: Bool = false) -> SeekRequest {
+        SeekRequest(intent: transport.intent, playWasWaiting: playsFromTarget || (shouldPlayWhenReady && transport.restore != nil))
+    }
+
+    /// Whether Play was pressed in the same turn as the seek `request` is
+    /// for: just before it, with its restore still waiting to run when the
+    /// seek was asked for (a Prism catch-up), or after it, before the seek
+    /// ran (Keep Watching). A Play pressed at the end and left there isn't.
+    private func playBelongs(to request: SeekRequest?) -> Bool {
+        guard let request, shouldPlayWhenReady else { return false }
+        return request.playWasWaiting || transport.intent != request.intent
+    }
+
+    func seek(toSourceTime sourceSeconds: Double, request: SeekRequest? = nil) async -> SeekResult {
         #if os(iOS)
         if handOffEngaged {
             // The receiver stream covers the title, so a seek stays on it and
@@ -631,6 +652,16 @@ final class VividPlaybackController {
             return .completed(sourceSeconds: landed)
         }
         #endif
+        // A rewind from the end lands paused and waits for Play, and a
+        // Play pressed at the end and left there doesn't survive it: the
+        // engine drops that one. The request to play kept here goes too,
+        // so a reload, a hand-off or a speed change made while the
+        // rewind waits doesn't start playback. A Play pressed with the
+        // seek plays on from it.
+        let keepsPlay = playBelongs(to: request)
+        if engine.state == .ended || engine.holdsPlayPressedAtEnd, !keepsPlay {
+            playOrigin = nil
+        }
         guard let timeline = activeSpec?.timeline else {
             return .requiresReplan(sourceSeconds: max(0, sourceSeconds))
         }
@@ -642,7 +673,7 @@ final class VividPlaybackController {
             // its next genuine end must be able to publish again.
             load.endSent = false
             let loadAtSeek = load.number
-            await engine.seek(to: playerSeconds)
+            await engine.seek(to: playerSeconds, keepingPlayPressedAtEnd: keepsPlay)
             guard load.number == loadAtSeek else {
                 return .requiresReplan(sourceSeconds: max(0, sourceSeconds))
             }
