@@ -23,13 +23,26 @@ extension PlayerViewModel {
         expectedStreamLoadGeneration: UInt64,
         resumeSourcePosition: Double? = nil,
         shouldPlayWhenReady: Bool,
-        startOrigin: PlaybackStartOrigin = .automatic
+        startOrigin: PlaybackStartOrigin = .automatic,
+        resetSource: OpenedSource? = nil
     ) async throws {
         try requireCurrentStreamLoad(expectedStreamLoadGeneration)
+        let restoringSameFile = resetSource?.prepared.watchDetail.contentId == prepared.watchDetail.contentId
+            && resetSource?.prepared.selectedVersion.fileId == prepared.selectedVersion.fileId
+        let addedSubtitles = restoringSameFile ? resetSource?.addedSubtitles ?? [] : []
+        if restoringSameFile {
+            // A fetch on the old engine cannot finish on the new one.
+            // Restoration starts it again if the job has completed.
+            siloTranslationHandoffTask?.cancel()
+            siloTranslationHandoffTask = nil
+        }
         lazySubtitleSidecars = [:]
         siloEmbeddedSubtitleRows = [:]
         siloEmbeddedSubtitleStreams = [:]
-        lazySubtitleSidecarRequest = nil
+        // A live Silo translation can finish while the replacement opens.
+        // Let its event use this load's credentials from the start.
+        lazySubtitleSidecarRequest = restoringSameFile && prepared.protocolV3 != nil && lazySubtitleSidecarRequest != nil
+            ? streamRequest : nil
         #if os(iOS) || os(tvOS)
         PlaybackSessionRecorder.shared.setPlayMethod(prepared.session.playMethod)
         // A repeated queue selection is a new viewing, even on the same file.
@@ -39,7 +52,9 @@ extension PlayerViewModel {
         }
         removeOpenSubtitleFiles(openSubtitleFiles.prepare(contentID: prepared.watchDetail.contentId))
         // Files kept for the same item take the offset saved for this version.
-        refreshOpenSubtitleOffsets(contentID: prepared.watchDetail.contentId, fileID: prepared.selectedVersion.fileId)
+        if !restoringSameFile {
+            refreshOpenSubtitleOffsets(contentID: prepared.watchDetail.contentId, fileID: prepared.selectedVersion.fileId)
+        }
         #endif
         loadAudioOrdinal = prepared.session.audioTrackIndex
         if let seed = viewingAudioSeedOrdinal {
@@ -72,10 +87,10 @@ extension PlayerViewModel {
             await self?.refreshDirectSourceHeaders(epoch: loadEpoch, generation: expectedStreamLoadGeneration)
         }
         activeVividLoadEpoch = loadEpoch
-        // Kept so a dropped connection can open the same stream again.
-        directStreamReopenSource = prepared.protocolV3 == nil && !streamRequest.url.isFileURL
-            ? DirectStreamReopenSource(epoch: loadEpoch, prepared: prepared, streamRequest: streamRequest)
-            : nil
+        // Kept for every source, so a new engine can open the same one after
+        // a media services reset.
+        openedSource = OpenedSource(epoch: loadEpoch, prepared: prepared, streamRequest: streamRequest,
+                                    restoringSubtitles: restoringSameFile)
         establishedVividLoadEpoch = nil
         lastVividAudioTrackSwitchFailure = nil
         committedProtocolV3LoadEpoch = nil
@@ -85,11 +100,33 @@ extension PlayerViewModel {
         if let gateway = prepared.protocolV3?.directGateway {
             watchDirectStart(gateway: gateway, loadEpoch: loadEpoch)
         }
+        let resetsAtStartup = vividPlaybackController.mediaServicesResets
         do {
             try await vividPlaybackController.finishLoad(loadEpoch)
         } catch {
             directStartWatchTask?.cancel()
             directStartWatchTask = nil
+            // finishLoad drops a failed engine. If another reset killed it
+            // during startup, this task still owns the source and the exact
+            // start position. Only a newer reset permits another attempt.
+            if mediaServicesRebuildPending,
+               vividPlaybackController.mediaServicesResets != resetsAtStartup,
+               activeVividLoadEpoch == loadEpoch, !isDisposed, !Task.isCancelled,
+               expectedStreamLoadGeneration == streamLoadGeneration {
+                mediaServicesRebuildPending = false
+                resetRebuildInFlight = true
+                if pendingUnexpectedEndEpoch == loadEpoch { pendingUnexpectedEndEpoch = nil }
+                openedSource?.addedSubtitles.append(contentsOf: addedSubtitles)
+                if seekTargetTime == nil { currentTime = resumeSourcePosition ?? movieTime(for: prepared.session) }
+                PlaybackSessionRecorder.shared.mediaServicesRebuild("started", sessionID: mediaServicesResetSessionID)
+                return try await loadVivid(
+                    prepared: prepared, streamRequest: streamRequest,
+                    expectedStreamLoadGeneration: expectedStreamLoadGeneration,
+                    resumeSourcePosition: resumeSourcePosition,
+                    shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
+                    startOrigin: startOrigin, resetSource: openedSource
+                )
+            }
             let resolved = resolveAbandonedVividLoad(
                 error,
                 epoch: loadEpoch,
@@ -135,7 +172,18 @@ extension PlayerViewModel {
         )
         #if os(iOS) || os(tvOS)
         mountSessionSubtitleFiles(prepared: prepared, streamRequest: streamRequest)
+        // A translation or subtitle_ready can add a stored file after
+        // startup. Resolve it again with the current API origin and headers.
+        // A replacement plan's own inventory takes precedence.
+        if let plan = prepared.protocolV3?.plan {
+            for item in addedSubtitles where offerSiloSidecar(
+                item, request: streamRequest, nativeApiMajor: plan.nativeApiMajor
+            ) {
+                openedSource?.addedSubtitles.append(item)
+            }
+        }
         #endif
+        openedSource?.restoringSubtitles = false
         adoptVividInventory()
         if incomingHandoff == nil {
             #if os(iOS) || os(tvOS)
@@ -143,6 +191,9 @@ extension PlayerViewModel {
             #endif
             restoreLocalExternalSubtitlePick(prepared: prepared)
             restoreSiloTranslationAfterLoad(prepared: prepared)
+            if restoringSameFile, siloTranslationHandoffTask != nil {
+                openedSource?.waitingForResetTranslation = true
+            }
         } else {
             // Only the transferred track belongs to this start. Do not
             // consume staged choices or change the receiver’s saved picks.
@@ -252,7 +303,9 @@ extension PlayerViewModel {
         if streamRequest.url.isFileURL {
             return try VividLoadSpec(
                 offlineURL: streamRequest.url,
-                startPosition: prepared.session.position,
+                // A rebuild after a media services reset starts where
+                // playback was.
+                startPosition: resumeSourcePosition ?? prepared.session.position,
                 audioOnly: prepared.selectedVersion.codecVideo == nil,
                 audioTrackOrdinal: prepared.session.audioTrackIndex,
                 preferredAudioLanguages: preferredAudio,

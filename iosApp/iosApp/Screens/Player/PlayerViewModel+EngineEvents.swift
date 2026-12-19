@@ -11,6 +11,17 @@ extension PlayerViewModel {
     /// the active one are dropped.
     func handleVividEvent(_ scopedEvent: VividPlaybackController.ScopedEvent) {
         guard !isDisposed, scopedEvent.epoch == activeVividLoadEpoch else { return }
+        // While a reset waits for a transfer or a window, a late failure
+        // from the dead engine mustn't start a competing recovery.
+        if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset {
+            switch scopedEvent.event {
+            case .failure, .transportRestoreFailed: return
+            case .playerTime where openedSource?.deferredSeek != nil: return
+            case .ended where !PlayerNextUpCompletionPolicy.isConfirmedEnd(currentTime: currentTime, duration: duration):
+                return
+            default: break
+            }
+        }
         switch scopedEvent.event {
         case .state(let state):
             switch state {
@@ -47,6 +58,7 @@ extension PlayerViewModel {
                 isLoading = true
             case .playing, .paused, .seeking, .ended, .idle, .error:
                 isLoading = false
+                checkOutputRouteAfterReset()
             }
             refreshPlaybackStats(force: true)
         case .playerTime(let playerSeconds):
@@ -168,7 +180,12 @@ extension PlayerViewModel {
             isAirPlayVideoHandedOff = vividPlaybackController.isAirPlayHandOffEngaged
             // Audio settings changed during the hand-off were held back from
             // Lucid. A reload reads them itself; this covers Lucid carrying on.
-            if wasHandedOff, !isAirPlayVideoHandedOff { applyAudioSettingsToPlayer() }
+            if wasHandedOff, !isAirPlayVideoHandedOff {
+                applyAudioSettingsToPlayer()
+                // Lucid has the title back; an engine a media services reset
+                // killed during the hand-off is rebuilt now.
+                rebuildAfterMediaServicesResetIfNeeded()
+            }
             if isAirPlayVideoHandedOff {
                 // A replay started while the receiver stream was being
                 // prepared ends here, so Lucid never takes the title back
@@ -184,6 +201,8 @@ extension PlayerViewModel {
             refreshPlaybackStats(force: true)
         case .airPlayHandOff:
             break
+        case .mediaServicesWereReset:
+            mediaServicesWereReset()
         }
     }
 

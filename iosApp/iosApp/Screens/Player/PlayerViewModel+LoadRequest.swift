@@ -149,6 +149,9 @@ extension PlayerViewModel {
         /// own pick has no limit). A failure stays on the player surface
         /// with a notice instead of using the postroll.
         case recovery
+        /// A committed receiver lost to a reset. Keep the recovery timeout
+        /// and play intent, but there's no working player to return to.
+        case resetReceiver
     }
 
     enum BeginFreshLoadError: Error {

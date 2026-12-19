@@ -303,7 +303,7 @@ extension PlayerViewModel {
             finalizeCurrentSession: true,
             resumePositionOverride: target,
             allowNearEndResume: true,
-            origin: .recovery,
+            origin: mediaServicesRebuildPending ? .resetReceiver : .recovery,
             startOrigin: .automatic
         )
     }

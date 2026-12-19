@@ -1007,6 +1007,74 @@ final class PlaybackSessionAccumulatorTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(PlaybackSessionReport.self, from: data).totals, totals)
     }
 
+    func testAMediaServicesResetAndItsRebuildAreFixedTokensAndStayBounded() {
+        var session = playing()
+        session.mediaServicesReset(at: 1325)
+        session.localHoldBegan(reason: "media_services_reset", pausing: true, at: 1325)
+        session.mediaServicesRebuild("started", at: 1325.2)
+        session.mediaServicesRebuild("rebuilt", at: 1326.4)
+        XCTAssertEqual(session.totals.mediaServicesResets, 1)
+        XCTAssertEqual(session.totals.localHolds, ["media_services_reset": 1])
+        XCTAssertEqual(session.totals.mediaServicesRebuilds, ["started": 1, "rebuilt": 1])
+        XCTAssertEqual(session.totals.recentMediaServicesRebuilds, ["started at 1325 s", "rebuilt at 1326 s"])
+        // Neither is a reload, a seek or a fault of its own.
+        XCTAssertEqual(session.totals.reloads, 0)
+        XCTAssertEqual(session.totals.seeks, 0)
+        XCTAssertEqual(session.totals.audioFaults, [:])
+
+        // A reset over a paused player is told apart, as an interruption is.
+        session.localHoldEnded(by: "play", at: 1400)
+        session.mediaServicesReset(at: 1500)
+        session.localHoldBegan(reason: "media_services_reset", pausing: false, at: 1500)
+        XCTAssertEqual(session.totals.localHolds,
+                       ["media_services_reset": 1, "media_services_reset_while_paused": 1])
+        XCTAssertEqual(session.totals.mediaServicesResets, 2)
+
+        // Anything that isn't a short token is replaced, never kept.
+        session.mediaServicesRebuild("https://server.example.com/stream", at: 1501)
+        XCTAssertEqual(session.totals.recentMediaServicesRebuilds?.last, "other at 1501 s")
+        for index in 0..<30 {
+            session.mediaServicesRebuild("outcome\(index)", at: 1600 + Double(index))
+        }
+        XCTAssertEqual(session.totals.recentMediaServicesRebuilds?.count,
+                       PlaybackSessionAccumulator.maxRecentAudioEvents)
+        XCTAssertLessThanOrEqual(session.totals.mediaServicesRebuilds?.count ?? 0,
+                                 PlaybackSessionAccumulator.maxFaultKinds + 1)
+        XCTAssertEqual(session.totals.mediaServicesRebuilds?.values.reduce(0, +), 33)
+    }
+
+    /// A record that saw no reset reads exactly as it did before these
+    /// fields existed: they are left out, not written as zero or empty.
+    @MainActor
+    func testARecordWithoutAResetLeavesTheResetFieldsOut() throws {
+        var session = playing()
+        session.localHoldBegan(reason: "interruption", pausing: true, at: 10)
+        session.localHoldEnded(by: "play", at: 20)
+        XCTAssertNil(session.totals.mediaServicesResets)
+        XCTAssertNil(session.totals.mediaServicesRebuilds)
+        XCTAssertNil(session.totals.recentMediaServicesRebuilds)
+        let report = PlaybackSessionReport(
+            startedAt: Date(timeIntervalSince1970: 1_790_000_000), updatedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            app: AppHealthAppInfo(version: "0.14.3", build: "57", os: "iOS 27.0", device: "iPhone18,1"),
+            setup: .init(), media: .init(), totals: .init(), timeline: [], notMeasured: [])
+        let finished = PlaybackSessionRecorder.finish(report, session)
+        let json = String(decoding: try XCTUnwrap(PlaybackSessionRecorder.encode(finished)), as: UTF8.self)
+        XCTAssertFalse(json.contains("ediaServices"))
+        XCTAssertFalse(json.contains("media_services"))
+
+        // With one, the three fields are written and read back.
+        session.mediaServicesReset(at: 30)
+        session.mediaServicesRebuild("not_needed", at: 30)
+        let withReset = PlaybackSessionRecorder.finish(report, session)
+        let data = try XCTUnwrap(PlaybackSessionRecorder.encode(withReset))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let totals = try decoder.decode(PlaybackSessionReport.self, from: data).totals
+        XCTAssertEqual(totals.mediaServicesResets, 1)
+        XCTAssertEqual(totals.mediaServicesRebuilds, ["not_needed": 1])
+        XCTAssertEqual(totals.recentMediaServicesRebuilds, ["not_needed at 30 s"])
+    }
+
     @MainActor
     func testReportNeverContainsAddressesAndListsWhatWasNotMeasured() throws {
         var session = playing()

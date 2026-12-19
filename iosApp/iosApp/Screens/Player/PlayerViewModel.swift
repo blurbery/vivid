@@ -30,7 +30,11 @@ class PlayerViewModel {
     /// The load whose events the player accepts. Cleared the moment a new
     /// load starts, so nothing late from the outgoing item lands on it.
     @ObservationIgnored
-    var activeVividLoadEpoch: VividPlaybackController.LoadEpoch?
+    var activeVividLoadEpoch: VividPlaybackController.LoadEpoch? {
+        didSet {
+            if openedSource?.epoch != activeVividLoadEpoch { openedSource = nil }
+        }
+    }
     /// The epoch whose `finishLoad` has returned, so its engine startup ran to
     /// completion and its decode route is settled.
     ///
@@ -303,6 +307,13 @@ class PlayerViewModel {
     /// Test-only. Stands in for opening the stream again and waiting for it
     /// to play, given the position it reopens at.
     @ObservationIgnored var debugDirectStreamReopenLoader: (@MainActor (Double) async throws -> Void)?
+    /// Test-only. Stands in for opening the source again on a new engine
+    /// after a media services reset, given the position it opens at.
+    @ObservationIgnored var debugMediaServicesRebuildLoader: (@MainActor (Double) async throws -> Void)?
+    /// Supplies a committed session without registering it with a server.
+    @ObservationIgnored var debugResetCommittedSession: PlaybackSessionResponse?
+    /// Stands in for a sender waiting for the other device's verdict.
+    @ObservationIgnored var debugResetPublication: Task<Void, Error>?
     /// Test-only. Sees each fresh load's request and start origin before
     /// anything is retired, prepared or sent; returning true ends the load
     /// there.
@@ -697,7 +708,22 @@ class PlayerViewModel {
     var authenticationReloadGeneration: UInt64?
     /// The stream an Emby, Jellyfin or other URL load opened, for reopening
     /// it after a dropped connection (`+StreamReopen`).
-    @ObservationIgnored var directStreamReopenSource: DirectStreamReopenSource?
+    var directStreamReopenSource: DirectStreamReopenSource? {
+        guard let source = openedSource, source.prepared.protocolV3 == nil,
+              !source.streamRequest.url.isFileURL else { return nil }
+        return DirectStreamReopenSource(epoch: source.epoch, prepared: source.prepared, streamRequest: source.streamRequest)
+    }
+    /// What the active load was opened with, whatever its source, so a new
+    /// engine can open it again after a media services reset
+    /// (`+MediaServicesReset`).
+    @ObservationIgnored var openedSource: OpenedSource?
+    /// A media services reset arrived and whether this player's load needs a
+    /// new engine hasn't been settled: a load, replan or reopen was in
+    /// flight, or the title had ended.
+    @ObservationIgnored var mediaServicesRebuildPending = false
+    @ObservationIgnored var resetRebuildInFlight = false
+    @ObservationIgnored var resetRouteCheckPending = false
+    @ObservationIgnored var mediaServicesResetSessionID = 0
     /// Whether the device has a network path, read while a reopen waits.
     @ObservationIgnored var directStreamNetworkIsAvailable: @MainActor () -> Bool = {
         ConnectionMonitor.shared.isDeviceOnline
@@ -934,7 +960,11 @@ class PlayerViewModel {
     /// The request and the job checks of the current translation.
     @ObservationIgnored var siloTranslationTask: Task<Void, Never>?
     /// The wait for a finished translation's stored subtitle to load.
-    @ObservationIgnored var siloTranslationHandoffTask: Task<Void, Never>?
+    @ObservationIgnored var siloTranslationHandoffTask: Task<Void, Never>? {
+        didSet {
+            if siloTranslationHandoffTask == nil { openedSource?.waitingForResetTranslation = false }
+        }
+    }
     /// Counts translations started and ended, so a late answer for an
     /// earlier one is dropped.
     @ObservationIgnored var siloTranslationGeneration: UInt64 = 0
@@ -1072,6 +1102,12 @@ class PlayerViewModel {
     /// Asks Silo for a new plan when the audio output the session was planned
     /// for has really changed (not just a notification for the same output).
     func replanForOutputRouteIfNeeded() {
+        if resetRebuildInFlight || (mediaServicesRebuildPending && activePreparedProtocolV3 != nil) {
+            // Keep the sender's epoch, the dismissed PiP surface and the end
+            // screen intact. Read the actual route once the reset settles.
+            resetRouteCheckPending = true
+            return
+        }
         guard let activeProtocolV3 = activePreparedProtocolV3, !isDisposed, !isLoading else { return }
         let observedSnapshot = ApplePlaybackV3Capabilities.snapshot()
         guard PlaybackSessionBridge.isMaterialOutputRouteChange(
@@ -1085,8 +1121,18 @@ class PlayerViewModel {
             position: currentTime,
             classification: "output_route_changed",
             message: "The Apple audio output route changed.",
-            outputRouteSnapshot: observedSnapshot
+            outputRouteSnapshot: observedSnapshot,
+            resetSource: resetRouteCheckPending ? openedSource : nil
         )
+    }
+
+    func checkOutputRouteAfterReset() {
+        guard protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return }
+        resetRebuildInFlight = false
+        guard resetRouteCheckPending, !mediaServicesRebuildPending, !isLoading else { return }
+        defer { resetRouteCheckPending = false }
+        guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else { return }
+        audioOutputRouteDidChange()
     }
 
     private func removeSystemObservers() {

@@ -177,8 +177,11 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// interruption_while_paused when an interruption began without
         /// either. Headphones lost without either, outside an interruption,
         /// hold nothing, and lost during an interruption they keep the hold
-        /// already open, under its own name, until Play. A hold that began
-        /// before this record did isn't in it.
+        /// already open, under its own name, until Play. A restart of the
+        /// system's media services holds an open player as
+        /// media_services_reset, or media_services_reset_while_paused when
+        /// nothing was playing. A hold that began before this record did
+        /// isn't in it.
         var localHolds: [String: Int]?
         /// What ended each hold → count: play, window_play (the Picture in
         /// Picture window), interruption_ended or session_end. A hold
@@ -190,6 +193,22 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// long it lasted and when it began, for example
         /// "interruption>play 42 s at 1325 s".
         var recentLocalHolds: [String]?
+        /// Times the system's media services restarted while a player was
+        /// open. Each one holds the player (`localHolds` counts it as
+        /// media_services_reset, or media_services_reset_while_paused) and
+        /// kills its engine. This and the two fields below are left out of
+        /// a record that saw no reset.
+        var mediaServicesResets: Int?
+        /// Counts of started, rebuilt, failed, cancelled, deferred and
+        /// not_needed. A Silo reanchor records reanchor_requested when
+        /// requested and reanchored only on commit in the same record.
+        /// A rebuild whose load the engine failed
+        /// ends the record first, so it shows as started with a failed
+        /// `endReason` and no outcome here.
+        var mediaServicesRebuilds: [String: Int]?
+        /// The latest of those steps, oldest first, with whole seconds since
+        /// the session opened, for example "rebuilt at 1326 s".
+        var recentMediaServicesRebuilds: [String]?
         /// The longest single stall, from when the playhead stopped to the
         /// last position sample that still found it there.
         var longestStallSeconds: Double?

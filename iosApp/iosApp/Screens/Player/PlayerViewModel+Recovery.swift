@@ -562,6 +562,9 @@ extension PlayerViewModel {
         var readiness = VividAuthenticationRecoveryReadiness()
         while ProcessInfo.processInfo.systemUptime < giveUpAt {
             try requireCurrentStreamLoad(generation)
+            // Let the reopen finish so the pending reset can replace this
+            // engine before a stale failure or readiness timeout wins.
+            if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset { return }
             if let failure = engine.errorInfo { throw failure }
             let ready: Bool
             if let player = engine.currentAVPlayer {
@@ -592,7 +595,7 @@ extension PlayerViewModel {
     }
 
     /// The plan's stream with the request headers the account holds now.
-    private func refreshedStreamRequest(for session: PlaybackSessionResponse, plan prepared: PreparedPlaybackV3) async -> StreamRequest? {
+    func refreshedStreamRequest(for session: PlaybackSessionResponse, plan prepared: PreparedPlaybackV3) async -> StreamRequest? {
         await makeStreamRequest(
             session: session,
             additionalHeaders: prepared.plan.stream.headers,
@@ -680,7 +683,7 @@ extension PlayerViewModel {
     /// change goes first because its own replan then drains any seek still
     /// waiting, so neither is lost and the seek lands last. With `canIssue`
     /// false the queue is still emptied but nothing is sent.
-    private func drainQueuedProtocolV3Work(seekSource: String, canIssue: Bool = true) {
+    func drainQueuedProtocolV3Work(seekSource: String, canIssue: Bool = true) {
         if drainQueuedProtocolV3TrackChange(canIssue: canIssue) { return }
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
@@ -710,6 +713,7 @@ extension PlayerViewModel {
         requeueWhenBusy: Bool = false,
         trackTarget: QueuedProtocolV3TrackTarget? = nil,
         outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil,
+        resetSource: OpenedSource? = nil,
         onCommitted: (@MainActor () -> Void)? = nil,
         failureFallback: (classification: String, message: String)? = nil
     ) -> Bool {
@@ -787,6 +791,8 @@ extension PlayerViewModel {
                             position: nextRoute.position,
                             classification: nextRoute.classification,
                             message: nextRoute.message,
+                            // A failed candidate may have retired openedSource.
+                            resetSource: resetSource,
                             onCommitted: onCommitted
                         )
                     } else {
@@ -798,9 +804,10 @@ extension PlayerViewModel {
 
             do {
                 #if DEBUG
+                self.testRecorder?.replanPosition = position
                 self.testRecorder?.record(.serverReplan(classification: classification, audioTrackIndex: audioIndex))
                 #endif
-                let answer = try await self.sessionBridge.replanProtocolV3(
+                var answer = try await self.sessionBridge.replanProtocolV3(
                     watchDetail: detail,
                     position: position,
                     classification: classification,
@@ -811,6 +818,9 @@ extension PlayerViewModel {
                     subtitleTrackIndex: subtitleIndex,
                     outputRouteSnapshot: outputRouteSnapshot
                 )
+                #if DEBUG
+                if resetSource != nil, answer == nil { answer = self.testRecorder?.resetPlayback }
+                #endif
                 guard let replacement = answer else {
                     // Silo refused: that ends the item, if it's still the
                     // current one, unless the caller has a replan to fall
@@ -831,6 +841,7 @@ extension PlayerViewModel {
                     subtitleBeforeReplan: subtitleBeforeReplan,
                     generation: generation,
                     completesQualitySwitch: completesQualitySwitch,
+                    resetSource: resetSource,
                     onCommit: {
                         candidate = nil
                         onCommitted?()
@@ -953,6 +964,7 @@ extension PlayerViewModel {
         subtitleBeforeReplan: Int64?,
         generation: UInt64,
         completesQualitySwitch: Bool,
+        resetSource: OpenedSource?,
         onCommit: () -> Void
     ) async throws {
         // The replacement starts with subtitles off and Silo is asked for
@@ -998,12 +1010,18 @@ extension PlayerViewModel {
             prepared: replacement,
             streamRequest: stream,
             expectedStreamLoadGeneration: generation,
-            shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady
+            shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
+            resetSource: resetSource.map { openedSource ?? $0 }
         )
-        guard await sessionBridge.commitPendingProtocolV3Transition(replacement) else {
-            throw CancellationError()
-        }
+        var committed = await sessionBridge.commitPendingProtocolV3Transition(replacement)
+        #if DEBUG
+        if resetSource != nil, testRecorder?.resetPlayback != nil { committed = true }
+        #endif
+        guard committed else { throw CancellationError() }
         markProtocolV3VividLoadCommitted()
+        if resetSource != nil, !isDisposed, generation == streamLoadGeneration {
+            applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
+        }
         onCommit()
         if completesQualitySwitch {
             lastLoadRequest?.preferredQualityOverride = replacement.activeQualityId
@@ -1019,7 +1037,7 @@ extension PlayerViewModel {
     /// Arms the restore of a Silo subtitle file chosen before a reload,
     /// whether Vivid draws it or the server burns it in and the picker keeps
     /// it selected.
-    private func armSidecarRestore(_ intent: ProtocolV3SidecarRestoreIntent?) {
+    func armSidecarRestore(_ intent: ProtocolV3SidecarRestoreIntent?) {
         guard let intent else { return }
         switch intent {
         case .renderLocally(let trackId):
@@ -1151,7 +1169,7 @@ extension PlayerViewModel {
     }
 }
 
-fileprivate extension PreparedPlaybackV3 {
+extension PreparedPlaybackV3 {
     /// Whether a load of this plan can be reopened with refreshed request
     /// headers: Silo's v2 API does, and so does a server that advertises
     /// header-authenticated media.

@@ -622,6 +622,9 @@ extension PlayerViewModel {
             // exactly as with no hold: a seek in range plays here, and a
             // seek that reloads keeps the play or pause the player had.
             let permitted = VividPlaybackHold.shared.acceptViewerStart(viewerStart)
+            if permitted, mediaServicesRebuildPending {
+                vividPlaybackController.playAfterMediaServicesRebuild(origin: viewerStart)
+            }
             let reloadsPlaybackPipeline = commitSeek(to: max(0, duration - 10), source: "nextUpBack")
             if !reloadsPlaybackPipeline {
                 vividPlaybackController.play(origin: viewerStart)

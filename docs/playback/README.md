@@ -469,6 +469,16 @@ Home rows, search, the player and Top Shelf are unchanged.
 
 Lucid Engine owns media transport on both platforms.
 Vivid handles credential renewal through its bounded reload boundary, preserving the current position.
+When iOS or tvOS restarts its media services, which leaves the engine dead, Vivid opens the same source again on a new engine at the player's position, with the viewer's tracks, and keeps it paused until the viewer presses Play.
+That covers Silo plans, Emby, Jellyfin and other URL streams, and downloads.
+A reset leaves Next Up in place at the end of a title, even if an AirPlay receiver disconnects.
+Keep Watching plays the last ten seconds, while a seek alone leaves the player paused.
+A transfer awaiting acceptance holds up the sender’s rebuild, and an earlier acceptance on the receiving device cannot start playback after a reset.
+If Picture in Picture closed the player, the rebuild waits for the full-screen player to return and uses the latest position requested during that wait.
+Vivid checks for audio output changes again after the rebuild if the route changed while it waited or opened the stream.
+If Silo cannot reanchor a progressive remux, Vivid starts a fresh session at the saved position.
+If a committed AirPlay receiver loses its session in a reset and local playback fails to open, Retry resumes at the saved position.
+See [After a media services reset](../cores/player-engine.md#after-a-media-services-reset).
 
 ## Audio selection and startup
 
@@ -542,7 +552,7 @@ The media server still owns the saved watch state and determines when Continue W
 - [VividLoadSpec](../../iosApp/iosApp/Screens/Player/VividLoadSpec.swift): prepared online/offline source inputs.
 - [PlaybackTimelineMapper](../../iosApp/iosApp/Screens/Player/ProtocolV3/PlaybackTimelineMapper.swift): server, source and presentation clocks.
 - [PlayerViewModel](../../iosApp/iosApp/Screens/Player/PlayerViewModel.swift): app-facing playback state.
-  Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+TrackSelection` and `+NextUp`.
+  Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+MediaServicesReset`, `+TrackSelection` and `+NextUp`.
 - [PlayerView](../../iosApp/iosApp/Screens/Player/PlayerView.swift): the player screen, with its state and layers.
   Its appearance and dismissal, the iPhone and iPad controls, the Apple TV remote and the Apple TV timeline preview are in the `PlayerView+Presentation`, `+Mobile`, `+TVRemote` and `+TVTimelinePreview` extensions beside it.
   The failure panel is in [PlaybackFailurePanel](../../iosApp/iosApp/Screens/Player/PlaybackFailurePanel.swift), the Next Up screen in [PlayerNextUpScreen](../../iosApp/iosApp/Screens/Player/PlayerNextUpScreen.swift) and its `+Mobile` and `+TV` extensions, and the playback notifications in [PlayerPlaybackEvents](../../iosApp/iosApp/Screens/Player/PlayerPlaybackEvents.swift).

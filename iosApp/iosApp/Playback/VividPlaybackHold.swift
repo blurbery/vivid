@@ -17,8 +17,8 @@ enum PlaybackStartOrigin: Equatable, Sendable {
     case automatic
 }
 
-/// What the hold asks of a playback controller when an interruption begins
-/// or headphones go away.
+/// What the hold asks of a playback controller when an interruption begins,
+/// headphones go away or the system's media services restart.
 @MainActor
 protocol VividPlaybackHoldMember: AnyObject {
     /// A committed load, which is what an interruption or a lost output can
@@ -29,16 +29,20 @@ protocol VividPlaybackHoldMember: AnyObject {
     /// Pauses through the member's ordinary pause, so the controls, Now
     /// Playing and the play intent agree.
     func pauseForHold()
+    /// The system's media services restarted, so the member's engine and
+    /// everything it built on AVFoundation is dead. Called once the hold is
+    /// in place and the member is paused.
+    func mediaServicesWereReset()
 }
 
 /// The app's one playback hold, shared by every playback controller, so a
 /// player or controller that replaces another is held like the one before.
 ///
-/// A hold is in place while playback is paused for a call, Siri, an alarm or
-/// lost headphones. Meanwhile nothing starts playback except the viewer's
-/// own action on this device. The hold reads the audio session's
-/// notifications once for the app and pauses every controller that was
-/// playing.
+/// A hold is in place while playback is paused for a call, Siri, an alarm,
+/// lost headphones or a restart of the system's media services. Meanwhile
+/// nothing starts playback except the viewer's own action on this device.
+/// The hold reads the audio session's notifications once for the app and
+/// pauses every controller that was playing.
 @MainActor
 final class VividPlaybackHold {
     typealias AudioSessionChange = VividPlaybackController.AudioSessionChange
@@ -61,19 +65,19 @@ final class VividPlaybackHold {
     /// before any of them doesn't start playback after it.
     private(set) var generation: UInt64 = 0
 
-    /// An interruption or lost headphones paused playback, or headphones
-    /// went away during an interruption. Only the viewer's Play ends it:
-    /// the end of an interruption doesn't, and neither does stopping a
-    /// player.
+    /// An interruption or lost headphones paused playback, headphones went
+    /// away during an interruption, or the system's media services
+    /// restarted. Only the viewer's Play ends it: the end of an interruption
+    /// doesn't, and neither does stopping a player.
     private(set) var heldUntilPlay = false
 
     /// A call, Siri or an alarm has the audio session, which also holds a
     /// player that was already paused until the interruption ends.
     private(set) var audioInterrupted = false
 
-    /// An interruption began or headphones went away, so the next Play asks
-    /// for the audio session before the engine starts. A refusal keeps the
-    /// request for the Play after.
+    /// An interruption began, headphones went away or the media services
+    /// restarted, so the next Play asks for the audio session before the
+    /// engine starts. A refusal keeps the request for the Play after.
     private(set) var needsAudioSessionActivation = false
 
     /// The clock the route-disconnected window is measured on.
@@ -169,6 +173,10 @@ final class VividPlaybackHold {
                 }
                 .store(in: &observers)
         }
+        NotificationCenter.default.publisher(for: AVAudioSession.mediaServicesWereResetNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.mediaServicesWereReset() }
+            .store(in: &observers)
         #endif
     }
 
@@ -239,6 +247,31 @@ final class VividPlaybackHold {
         guard pauses else { return }
         holdUntilPlay()
         for member in playing { member.pauseForHold() }
+    }
+
+    /// The system's media services restarted: every AVFoundation object is
+    /// dead, each player's engine and audio output among them. While a
+    /// player is open, playback is held until the viewer's Play and whatever
+    /// was playing is paused before any player hears of the reset, so the
+    /// engine each one rebuilds opens paused, and a Prism group or any other
+    /// automatic path finds the hold already there. An accepted hand-off
+    /// awaiting its player counts as open, as it does during a call. Nothing here ever plays.
+    func mediaServicesWereReset() {
+        let players = members.compactMap { $0() }
+        guard !players.isEmpty || !awaitedPlayers.isEmpty else { return }
+        let playing = players.filter { $0.hasPlaybackToHold && $0.wantsPlayback }
+        let wasHeld = isHeld
+        holdUntilPlay()
+        // For the latest-playback record only: the reset, and as for an
+        // interruption a hold that begins, or one that pauses.
+        PlaybackSessionRecorder.shared.mediaServicesReset()
+        if !playing.isEmpty || !wasHeld {
+            PlaybackSessionRecorder.shared.localHold(began: "media_services_reset", pausing: !playing.isEmpty)
+        }
+        // The audio session comes back inactive, so the next Play asks for it.
+        needsAudioSessionActivation = true
+        for member in playing { member.pauseForHold() }
+        for member in players { member.mediaServicesWereReset() }
     }
 
     /// Whether an interruption can still take an end. A call's waits as

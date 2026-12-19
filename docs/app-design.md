@@ -1064,7 +1064,7 @@ Delete All Reports is on both platforms.
 
 Settings → Diagnostics also keeps one record of the latest playback, for problems that don't end in a failure, such as choppy video, audio dropouts or lip-sync drift.
 Each new video replaces it; reloading the same video (audio recovery, a sign-in refresh) continues it.
-It records the setup (audio output and channels, display HDR formats and refresh rate, Match Content, server type and play method), the media as decoded and as output (codecs, resolution, dynamic range, frame rate, passthrough or decoded audio), totals for dropped, decoder-dropped and late frames, worst A/V sync, rebuffering, seeks, display switches, reloads, audio output changes, audio session interruptions, route changes, the player's holds and audio faults, how playback ended (including the failure type), and a per-minute timeline covering every played minute, with the app's memory use and anything that went wrong in it.
+It records the setup (audio output and channels, display HDR formats and refresh rate, Match Content, server type and play method), the media as decoded and as output (codecs, resolution, dynamic range, frame rate, passthrough or decoded audio), totals for dropped, decoder-dropped and late frames, worst A/V sync, rebuffering, seeks, display switches, reloads, audio output changes, audio session interruptions, route changes, the player's holds, media services resets and audio faults, how playback ended (including the failure type), and a per-minute timeline covering every played minute, with the app's memory use and anything that went wrong in it.
 Apple TV's When it happened list shows only the minutes that had a problem.
 
 On iPhone and iPad it also counts how often the player controls appeared and the shortest time they stayed.
@@ -1120,6 +1120,17 @@ None of them changes played time, warm-up, the other totals or the timeline, and
   A hold still open when the record was saved is in the first count only.
   The app's hold reports these to the recorder at the places it sets and clears a hold, and the report changes nothing in the player.
   Stopping, reloading or replacing a player doesn't end the app's hold, so that isn't counted as an end, but when the record itself ends (the player closes or another title starts) an open hold is closed in it as `session_end`; a reload of the same title continues the record.
+  A restart of the system's media services holds an open player too, counted as `media_services_reset`, or as `media_services_reset_while_paused` when nothing was playing.
+- Media services resets: how many times the system's media services restarted while a player was open (`mediaServicesResets`), and what the player then did about its [dead engine](cores/player-engine.md#after-a-media-services-reset), as a count for each step (`mediaServicesRebuilds`) and the last 10 with their times (`recentMediaServicesRebuilds`), such as `started at 1325 s` and `rebuilt at 1326 s`.
+  A reopen records `started`, then `rebuilt`, `failed` or `cancelled`.
+  If a reset interrupts startup and the engine fails to open, `started` records the retry for either an ordinary load or a rebuild.
+  A reset that has to wait records `deferred`, and a player with nothing to rebuild records `not_needed`.
+  For a Silo stream that has to start again at the playback position, `reanchor_requested` means Vivid asked Silo to reanchor the stream.
+  Only a committed plan records `reanchored`.
+  A fresh session on a server without reanchoring support records neither step.
+  A new recording, including one started by a changed stream URL, never receives the previous recording's delayed results.
+  A rebuild whose load the engine failed ends the record first, so it shows as `started` with a failed ending and no later step.
+  All three fields are left out of a record that saw no reset, so such a record reads exactly as it did before they existed.
 
 Lucid's passthrough `AVPlayer` has a `timeControlStatus` and a reason for waiting, which would say directly that its clock is parked, but the engine only writes the status to its verbose log, which release builds don't request, so the record doesn't have them yet.
 Startup is split into the time to the first frame and the time until the playhead first moves; until then a shown first frame is held and isn't played time.

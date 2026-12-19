@@ -175,6 +175,8 @@ targets:
       # route-disconnected cases are iPhone and iPad only.
       - path: Tests/AudioInterruptionTests.swift
       - path: Tests/PlaybackHoldTests.swift
+      # Rebuilding the player, paused, after the system's media services restart.
+      - path: Tests/MediaServicesResetTests.swift
       # Next Up, cinema intros, skips and server commands during that hold.
       - path: Tests/NextUpHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift

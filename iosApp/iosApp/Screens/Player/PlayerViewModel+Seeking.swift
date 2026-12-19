@@ -266,6 +266,18 @@ extension PlayerViewModel {
         isScrubbing = false
         scrubPreviewProvider.endInteraction()
 
+        // A reset rebuild owns this target even when it has to wait
+        // for the Picture in Picture cover to return.
+        if rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
+            seekReplanTask?.cancel()
+            seekReplanTask = nil
+            seekFilterTimeoutTask?.cancel()
+            seekFilterTimeoutTask = nil
+            seekOriginTime = nil
+            seekTargetTime = nil
+            return true
+        }
+
         // Taken now, before the seek is issued. A `.requiresReplan` answer
         // that arrives after another item started loading would otherwise
         // restart that new item at this one's position.
@@ -304,7 +316,7 @@ extension PlayerViewModel {
     /// A seek is never a Play, whoever made it (the viewer, a Prism group, a
     /// server), so neither starts playback that is held: the replan keeps
     /// the paused play intent and the reload opens paused.
-    private func replanOrReloadForSeek(to sourceSeconds: Double) {
+    func replanOrReloadForSeek(to sourceSeconds: Double) {
         if let protocolV3 = activePreparedProtocolV3,
            protocolV3.serverFeatures.contains(PlaybackProtocolV3.seekReanchorFeature) {
             // `attemptProtocolV3Replan` raises the spinner once it commits to

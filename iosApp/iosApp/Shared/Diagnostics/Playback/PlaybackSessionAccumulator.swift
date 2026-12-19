@@ -367,7 +367,7 @@ struct PlaybackSessionAccumulator {
         localHoldEnded(by: "session_end", at: now)
     }
 
-    // MARK: Interruptions, route changes, holds and what a stall followed
+    // MARK: Interruptions, route changes, holds, resets and what a stall followed
 
     // None of these moves played time or starts a warm-up, so the other
     // totals and the timeline read the same with or without them.
@@ -441,6 +441,21 @@ struct PlaybackSessionAccumulator {
         Self.count(cause, in: &totals.localHoldEnds)
         Self.append("\(open.key)>\(cause) \(Int(seconds.rounded())) s at \(offset(open.began)) s",
                     to: &totals.recentLocalHolds)
+    }
+
+    /// The system's media services restarted while a player was open. The
+    /// count stays nil in a record that saw none.
+    mutating func mediaServicesReset(at now: TimeInterval) {
+        totals.mediaServicesResets = (totals.mediaServicesResets ?? 0) + 1
+    }
+
+    /// A step of the player's rebuild after a reset, as a fixed token from
+    /// the player: started, rebuilt, failed, cancelled, deferred, reanchored
+    /// or not_needed. Nil in a record that saw none.
+    mutating func mediaServicesRebuild(_ outcome: String, at now: TimeInterval) {
+        let outcome = VividMPVPlayer.formatToken(outcome) ?? "other"
+        Self.count(outcome, in: &totals.mediaServicesRebuilds)
+        Self.append("\(outcome) at \(offset(now)) s", to: &totals.recentMediaServicesRebuilds)
     }
 
     /// Keeps the longest stall and the latest ones. The stall in progress is

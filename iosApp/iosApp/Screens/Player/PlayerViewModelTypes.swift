@@ -234,6 +234,9 @@ final class PlayerTestRecorder {
         /// An Emby, Jellyfin or other URL stream about to be opened again at
         /// this position, once the device has a network path.
         case directStreamReopen(position: Double)
+        /// The source about to be opened again on a new engine at this
+        /// position, after a media services reset.
+        case mediaServicesRebuild(position: Double)
         /// A replan about to be sent, with the audio ordinal it asks for.
         case serverReplan(classification: String, audioTrackIndex: Int?)
         case terminalError(String)
@@ -247,6 +250,10 @@ final class PlayerTestRecorder {
     }
 
     private(set) var entries: [Entry] = []
+    var freshResumePosition: Double?
+    var replanPosition: Double?
+    /// A local session in place of the server's fresh start or replan and commit.
+    var resetPlayback: PreparedPlayback?
     /// The starts Next Up asked to have prepared for the next episode. With
     /// a recorder installed they're kept here and never sent to the server.
     private(set) var preparedNextStarts: [PlaybackSessionBridge.StartRequest] = []

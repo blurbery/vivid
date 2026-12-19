@@ -67,6 +67,10 @@ final class VividPlaybackController {
         /// Work the AirPlay video hand-off needs from the player (iPhone and
         /// iPad only).
         case airPlayHandOff(AirPlayHandOffRequest)
+        /// The system's media services restarted. The app's hold is already
+        /// in place and this controller paused; the player decides whether
+        /// its load needs a new engine (`activeLoadPredatesMediaServicesReset`).
+        case mediaServicesWereReset
     }
 
     /// What the AirPlay hand-off asks of the player, which owns the server
@@ -167,6 +171,9 @@ final class VividPlaybackController {
         var number: UInt64 = 0
         var committed = false
         var engineStarted = false
+        /// How many media services resets this controller had seen when the
+        /// load's engine was last built.
+        var engineBuiltAfterResets: UInt64 = 0
         var firstFrameSent = false
         var endSent = false
     }
@@ -195,6 +202,9 @@ final class VividPlaybackController {
     }
 
     private var load = LoadProgress()
+    /// The media services resets this controller has seen. Each one leaves
+    /// an engine built before it dead.
+    private(set) var mediaServicesResets: UInt64 = 0
     private var transport = Transport()
     private var airPlay = AirPlayTracking()
     #if os(iOS)
@@ -204,6 +214,9 @@ final class VividPlaybackController {
     private let airPlayVideo = AirPlayVideoHandOff()
     private var handOffPolicy = AirPlayHandOffPolicy()
     private var handOffEngaged = false
+    // Keep the policy until the viewer leaves the end screen, but ignore
+    // the dead receiver's item and route notifications in the meantime.
+    private var receiverLostToReset = false
     /// Prepared receiver streams by request, until they're started or
     /// released. Held in memory only: their URLs carry a credential.
     private var receiverStreams: [Int: AirPlayReceiverStream] = [:]
@@ -277,6 +290,12 @@ final class VividPlaybackController {
         return epoch
     }
 
+    #if DEBUG
+    /// Simulates events or a startup failure after the core has opened
+    /// but before the controller commits this epoch.
+    var debugBeforeLoadCommit: (@MainActor () throws -> Void)?
+    #endif
+
     /// Opens what `beginLoad` installed. Throws `CancellationError` once a
     /// newer load or a stop has taken over, and `LoadFailure` when the
     /// engine reported a typed failure.
@@ -284,12 +303,18 @@ final class VividPlaybackController {
         guard epoch == activeLoadEpoch, let spec = activeSpec else { throw CancellationError() }
         do {
             load.engineStarted = true
+            // `load` builds a new core, so this engine belongs to the resets
+            // seen so far and to none that comes later.
+            load.engineBuiltAfterResets = mediaServicesResets
             try await engine.load(
                 url: spec.sourceURL,
                 startPosition: spec.vividStartPosition,
                 options: spec.options,
                 audioSourceStreamIndex: spec.audioSourceStreamIndex
             )
+            #if DEBUG
+            try debugBeforeLoadCommit?()
+            #endif
         } catch {
             guard epoch == activeLoadEpoch else { throw CancellationError() }
             if error is CancellationError {
@@ -352,6 +377,13 @@ final class VividPlaybackController {
         return true
     }
 
+    /// Keep Watching has authorised Play, but the old engine at EOF
+    /// cannot play. Carry the intent into the replacement load instead.
+    func playAfterMediaServicesRebuild(origin: PlaybackStartOrigin) {
+        guard case .viewer = origin, hold.permitsPlay(origin) else { return }
+        shouldPlayWhenReady = true
+    }
+
     /// The viewer's Play, now. Ends the hold.
     func play() { play(endingHoldBy: "play") }
 
@@ -383,6 +415,8 @@ final class VividPlaybackController {
             guard let self, let epoch = self.activeLoadEpoch, self.activeSpec != nil else { return }
             if self.load.committed, self.sessionNeedsRestore {
                 do {
+                    // The restore builds a new core, like a load.
+                    self.load.engineBuiltAfterResets = self.mediaServicesResets
                     try await self.engine.reloadAtCurrentPosition()
                 } catch is CancellationError {
                     return
@@ -420,6 +454,19 @@ final class VividPlaybackController {
     /// like a teardown.
     private var sessionNeedsRestore: Bool {
         engine.videoRoute == .none && !engine.isSessionReady
+    }
+
+    /// True when the active load's engine was built before the latest media
+    /// services reset, so it is dead and only a new load brings it back.
+    ///
+    /// False with no load, and for a committed load whose session was torn
+    /// down in the background: no core exists there, and the restore on the
+    /// viewer's Play already builds one. A load still opening counts when
+    /// its engine began before the reset.
+    var activeLoadPredatesMediaServicesReset: Bool {
+        guard hasActiveLoad, load.engineStarted,
+              load.engineBuiltAfterResets != mediaServicesResets else { return false }
+        return !(load.committed && sessionNeedsRestore)
     }
 
     func pause() {
@@ -1190,6 +1237,7 @@ final class VividPlaybackController {
     /// outputs, or is nil for a local route. `canHandOff` says whether the
     /// current load could be handed to a receiver right now.
     func airPlayRouteChanged(routeID: String?, canHandOff: Bool) {
+        guard !receiverLostToReset else { return }
         guard let routeID else {
             handleHandOff(.routeBecameLocal)
             return
@@ -1233,6 +1281,30 @@ final class VividPlaybackController {
     func airPlayCommitFinished(request: Int, result: AirPlayReceiverCommit) {
         defer { receiverStreams[request] = nil }
         handleHandOff(.commitFinished(request: request, result: result))
+    }
+
+    #if DEBUG
+    /// Drive the real hand-off policy without opening a receiver stream.
+    func debugCommitAirPlayReceiver(at position: Double) {
+        _ = handOffPolicy.handle(.airPlayRouteAppeared(route: "test"))
+        _ = handOffPolicy.handle(.probeExternalActive)
+        _ = handOffPolicy.handle(.streamReady(request: 1, position: position))
+        _ = handOffPolicy.handle(.commitFinished(request: 1, result: .committed))
+        _ = handOffPolicy.handle(.playbackStarted)
+        engageHandOff()
+        updateExternalPlaybackStatus()
+    }
+    #endif
+
+    /// The receiver's player died with the system's media services, so the
+    /// hand-off ends as it does when the receiver's item fails: Lucid takes
+    /// the title back at `position`, where the player last saw playback,
+    /// through a fresh load once a receiver session was committed, otherwise
+    /// in place. Neither plays while playback is held. Nothing happens when
+    /// no hand-off is engaged.
+    func airPlayReceiverLostToMediaServicesReset(at position: Double) {
+        guard handOffEngaged else { return }
+        handleHandOff(.receiverFailed(position: position))
     }
 
     /// Replaces the receiver stream with one for the current tracks and
@@ -1347,6 +1419,7 @@ final class VividPlaybackController {
     private func disengageHandOff() {
         guard handOffEngaged else { return }
         handOffEngaged = false
+        receiverLostToReset = false
         engine.holdAudioChanges(false)
         receiverStreams.removeAll()
         applyVolume()
@@ -1355,7 +1428,14 @@ final class VividPlaybackController {
         PictureInPictureCoordinator.shared.setSuppressed(false, for: engine)
     }
 
+    #if DEBUG
+    func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
+        airPlayVideoSignal(signal)
+    }
+    #endif
+
     private func airPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
+        guard !receiverLostToReset else { return }
         switch signal {
         case .probeExternalActive:
             handleHandOff(.probeExternalActive)
@@ -1426,6 +1506,17 @@ extension VividPlaybackController: VividPlaybackHoldMember {
     /// The same `pause()` as the viewer's. During an AirPlay hand-off that
     /// pauses the receiver, which is what plays the title then.
     func pauseForHold() { pause() }
+
+    /// Counted even with no load, so a load whose engine starts later is
+    /// known to be newer than this reset. The player answers the event: it
+    /// owns the sources and the viewer's choices a new engine needs.
+    func mediaServicesWereReset() {
+        mediaServicesResets &+= 1
+        #if os(iOS)
+        receiverLostToReset = handOffEngaged
+        #endif
+        onControllerEvent?(.mediaServicesWereReset)
+    }
 }
 
 /// Whether `play()` may rebuild a torn-down session, or must leave the load

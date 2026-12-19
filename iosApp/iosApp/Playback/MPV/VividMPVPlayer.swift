@@ -95,6 +95,14 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// The persistent host view, kept across loads.
     let surface = VividMPVHostView()
 
+    #if DEBUG
+    /// A read-only snapshot for tests that verify settings across loads.
+    var debugAppliedSettings: (audio: VividAudioEnhancement, audioDelayMs: Int,
+                               appearance: SubtitleAppearance?, subtitleDelay: Double) {
+        (appliedAudioEnhancement, audioDelayMs, subtitleAppearance, subtitleDelaySeconds)
+    }
+    #endif
+
     // MARK: One load
 
     struct LoadedSource {

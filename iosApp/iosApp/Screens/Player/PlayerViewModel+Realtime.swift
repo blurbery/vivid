@@ -38,6 +38,7 @@ extension PlayerViewModel {
         guard let request = lazySubtitleSidecarRequest, let plan = activePreparedProtocolV3?.plan,
               let item = Self.readySiloSubtitle(payload, fileID: plan.effectiveMediaFileId),
               offerSiloSidecar(item, request: request, nativeApiMajor: plan.nativeApiMajor) else { return }
+        openedSource?.addedSubtitles.append(item)
         adoptVividInventory()
         // It may be the translation this player is waiting for.
         adoptSiloTranslationResult()

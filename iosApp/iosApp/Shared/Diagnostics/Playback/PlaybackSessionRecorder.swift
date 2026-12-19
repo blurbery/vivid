@@ -32,7 +32,7 @@ final class PlaybackSessionRecorder {
     private var pictureInPicture = false
     /// Changes with each session, so a late background read can't land on
     /// the next video's record.
-    private var sessionID = 0
+    private(set) var sessionID = 0
     /// What the player last said it output, and the range of the picture
     /// under any Dolby Vision. Kept so the reported output can be worked out
     /// again when the display's formats arrive after the video format.
@@ -199,6 +199,16 @@ final class PlaybackSessionRecorder {
     /// What ended that hold: play, window_play or interruption_ended.
     /// The end of a hold that began before this record is ignored.
     func localHold(ended cause: String) { accumulator?.localHoldEnded(by: cause, at: now) }
+
+    /// The system's media services restarted while a player was open.
+    /// Recording only, like the holds.
+    func mediaServicesReset() { accumulator?.mediaServicesReset(at: now) }
+
+    /// A delayed outcome belongs only to the record that saw the reset.
+    func mediaServicesRebuild(_ outcome: String, sessionID: Int) {
+        guard sessionID == self.sessionID else { return }
+        accumulator?.mediaServicesRebuild(outcome, at: now)
+    }
 
     /// A once-a-second sample of the player's cumulative counters. Nil means
     /// the player didn't report that counter.

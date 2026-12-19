@@ -125,10 +125,12 @@ extension PlayerViewModel {
         resumePositionOverride: Double? = nil,
         allowNearEndResume: Bool = false,
         origin: LoadOrigin = .userInitiated,
-        startOrigin: PlaybackStartOrigin = .automatic
+        startOrigin: PlaybackStartOrigin = .automatic,
+        resetSource: OpenedSource? = nil
     ) {
         guard !isDisposed, !handoffRetired else { return }
         #if DEBUG
+        testRecorder?.freshResumePosition = resumePositionOverride
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
         // Keep the outgoing epoch and session intact until CloudKit decides.
@@ -141,7 +143,7 @@ extension PlayerViewModel {
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
                                     allowNearEndResume: allowNearEndResume, origin: origin,
-                                    startOrigin: startOrigin)
+                                    startOrigin: startOrigin, resetSource: resetSource)
             }
             return
         }
@@ -230,6 +232,10 @@ extension PlayerViewModel {
             playbackFallbackGate = PlaybackFallbackGate()
             failedServerBurnIns = []
         }
+        let resetRecovery = origin == .resetReceiver || resetSource != nil
+        let resetSecondary = resetRecovery ? selectedSecondarySubtitleId : nil
+        resetRebuildInFlight = resetRecovery
+        if !resetRecovery { resetRouteCheckPending = false }
         lastLoadRequest = request
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
@@ -399,11 +405,16 @@ extension PlayerViewModel {
                     // Recovery keeps the viewer's play or pause; anything else
                     // starts playing, unless the sleep timer ran out while it
                     // was being prepared.
-                    shouldPlayWhenReady: origin == .recovery
+                    shouldPlayWhenReady: origin == .recovery || origin == .resetReceiver
                         ? self.vividPlaybackController.shouldPlayWhenReady
                         : self.consumeSleepTimerHoldForLoad(),
-                    startOrigin: startOrigin
+                    startOrigin: startOrigin, resetSource: resetSource
                 )
+                if let resetSecondary, prepared.selectedVersion.fileId == request.preferredFileId,
+                   prepared.watchDetail.contentId == request.contentId {
+                    self.selectedSecondarySubtitleId = resetSecondary
+                    self.applySecondarySubtitleTrackSelection(resetSecondary)
+                }
                 await self.sessionBridge.reportNativePlaybackStarted(prepared)
                 if prepared.protocolV3 != nil {
                     guard await self.sessionBridge.commitPendingProtocolV3Transition(prepared) else {
@@ -431,8 +442,15 @@ extension PlayerViewModel {
                 if let uncommittedPrepared {
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(uncommittedPrepared)
                 }
+                if resetRecovery, isCurrentLoad(), let resumePositionOverride {
+                    self.currentTime = resumePositionOverride
+                    self.handleBeginFreshLoadFailure(error: CancellationError(), origin: .userInitiated)
+                }
                 return
             } catch let error {
+                if resetRecovery, isCurrentLoad(), let resumePositionOverride {
+                    self.currentTime = resumePositionOverride
+                }
                 let loadFailure = Self.protocolV3LoadFailureRecovery(error)
                 if let uncommittedPrepared {
                     // The engine's failure may already be published for this
@@ -470,7 +488,7 @@ extension PlayerViewModel {
                                                        startOrigin: startOrigin) {
                     return
                 }
-                self.handleBeginFreshLoadFailure(error: error, origin: origin)
+                self.handleBeginFreshLoadFailure(error: error, origin: resetRecovery ? .userInitiated : origin)
             }
         }
     }
@@ -488,6 +506,11 @@ extension PlayerViewModel {
         allowNearEndResume: Bool,
         origin: LoadOrigin
     ) async throws -> FreshPreparation {
+        #if DEBUG
+        if origin == .resetReceiver, let fixture = testRecorder?.resetPlayback {
+            return FreshPreparation(prepared: fixture)
+        }
+        #endif
         guard let downloadId = request.offlineDownloadId else {
             // Autoplay and recovery loads have a time limit on starting the
             // session; a user's own pick doesn't. A slow manual pick is only
@@ -665,7 +688,8 @@ extension PlayerViewModel {
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
     /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. A recovery load stays on the player with a notice.
+    /// back. Recovery shows a notice unless a reset killed the receiver,
+    /// in which case only Retry can bring playback back.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
         let message: String = {
@@ -686,7 +710,7 @@ extension PlayerViewModel {
         }
 
         switch origin {
-        case .userInitiated:
+        case .userInitiated, .resetReceiver:
             finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(

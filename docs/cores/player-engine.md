@@ -374,10 +374,97 @@ A pause or a speed change the viewer makes on a held device is sent at the group
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.
 Prism sees a hold the moment it begins (`VividPlaybackHold.holdBeganNotification`), not at its next tick.
 
-A media services reset doesn't play anything either; rebuilding the player after one is a separate change.
+A restart of the system's media services holds playback in the same way and rebuilds the player paused; see [After a media services reset](#after-a-media-services-reset).
 Theme music on detail pages plays through its own player and isn't held back.
 Each hold, what ended it and how long it lasted go into the [latest playback](../app-design.md#latest-playback) record, along with the interruptions and route changes the audio session reported.
 None of this has been tested on devices yet.
+
+### After a media services reset
+
+When iOS or tvOS restarts its media services it posts `AVAudioSession.mediaServicesWereResetNotification`, and every AVFoundation object the app holds is dead, including Lucid's audio output and its passthrough `AVPlayer`.
+Vivid answers in two steps, and neither of them plays anything.
+
+- `VividPlaybackHold` reads the notification beside the interruptions and route changes.
+  While a player is open it holds playback until the viewer's Play, pauses every player that was playing through its ordinary `pause()`, and has the next Play ask for the audio session again.
+  It does this before any player hears of the reset, so a Prism group and every automatic path find the hold already in place.
+  A player that was already paused is held as well.
+  An accepted hand-off counts as an open player while the receiving device waits for the sender, so an earlier press cannot start playback after a reset.
+  With no open or expected player it does nothing.
+- Each `VividPlaybackController` counts the reset and tells its player, and `PlayerViewModel` then opens what was open again on a new engine (`PlayerViewModel+MediaServicesReset.swift`).
+  A new load builds a new Lucid core, sets the audio session's category and activates the session, so loading the same source at the same position is the rebuild.
+  Nobody asked for that load, so the hold opens it paused, and only the viewer's own Play resumes.
+  Play during startup ends the hold, but a later Pause still leaves the new engine paused.
+
+The rebuild works like the reopen after a dropped connection: one at a time, behind the loading spinner, and a failure of the rebuilt load is the rebuild's to answer.
+It has no allowance to spend and waits for no network.
+The position is the player's own, read again just before the new load starts, and never the dead engine's.
+With no reset, none of this code does anything.
+
+- A Silo plan opens the committed plan again with the credential the account holds now.
+  If the plan requires fresh headers, Vivid checks the committed session and rebuilds the request.
+  If either check fails, stream recovery handles the failure without reusing the old request.
+  Silo starts a progressive remux at the playback position because reopening its URL would rewind playback.
+  If the server can't reanchor the stream, Vivid starts a fresh session at the saved position with the current file and track choices.
+- An Emby, Jellyfin or other URL stream opens the same URL again with the same headers and the same server session.
+- A download opens its file again.
+
+The viewer's choices come back through the same steps a reopen uses.
+
+- The audio track that was playing is asked for again by its place in the file, and a Silo stream that carries only the chosen track still carries it.
+- The subtitle comes back whatever its kind: one of the file's own, a server's subtitle file, a download's, a Silo file or stored subtitle picked on the device, an OpenSubtitles file with its offset, a second subtitle, and a Silo translation that is still running or finished.
+  Off stays off.
+  On Emby and Jellyfin, an embedded track chosen after a quality change takes precedence over the subtitle file carried by the earlier request.
+  A reset keeps stored subtitles Silo announced after the plan opened, including a finished translation.
+  If a translation finishes while the new engine opens, the 20-second timeout waits for both the selection to return and the stored subtitle fetch to finish before it can remove an empty live track.
+  Vivid resolves their paths again with the current API credentials and keeps the current OpenSubtitles offset, even during an adjustment.
+- Subtitle style and delay, Audio Delay, Volume Boost and its level, Enhanced Dialogue and Night Mode are read from Settings by every load, and the player applies the subtitle style and delay again once the load has opened.
+- Speed, including a Prism group's speed, volume, mute and the picture's aspect are applied again to the new engine.
+- A fresh Silo session carries the current quality choice, while a reopen keeps the same stream.
+
+A touch-and-hold for 2× and a replay's borrowed subtitles are not kept, as with any other reload.
+
+What it leaves alone, and what it waits for:
+
+- A fresh load, replan, same-route reload or reopen that is in flight when the reset arrives is left to finish.
+  If the reset interrupts engine startup and the load fails, Vivid tries the same source again at its requested position and checks the hold again.
+  A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset.
+  A load that finishes on an engine started after the reset needs no further rebuild.
+  An early end the dead engine reported in the meantime is dropped with it.
+- A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
+- A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
+  If the second reset stops the new engine opening, Vivid tries the same source and position again.
+  Nothing rebuilds a second time without a new reset.
+- A title that has ended keeps showing its end, with Next Up as it was, and nothing runs the end of the item again.
+  Keep Watching plays the last ten seconds on a new engine.
+  A seek alone rebuilds at the requested time and leaves playback held.
+  If the seek falls outside the stream, even before the start of a Silo HLS playlist, Vivid asks for a new plan or reloads at the requested time.
+- The Retry screen, a player that is closing and a session torn down in the background are not rebuilt.
+  Retry and the Play that restores a torn-down session each build a new engine themselves.
+- On iPhone and iPad an engaged AirPlay video hand-off ends as it does when the receiver's item fails, because the receiver's player is dead too.
+  Lucid takes the title back at the player's position through the hand-off's usual fresh load, which starts a normal server session, or in place when no receiver session had been committed, and that load is then rebuilt.
+  Both stay paused until Play, and the receiver can be picked again afterwards.
+  The fresh load restores the secondary subtitle if the same file opens.
+  If it fails, Retry keeps the receiver's last position.
+  At the end of the title, Vivid ignores late failures and route changes from the dead receiver so Next Up stays in place until the viewer picks another title or seeks back.
+  A title already loading retires the previous receiver itself.
+  Seeking back opens the local player at the requested position without sending another seek to the dead player.
+  A probe or a receiver session still being prepared is dropped by the rebuilt load, as by any load.
+- If Picture in Picture has closed the full-screen player, the rebuild waits for the player to return so Lucid has a window to draw in.
+  A seek during that wait sets the position for the rebuild, including when the latest seek needs a new plan.
+  Playback stays held until the viewer presses Play.
+- While a transfer to another device awaits acceptance, the sender keeps its load and withholds progress reports.
+  A cancelled transfer lets it rebuild, while an accepted transfer retires it.
+  A device receiving a transfer confirms it only after Play and once playback has moved.
+- If the audio output changes while a reset is waiting or the replacement stream is opening, Vivid checks the current route once the rebuild or reanchor finishes.
+
+A rebuild that fails takes the ordinary failure path (`handlePlaybackError`).
+An Emby or Jellyfin stream or a download ends at Retry, or at a new session when the server says the old one has gone, and a Silo plan whose rebuilt stream wouldn't open ends at Retry as well.
+The position is put back to where playback was before the failure is handled, so Retry resumes in place, and the resume point saved on the way out, the final progress report when the player closes and a transfer to another device all carry that position.
+
+Vivid releases the saved source and its headers when the load ends or another load replaces it.
+The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record.
+The simulator can't restart its media services, so the tests post the notification to an engine that still works.
+What a real reset does to Lucid's teardown, to Picture in Picture and to an AirPlay receiver has not been tested on devices.
 
 ## Buffering and quality
 
