@@ -78,7 +78,9 @@ final class AppHealthStore: Sendable {
                     ? .counted(id: existing.report.id) : .unchanged
             }
             let url = fileURL(for: report.id)
-            guard !FileManager.default.fileExists(atPath: url.path), write(report, to: url) else { return .unchanged }
+            guard !FileManager.default.fileExists(atPath: url.path),
+                  !isStoredMetricKitDiagnostic(report),
+                  write(report, to: url) else { return .unchanged }
             prune()
             return FileManager.default.fileExists(atPath: url.path) ? .added : .unchanged
         }
@@ -118,19 +120,22 @@ final class AppHealthStore: Sendable {
     }
 
     /// Folds a MetricKit crash into the report the crash capture already made
-    /// for the same process, so one crash is not listed twice. Returns false
-    /// when there is no such report.
+    /// for the same process. A replay is handled too, so the subscriber
+    /// skips its fallback add without notifying observers again.
     func merge(metricKitCrash incoming: AppHealthReport, pid: Int) -> Bool {
-        let merged: Bool = lock.withLock {
-            guard let match = loadAll().first(where: {
-                ($0.report.kind == .crash || $0.report.kind == .unexpectedExit)
-                    && $0.report.details["pid"] == .int(pid)
-                    && $0.report.callStackTree == nil
-            }) else { return false }
-            return write(match.report.merging(metricKit: incoming), to: match.url)
+        enum Outcome { case merged, replay, unmatched }
+        let outcome: Outcome = lock.withLock {
+            let matches = loadAll().filter {
+                $0.report.source == .exitMarker && $0.report.details["pid"] == .int(pid)
+                    && ($0.report.kind == .crash || $0.report.kind == .unexpectedExit)
+            }
+            if matches.contains(where: { $0.report.containsMetricKitCrash(incoming) }) { return .replay }
+            guard let match = matches.first(where: { $0.report.callStackTree == nil }),
+                  write(match.report.merging(metricKit: incoming), to: match.url) else { return .unmatched }
+            return .merged
         }
-        if merged { notifyChange() }
-        return merged
+        if outcome == .merged { notifyChange() }
+        return outcome != .unmatched
     }
 
     /// Kept reports, newest first.
@@ -211,14 +216,99 @@ final class AppHealthStore: Sendable {
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         var stored: [StoredReport] = []
         for url in urls where url.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: url),
-                  let report = try? Self.decoder.decode(AppHealthReport.self, from: data) else {
+            guard let data = try? Data(contentsOf: url) else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            if Self.mayHaveNestedCallStack(data) {
+                switch Self.readNestedCallStackReport(data) {
+                case .flattened(let report):
+                    // Rewritten in the flat form so it is converted only
+                    // once. If the write fails (a full disk), the original
+                    // file is kept and converted again next time.
+                    let size = write(report, to: url)
+                        ? (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? data.count
+                        : data.count
+                    stored.append(StoredReport(url: url, size: size, report: report))
+                    continue
+                case .unreadable:
+                    // Never handed to the decoder below, which would recurse
+                    // once per level of a nested stack.
+                    try? FileManager.default.removeItem(at: url)
+                    continue
+                case .notNested:
+                    break
+                }
+            }
+            guard let report = try? Self.decoder.decode(AppHealthReport.self, from: data) else {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
             stored.append(StoredReport(url: url, size: data.count, report: report))
         }
         return stored.sorted { $0.report.recordedAt > $1.report.recordedAt }
+    }
+
+    // MARK: - Nested call stacks from earlier builds
+
+    /// Earlier builds stored MetricKit call stacks nested one JSON level per
+    /// frame, and decoding a deep one recursed far enough to overflow a
+    /// background thread's stack. Those reports are read with
+    /// `JSONSerialization`, which only builds Foundation objects, and their
+    /// stack is flattened before anything is decoded into Swift types.
+    ///
+    /// A quick check on the raw bytes. A flat report can match too, when a
+    /// text field holds the key's name, so `decodeNestedCallStackReport`
+    /// confirms it.
+    static func mayHaveNestedCallStack(_ data: Data) -> Bool {
+        data.range(of: Data("\"\(MetricKitReportSummariser.legacyFramesKey)\"".utf8)) != nil
+    }
+
+    /// What a file that names the old key holds.
+    enum NestedCallStackReading {
+        /// A report from an earlier build, with its stack now flat.
+        case flattened(AppHealthReport)
+        /// No stack in it is nested, so it decodes as usual.
+        case notNested
+        /// It can't be parsed without recursion, as when it is nested past
+        /// what `JSONSerialization` takes, or its stack is nested and the
+        /// rest of it doesn't decode. Either way it must not reach
+        /// `JSONDecoder`, which would recurse through the nested stack.
+        case unreadable
+    }
+
+    static func readNestedCallStackReport(_ data: Data) -> NestedCallStackReading {
+        guard var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .unreadable }
+        guard let nestedTree = object["callStackTree"] as? [String: Any],
+              let stacks = nestedTree["callStacks"] as? [[String: Any]],
+              stacks.contains(where: { $0[MetricKitReportSummariser.legacyFramesKey] != nil }) else { return .notNested }
+        object.removeValue(forKey: "callStackTree")
+        let tree = MetricKitReportSummariser.allowListedCallStackTree(nestedTree, fromEarlierBuild: true)
+        guard JSONSerialization.isValidJSONObject(object),
+              let shallow = try? JSONSerialization.data(withJSONObject: object),
+              let report = try? decoder.decode(AppHealthReport.self, from: shallow) else { return .unreadable }
+        return .flattened(report.flatteningNestedCallStack(to: tree))
+    }
+
+    /// The report with its stack flattened, or nil when no stack in it is
+    /// nested or it can't be read.
+    static func decodeNestedCallStackReport(_ data: Data) -> AppHealthReport? {
+        if case .flattened(let report) = readNestedCallStackReport(data) { return report }
+        return nil
+    }
+
+    /// Whether an earlier build already kept this MetricKit diagnostic.
+    /// Report IDs come from the call stack's stored form, so a payload
+    /// MetricKit hands over again after the stack form changed gets a new ID.
+    /// The ID the earlier build would have given it is worked out instead,
+    /// only while a flattened report is kept, and matched against those
+    /// reports alone. A payload that can't be matched exactly is kept.
+    /// Caller holds `lock`.
+    private func isStoredMetricKitDiagnostic(_ report: AppHealthReport) -> Bool {
+        guard report.source == .metricKit else { return false }
+        let flattened = loadAll().filter { $0.report.flattenedFromNestedStack == true }
+        guard !flattened.isEmpty, let earlierID = MetricKitReportSummariser.earlierBuildID(of: report) else { return false }
+        return flattened.contains { $0.report.isEarlierBuildCopy(ofPayloadWithID: earlierID) }
     }
 
     /// Drops reports past the age limit and app errors beyond their cap, then,
@@ -269,7 +359,7 @@ struct AppHealthExport: Codable {
         init(_ report: AppHealthReport) {
             self.issueID = report.issueID
             self.title = report.groupSummary
-            self.report = report
+            self.report = report.withoutStoreMarkers
         }
     }
 
