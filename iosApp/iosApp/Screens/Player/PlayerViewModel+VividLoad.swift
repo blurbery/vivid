@@ -226,7 +226,9 @@ extension PlayerViewModel {
         // engine, and a speed applied with that intent would on an AVPlayer
         // route. A Play the viewer pressed meanwhile ended the hold, so that
         // one plays.
-        if let origin = vividPlaybackController.playOrigin, !VividPlaybackHold.shared.permitsPlay(origin) {
+        if let origin = vividPlaybackController.playOrigin,
+           !VividPlaybackHold.shared.permitsPlay(origin)
+            || (origin.isAutomatic && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)) {
             vividPlaybackController.pause()
         }
         reapplyVividGain()

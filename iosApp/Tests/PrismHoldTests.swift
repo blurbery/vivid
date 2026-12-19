@@ -340,6 +340,14 @@ final class PrismHoldTests: XCTestCase {
     /// needs a server, so this opens the title through `loadVivid`, the
     /// step a fresh load ends in, with that same origin.
     func testAGroupsTitleLoadedWhileHeldOpensPausedAndTheGroupDoesNotStartIt() async throws {
+        try await checkGroupTitleLoad(callEnded: false)
+    }
+
+    func testGroupPlayStaysHeldWhenTheCallEndsBeforeEngineStartup() async throws {
+        try await checkGroupTitleLoad(callEnded: true)
+    }
+
+    private func checkGroupTitleLoad(callEnded: Bool) async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "v3_h264_aac", withExtension: "mp4"))
         let model = try makePlayerWithNothingLoaded()
         let controller: VividPlaybackController = model.vividPlaybackController
@@ -374,9 +382,16 @@ final class PrismHoldTests: XCTestCase {
 
         // Held (headphones lost on the title before, say) with the group
         // already playing its next title.
-        VividPlaybackHold.shared.holdUntilPlay()
+        let hold = VividPlaybackHold.shared
+        if !callEnded { hold.holdUntilPlay() }
         let session = joinGroup(model, mayStartGroup: false)
         session.coordinator.receive(groupState(1, playing: true, position: 0), from: peer)
+        if callEnded {
+            hold.audioSessionChanged(.interruptionBegan)
+            hold.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(hold.isHeld)
+            XCTAssertTrue(session.coordinator.groupPlayHeld)
+        }
 
         try await model.loadVivid(
             prepared: prepared,
@@ -393,7 +408,7 @@ final class PrismHoldTests: XCTestCase {
         session.coordinator.tick()
         try await settle()
         try await assertStaysPaused(player, "Neither the load nor the group's state plays it")
-        XCTAssertTrue(controller.isLocallyHeld)
+        XCTAssertEqual(controller.isLocallyHeld, !callEnded)
         XCTAssertEqual(session.transport.states, [])
 
         // The viewer's own Play starts it. Out of the session first, as

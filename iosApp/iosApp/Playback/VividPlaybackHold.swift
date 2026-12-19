@@ -7,6 +7,22 @@ import Foundation
 /// that began after it.
 struct ViewerStartStamp: Equatable, Sendable {
     let holdGeneration: UInt64
+    var pendingLink: PendingPlayLink?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.holdGeneration == rhs.holdGeneration
+    }
+}
+
+/// The stamp owns this registration across sign-in, navigation and presentation.
+/// The hold keeps only a weak reference, so dropping a link cancels its wait.
+@MainActor
+final class PendingPlayLink: VividPlaybackHoldMember {
+    init() { VividPlaybackHold.shared.add(self) }
+    func playerArrived() { VividPlaybackHold.shared.remove(self) }
+    let hasPlaybackToHold = false
+    let wantsPlayback = false
+    func pauseForHold() {}
 }
 
 /// Why playback is being started.
@@ -18,6 +34,19 @@ enum PlaybackStartOrigin: Equatable, Sendable {
     /// An automatic start already in flight. A later hold invalidates it
     /// even if the interruption ends before the engine opens.
     case automaticLoad(holdGeneration: UInt64)
+
+    var isAutomatic: Bool {
+        if case .viewer = self { return false }
+        return true
+    }
+
+    var holdGeneration: UInt64? {
+        switch self {
+        case .automatic: return nil
+        case .automaticLoad(let generation): return generation
+        case .viewer(let stamp): return stamp.holdGeneration
+        }
+    }
 }
 
 /// What the hold asks of a playback controller when an interruption begins,

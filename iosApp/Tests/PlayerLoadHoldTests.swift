@@ -290,13 +290,14 @@ final class PlayerLoadHoldTests: XCTestCase {
         let model = makeModel()
         let controller: VividPlaybackController = model.vividPlaybackController
 
-        let load = Task { @MainActor in try await self.open(file, in: model) }
-        let opening = Date().addingTimeInterval(10)
-        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
-        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
-        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
-        hold.holdUntilPlay()
-        try await load.value
+        controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            XCTAssertNotNil(model.activeVividLoadEpoch)
+            XCTAssertNil(model.establishedVividLoadEpoch)
+            VividPlaybackHold.shared.holdUntilPlay()
+        }
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(file, in: model)
 
         try await settle()
         try await assertStaysPaused(controller)
@@ -313,17 +314,16 @@ final class PlayerLoadHoldTests: XCTestCase {
         let controller: VividPlaybackController = model.vividPlaybackController
         model.presentationViewerStart = hold.viewerStamp()
 
-        let load = Task { @MainActor in
-            try await self.open(file, in: model, startOrigin: model.presentationStartOrigin)
+        controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            XCTAssertNotNil(model.activeVividLoadEpoch)
+            XCTAssertNil(model.establishedVividLoadEpoch)
+            XCTAssertTrue(model.vividPlaybackController.shouldPlayWhenReady)
+            VividPlaybackHold.shared.audioSessionChanged(.personalOutputLost)
+            XCTAssertTrue(VividPlaybackHold.shared.isHeld)
         }
-        let opening = Date().addingTimeInterval(10)
-        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
-        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
-        XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
-        XCTAssertTrue(controller.shouldPlayWhenReady, "the load is armed to play")
-        hold.audioSessionChanged(.personalOutputLost)
-        XCTAssertTrue(hold.isHeld, "lost headphones hold a title that is still loading")
-        try await load.value
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(file, in: model, startOrigin: model.presentationStartOrigin)
 
         try await settle()
         try await assertStaysPaused(controller)
@@ -399,14 +399,15 @@ final class PlayerLoadHoldTests: XCTestCase {
         let controller: VividPlaybackController = model.vividPlaybackController
         hold.holdUntilPlay()
 
-        let load = Task { @MainActor in try await self.open(file, in: model) }
-        let opening = Date().addingTimeInterval(10)
-        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
-        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
-        XCTAssertFalse(controller.shouldPlayWhenReady)
-        // The Play button, a gesture, the keyboard and the Siri Remote.
-        model.togglePlayPause()
-        try await load.value
+        controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            XCTAssertNotNil(model.activeVividLoadEpoch)
+            XCTAssertNil(model.establishedVividLoadEpoch)
+            XCTAssertFalse(model.vividPlaybackController.shouldPlayWhenReady)
+            model.togglePlayPause()
+        }
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(file, in: model)
 
         try await wait("the viewer's Play starts the load") { controller.engine.state == .playing }
         XCTAssertFalse(hold.isHeld)
@@ -585,6 +586,24 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // The link is held for sign-in by the iPhone and iPad root model.
     #if os(iOS)
+    func testReplacingOrRejectingAPlayLinkStopsWaitingForItsPlayer() throws {
+        let model = AppRootModel()
+        model.returnLocked = { false }
+        model.selectingAccount = { false }
+        model.selectedAccount = { "owner" }
+        let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
+        model.handleDeepLink(url)
+        model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://item/movie")))
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertFalse(hold.isHeld)
+
+        model.handleDeepLink(url)
+        model.pendingDeepLinkAccountID = "another"
+        model.openPendingDeepLink()
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertFalse(hold.isHeld)
+    }
+
     func testALinkThatWaitedForSignInKeepsTheStampOfItsArrival() async throws {
         let model = AppRootModel()
         model.returnLocked = { false }
@@ -595,7 +614,8 @@ final class PlayerLoadHoldTests: XCTestCase {
         let arrival = hold.viewerStamp()
         model.handleDeepLink(url)
         XCTAssertEqual(model.pendingDeepLink, url, "nobody is signed in yet")
-        hold.holdUntilPlay()
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.isHeld)
 
         model.router.authState = .authenticated
         model.openPendingDeepLink()

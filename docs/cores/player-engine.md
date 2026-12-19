@@ -350,6 +350,7 @@ That holds even when the hold has ended by itself before the delivery, such as a
 An automatic load records the hold generation when it starts opening, so it too stays paused if a call begins and ends while it loads.
 If the viewer presses Play while the title opens, the controller uses the stamp of that press in place of the original request.
 A later hold still keeps the title paused.
+A Play link counts as a waiting player from arrival through sign-in and presentation, until its controller takes over or the link is dropped.
 On Apple TV a player page's stamp goes when the page is popped or replaced, so an equal page pushed later never inherits it.
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
 With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption or a lost output holds nothing.
@@ -358,6 +359,7 @@ A player page appearing on screen is never the viewer's action.
 Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
 A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end, Skip on a cinema intro or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
 The hold's pause had dropped the play intent the title ended with, so when Keep Watching's seek back can't stay on the loaded stream, the reload or reanchor it causes takes the viewer's Play (`VividPlaybackController.playWhenSeekReloads`) and opens playing.
+A call that ends while an intro is being prepared still leaves the movie paused if the intro fails.
 Skip ends the hold before the next intro is prepared, so a film that takes the place of an intro that then can't load isn't held back, while a hold that begins after the Skip still keeps that film paused.
 
 Everything else waits during a hold:
@@ -379,6 +381,7 @@ While the group is playing, its Play and position aren't applied to a held devic
 The group's Play is checked against the hold again as it is carried out, and a Play refused for a hold is never sent to the group.
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
 A group that was playing while the device was held, whatever the device showed then (the group's title, another while the group's loaded, or an error), has that Play, its position and any renewal left unapplied after the hold too, when the hold ends by itself: `PrismSyncEngine.groupPlayHeld` stays set, so the first picture of a reload or of the group's title doesn't apply the Play, and a player stopped on an error isn't renewed.
+The group title itself opens paused even if the call ended before the engine started opening it.
 The viewer's Play there, an action of theirs that changes the group's state, the player being seen playing with no hold, or a new state from the group ends that.
 A pause or a speed change the viewer makes on a held device is sent at the group's position, not at the place the held player stopped.
 The viewer's next Play there resumes a paused group from the group's position, and moves the device itself there, as it does after a hold the group played on through.

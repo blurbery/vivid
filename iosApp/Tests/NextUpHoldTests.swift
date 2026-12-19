@@ -490,8 +490,9 @@ final class NextUpHoldTests: XCTestCase {
         hold.audioSessionChanged(.interruptionBegan)
         XCTAssertTrue(model.skipFailedCinemaIntro("The media could not be opened."))
 
-        XCTAssertEqual(starts.all.last, .init(contentId: "movie1", origin: .automatic))
-        XCTAssertFalse(hold.permitsPlay(.automatic))
+        let movie = try XCTUnwrap(starts.all.last)
+        XCTAssertEqual(movie.contentId, "movie1")
+        XCTAssertFalse(hold.permitsPlay(movie.origin))
     }
 
     func testAPresentationsFirstIntroStartsAsThePresentationWasAskedFor() async throws {
@@ -524,6 +525,16 @@ final class NextUpHoldTests: XCTestCase {
         XCTAssertTrue(asked.beginCinemaIntroLookup(for: request, resumePositionOverride: nil))
         try await wait("the first intro to be asked for") { !askedStarts.all.isEmpty }
         XCTAssertEqual(askedStarts.all, [.init(contentId: "trailer1", origin: .viewer(stamp))])
+
+        // A call comes and goes before preparation of the first intro fails.
+        asked.lastLoadRequest = .cinemaIntro(intros[0])
+        hold.audioSessionChanged(.interruptionBegan)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertTrue(asked.skipFailedCinemaIntro("Unavailable"))
+        let movie = try XCTUnwrap(askedStarts.all.last)
+        XCTAssertEqual(movie.contentId, "movie1")
+        XCTAssertFalse(hold.permitsPlay(movie.origin))
 
         // Nobody at this device did: it's automatic, like the movie.
         let (unasked, unaskedStarts) = freshPlayer()
