@@ -341,7 +341,8 @@ Every visit still reads the profile's Continue Watching, Next Up and Watchlist a
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
 Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
 Pulling down looks every series up again.
-Trending is kept on the device too and refreshes after 6 hours.
+Trending is kept on the device too.
+It refreshes after six hours for a complete read, on the next visit after an incomplete read or about 0.7 seconds after the last change to the active filter.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
@@ -353,6 +354,25 @@ On Apple TV the sheet has no buttons, and Menu closes it (see [Apple TV browsing
 The round calendar button opens a month view for the page it's on, with arrows through the months that page covers and the month and arrows in the sheet's bar, so a six-row month never pushes into the close button.
 Upcoming's month marks days with new episodes and jumps the list to a picked day.
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
+Trending's Filter button, at the end of the All, Movies and Series row, leaves out or keeps titles by country of origin and genre, and can hide anime.
+On iPhone and iPad it's a glass capsule with a badge counting the groups that are on; on Apple TV it's a Filter pill that reads Filter · 2 when two are on.
+It opens a native menu: Country and Genre each offer Hide or Only show above a list to tick, with the ticked ones first, then Hide anime and Clear filters.
+Ticks keep the menu open, and nothing ticked means no filter.
+The groups combine, so hiding Japan and India while showing only Comedy works, and Bollywood is the country India.
+Anime is Japanese animation, by original language or country of origin, as Studios & Networks counts it, so Japanese live action stays.
+TMDb numbers movie and series genres separately, so each genre maps to both where it can; series have no Horror, Romance, Thriller, History or Music genre, so showing only those leaves no series, and movies have no Reality.
+While a filter is on, a line under the row says what it does, such as "Hiding India and Japan · Hiding Horror".
+It applies to all four rails, the Movies and Series grids, the day view and the month's marked days, but not to Upcoming.
+A change shows at once from the titles already loaded, and Trending reads its lists again for it shortly after the last tick; how "Only show" and "Hide" read TMDb is in [the relay guide](tmdb-relay.md#the-trending-filter).
+After loading, an empty list with a filter on says "No titles match these filters" and offers Clear filters.
+Without a filter it says "Nothing coming soon".
+If either list for the selected category failed or was incomplete, the empty view says "Couldn't load what's coming" instead.
+All counts failures in either category.
+The prompt is "Pull down to try again." on iPhone and iPad and "Try again in a moment." on Apple TV.
+An empty day says "Nothing coming out that day" with Show all to go back.
+Apple TV keeps that day open even if all four lists are empty, while iPhone and iPad show the overall empty view in that case.
+The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
+If the viewer changes the filter while iCloud sync fetches records, applies account changes or retries a save after a conflict, the app counts that as an edit even if the viewer changes it back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
 On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.
@@ -683,7 +703,7 @@ Both surfaces use the same saved order, which syncs through iCloud.
 Deletion removes the saved connection across iCloud devices and removes its saved server only when no other profile uses it.
 It does not delete the actual media-server account or library.
 
-Saved profile order, Home sections, the Library row's order, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
+Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.
@@ -998,10 +1018,21 @@ Reports leave the device only when someone chooses to send them.
 | App errors | iPhone, iPad, Apple TV | Essential-tier error log lines that point at the app, such as unreadable server responses. |
 | Download failures | iPhone, iPad | A download that failed for good: the stage (registration, preparing, transfer, saving or the server's own preparation), server type, HTTP status or `URLError` code, an error token, the quality preset, whether it was part of a season or series download, and how many retries it used. No titles, item or download IDs, file names or error text. |
 
-Each report keeps what the app was doing (opening, browsing or playback, the play method, how many minutes playback had run, memory warnings, and the app's memory use, peak and remaining headroom, sampled every 30 seconds and at each memory warning) and about the last 40 essential app events.
+Standalone MetricKit reports contain the system's diagnostic details and any available call stacks, without Vivid's activity or recent events.
+Reports Vivid captures itself can include what the app was doing (opening, browsing or playback, the play method, how many minutes playback had run, memory warnings, and the app's memory use, peak and remaining headroom, sampled every 30 seconds and at each memory warning) and about the last 40 essential app events.
 Those events come from the existing `DiagTrace` lines, which use fixed messages and state tokens; they go through the diagnostics redactor, and playback session IDs and the per-launch run ID are removed.
 The redactor replaces each server host with a `[host:…]` token, a short SHA-256 of the host mixed with random bytes made at launch and kept only in memory, so one host keeps the same token across a launch's events but tokens can't be matched between launches or checked against a guessed domain.
 MetricKit call stacks are allow-listed rather than redacted, because their binary UUIDs and offsets are needed for symbolication.
+Vivid walks MetricKit's nested frames iteratively and saves each stack as a flat list in depth-first order, with a `depth` on each frame (0 for a root).
+It keeps up to eight stacks, 256 levels deep, with a limit of 3,000 frames across the report.
+In earlier builds, encoding deeply nested frames could overflow the stack of the background thread reading the payload and crash Vivid at launch.
+Vivid flattens older reports on first read and keeps their original IDs.
+If the rewrite fails, the original file stays in place for the next read.
+A new report's ID depends on the stored form of the stack, so flattening the same payload can give it a different ID.
+While Vivid holds converted MetricKit reports, it checks for a replay by reconstructing the earlier ID from the incoming diagnostic, including its build, exact end time, details and retained frames.
+It encodes the old nested form on a separate thread with a larger stack.
+At the frame or depth limit, Vivid records whether it cut off any children so it can reproduce the earlier ID.
+A stored report that names the nested form and can't be read without recursion is removed, never decoded.
 No titles, item IDs, server addresses or account details are recorded.
 
 Server reachability enters the report context only when it changes.
@@ -1015,7 +1046,9 @@ This is the likely cause of an iPad report of six freezes in 22 seconds during p
 A capture that takes 250 ms or longer now adds `preference capture slow` to the recent events, with its duration only, so a freeze report can confirm or rule it out.
 The line times only the capture's own reads on the main thread, not the server settings request or iCloud sync that may follow.
 
-To avoid false reports, nothing is recorded while a debugger or the test runner is attached, after an app update or after a device restart.
+The health monitor skips setup under the test runner.
+With a debugger attached at launch it skips signal capture and the freeze watchdog, but still starts MetricKit on iPhone and iPad.
+When there’s no crash signal, Vivid ignores an exit marker from a debug session, an earlier build or before a device restart.
 Network errors only count when they point at the app; connectivity, timeouts, TLS, server 5xx, and 401, 403, 404, 408 and 429 responses do not.
 Cancelled playback, and network failures while the device is offline or the server is unreachable, are not playback failures.
 When a Silo start the viewer chose, or a later re-plan, ends with a terminal failure, the playback failure records that failure's reason code.
@@ -1029,7 +1062,11 @@ On a Silo server where the direct connection has come up in any way, a playback 
 Likewise, cancelled or paused downloads, revoked downloads, an account or profile switch, a season with nothing left to download, connectivity, timeout and TLS failures (a background transfer can't tell whether the server was down), and other network failures while offline are not download failures, and at most 10 are recorded per launch.
 Only Vivid's own quality presets are recorded; anything else is recorded as `other`.
 A signal the app survives is cleared when it next goes to the background, and a watchdog answer delayed by the process being suspended is ignored.
-On iPhone and iPad, a MetricKit crash from the same process is merged into the existing crash report rather than listed twice.
+On iPhone and iPad, Vivid looks for a crash or unexpected exit with the same process ID and no call stack.
+It adds the MetricKit crash details and stack to that report, marks it as a crash and keeps its original ID, sent state, context and recent events.
+The extra MetricKit ID used to recognise a replay and the flag marking a converted stack stay on the device.
+Earlier builds kept the exit marker's ID and recording time without the extra MetricKit ID or payload end time.
+For those converted crashes, Vivid matches the process ID, build, stack and crash details to recognise a replay.
 Freeze tracking stops in the background. tvOS has no `sigaltstack`, so a main-thread stack overflow there appears as an unexpected exit.
 
 Reports have plain-English titles such as “Crashed during playback: invalid memory access”, “Froze while browsing”, “Server rejected a settings change” or “Couldn't start a download”, with the technical code (for example `SIGSEGV`, `HTTP 422 · PUT /api/v2/settings/values/{id}` or `transfer · URLError -3003`) underneath.
@@ -1041,12 +1078,13 @@ App errors, playback failures, download failures and watchdog freezes often repe
 A repeat of the same issue from the same source within 24 hours of the first report is counted on that report rather than added as a new one, so the list shows “happened 12 times” instead of 12 rows.
 Each report keeps the details and recent events from its first occurrence, plus how many times it happened and when it last happened.
 A repeat after 24 hours starts a new report.
-Crashes, unexpected exits and MetricKit reports are always kept separately, since each one carries its own details.
+The 24-hour repeat count doesn't apply to crashes, unexpected exits or MetricKit reports.
 On Apple TV the QR summary's count includes these repeats.
 
 The store keeps at most 20 reports for 14 days, with a 2 MB cap on iPhone and iPad and 1 MB on Apple TV, where the files live in Caches.
 When space runs out, app errors go first, then performance reports, so a burst of errors cannot push out a crash.
-App errors also have their own cap of five, with per-session limits on every source.
+The store keeps at most five app errors.
+App errors, watchdog freezes, playback failures and download failures each have a limit of ten reports per launch.
 On iOS the folder is excluded from backups.
 
 On iPhone and iPad, Settings → Diagnostics sits between Metadata and About.
