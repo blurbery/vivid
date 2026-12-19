@@ -1002,6 +1002,13 @@ Each report keeps what the app was doing (opening, browsing or playback, the pla
 Those events come from the existing `DiagTrace` lines, which use fixed messages and state tokens; they go through the diagnostics redactor, and playback session IDs and the per-launch run ID are removed.
 The redactor replaces each server host with a `[host:…]` token, a short SHA-256 of the host mixed with random bytes made at launch and kept only in memory, so one host keeps the same token across a launch's events but tokens can't be matched between launches or checked against a guessed domain.
 MetricKit call stacks are allow-listed rather than redacted, because their binary UUIDs and offsets are needed for symbolication.
+MetricKit nests each caller inside the frame it called, so the app keeps each stack as a flat list of frames in depth-first order, each with its `depth` (0 for a root frame).
+Encoding a deep nested stack overflowed the background thread that reads payloads and crashed the app at launch.
+Reports stored in the nested form by earlier builds are flattened and rewritten the next time they are read.
+Report IDs come from the stored stack, so a payload MetricKit hands over again after the update gets a new ID.
+While a converted report is kept, the app works out the ID the earlier build would have given the payload, from its end time to the fraction of a second, its details and every frame, and doesn't add a payload whose earlier ID a converted report has.
+A payload that ends within the same second as a converted report but isn't the same one is kept as its own report.
+A stored report that names the nested form and can't be read without recursion is removed, never decoded.
 No titles, item IDs, server addresses or account details are recorded.
 
 Server reachability enters the report context only when it changes.
