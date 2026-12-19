@@ -63,6 +63,7 @@ final class PrismSyncCoordinator {
     }
 
     var groupState: PrismPlaybackState? { engine.groupState }
+    var groupPlayHeld: Bool { engine.groupPlayHeld }
     var peerCount: Int { engine.peerCount }
     var isNudging: Bool { engine.isNudging }
 

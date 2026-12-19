@@ -40,6 +40,8 @@ extension PlayerViewModel {
         let featureResumePositionOverride: Double?
         let featureTitle: String?
         let intros: [CinemaIntro]
+        /// A failure or automatic advance must not renew an interrupted start.
+        var startGeneration: UInt64?
         /// The intro playing.
         var index = 0
     }
@@ -169,7 +171,8 @@ extension PlayerViewModel {
             feature: request,
             featureResumePositionOverride: resumePositionOverride,
             featureTitle: plan.featureTitle,
-            intros: plan.intros
+            intros: plan.intros,
+            startGeneration: startOrigin.holdGeneration ?? VividPlaybackHold.shared.generation
         )
         beginCinemaIntroLoad(first, progressPosition: nil, startOrigin: startOrigin)
     }
@@ -208,7 +211,18 @@ extension PlayerViewModel {
         // The viewer's Skip ends a hold at the press, not when what follows
         // opens: if the next intro then can't be prepared, the film it gives
         // way to loads as automatic and would otherwise open paused.
-        VividPlaybackHold.shared.acceptViewerStart(startOrigin)
+        let hold = VividPlaybackHold.shared
+        hold.acceptViewerStart(startOrigin)
+        var nextOrigin = startOrigin
+        if case .viewer(let stamp) = startOrigin {
+            queue.startGeneration = stamp.holdGeneration
+        } else if case .viewer(let stamp) = vividPlaybackController.playOrigin,
+                  activeVividLoadEpoch != nil, hold.permitsPlay(.viewer(stamp)) {
+            // Play during the intro renews the chain too.
+            queue.startGeneration = stamp.holdGeneration
+        } else if let generation = queue.startGeneration, generation != hold.generation {
+            nextOrigin = .automaticLoad(holdGeneration: generation)
+        }
         let position = completionProgressPositionForCurrentItem()
         // The intro's position is nothing the next item played. Left in
         // place, a Retry of a movie whose first load failed would start the
@@ -218,7 +232,7 @@ extension PlayerViewModel {
         queue.index += 1
         if !all, queue.intros.indices.contains(queue.index) {
             cinemaIntroQueue = queue
-            beginCinemaIntroLoad(queue.intros[queue.index], progressPosition: position, startOrigin: startOrigin)
+            beginCinemaIntroLoad(queue.intros[queue.index], progressPosition: position, startOrigin: nextOrigin)
             return
         }
         // The movie starts as a new viewing, whatever was picked during an
@@ -231,7 +245,7 @@ extension PlayerViewModel {
             progressPosition: position,
             finalizeCurrentSession: true,
             resumePositionOverride: queue.featureResumePositionOverride,
-            startOrigin: startOrigin
+            startOrigin: nextOrigin
         )
     }
 
