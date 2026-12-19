@@ -361,6 +361,8 @@ final class VividPlaybackController {
         #if os(iOS)
         if handOffEngaged {
             _ = startTransportIntent()
+            // A receiver a hold paused asks for the session back too.
+            activateAudioSessionIfNeeded()
             airPlayVideo.play()
             return
         }

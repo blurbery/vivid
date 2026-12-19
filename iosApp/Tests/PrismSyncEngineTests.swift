@@ -1550,6 +1550,22 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertEqual(resumed.position, 160, accuracy: 0.001, "Not the player's old 100 s")
     }
 
+    func testAHoldThatBeginsDropsAGroupPlayStillWaiting() {
+        // The group plays; this player isn't ready on its title yet, so the
+        // group's Play waits to be applied.
+        var engine = engineInAGroupPlayingFrom100()
+        _ = engine.handle(
+            message(state(counter: 2, origin: "A", position: 110, anchor: 110)),
+            from: "A", snapshot: snapshot(position: 100, playing: false, ready: false), now: 110
+        )
+        XCTAssertTrue(engine.hasPendingApply)
+        // A call that begins and ends before the next tick.
+        engine.holdBegan(snapshot: snapshot(position: 100, playing: false, held: true))
+        XCTAssertFalse(engine.hasPendingApply)
+        let effects = engine.tick(snapshot: snapshot(position: 100, playing: false), now: 111)
+        XCTAssertFalse(commands(effects).contains(.play), "Nothing plays after the call by itself")
+    }
+
     func testDriftCorrectionLeavesAHeldPlayerAlone() {
         // A skip in the Picture in Picture window can still be landing, so
         // the model reads playing, when the hold begins.
@@ -1879,12 +1895,13 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertFalse(commands(engine.tick(snapshot: snapshot(position: 166, playing: true), now: 160)).isEmpty)
     }
 
-    func testASampledHoldLeavesAPendingStateToTheNextTick() {
+    func testASampledHoldDropsAPendingGroupPlayAtOnce() {
         var engine = engineInAGroupPlayingFrom100()
         engine.markPendingApply()
         engine.holdBegan(snapshot: snapshot(position: 150, playing: false, held: true))
-        XCTAssertTrue(engine.hasPendingApply, "The sample applies nothing and drops nothing")
-        // The tick then drops it, as it did before the sample existed.
+        // Dropped at the sample, as the next tick would, so a hold that ends
+        // before that tick can't leave it to play. Nothing is applied.
+        XCTAssertFalse(engine.hasPendingApply, "The sample drops the group's Play")
         XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 150, playing: false, held: true), now: 151)), [])
         XCTAssertFalse(engine.hasPendingApply)
         XCTAssertTrue(engine.positionIsBehindGroup)

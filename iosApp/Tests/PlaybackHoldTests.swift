@@ -438,6 +438,19 @@ final class PlaybackHoldTests: XCTestCase {
         XCTAssertFalse(controller.isLocallyHeld)
     }
 
+    /// A hand-off accepted before its player exists: a call while the other
+    /// device answers holds the player to come, so it opens paused.
+    func testACallWhileAnAcceptedHandOffIsOnItsWayHoldsIt() {
+        let accepted = hold.viewerStamp()
+        let awaited = hold.awaitPlayer()
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.isHeld)
+        XCTAssertFalse(hold.permitsPlay(.viewer(accepted)), "Accepted before the call began")
+        hold.stopAwaitingPlayer(awaited)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld)
+    }
+
     func testTheViewersStartEndsAHoldAtThePressAndNothingElseDoes() {
         let before = hold.viewerStamp()
         hold.holdUntilPlay()

@@ -348,7 +348,8 @@ On Apple TV a player page's stamp goes when the page is popped or replaced, so a
 Once a hold is in place, every further interruption and every further loss of headphones adds to it, even while no player has a committed load (a title the viewer picked is still being prepared, say), so a Play or a title asked for before that addition doesn't start playback after it.
 With no hold in place, a call over a player that is open but has nothing committed (a title still being prepared) holds it until the call ends, so what that load opens waits; with no player open, an interruption holds nothing.
 A player page appearing on screen is never the viewer's action.
-`VividPlaybackController.play(origin:)` and `beginLoad(_:shouldPlayWhenReady:origin:)` take the origin, automatic by default, and `PlayerViewModel.beginFreshLoad` and `loadVivid` pass it on: an automatic load opens paused while held and asks the hold again once the engine has opened.
+`VividPlaybackController.beginLoad(_:shouldPlayWhenReady:origin:)` takes the origin, automatic by default, and `PlayerViewModel.beginFreshLoad` and `loadVivid` pass it on: an automatic load opens paused while held and asks the hold again once the engine has opened.
+Automatic callers start playback with `play(origin: .automatic)`, which a hold refuses; the plain `play()` is the viewer's and ends the hold.
 A viewer's action that starts playback a little later, such as Play Now, a queue pick, Keep Watching's seek back from the end or a title they picked, ends the hold at the press (`VividPlaybackHold.acceptViewerStart`), so what follows runs as with no hold and a Prism group hears of the Play.
 
 Everything else waits during a hold:

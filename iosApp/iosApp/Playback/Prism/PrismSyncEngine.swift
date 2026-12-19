@@ -245,6 +245,13 @@ struct PrismSyncEngine: Sendable {
     /// applied or sent.
     mutating func holdBegan(snapshot: PrismPlayerSnapshot) {
         noteHeldBehindGroup(snapshot: snapshot)
+        // A group Play still waiting to be applied (the player wasn't
+        // ready) is dropped, as the held branch of `reconcile` drops it: a
+        // hold that ends before the next tick must not leave it to play.
+        if snapshot.isLocallyHeld, let group = groupState, group.isPlaying,
+           let title = snapshot.title, title.isSameContent(as: group.title) {
+            hasPendingApply = false
+        }
     }
 
     /// A held player on the group's title falls behind a group that plays.

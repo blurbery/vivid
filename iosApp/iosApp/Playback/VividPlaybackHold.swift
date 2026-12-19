@@ -101,6 +101,10 @@ final class VividPlaybackHold {
     }
 
     private var members: [() -> VividPlaybackHoldMember?] = []
+    /// Players the viewer has asked for that don't exist yet (a hand-off
+    /// accepted while the other device answers). A call meanwhile holds
+    /// them as it would an open player.
+    private var awaitedPlayers: Set<UUID> = []
     private var observers: Set<AnyCancellable> = []
 
     private init() {
@@ -132,6 +136,18 @@ final class VividPlaybackHold {
     func add(_ member: VividPlaybackHoldMember) {
         members.removeAll { $0() == nil }
         members.append { [weak member] in member }
+    }
+
+    /// A player the viewer asked for is on its way (a hand-off waiting for
+    /// the other device). Until `stopAwaitingPlayer`, a call holds it.
+    func awaitPlayer() -> UUID {
+        let token = UUID()
+        awaitedPlayers.insert(token)
+        return token
+    }
+
+    func stopAwaitingPlayer(_ token: UUID) {
+        awaitedPlayers.remove(token)
     }
 
     /// A closed player leaves: a call that comes during its clean-up isn't
@@ -192,7 +208,7 @@ final class VividPlaybackHold {
         // load opens waits for the call to end. With no player at all,
         // nothing is held.
         let wasHeld = isHeld
-        let callOverAPlayer = change == .interruptionBegan && !players.isEmpty
+        let callOverAPlayer = change == .interruptionBegan && (!players.isEmpty || !awaitedPlayers.isEmpty)
         guard wasHeld || !active.isEmpty || callOverAPlayer else { return }
         needsAudioSessionActivation = true
         if change == .interruptionBeganForLostRoute {
@@ -297,6 +313,7 @@ final class VividPlaybackHold {
         end()
         needsAudioSessionActivation = false
         pendingInterruptions.removeAll()
+        awaitedPlayers.removeAll()
         uptime = { ProcessInfo.processInfo.systemUptime }
     }
 }

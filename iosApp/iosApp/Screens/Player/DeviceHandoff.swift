@@ -195,12 +195,17 @@ final class DeviceHandoff {
         // other device answers, so this moment is what a hold on playback
         // that begins meanwhile is judged against.
         let acceptedAt = VividPlaybackHold.shared.viewerStamp()
+        // A call while the other device answers holds the player to come.
+        let awaited = VividPlaybackHold.shared.awaitPlayer()
         var claim = record
         claim.receiver = UUID()
         claim.phase = .claimed
         begin(claim, key: key, sending: false)
         task = Task {
-            defer { end(id) }
+            defer {
+                VividPlaybackHold.shared.stopAwaitingPlayer(awaited)
+                end(id)
+            }
             let store = DeviceHandoffStore(scope: key)
             guard try await store.read() == record, valid(id), router.canReceiveHandoff else { return }
             claimSubmitted = true
