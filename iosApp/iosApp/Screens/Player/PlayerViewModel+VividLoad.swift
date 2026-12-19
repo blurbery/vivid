@@ -157,7 +157,7 @@ extension PlayerViewModel {
         // engine, and a speed applied with that intent would on an AVPlayer
         // route. A Play the viewer pressed meanwhile ended the hold, so that
         // one plays.
-        if vividPlaybackController.shouldPlayWhenReady, !VividPlaybackHold.shared.permitsPlay(startOrigin) {
+        if let origin = vividPlaybackController.playOrigin, !VividPlaybackHold.shared.permitsPlay(origin) {
             vividPlaybackController.pause()
         }
         reapplyVividGain()
@@ -166,9 +166,7 @@ extension PlayerViewModel {
         // own offset, which no view change would otherwise send after a reload.
         applySubtitleAppearanceToPlayer()
 
-        if !(vividPlaybackController.shouldPlayWhenReady && vividPlaybackController.play(origin: startOrigin)) {
-            vividPlaybackController.pause()
-        }
+        vividPlaybackController.applyPlayIntentAfterLoad()
         // The first frame can land while the load is still finishing, before
         // previews were readied, and that milestone only fires once.
         if startedVividLoadEpoch == loadEpoch {
