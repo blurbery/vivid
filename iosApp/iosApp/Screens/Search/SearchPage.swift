@@ -610,11 +610,17 @@ struct SearchView: View {
 
     private static let recentSearchesTopPadding: CGFloat = -40
 
+    /// How far the recent searches sit below their old place over the
+    /// keyboard's divider, so they clear it. The gap to the tabs shrinks by
+    /// the same amount, which keeps the tabs where they were.
+    private static let recentSearchesDrop: CGFloat = 28
+
     private var page: some View {
         ScrollView(.vertical) {
             VStack(spacing: 24) {
                 if showsRecentSearches {
                     recentSearches
+                        .padding(.bottom, -Self.recentSearchesDrop)
                 }
                 typeTabs
                     .padding(.horizontal, 48)
@@ -628,9 +634,10 @@ struct SearchView: View {
                     myRequestsEntry
                 }
             }
-            // With recent searches the row moves up over the keyboard's
-            // divider, as far from the letters as it is from the tabs below.
-            .padding(.top, showsRecentSearches ? Self.recentSearchesTopPadding : 48)
+            // With recent searches the row moves up into the space below
+            // the keyboard's divider, about as far from the divider as it is
+            // from the tabs below.
+            .padding(.top, showsRecentSearches ? Self.recentSearchesTopPadding + Self.recentSearchesDrop : 48)
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

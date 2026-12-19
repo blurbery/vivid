@@ -15,13 +15,13 @@ extension VividMPVPlayer {
         return true
     }
 
-    func reloadAtCurrentPosition() async throws {
+    func reloadAtCurrentPosition(onCoreBuilt: @MainActor () -> Void) async throws {
         guard let source else { return }
         var options = source.options
         options.autoplay = wantsPlay
         if let fresh = await refreshSourceHeaders?() { options.httpHeaders = fresh }
         try await load(url: source.url, startPosition: currentTime, options: options,
-                       audioSourceStreamIndex: source.audioSourceStreamIndex)
+                       audioSourceStreamIndex: source.audioSourceStreamIndex, onCoreBuilt: onCoreBuilt)
     }
 
     func stop(resetDisplayCriteria: Bool = true, finalTeardown: Bool? = nil) {

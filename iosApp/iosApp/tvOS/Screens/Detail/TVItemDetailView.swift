@@ -17,12 +17,12 @@ struct TVItemDetailView: View {
     @State private var viewModel: ItemDetailViewModel
     @State private var nextUp = TVDetailNextUp()
     @State private var showsQueue = false
-    @State private var queueSelection: PlaybackQueueEntry?
+    @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
-    @State private var shuffleTask: Task<Void, Never>?
+    @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var pendingCompletion: TVPlaybackStateRefreshEvent?
     @State private var pendingContext: TVSeriesDetailNavigationContextStore.Context?
@@ -54,12 +54,12 @@ struct TVItemDetailView: View {
             .sheet(isPresented: $showsQueue, onDismiss: {
                 guard let selection = queueSelection else { return }
                 queueSelection = nil
-                PlaybackQueue.shared.present(selection, router: router)
+                PlaybackQueue.shared.present(selection.entry, router: router, viewerStart: selection.pickedAt)
             }) {
                 VStack(spacing: 24) {
                     Text("Queue").font(.title)
                     TVPlaybackQueueList { entry in
-                        queueSelection = entry
+                        queueSelection = PlaybackQueueSelection(entry)
                         showsQueue = false
                     }
                     Button("Done") { showsQueue = false }
@@ -207,7 +207,7 @@ struct TVItemDetailView: View {
             actions: pageActions,
             selectSeason: { selectSeriesSeason($0) },
             playEpisode: { id, fileId, fromBeginning in
-                shuffleTask?.cancel()
+                shuffleTask?.task.cancel()
                 shuffleTask = nil
                 activateEpisode(id)
                 playSeriesEpisode(id, fileId: fileId, fromBeginning: fromBeginning)
@@ -224,7 +224,7 @@ struct TVItemDetailView: View {
             Text(verbatim: problem.message)
         }
         .onDisappear {
-            shuffleTask?.cancel()
+            shuffleTask?.task.cancel()
             shuffleTask = nil
         }
         .task(id: target?.contentId) {
@@ -435,7 +435,9 @@ struct TVItemDetailView: View {
                 if !opened { store.clear() }
             }
         case .local(let extra):
-            router.navigate(to: .player(contentId: extra.contentId, startFromBeginning: true, resumePosition: nil))
+            router.navigate(
+                to: .player(contentId: extra.contentId, startFromBeginning: true, resumePosition: nil),
+                viewerStart: VividPlaybackHold.shared.viewerStamp())
         }
     }
 
@@ -558,7 +560,8 @@ extension TVItemDetailView {
             episode?.userData?.positionSeconds,
             duration: episode?.userData?.durationSeconds
         )
-        router.presentPlayer(contentId: episodeId, resumePosition: resume, returnToContentId: episodeId)
+        router.presentPlayer(contentId: episodeId, resumePosition: resume, returnToContentId: episodeId,
+                             viewerStart: VividPlaybackHold.shared.viewerStamp())
     }
 
     // MARK: Next-up picks (season and series pages)
@@ -688,7 +691,9 @@ extension TVItemDetailView {
     /// page's Play target doesn't move, since the order isn't the series'.
     private func shuffleSeries(_ series: ItemDetail) {
         guard shuffleTask == nil else { return }
-        shuffleTask = Task { @MainActor in
+        // Shuffle was pressed now; gathering the episodes can take a while.
+        let start = VividPlaybackHold.shared.waitingStart()
+        let task = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
             guard let result = await EpisodeShuffleQueue.gather(seriesId: series.contentId, seriesTitle: series.title)
             else { return }
@@ -699,12 +704,13 @@ extension TVItemDetailView {
                 shuffleProblem = problem
                 return
             }
-            guard let first = queue.episodes.first else { return }
+            guard !Task.isCancelled, let pressedAt = shuffleTask?.start, let first = queue.episodes.first else { return }
             pendingCompletion = nil
             EpisodeShuffleHandoff.shared.stage(queue)
             navigateToPlayer(contentId: first.contentId, fileId: nil, audio: nil, subtitle: nil,
-                             fromBeginning: true, resume: nil)
+                             fromBeginning: true, resume: nil, pressedAt: pressedAt)
         }
+        shuffleTask = (task, start)
     }
 
     /// Selects a season from the shelf. A newer request always wins, and a
@@ -786,8 +792,12 @@ extension TVItemDetailView {
         audio: Int?,
         subtitle: Int?,
         fromBeginning: Bool,
-        resume: Double?
+        resume: Double?,
+        pressedAt: ViewerStartStamp? = nil
     ) {
+        // The viewer's press: this call, unless the caller took the stamp
+        // earlier because it had to wait.
+        let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
         if let fileId {
             router.navigate(to: .playerWithFile(
                 contentId: contentId,
@@ -796,9 +806,11 @@ extension TVItemDetailView {
                 subtitleTrackIndex: subtitle,
                 startFromBeginning: fromBeginning,
                 resumePosition: resume
-            ))
+            ), viewerStart: viewerStart)
         } else {
-            router.navigate(to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume))
+            router.navigate(
+                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume),
+                viewerStart: viewerStart)
         }
     }
 }

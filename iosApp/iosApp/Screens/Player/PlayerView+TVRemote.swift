@@ -72,8 +72,9 @@ extension PlayerView {
         } else if player.isPlaying {
             touchMayToggleReadout = false
             hidePeek(immediately: true)
+            let request = TVTimelineSelectionRequest(holdGeneration: VividPlaybackHold.shared.generation)
             player.pauseForTimelineSelection()
-            timelineFocusRequest = UUID()
+            timelineFocusRequest = request
         } else {
             player.revealControls()
         }

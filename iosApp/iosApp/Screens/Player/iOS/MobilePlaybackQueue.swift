@@ -31,16 +31,20 @@ struct MobileQueueActions: View {
 }
 
 extension View {
-    func mobileQueueSheet(player: PlayerViewModel? = nil, play: @escaping (PlaybackQueueEntry) -> Void) -> some View {
+    /// `play` is given the entry and the stamp of the viewer's pick, once
+    /// the sheet has closed.
+    func mobileQueueSheet(
+        player: PlayerViewModel? = nil, play: @escaping (PlaybackQueueEntry, ViewerStartStamp) -> Void
+    ) -> some View {
         modifier(MobileQueuePresentation(player: player, play: play))
     }
 }
 
 private struct MobileQueuePresentation: ViewModifier {
     let player: PlayerViewModel?
-    let play: (PlaybackQueueEntry) -> Void
+    let play: (PlaybackQueueEntry, ViewerStartStamp) -> Void
     @State private var showsQueue = false
-    @State private var selection: PlaybackQueueEntry?
+    @State private var selection: PlaybackQueueSelection?
 
     func body(content: Content) -> some View {
         content
@@ -49,10 +53,10 @@ private struct MobileQueuePresentation: ViewModifier {
                 // Wait for the sheet to leave before presenting the player.
                 guard let selection else { return }
                 self.selection = nil
-                play(selection)
+                play(selection.entry, selection.pickedAt)
             }) {
                 MobilePlaybackQueue(player: player) { entry in
-                    selection = entry
+                    selection = PlaybackQueueSelection(entry)
                     showsQueue = false
                 }
             }

@@ -1162,6 +1162,7 @@ enum PlaybackEndFixtures {
     static func plan(sessionId: String, durationSeconds: Double,
                      canSeekAnywhere: Bool = true,
                      delivery: String = PlaybackProtocolV3.PlanDelivery.originalHTTP,
+                     timelineOffset: Double = 0,
                      selectedAudioIndex: Int = 0) -> PlaybackV3Plan {
         PlaybackV3Plan(
             nativeApiMajor: nil,
@@ -1172,12 +1173,13 @@ enum PlaybackEndFixtures {
             delivery: delivery,
             planAttemptKey: "v3:fixture",
             stream: PlaybackV3Stream(
-                url: "/stream/\(sessionId)", protocol: "http_progressive", container: "mp4",
+                url: "/stream/\(sessionId)", protocol: delivery == PlaybackProtocolV3.PlanDelivery.remuxHLS
+                    ? "hls" : "http_progressive", container: "mp4",
                 mimeType: "video/mp4", headers: [:], headerRefresh: "session", headerRefreshUrl: nil
             ),
             timeline: PlaybackV3Timeline(
-                sourceStartSeconds: 0, streamOriginSeconds: 0, playerStartSeconds: 0,
-                timelineOffsetSeconds: 0, seekWindowStartSeconds: nil, seekWindowEndSeconds: nil,
+                sourceStartSeconds: timelineOffset, streamOriginSeconds: timelineOffset, playerStartSeconds: 0,
+                timelineOffsetSeconds: timelineOffset, seekWindowStartSeconds: nil, seekWindowEndSeconds: nil,
                 canSeekAnywhere: canSeekAnywhere, seekRestoration: "player_position"
             ),
             selectedTracks: PlaybackV3SelectedTracks(

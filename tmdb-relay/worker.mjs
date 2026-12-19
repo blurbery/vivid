@@ -76,6 +76,10 @@ const routes = [
       // The Calendar's series coming soon.
       'first_air_date.gte': day,
       'first_air_date.lte': day,
+      // The Calendar's Trending filter: any of up to 20 genres, and one
+      // country of origin.
+      with_genres: idList,
+      with_origin_country: /^[A-Z]{2}$/,
       language,
     },
     required: ['sort_by', 'include_adult', 'page'],

@@ -21,6 +21,8 @@ extension PlayerViewModel {
         // restore, through `PlayerPresentationRestoration.consumeAdoption`).
         // That's the first moment AVKit's restore can honestly succeed.
         resolvePendingPictureInPictureRestore(true)
+        // A reset while the cover was gone had no window to open Lucid in.
+        rebuildAfterMediaServicesResetIfNeeded()
     }
 
     /// SwiftUI can remove the full-screen player while AVKit is moving the

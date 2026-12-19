@@ -70,8 +70,8 @@ struct MobilePlayerControls: View {
                 cinemaIntroPill(prompt)
             }
         }
-        .mobileQueueSheet(player: viewModel) { entry in
-            viewModel.playQueuedItem(entry)
+        .mobileQueueSheet(player: viewModel) { entry, pickedAt in
+            viewModel.playQueuedItem(entry, viewerStart: pickedAt)
         }
         .environment(\.mobilePlayerControlPressChanged) { pressed in
             viewModel.touchControlPressChanged(pressed)

@@ -8,12 +8,14 @@ import AVFoundation
 extension VividMPVPlayer {
     func play() {
         wantsPlay = true
+        playRequestedAtEnd = state == .ended || endConfirmationTask != nil
         core?.setProperty("pause", value: "no")
         updatePhase()
     }
 
     func pause() {
         wantsPlay = false
+        playRequestedAtEnd = false
         core?.setProperty("pause", value: "yes")
         updatePhase()
     }
@@ -183,10 +185,33 @@ extension VividMPVPlayer {
         core.setProperty("audio-delay", value: VividMPVAudio.audioDelay(milliseconds: delay))
     }
 
+    /// A Play pressed at the end that mpv hasn't taken, which the next seek
+    /// drops unless the seek is told to keep it.
+    var holdsPlayPressedAtEnd: Bool { wantsPlay && playRequestedAtEnd }
+
     /// Seeks exactly, within the duration once it's known, and fails playback
     /// if the seek hasn't finished after 15 seconds.
-    func seek(to seconds: Double) async {
+    ///
+    /// `keepingPlayPressedAtEnd` is for a Play that belongs to this seek
+    /// (Keep Watching, a Prism catch-up): it plays on from the target.
+    func seek(to seconds: Double, keepingPlayPressedAtEnd: Bool = false) async {
         guard let core, seconds.isFinite else { return }
+        // Asked to play at the end of a file, mpv was seen to pause itself
+        // again without reporting it, leaving `wantsPlay` true over a paused
+        // mpv. The seek then lands paused, like any rewind from the end, and
+        // the pause is written ahead of it so nothing plays in between. A
+        // request to play made before the end (playback that runs into an
+        // end that isn't confirmed, say) is left alone.
+        var playsBehindSeek = false
+        if wantsPlay && playRequestedAtEnd {
+            if keepingPlayPressedAtEnd {
+                playsBehindSeek = true
+            } else {
+                wantsPlay = false
+                core.setProperty("pause", value: "yes")
+            }
+        }
+        playRequestedAtEnd = false
         cancelEndConfirmation()
         let token = generation
         seekGeneration &+= 1
@@ -197,6 +222,9 @@ extension VividMPVPlayer {
         trace?.beginSeek(target: seconds)
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         core.command(["seek", String(target), "absolute+exact"])
+        // mpv never took the Play pressed at the end, so the one this seek
+        // keeps is written again behind the seek, where mpv does take it.
+        if playsBehindSeek { core.setProperty("pause", value: "no") }
         for _ in 0..<300 {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled || token != generation || seekToken != seekGeneration || !isSeeking || errorInfo != nil {
