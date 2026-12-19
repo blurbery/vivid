@@ -232,35 +232,48 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Home shows the saved row instantly and refreshes in the background once a day, keeping the saved row while it works.
   An app left open gets the daily refresh too: results more than a day old are refreshed when Home or a brand page appears, and after a refresh that fails, a visit at least three hours later tries again, so a library read that keeps failing late doesn't write most of the library to disk again every few minutes.
   Watched ticks on brand pages come from that saved data, so they can lag by up to a day.
-  Silo can sign artwork URLs for only a few hours, far less than the saved data lasts, so shortly before the first saved poster URL expires (checked when Home or a brand page appears, including after the app has been left open) Vivid quietly reads the library's pages again for their artwork links alone and swaps fresh poster URLs into the saved results without matching with TMDb again.
-  That poster refresh doesn't rewrite the library index: every title's fresh links are kept apart from it, and the saved results, brand grids, Search and collection rows take them in place of the index's older signed ones.
-  If a refresh misses a title that moved between pages, Vivid keeps its last links until it sees the title again or replaces the index.
-  Only posters returned by this refresh set the next refresh time and the cooldown, even if a missed title still appears in a row.
-  If Silo stops signing a title's artwork, later refreshes still update the rows when that artwork changes or disappears.
-  This includes rows left on screen when matching fails and trending titles kept when their list fails to load.
-  Rebuilding the index for every poster refresh wrote the whole library to disk several times a day, past iOS's limit of 1 GB of disk writes a day.
-  When there are 5,000 titles' links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
-  They're dropped once a library read replaces the index, or when the profile's files are removed.
-  A poster refresh that's still reading when a library read replaces the index, or when the profile is switched, changes nothing, and so does one that stops at the page limit before reading every title.
-  Removing a profile invalidates any poster refresh in progress before deleting its files, so the refresh cannot put the saved links or results back.
-  A poster refresh only swaps links: titles the server has tagged or removed since reach the rows and All in Your Library with the daily refresh.
+  When Home or a brand page opens with less than 15 minutes left on a signed Silo poster, Vivid can read the library pages again for artwork without matching against TMDb or rewriting the index.
+  It keeps poster and backdrop links separately from the index for saved rows, brand grids, Search and collection rows.
+  A new signed poster or backdrop replaces both links for that title.
+  Unsigned or missing links replace the pair only when the old poster or backdrop was signed or the saved row remembers that it was.
+  This lets a row follow later changes and removals after Silo stops signing a title's artwork, without changing titles whose artwork was always unsigned.
+  Rows kept after a failed match retain that history, as do titles carried over when a trending list fails.
+  When the same title turns up twice, the later links count.
+  Vivid sets the next expiry from signed posters in this read, then carries over links for missed titles from the previous refresh of the same index.
+  Neither backdrops nor missed posters bring the next refresh forward or trigger the longer cooldown.
+
+  Vivid saves a separate file when it has links for 1 to 5,000 titles, counting entries with missing artwork and titles carried over.
+  With more, the full set lives only in memory, though the saved rows can still hold refreshed links.
+  Vivid restores the file only for the matching index and discards it when a new index replaces that one.
+  Vivid discards an incomplete poster refresh or one interrupted by a profile switch or a replacement index.
+  Changes to library membership and server tags wait for the daily library read.
   The daily refresh doesn't reuse a library index saved before server tags were read, but it does reuse one from the last day whose posters have lapsed, and a poster refresh then fetches their links.
   When the saved posters have expired or are about to by the daily refresh, they take the fresh library read's links as soon as it finishes, before TMDb is matched, so they don't stay blurred if matching is slow or fails.
-  If a poster refresh fails, the posters keep their links until a visit after the 15-minute cooldown tries again.
-  If one succeeds but the earliest signed poster link it brings still expires within 15 minutes, as a server handing out a stale link or a clock far ahead would, the next waits three hours instead, until a library read succeeds.
-  Both cooldowns are saved, so relaunching the app doesn't skip them.
-  The one exception is a refresh that worked but whose links weren't saved, because there were too many or the save failed: the next launch has none of them, so it refreshes without waiting.
+  Starting a poster refresh or a new library read records the attempt, so a failure keeps the current links and normally waits at least 15 minutes before another poster refresh.
+  If a completed poster refresh still has a signed poster with less than 15 minutes left, the cooldown becomes three hours.
+  Failures keep that longer cooldown until a poster refresh returns no posters near expiry or a new library read succeeds.
+  That longer cooldown survives a relaunch even if Vivid couldn't save the links.
+  An empty set of links keeps its cooldown too.
+  For any other successful refresh with entries, the cooldown survives only if Vivid saved the separate file.
+  Without it, Vivid checks the saved rows and index for expiring posters again on launch.
   Results matched by an earlier version are matched again on the next load, keeping the saved row while it works.
-  Emby and Jellyfin poster URLs don't expire, so they skip this.
-  Account removal deletes the profile's cached files.
+  Emby and Jellyfin poster URLs don't expire, so they skip the poster refresh.
+  Removing the saved profile invalidates pending poster refresh writes before deleting the cached rows, artwork links, complete and unfinished indexes, partial files and load record.
+  For each server and profile, the same lock protects deletion, saving the link file and creating and publishing the poster refresh's results file.
+  A refresh still encoding its files cannot put them back after deletion or remove a later refresh's links.
   The first load reads the whole library once, which can take a minute or two on a large library (Home stops waiting for it after two minutes); the settings page shows live progress and asks to keep Vivid open.
-  The library index is a SQLite database on the device that each page goes into as it arrives, so the read's memory doesn't grow with the size of the library: on a simulated library of about 250,000 titles the whole app stayed under 200 MB throughout.
-  A read only replaces the saved library once every page has arrived.
-  Pages are committed together, each with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from the last commit if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
-  As each page arrives, its batch is committed if it's at least 30 seconds old and has added a quarter as many titles as are already saved, or if it's at least 10 minutes old, so commits get further apart as the file grows; a read cut short without closing the file loses what it read since the last commit, usually no more than a fifth of what it had read.
-  Every commit rewrites the database's index pages, and their journal copies, because titles arrive in title order: committing page by page, or every 30 seconds on a slow read of a large library, wrote many times the file's size, enough to pass iOS's limit of 1 GB of disk writes a day.
-  The copies SQLite keeps for each page's savepoint stay in memory rather than a temporary file, which more than halved what a large read wrote.
-  On a simulated read of 150,000 titles, about 320 MB of database, these brought one read from about 1 GB written to about 440 MB.
+  Vivid builds a separate SQLite database on the device, adding each page with its progress so the whole library needn't fit in memory.
+  A simulated read of about 250,000 titles kept the app under 200 MB.
+  After each successful page, Vivid commits the batch if at least 30 seconds have passed since it began and it has added at least a quarter as many titles as were already committed.
+  At ten minutes the next successful page commits the batch regardless of growth.
+  Duplicate titles and rolled-back pages add nothing to that count.
+  Closing the database tries to commit the remaining pages, including after a failed read.
+  An abrupt stop can lose the open batch.
+  A compatible read restarted within an hour of its original start resumes from the last commit.
+  Search, brand pages and collection rows keep the previous index until both movies and series are complete and the final commit succeeds.
+  Titles arrive in title order, so frequent commits can rewrite the same index pages and their journal copies many times.
+  SQLite keeps each page's savepoint copies in memory.
+  In an earlier simulation with 150,000 titles and a database of about 320 MB, batching commits and keeping those copies in memory reduced writes from about 1 GB to about 440 MB.
   The read and the TMDb matching wait while the player is open and carry on when it closes.
   The saved results keep each brand's All in Your Library as title IDs; a brand page reads its titles from the database when it opens.
   Results are written to disk a brand at a time.
