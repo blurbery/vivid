@@ -447,33 +447,47 @@ Vivid doesn't restore the refused session by itself after that, including on rel
 The expiry isn't pushed to other devices, although an account update that hasn't uploaded yet can still carry the signed-out state with it.
 
 Artwork requests, decoded images, disk responses and Home snapshots are scoped by server, signed-in account and viewing profile.
-Each scope keeps the artwork it downloads on disk, up to 256 MB.
-A signed artwork link, which Silo issues again with a new signature every few hours, is kept there under a SHA-256 hash of its address without the signature, so every signature of the same artwork shares one entry and a refreshed link is read from disk instead of being downloaded and stored again.
-Only a whole signature counts: Silo's `exp` time with its `sig`, the full set of an Amazon S3 presigned link's `X-Amz-` signing parameters with a readable signing time, or a `verify` time and token as Silo writes it; every other part of the link has to match.
-A signed link's entry is kept apart from a link with no signature at the same address, so neither is ever read for the other.
-In the artwork cache a signed link's entry holds the server's host, that hash, the image and the headers that describe the image and its caching, and nothing else from the link or the response.
-That covers the artwork cache only: Home's saved rows keep their full links, as before.
-Vivid uses a signed link's entry for as long as the server's caching headers allow, or four hours when the response has none, and never longer than 30 days.
-A non-negative `Age` reduces that time by the seconds already spent in a cache.
-After that it asks the server whether the artwork has changed, using the entry's `ETag` or `Last-Modified`, and downloads it again only if it has; a stale entry with neither is downloaded again.
-A response the server marks `no-store` or `Vary: *` is not kept, and one marked `no-cache` is checked with the server every time it is read from disk.
-If the server sends `no-store` or `Vary: *` with the image or a `304 Not Modified` response, any request waiting with a different signature asks the server separately.
-A `304` that forbids reuse removes the copy it checked even if another request has refreshed its lifetime, but leaves a replacement image alone.
-A "not modified" answer that names a different `ETag` from the one Vivid asked about doesn't vouch for the saved image, so Vivid downloads the image instead.
-When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
-A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
-An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
-A request that needs to retry with a different signature still honours any removal or account switch since it started.
-Vivid rejects empty responses and non-image content types, allowing generic binary data for servers that do not specify an image format.
-If it cannot open the image or make a thumbnail, it removes only that copy so the next request can download a fresh one.
-A confirmation applies only to the copy the server checked, so an earlier read can't use a replacement image's headers to extend the older copy's lifetime.
-A confirmation that changes only the headers leaves the same image on disk, so a later `no-store` for that image still removes it.
-When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.
-The system's disk cache writes after it is asked to, and until an entry's write has reached the disk it drops another write to the same entry, keeping the earlier one; a removal is applied late in the same way.
-So for a signed link's entry Vivid answers from the latest change straight away, and a change that came within a second of another is checked after a second, and again after two and four more if needed, and given to the disk cache again when the disk holds something else.
-If Vivid quits before that check, the disk can keep the earlier answer, which is then checked with the server as usual when it goes stale.
-When Home's saved rows refresh, artwork whose link only changed its signature stays on disk.
-Every other link, including all Emby, Jellyfin and TMDb artwork, is cached under its full address as before.
+Each account and profile scope has up to 256 MiB of disk space for artwork.
+When Silo renews a signed link, Vivid can reuse one disk entry and one download across signatures.
+It recognises Silo's `exp` and `sig` pair, a complete Amazon S3 signature with a valid signing time, or a `verify` time and token in the form Silo uses.
+The same rules apply to HTTP and HTTPS artwork from any provider.
+Vivid drops the recognised signing parameters and fragment before hashing the address with SHA-256.
+The order and encoding of the remaining query items matter.
+The cache key includes the scheme, host, port and hash, keeping signed entries separate from unsigned ones.
+Other links use the full URL.
+Home's saved rows keep their full links.
+When only the signature changes, Home drops the old decoded image but keeps the bytes on disk.
+
+Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
+It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.
+A stale copy is checked with its `ETag` or `Last-Modified`, or downloaded again if it has neither.
+A `no-cache` response needs checking on every disk read.
+Vivid discards a response with no time left and no way to check it.
+If a `304 Not Modified` names a different version from the requested `ETag`, Vivid requests the image again without the condition.
+
+A reusable `304` lets waiting signatures share the checked image.
+With `no-store` or `Vary: *` on the image or its confirmation, Vivid keeps no copy for reuse and a different signature gets its own try.
+That separate try applies too if the server rejected the other link with 403, 404 or 410.
+Removing a poster stops its pending downloads and retries from putting it back, without invalidating other posters.
+Clearing a scope cancels its transfers.
+Switching accounts cancels all pending transfers.
+For a signed link, Vivid rejects an empty `200` response or one with a non-image content type, except for `application/octet-stream`.
+A missing content type is allowed.
+It evicts the copy it checked in that case, or the specific copy that later fails to open or produce a thumbnail.
+
+Each stored download has its own ID, receipt time and selected image and caching headers.
+A confirmation applies only to the body it checked.
+Vivid rewrites the disk entry when the confirmation gives it at least a day, shortens the stated lifetime, adds or drops a cache directive or changes a validator.
+Otherwise it remembers the confirmation in memory.
+A rewrite keeps the body ID and changes the revision, so even a late `304` forbidding reuse can remove that body without removing its replacement.
+For overlapping downloads, an older answer cannot overwrite a newer download's result.
+
+The system's `URLCache` can drop a write or removal while an earlier change is still pending.
+If another change arrives while Vivid is tracking the first, reads see the latest change straight away.
+Vivid checks the disk revision after one second and repeats the write or removal if it differs.
+It can try again after another two seconds and then another four.
+If Vivid quits before the changes reach disk, the earlier copy can remain until it goes stale and needs checking again.
+
 Saved account avatars use their own account scope even while another account is active.
 Older Home snapshots without account ownership are not reused; this does not remove saved sessions.
 

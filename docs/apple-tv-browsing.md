@@ -324,11 +324,12 @@ Concurrent preparation shares one read; an intervening activation, clear, deleti
 Direct callers outside these preparation paths retain the synchronous fallback so cached first paint remains available.
 The snapshot format, size cap and Settings clear/save controls are unchanged.
 
-Silo, Emby and Jellyfin artwork requests on iPhone, iPad and Apple TV share an in-flight transfer only when both the full URL and account/profile scope match.
-Display, crop, palette and disk warming can reuse those bytes while retaining separate size-specific decodes.
-Signed URL queries remain part of the key.
-A cancelled consumer does not cancel consumers still using the transfer; cancelling the last consumer or explicitly clearing its account cancels the transfer.
-Completed bytes use the existing HTTP cache, and retry budgets, download limits and file-URL handling are unchanged.
+On iPhone, iPad and Apple TV, display, crop, palette and disk warming can share an artwork transfer within the same server, account and profile.
+The full URL must match unless the links differ only in a recognised signature or the fragment of a recognised signed link.
+Those signed links share a disk entry too, while each decode still uses the full URL, size and image options.
+If the server rejects another signature or forbids reuse, a waiting request can retry with its own link, as [Server connections](server-connections.md) describes.
+Cancelling one consumer leaves the others running.
+Cancelling the last consumer or clearing its account cancels the transfer.
 
 Home uses a vertical `VStack` of reserved-height `VividCollectionMediaRow` rails with the full metadata cache, expanded artwork cache and nearby-row warming.
 Feeds with six or fewer media rows use CollectionHStack, and longer feeds use native horizontal collections.
