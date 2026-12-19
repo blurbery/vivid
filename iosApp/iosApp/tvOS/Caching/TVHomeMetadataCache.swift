@@ -464,6 +464,29 @@ final class TVHomeMetadataCache {
         return url
     }
 
+    /// Evicts the links in `removed`, which a snapshot stopped showing, and
+    /// returns the links in `desired` with no bytes on disk.
+    ///
+    /// Decoded images go by link. Bytes on disk go by where they are stored:
+    /// a signed link that only changed its signature still names the entry
+    /// its replacement reads, so that entry stays and the replacement isn't
+    /// downloaded again.
+    nonisolated static func evictArtwork(
+        _ removed: Set<URL>,
+        keeping desired: Set<URL>,
+        from cache: VividImageCache,
+        cacheScope: String = VividCacheScope.artwork
+    ) -> Set<URL> {
+        let kept = Set(desired.map { VividImageRequest(url: $0, cacheScope: cacheScope).storageURL })
+        for url in removed {
+            let request = VividImageRequest(url: url, cacheScope: cacheScope)
+            if !kept.contains(request.storageURL) { cache.removeCachedData(for: request) }
+            cache.removeCachedImage(for: request, caches: .memory)
+            cache.removeCachedImage(for: PosterImageCache.cardWarmRequest(for: url), caches: .memory)
+        }
+        return desired.filter { !cache.containsData(for: VividImageRequest(url: $0, cacheScope: cacheScope)) }
+    }
+
     /// Evicts artwork the snapshot no longer shows and warms what it does,
     /// including anything a failed download or the system evicted.
     private func replaceArtwork(previous: Set<URL>) {
@@ -474,13 +497,8 @@ final class TVHomeMetadataCache {
         preparedSpotlight = preparedSpotlight.filter { retained.contains($0.key) }
         prefetcher.stopPrefetching(with: Array(warmedURLs.subtracting(desired)))
         PosterImageCache.stopPrefetchingCardArtwork(Array(removed))
-        for url in removed {
-            pipeline.cache.removeCachedData(for: VividImageRequest(url: url))
-            pipeline.cache.removeCachedImage(for: VividImageRequest(url: url), caches: .memory)
-            pipeline.cache.removeCachedImage(for: PosterImageCache.cardWarmRequest(for: url), caches: .memory)
-        }
         prefetcher.priority = .low
-        let missing = desired.filter { !pipeline.cache.containsData(for: VividImageRequest(url: $0)) }
+        let missing = Self.evictArtwork(removed, keeping: desired, from: pipeline.cache)
         warmedURLs = desired
         #if os(iOS)
         // A row card's width can already be covered by a wider copy saved
