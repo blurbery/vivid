@@ -1565,10 +1565,11 @@ A notification that is posted after that sample is not seen by that step, and ta
 
 The observer also records when each notification was posted, on the clock the sink reads.
 It takes that timestamp first, before it raises the count.
-A notification that was posted before mpv's last own `start`, unpause or `reset` is dropped when its block reaches the AO queue: mpv's request is the newer of the two, so an interruption from before an unpause cannot latch the system pause after it.
+Each observer stamps its notification with the host time as its first step, before it reads the notification. A notification stamped before mpv's last own `start`, unpause or `reset` is dropped when its block reaches the AO queue: mpv's request is the newer of the two, so an interruption whose observer ran before an unpause cannot latch the system pause after it.
 Because the stamp comes first, a `start`, an unpause or a `reset` that runs on the AO queue after the stamp is the later of the two, and the notification is dropped.
 That holds for the route change and time-jumped notifications too.
-The boundary is the time between the stamp and the raising of the count: a notification that has been stamped and not yet counted is not visible to a commit step, and takes effect when its block runs.
+The boundary is the observer's own start: a notification carries no time of its own, so one that the system posted before an unpause but that reaches its observer only after it is stamped after the unpause and taken as new. An interruption like that latches the system pause until mpv's next `start`, unpause or `reset`, which leaves playback as the shipped sink leaves it; the app's hold is the authoritative input for interruptions.
+A notification that has been stamped and not yet counted is not visible to a commit step, and takes effect when its block runs.
 
 Only mpv's own `start`, `set_pause(false)` or `reset` clear the latch.
 The end of an interruption does not: the app decides whether to resume, and tells the engine by unpausing mpv.
@@ -1583,7 +1584,7 @@ It is registered for any object, because the sink's current item may be read onl
 For the current item it is an event like any other: the clock was moved, not played.
 It has a pending count like the session notifications, raised on the posting thread, after the timestamp is taken, until its block has run.
 That count cannot tell whose item jumped, for the same reason, so a jump of any item of any player in the process counts as pending until its block has run.
-Like the session notifications, one that was posted before mpv's last own `start`, unpause or `reset` is dropped.
+Like the session notifications, it is stamped as its observer's first step, and one stamped before mpv's last own `start`, unpause or `reset` is dropped.
 A pending jump only stops the action that is due at that moment, which comes up again at a later evaluation if nothing else has changed; it becomes an event only when its block finds that it was for the sink's item.
 The three observers share one object, whose lifetime is in 3.2.6.
 

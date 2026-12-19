@@ -68,10 +68,13 @@ What the watch reads, and why:
   hold is set or a system pause is latched;
 - audio session interruptions and a lost route (old device unavailable),
   observed on iOS and tvOS, latch a system pause: no request at all until
-  mpv's own start, unpause or reset, which are events. The bindings stamp a
-  notification with the host time before anything else. One that was posted
-  before mpv's last start, unpause or reset and reaches the output's queue
-  after it is dropped, so it cannot latch the pause again;
+  mpv's own start, unpause or reset, which are events. Each observer stamps
+  its notification with the host time as its first step. One stamped before
+  mpv's last start, unpause or reset and reaching the output's queue after it
+  is dropped, so it cannot latch the pause again. A notification carries no
+  time of its own, so one that reaches its observer only after the unpause
+  is taken as new: it latches the pause until mpv's next start, unpause or
+  reset, which leaves playback as the shipped sink leaves it;
 - the commit step. The request and the fallback are taken only after
   everything above has been read again, straight before the call and after
   its line was logged. The player is asked first (its status and both
@@ -878,8 +881,8 @@ index 0000000000..0000000000 100644
 +    jumped = [[center addObserverForName:AVPlayerItemTimeJumpedNotification
 +                                  object:nil queue:nil
 +                              usingBlock:^(NSNotification *note) {
-+        id item = note.object;
 +        int64_t posted = mp_time_ns();
++        id item = note.object;
 +        atomic_fetch_add(&pending_jump, 1);
 +        dispatch_async(queue, ^{
 +            if (!stopped && item && item == *current_item)
