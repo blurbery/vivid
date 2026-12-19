@@ -267,7 +267,7 @@ Checked against the mpv 0.41.0 source and Vivid's patches:
 - `audio-delay` never touches the audio output or its samples.
   mpv only reschedules video against its audio clock (`mpctx->delay` in mpv's `player/command.c` and `player/video.c`).
 - A change during playback does no reset, reinitialisation or seek.
-- Vivid's audio output patches (mpv `0012` to `0016`) never read it, so the AirPlay anchor, grace and recovery logic and the bounded tvOS PCM look-ahead are unaffected.
+- Vivid's audio output patches (mpv `0012` to `0018`) never read it, so the AirPlay anchor, grace and recovery logic and the bounded tvOS PCM look-ahead are unaffected.
 - Both timing modes of Vivid's video output (the host clock on tvOS, media time on iOS) follow mpv's schedule, so the delay applies once.
 
 Consequences:
