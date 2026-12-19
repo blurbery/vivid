@@ -287,6 +287,48 @@ final class PrismHoldTests: XCTestCase {
         XCTAssertEqual(session.coordinator.groupState?.isPlaying, false)
     }
 
+    func testCallEndingDuringSelectionPreventsResumeWithOrWithoutMovement() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let session = joinGroup(model, mayStartGroup: true)
+        session.coordinator.tick()
+        for moved in [true, false] {
+            try await beginTimelineSelection(player)
+            player.controller.audioSessionChanged(.interruptionBegan)
+            player.controller.audioSessionChanged(.interruptionEnded)
+            XCTAssertFalse(player.controller.isLocallyHeld)
+            if moved { model.updateScrub(fraction: 12 / model.duration) }
+            session.transport.clear()
+            model.endScrub(resumePlayback: true, shouldSeek: moved)
+            XCTAssertEqual(session.transport.states.map(\.isPlaying), moved ? [false] : [])
+            try await settle()
+            try await assertStaysPaused(player, "Select isn't a new Play")
+            model.togglePlayPause()
+            try await wait("A new Play still works") { model.isPlaying }
+        }
+    }
+
+    func testScrubReloadKeepsTheGenerationFromSelect() async throws {
+        let model = try makePlayerWithNothingLoaded()
+        let session = joinGroup(model, mayStartGroup: true)
+        model.lastLoadRequest = model.nextEpisodeLoadRequest(contentId: "scrub", offlineDownloadId: nil)
+        let hold = VividPlaybackHold.shared
+        let generation = hold.generation
+        hold.audioSessionChanged(.interruptionBegan)
+        hold.audioSessionChanged(.interruptionEnded)
+        // The controls may receive the request after Select paused the player.
+        model.beginScrub(fraction: 0.5, holdGeneration: generation)
+        var reload: PlaybackStartOrigin?
+        model.debugFreshLoadInterceptor = { _, origin in
+            reload = origin
+            return true
+        }
+        model.endScrub(resumePlayback: true)
+        await model.seekReplanTask?.value
+        XCTAssertFalse(hold.permitsPlay(try XCTUnwrap(reload)))
+        XCTAssertEqual(session.transport.states.map(\.isPlaying), [false])
+    }
+
     func testCommittingAScrubThatBeganWhilePlayingResumesAsBeforeWithoutAHold() async throws {
         let player = try await openPlayer()
         let model = player.model

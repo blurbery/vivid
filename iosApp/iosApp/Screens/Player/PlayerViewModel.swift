@@ -274,6 +274,7 @@ class PlayerViewModel {
     // MARK: Scrubbing and buffer
 
     var isScrubbing = false
+    @ObservationIgnored var scrubResumeOrigin: PlaybackStartOrigin?
     var scrubPreviewTime: Double = 0
     /// The latest still for the scrub target, fenced to its load. Nil is a
     /// normal state: a cache miss, or a source that can't open a second

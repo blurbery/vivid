@@ -396,6 +396,8 @@ Everything else waits during a hold:
 - A Silo server's or administrator's `unpause`, and `play_pause` on a paused player, are refused with `player_not_ready`, with no "resumed" notice and no Play sent to a Prism group.
   Pause, seek, stop and terminate work as before.
 - Committing a timeline scrub that began while playing seeks but doesn't resume, on iPhone, iPad and Apple TV.
+  Apple TV remembers the hold generation at selection, so a call that ends before the viewer presses Select again still cancels the automatic resume.
+  This applies whether the viewer moves the playhead, seeks outside the loaded stream or leaves the timeline without moving.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
 None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
