@@ -504,6 +504,7 @@ What it leaves alone, and what it waits for:
   A probe or a receiver session still being prepared is dropped by the rebuilt load, as by any load.
 - If Picture in Picture has closed the full-screen player, the rebuild waits for the player to return so Lucid has a window to draw in.
   A seek during that wait sets the position for the rebuild, including when the latest seek needs a new plan.
+  Skips in the Picture in Picture window use the same source timeline as the player, so consecutive skips build on the last target and each goes to Prism once.
   Playback stays held until the viewer presses Play.
 - While a transfer to another device awaits acceptance, the sender keeps its load and withholds progress reports.
   A cancelled transfer lets it rebuild, while an accepted transfer retires it.

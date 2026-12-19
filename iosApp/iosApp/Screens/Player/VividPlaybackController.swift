@@ -114,6 +114,9 @@ final class VividPlaybackController {
     /// is to pick a matching app track. Only sent during a load, with that
     /// load's epoch.
     var onSystemCaptionRequest: ((LoadEpoch, SystemCaptionRequest) -> Void)?
+    #if os(iOS)
+    var onPictureInPictureSkip: ((LoadEpoch, Double) -> Void)?
+    #endif
 
     private(set) var activeSpec: VividLoadSpec?
     private(set) var activeLoadEpoch: LoadEpoch?
@@ -1012,6 +1015,16 @@ final class VividPlaybackController {
         engine.diagnostics.$liveTelemetry
             .sink { [weak self] in self?.emit(.telemetryChanged($0)) }
             .store(in: &engineObservers)
+        #if os(iOS)
+        engine.$softwarePiPSource
+            .sink { [weak self] source in
+                guard let epoch = self?.activeLoadEpoch else { return }
+                source?.onSkip = { [weak self] seconds in
+                    self?.onPictureInPictureSkip?(epoch, seconds)
+                }
+            }
+            .store(in: &engineObservers)
+        #endif
         engine.systemCaptionRequest
             .sink { [weak self] request in
                 guard let self, let epoch = self.activeLoadEpoch else { return }

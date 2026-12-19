@@ -747,17 +747,11 @@ final class PrismCenter {
     }
 
     #if os(iOS)
-    /// Picture in Picture's own play, pause and skip buttons drive the
-    /// engine directly, so they're reported here.
+    /// The window reports Play and Pause here. Its skips go through
+    /// commitSeek, which reports the accepted source position to Prism.
     func pictureInPictureSetPlaying(_ playing: Bool) {
         guard let player else { return }
         localIntent(playing ? .play : .pause, from: player)
-    }
-
-    func pictureInPictureSkipped(by seconds: Double) {
-        guard let player else { return }
-        let end = player.duration > 0 ? player.duration : .greatestFiniteMagnitude
-        localIntent(.seek(to: min(max(0, player.currentTime + seconds), end)), from: player)
     }
     #endif
 

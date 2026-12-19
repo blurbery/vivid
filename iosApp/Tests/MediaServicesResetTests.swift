@@ -387,6 +387,35 @@ final class MediaServicesResetTests: XCTestCase {
         try await assertStaysPaused(player.controller)
     }
 
+    func testPictureInPictureSkipsSetTheDeferredRebuildPosition() async throws {
+        let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(secondAudio: true, durationSeconds: 30)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let model = makeModel()
+        try await open(file, in: model, playing: false, video: true)
+        let engine = model.vividPlaybackController.engine
+        let source = try XCTUnwrap(engine.softwarePiPSource)
+        let host = try XCTUnwrap(engine.surface.superview)
+        model.playerPresentationDidAppear()
+        model.pictureInPictureCoverWillClose()
+        engine.surface.removeFromSuperview()
+        await postReset()
+
+        let start = model.currentTime
+        source.skip(by: 10)
+        source.skip(by: -3)
+        XCTAssertEqual(model.openedSource?.deferredSeek?.position, start + 7)
+        XCTAssertNil(model.seekReplanTask)
+        XCTAssertNil(model.protocolV3ReplanTask)
+        host.addSubview(engine.surface)
+        model.playerPresentationDidAppear()
+        await settleRebuild(model)
+
+        XCTAssertEqual(rebuildPositions(try XCTUnwrap(model.testRecorder)), [start + 7])
+        XCTAssertNil(model.error)
+        XCTAssertTrue(hold.isHeld)
+        try await assertStaysPaused(model.vividPlaybackController)
+    }
+
     func testSeekBeforeHLSOriginWaitsForPictureInPictureCoverAfterReset() async throws {
         let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, hlsOffset: 600)
         let model = player.model

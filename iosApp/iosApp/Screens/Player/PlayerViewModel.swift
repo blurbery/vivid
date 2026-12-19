@@ -1014,6 +1014,12 @@ class PlayerViewModel {
         vividPlaybackController.onControllerEvent = { [weak self] event in
             self?.handleVividControllerEvent(event)
         }
+        #if os(iOS)
+        vividPlaybackController.onPictureInPictureSkip = { [weak self] epoch, seconds in
+            guard let self, !self.isDisposed, self.activeVividLoadEpoch == epoch else { return }
+            self.commitSeek(to: self.currentTime + seconds, source: "pictureInPicture")
+        }
+        #endif
         vividPlaybackController.onSystemCaptionRequest = { [weak self] epoch, request in
             self?.handleSystemCaptionRequest(epoch: epoch, request: request)
         }

@@ -736,7 +736,6 @@ final class PictureInPictureCoordinator {
     }
 
     fileprivate func sampleSkip(seconds: Double) {
-        PrismCenter.shared.pictureInPictureSkipped(by: seconds)
         boundSampleSource?.skip(by: seconds)
     }
 }
