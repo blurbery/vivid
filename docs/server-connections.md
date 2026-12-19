@@ -462,6 +462,9 @@ When the server says the artwork hasn't changed, the entry on disk is written ag
 A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.
 An answer that arrives after its artwork was removed can still take away the copy it was asked about, when the server says to keep nothing, but never a copy stored since.
 When two downloads of the same artwork overlap, as when a link the server turned down is tried again beside a newer one, the answer to the download that started later is the one kept, whichever arrives first.
+The system's disk cache writes after it is asked to, and until an entry's write has reached the disk it drops another write to the same entry, keeping the earlier one; a removal is applied late in the same way.
+So for a signed link's entry Vivid answers from the latest change straight away, and a change that came within a second of another is checked after a second, and again after two and four more if needed, and given to the disk cache again when the disk holds something else.
+If Vivid quits before that check, the disk can keep the earlier answer, which is then checked with the server as usual when it goes stale.
 When Home's saved rows refresh, artwork whose link only changed its signature stays on disk.
 Every other link, including all Emby, Jellyfin and TMDb artwork, is cached under its full address as before.
 Saved account avatars use their own account scope even while another account is active.

@@ -372,7 +372,7 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertEqual(SignedArtworkStub.requests.count, 2)
         XCTAssertEqual(SignedArtworkStub.requests.last?.ifNoneMatch, "\"v1\"")
         // The confirmed entry restarts its lifetime on disk, with its bytes.
-        let stored = disk.cachedResponse(for: URLRequest(url: URL(string: Self.storedPoster)!))
+        let stored = pipeline.cache.storedResponse(at: URL(string: Self.storedPoster)!, scope: scope)
         XCTAssertEqual(stored?.data, body)
         let stamp = (stored?.response as? HTTPURLResponse)?.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader)
         XCTAssertEqual(stamp, String(Int(clock.now.timeIntervalSince1970)))
@@ -481,8 +481,11 @@ final class SignedArtworkCacheTests: XCTestCase {
 
     // MARK: Across launches
 
+    /// A header of the poster's entry as `pipeline`'s cache holds it: what
+    /// it was last given, or for a pipeline that has written nothing, as
+    /// after a relaunch, what is on disk.
     private func storedHeader(_ name: String, in pipeline: VividImagePipeline) -> String? {
-        (pipeline.cache.responses(for: scope).cachedResponse(for: URLRequest(url: URL(string: Self.storedPoster)!))?
+        (pipeline.cache.storedResponse(at: URL(string: Self.storedPoster)!, scope: scope)?
             .response as? HTTPURLResponse)?.value(forHTTPHeaderField: name)
     }
 
@@ -1117,6 +1120,51 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertFalse(pipeline.cache.containsData(for: request(Self.signed(1))))
     }
 
+    /// `URLCache` writes to disk after its call returns, and until an entry's
+    /// write has got there it drops another write to the same entry: the
+    /// earlier one stays. A removal lands later too. The cache answers with
+    /// the latest change at once, and gives the disk a change that came
+    /// close behind another again, so the next launch reads it too.
+    func testAChangeCloseBehindAnotherIsNotLost() async throws {
+        let pipeline = makePipeline()
+        let cache = pipeline.cache
+        let poster = request(Self.signed(1))
+        let scope = self.scope
+        let older = Self.bytes(4096, seed: 1)
+        let newer = Self.bytes(4096, seed: 2)
+        func store(_ data: Data, _ tag: String) {
+            let token = cache.beginSignedDownload(at: poster.storageURL, scope: scope)
+            cache.storeSigned(data, headers: ["Cache-Control": Self.month, "ETag": tag], at: poster.storageURL, scope: scope,
+                              unlessRemovedSince: token)
+            cache.endSignedDownload(token)
+        }
+        // Two writes with nothing between them.
+        store(older, "\"v1\"")
+        store(newer, "\"v2\"")
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v2\"", "the cache answers with the later one at once")
+        XCTAssertEqual(cache.signedEntry(at: poster.storageURL, scope: scope)?.data, newer)
+        let relaunched = makePipeline()
+        try await waitUntil("The later write reached the disk") { self.storedHeader("ETag", in: relaunched) == "\"v2\"" }
+        XCTAssertEqual(relaunched.cache.signedEntry(at: poster.storageURL, scope: scope)?.data, newer)
+
+        // A removal, then a write straight behind it.
+        cache.removeCachedData(for: poster)
+        XCTAssertFalse(cache.containsData(for: poster), "gone at once")
+        store(older, "\"v3\"")
+        XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v3\"")
+        try await waitUntil("The write after the removal reached the disk") { self.storedHeader("ETag", in: relaunched) == "\"v3\"" }
+
+        // A write, then a removal straight behind it.
+        store(newer, "\"v4\"")
+        cache.removeCachedData(for: poster)
+        XCTAssertFalse(cache.containsData(for: poster))
+        try await waitUntil("The removal reached the disk") { !relaunched.cache.containsData(for: poster) }
+        // Still gone once every check the cache makes has run.
+        try await Task.sleep(for: .seconds(VividImageCache.settleInterval * 2.5))
+        XCTAssertFalse(relaunched.cache.containsData(for: poster))
+        XCTAssertFalse(cache.containsData(for: poster))
+    }
+
     // MARK: Shared downloads
 
     func testTwoSignaturesLoadingAtOnceShareOneDownload() async throws {
@@ -1224,7 +1272,8 @@ final class SignedArtworkCacheTests: XCTestCase {
 
     private func waitUntil(_ message: String, condition: () async -> Bool,
                            file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        // Long enough for a write the cache has to give the disk again.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         while !(await condition()) {
             guard ContinuousClock.now < deadline else {
                 XCTFail(message, file: file, line: line)

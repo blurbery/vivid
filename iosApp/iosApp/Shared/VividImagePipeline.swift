@@ -552,7 +552,7 @@ final class VividImageCache: @unchecked Sendable {
     /// Whether the artwork's bytes are on disk, under any signature of a
     /// signed link.
     func containsData(for request: VividImageRequest) -> Bool {
-        responses(for: request.cacheScope).cachedResponse(for: URLRequest(url: request.storageURL)) != nil
+        storedResponse(at: request.storageURL, scope: request.cacheScope) != nil
     }
 
     /// Removes the artwork's bytes from disk, whichever signature of a signed
@@ -571,6 +571,9 @@ final class VividImageCache: @unchecked Sendable {
         writeLock.lock()
         defer { writeLock.unlock() }
         removals[scope, default: 0] &+= 1
+        // Nothing still settling in the scope is given to the disk again.
+        let prefix = "\(scope)|"
+        settling = settling.filter { !($0.key as String).hasPrefix(prefix) }
         responses(for: scope).removeAllCachedResponses()
         confirmations.removeAllObjects()
     }
@@ -621,14 +624,147 @@ final class VividImageCache: @unchecked Sendable {
 
     /// Call with `writeLock` held.
     private func currentCopy(at storageURL: URL, scope: String) -> String? {
-        (responses(for: scope).cachedResponse(for: URLRequest(url: storageURL))?.response as? HTTPURLResponse)?
-            .value(forHTTPHeaderField: VividArtworkFreshness.copyHeader)
+        Self.copy(of: current(at: storageURL, scope: scope))
+    }
+
+    private static func copy(of response: CachedURLResponse?) -> String? {
+        (response?.response as? HTTPURLResponse)?.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader)
     }
 
     /// Call with `writeLock` held.
     private func discard(_ storageURL: URL, scope: String) {
-        responses(for: scope).removeCachedResponse(for: URLRequest(url: storageURL))
+        apply(nil, at: storageURL, scope: scope)
         confirmations.removeObject(forKey: Self.confirmationKey(storageURL, scope: scope))
+    }
+
+    // MARK: Settling
+
+    /// A change to a signed entry that `URLCache` may not hold yet.
+    ///
+    /// `URLCache` writes to disk after its call returns, and until an
+    /// entry's write has got there it drops another write to the same entry
+    /// without a word: the earlier one stays, for good. A removal is applied
+    /// later too, so the entry can still be read for a moment, and a write
+    /// that follows it closely can be removed with it. On a slow disk that
+    /// window is long enough for an entry stored, checked with the server
+    /// and written again in quick succession to keep the older answer.
+    ///
+    /// So the cache keeps the latest state of an entry it has just changed
+    /// and answers from that, and a change that came close behind another
+    /// is checked once `URLCache` has had time to take the first, and given
+    /// to it again if it holds something else.
+    private struct Settling {
+        enum State {
+            /// The first change in a while: `URLCache` takes it as it comes
+            /// and already answers with it.
+            case taken
+            /// Close behind another change, so `URLCache` may have dropped
+            /// it.
+            case stored(CachedURLResponse)
+            case removed
+        }
+
+        let id: Int
+        let state: State
+        let storageURL: URL
+        let scope: String
+        /// Whether another change to the entry came just before this one.
+        let followsAnother: Bool
+        var attempts = 0
+    }
+
+    /// How long `URLCache` is given to take a change before one that
+    /// followed it is checked.
+    static let settleInterval: TimeInterval = 1
+    private static let settleAttempts = 3
+    private let settleQueue = DispatchQueue(label: "com.vivid.app.artwork.settle", qos: .utility)
+    /// Guarded by `writeLock`. Each entry is gone within a few seconds.
+    private var settling: [NSString: Settling] = [:]
+    private var settlingCount = 0
+
+    /// Gives `URLCache` a signed entry's new state, `nil` to remove it, and
+    /// keeps it here until the disk can be trusted to have it. Any other
+    /// link is the session's own to store, and is only removed. Call with
+    /// `writeLock` held.
+    private func apply(_ response: CachedURLResponse?, at storageURL: URL, scope: String) {
+        Self.give(response, to: responses(for: scope), at: storageURL)
+        guard storageURL.scheme?.hasPrefix(VividSignedArtwork.storageSchemePrefix) == true else { return }
+        let key = Self.confirmationKey(storageURL, scope: scope)
+        let followsAnother = settling[key] != nil
+        let state: Settling.State
+        if let response {
+            state = followsAnother ? .stored(response) : .taken
+        } else {
+            state = .removed
+        }
+        settlingCount &+= 1
+        let id = settlingCount
+        settling[key] = Settling(id: id, state: state, storageURL: storageURL, scope: scope, followsAnother: followsAnother)
+        settle(key, id: id, after: Self.settleInterval)
+    }
+
+    private static func give(_ response: CachedURLResponse?, to disk: URLCache, at storageURL: URL) {
+        if let response {
+            disk.storeCachedResponse(response, for: URLRequest(url: storageURL))
+        } else {
+            disk.removeCachedResponse(for: URLRequest(url: storageURL))
+        }
+    }
+
+    private func settle(_ key: NSString, id: Int, after delay: TimeInterval) {
+        settleQueue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.settle(key, id: id) }
+    }
+
+    private func settle(_ key: NSString, id: Int) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        // A later change to the entry has its own check.
+        guard var entry = settling[key], entry.id == id else { return }
+        let expected: CachedURLResponse?
+        switch entry.state {
+        case .taken:
+            settling[key] = nil
+            return
+        case .stored(let response): expected = response
+        case .removed: expected = nil
+        }
+        let disk = responses(for: entry.scope)
+        guard entry.followsAnother, entry.attempts < Self.settleAttempts,
+              Self.copy(of: disk.cachedResponse(for: URLRequest(url: entry.storageURL))) != Self.copy(of: expected)
+        else {
+            settling[key] = nil
+            return
+        }
+        // The disk holds something else, so the change was dropped or
+        // undone. By now the change before it has been taken.
+        Self.give(expected, to: disk, at: entry.storageURL)
+        entry.attempts += 1
+        settling[key] = entry
+        settle(key, id: id, after: Self.settleInterval * Double(1 << entry.attempts))
+    }
+
+    /// What the cache holds for a signed entry: the state it was last given
+    /// while that settles, and the disk's otherwise. Call with `writeLock`
+    /// held.
+    private func current(at storageURL: URL, scope: String) -> CachedURLResponse? {
+        switch settling[Self.confirmationKey(storageURL, scope: scope)]?.state {
+        case .stored(let response): return response
+        case .removed: return nil
+        case .taken, nil: return responses(for: scope).cachedResponse(for: URLRequest(url: storageURL))
+        }
+    }
+
+    /// The stored response at `storageURL`, as the cache would read it now.
+    /// The disk is read without the lock, as it always was.
+    func storedResponse(at storageURL: URL, scope: String) -> CachedURLResponse? {
+        writeLock.lock()
+        let state = settling[Self.confirmationKey(storageURL, scope: scope)]?.state
+        writeLock.unlock()
+        switch state {
+        case .stored(let response): return response
+        case .removed: return nil
+        case .taken, nil: return responses(for: scope).cachedResponse(for: URLRequest(url: storageURL))
+        }
     }
 
     func removeCachedImage(for request: VividImageRequest, caches: Caches) {
@@ -638,7 +774,7 @@ final class VividImageCache: @unchecked Sendable {
     // MARK: Signed links
 
     func signedEntry(at storageURL: URL, scope: String) -> SignedEntry? {
-        guard let stored = responses(for: scope).cachedResponse(for: URLRequest(url: storageURL)),
+        guard let stored = storedResponse(at: storageURL, scope: scope),
               let response = stored.response as? HTTPURLResponse, response.statusCode == 200,
               let stamp = response.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader).flatMap({ TimeInterval($0) })
         else { return nil }
@@ -710,10 +846,7 @@ final class VividImageCache: @unchecked Sendable {
         // eviction. An account switch stops it whatever the entry, and so
         // does the answer to a download that started later.
         guard token.everywhere == removalsEverywhere, !isSuperseded(token),
-              let current = responses(for: scope).cachedResponse(for: URLRequest(url: storageURL)),
-              let currentResponse = current.response as? HTTPURLResponse,
-              !entry.copy.isEmpty,
-              currentResponse.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == entry.copy
+              !entry.copy.isEmpty, currentCopy(at: storageURL, scope: scope) == entry.copy
         else { return }
         downloads[token.key]?.answered = token.order
         let now = self.now()
@@ -768,7 +901,7 @@ final class VividImageCache: @unchecked Sendable {
             discard(storageURL, scope: scope)
             return
         }
-        responses(for: scope).storeCachedResponse(CachedURLResponse(response: kept, data: data), for: URLRequest(url: storageURL))
+        apply(CachedURLResponse(response: kept, data: data), at: storageURL, scope: scope)
     }
 
     private static func confirmationKey(_ storageURL: URL, scope: String) -> NSString {
