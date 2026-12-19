@@ -23,6 +23,7 @@ final class PendingPlayLink: VividPlaybackHoldMember {
     let hasPlaybackToHold = false
     let wantsPlayback = false
     func pauseForHold() {}
+    func mediaServicesWereReset() {}
 }
 
 /// Why playback is being started.

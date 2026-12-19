@@ -11,26 +11,15 @@ extension PlayerViewModel {
     /// the active one are dropped.
     func handleVividEvent(_ scopedEvent: VividPlaybackController.ScopedEvent) {
         guard !isDisposed, scopedEvent.epoch == activeVividLoadEpoch else { return }
-        // While a reset waits for a transfer or a window, a late failure
-        // from the dead engine mustn't start a competing recovery.
-        if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset {
+        // The pending flag clears as soon as a rebuild starts. Until the
+        // replacement takes over, the invalidated engine can still report
+        // time and EOF for this epoch. Leave any already confirmed end alone.
+        if scopedEvent.epoch == vividPlaybackController.activeLoadEpoch,
+           vividPlaybackController.activeLoadPredatesMediaServicesReset {
             switch scopedEvent.event {
-            case .failure, .transportRestoreFailed: return
-            case .playerTime where openedSource?.deferredSeek != nil: return
-            // The dead engine can't newly end the title, however near the
-            // end the playhead is: completion and Next Up would run for an
-            // end nobody watched. An end the player had already taken before
-            // the reset stays as it is.
-            case .ended where !hasReachedEndOfFile: return
+            case .failure, .transportRestoreFailed, .playerTime, .ended: return
             default: break
             }
-        }
-        // A reset rebuild owns the latest seek target until its new engine
-        // takes over, so a late clock sample from the engine the reset
-        // killed mustn't move the player off it.
-        if resetRebuildSeek?.target != nil, case .playerTime = scopedEvent.event,
-           vividPlaybackController.activeLoadPredatesMediaServicesReset {
-            return
         }
         switch scopedEvent.event {
         case .state(let state):

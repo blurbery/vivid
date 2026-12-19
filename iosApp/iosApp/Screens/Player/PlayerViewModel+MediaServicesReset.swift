@@ -56,6 +56,8 @@ extension PlayerViewModel {
         let generation: UInt64
         /// The latest seek target accepted, nil when no seek was made.
         var target: Double?
+        /// A plan in flight owns even seeks local to the outgoing window.
+        var awaitingReplan = false
     }
 
     private enum MediaServicesRebuildError: Error {

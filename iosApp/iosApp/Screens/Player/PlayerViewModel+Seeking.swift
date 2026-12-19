@@ -268,7 +268,15 @@ extension PlayerViewModel {
 
         // A reset rebuild owns this target even when it has to wait
         // for the Picture in Picture cover to return.
-        if rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
+        let awaitingReplan = resetRebuildSeek?.generation == streamLoadGeneration
+            && resetRebuildSeek?.awaitingReplan == true
+        if awaitingReplan {
+            // The replacement decides which positions it can reach.
+            // A seek after startup begins drains once the plan commits.
+            resetRebuildSeek?.target = clampedTarget
+            pendingProtocolV3SeekReanchorPosition = clampedTarget
+        }
+        if awaitingReplan || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
             seekReplanTask?.cancel()
             seekReplanTask = nil
             seekFilterTimeoutTask?.cancel()
@@ -282,7 +290,9 @@ extension PlayerViewModel {
         // target instead of overtaking it once the new engine has opened,
         // and so does a rebuild still on its way to opening.
         if pendingProtocolV3SeekReanchorPosition != nil { pendingProtocolV3SeekReanchorPosition = clampedTarget }
-        if resetRebuildSeek != nil { resetRebuildSeek?.target = clampedTarget }
+        if resetRebuildSeek?.generation == streamLoadGeneration {
+            resetRebuildSeek?.target = clampedTarget
+        }
 
         // Taken now, before the seek is issued. A `.requiresReplan` answer
         // that arrives after another item started loading would otherwise

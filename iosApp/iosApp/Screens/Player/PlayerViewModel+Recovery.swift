@@ -779,6 +779,11 @@ extension PlayerViewModel {
         showRecoveryLoading()
         let generation = streamLoadGeneration
         let replannedSessionId = activePlaybackSessionId
+        if resetSource != nil {
+            resetRebuildSeek = ResetRebuildSeek(
+                generation: generation, target: pendingProtocolV3SeekReanchorPosition, awaitingReplan: true
+            )
+        }
 
         protocolV3ReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
@@ -793,6 +798,7 @@ extension PlayerViewModel {
             var nextRoute: (position: Double, classification: String, message: String)?
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
+                if self.resetRebuildSeek?.generation == generation { self.resetRebuildSeek = nil }
                 // A new load or a teardown that has moved the generation on
                 // owns the handle, the quality-switch flag and the queues.
                 if generation == self.streamLoadGeneration {
@@ -864,6 +870,8 @@ extension PlayerViewModel {
                 // the engine reading a retired session. The engine only holds
                 // the candidate once `loadVivid` has moved the epoch; before
                 // that the old source is still the one playing.
+                let queuedSeek = resetSource != nil && generation == self.streamLoadGeneration
+                    ? self.pendingProtocolV3SeekReanchorPosition : nil
                 if generation == self.streamLoadGeneration, self.activeVividLoadEpoch != undo.loadEpoch {
                     _ = self.disposeVividPlayback()
                 }
@@ -872,6 +880,9 @@ extension PlayerViewModel {
                 }
                 if generation == self.streamLoadGeneration {
                     undo.apply(to: self)
+                    if resetSource != nil {
+                        self.currentTime = self.resetRebuildSeek?.target ?? queuedSeek ?? self.currentTime
+                    }
                     // An initial route handed off to recovery has no
                     // working source to resume if its replacement is lost,
                     // and nor has a replan made for a media services reset,
@@ -922,8 +933,11 @@ extension PlayerViewModel {
                     }
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(candidate)
                 }
-                if generation == self.streamLoadGeneration {
-                    undo.apply(to: self)
+                guard generation == self.streamLoadGeneration else { return }
+                undo.apply(to: self)
+                if resetSource != nil, let target = self.resetRebuildSeek?.target {
+                    self.currentTime = target
+                    self.pendingProtocolV3SeekReanchorPosition = target
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 Self.logger.error("Protocol V3 replan failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
@@ -1020,10 +1034,18 @@ extension PlayerViewModel {
         }
         try requireCurrentStreamLoad(generation)
         resolvedServerUrl = stream.serverUrl
+        var resumePosition: Double?
+        if resetSource != nil, resetRebuildSeek?.generation == generation,
+           let target = resetRebuildSeek?.target, let replacementPlan {
+            let timeline = try PlaybackTimelineMapper(validating: replacementPlan.timeline)
+            resumePosition = positionForRebuild(seekTarget: target, timeline: timeline, isProtocolV3: true)
+            if let resumePosition { currentTime = resumePosition }
+        }
         try await loadVivid(
             prepared: replacement,
             streamRequest: stream,
             expectedStreamLoadGeneration: generation,
+            resumeSourcePosition: resumePosition,
             shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
             resetSource: resetSource.map { openedSource ?? $0 }
         )
@@ -1032,8 +1054,12 @@ extension PlayerViewModel {
         if resetSource != nil, testRecorder?.resetPlayback != nil { committed = true }
         #endif
         guard committed else { throw CancellationError() }
+        #if DEBUG
+        testRecorder?.afterReplanBridgeCommit?()
+        #endif
+        try requireCurrentStreamLoad(generation)
         markProtocolV3VividLoadCommitted()
-        if let resetSource, !isDisposed, generation == streamLoadGeneration {
+        if let resetSource {
             // A track id kept from before the reset names the same track
             // only in the same file of the same item. A replan that adopted
             // another version has an unrelated track under that id.
@@ -1051,7 +1077,9 @@ extension PlayerViewModel {
         }
         if sessionBeforeReplan != replacement.session.sessionId {
             await realtimeClient.unbind()
+            guard !isDisposed, generation == streamLoadGeneration else { return }
             await realtimeClient.bind(sessionId: replacement.session.sessionId)
+            guard !isDisposed, generation == streamLoadGeneration else { return }
         }
         await sessionBridge.reportProtocolV3PlanExecutionStarted(replacement)
     }

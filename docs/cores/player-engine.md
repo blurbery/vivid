@@ -412,6 +412,9 @@ The rebuild works like the reopen after a dropped connection: one at a time, beh
 It has no allowance to spend and waits for no network.
 The position is the player's own, read again just before the new load starts, and never the dead engine's.
 A seek the rebuild was given, and any made while it runs, is kept apart from that engine's clock (`PlayerViewModel.resetRebuildSeek`): a late clock sample from the dead engine is dropped instead of moving the player off the target, and the new engine opens there.
+A seek made while Silo prepares a replacement plan is checked against the new stream's window.
+If it falls outside that window, Vivid asks for another plan after the first commits.
+If the replacement cannot commit, Retry keeps the latest seek.
 With no reset, none of this code does anything.
 
 - A Silo plan opens the committed plan again with the credential the account holds now.
@@ -447,7 +450,8 @@ What it leaves alone, and what it waits for:
   A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset, and checks once more when its 12 seconds run out, so a reset during the last moment isn't taken for a readiness timeout.
   A load that finishes on an engine started after the reset needs no further rebuild.
   An early end the dead engine reported in the meantime is dropped with it.
-  While a reset is still waiting, the dead engine can't newly end the title either, however near the end the playhead is: completion and Next Up don't run for it, and the rebuild opens where the player was.
+  Until the replacement takes over, Vivid ignores the dead engine's clock and any new end it reports.
+  Even near the end, the title stays incomplete and Next Up waits for the replacement to reach the end.
   An end the player had already taken before the reset stays as it is.
 - A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
 - A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
