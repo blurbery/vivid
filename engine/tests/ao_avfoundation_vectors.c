@@ -4306,6 +4306,27 @@ static void test_stall(void)
               count_prefix(STALL_WARN));
         cx_finish();
     }
+    // A latched pause shorter than the 1 s gap: the window still keeps its
+    // time. 5 s into it, an interruption, mpv pauses for 0.9 s and unpauses.
+    stall_begin(&s);
+    F.now = stall_t;
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_ROUTE_CHANGED);
+    stall_run(SEC(5), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "no request in the window");
+    avfao_cx_system_event(&CX, AVFAO_SYSTEM_INTERRUPTED);
+    avfao_cx_pause(&CX, true);
+    F.now = stall_t += MS(900);
+    F.read_limit = 0;
+    avfao_cx_pause(&CX, false);
+    F.read_limit = -1;
+    // The window had 10 s left: none of it went in the pause, so the next
+    // window and its request come 0.9 s later than if it had.
+    stall_run(SEC(11) + MS(500), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 1, "a short latched pause ran the window");
+    stall_run(SEC(1) + MS(500), SEC(8), false);
+    CHECK(count_prefix(STALL_WARN) == 2 && !CX.fallback, "the next window: %d",
+          count_prefix(STALL_WARN));
+    cx_finish();
     vector_end();
 
     vector_begin("9.3.10 R4 route changes that keep coming do not put the next request off; without a park they change nothing");
