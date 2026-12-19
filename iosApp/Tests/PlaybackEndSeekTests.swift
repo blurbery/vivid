@@ -66,6 +66,7 @@ final class PlaybackEndSeekTests: XCTestCase {
     /// quarter speed, on this controller only, so its end is seconds away.
     private func withTitle(
         toTheEnd: Bool = true,
+        requiresReplan: Bool = false,
         _ body: @MainActor (VividPlaybackController, EndCount) async throws -> Void
     ) async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "v3_h264_aac", withExtension: "mp4"))
@@ -78,7 +79,12 @@ final class PlaybackEndSeekTests: XCTestCase {
         }
         controller.setMuted(true)
         defer { controller.stop() }
-        let spec = try VividLoadSpec(offlineURL: url, startPosition: 0, audioOnly: false)
+        let spec = try requiresReplan
+            ? VividLoadSpec(
+                validating: PlaybackEndFixtures.plan(sessionId: "end", durationSeconds: 2, canSeekAnywhere: false),
+                sessionID: "end", matchContentEnabled: false, sourceURLOverride: url
+            )
+            : VividLoadSpec(offlineURL: url, startPosition: 0, audioOnly: false)
         let epoch = controller.beginLoad(spec, shouldPlayWhenReady: true)
         try await controller.finishLoad(epoch)
         if !toTheEnd { controller.setRate(0.25) }
@@ -176,6 +182,22 @@ final class PlaybackEndSeekTests: XCTestCase {
         XCTAssertFalse(controller.isPaused, file: file, line: line)
         try await wait("The next end is reported", file: file, line: line) {
             engine.state == .ended && ends.value == expectedEnds
+        }
+    }
+
+    func testReplanDropsOnlyThePlayLeftAtTheEnd() async throws {
+        try await withTitle(requiresReplan: true) { controller, _ in
+            try await self.playAtTheEnd(controller)
+            let keepWatching = controller.seekRequest(playsFromTarget: true)
+            guard case .requiresReplan = await controller.seek(toSourceTime: self.target, request: keepWatching) else {
+                return XCTFail("Keep Watching needs a replacement")
+            }
+            XCTAssertTrue(controller.shouldPlayWhenReady)
+            let rewind = controller.seekRequest()
+            guard case .requiresReplan = await controller.seek(toSourceTime: self.target, request: rewind) else {
+                return XCTFail("The rewind needs a replacement")
+            }
+            XCTAssertFalse(controller.shouldPlayWhenReady)
         }
     }
 

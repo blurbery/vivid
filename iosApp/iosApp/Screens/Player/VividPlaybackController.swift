@@ -520,8 +520,8 @@ final class VividPlaybackController {
     }
 
     /// Call when the seek is asked for, and pass the result to `seek`.
-    func seekRequest() -> SeekRequest {
-        SeekRequest(intent: transport.intent, playWasWaiting: shouldPlayWhenReady && transport.restore != nil)
+    func seekRequest(playsFromTarget: Bool = false) -> SeekRequest {
+        SeekRequest(intent: transport.intent, playWasWaiting: playsFromTarget || (shouldPlayWhenReady && transport.restore != nil))
     }
 
     /// Whether Play was pressed in the same turn as the seek `request` is
@@ -556,6 +556,16 @@ final class VividPlaybackController {
             return .completed(sourceSeconds: landed)
         }
         #endif
+        // A rewind from the end lands paused and waits for Play, and a
+        // Play pressed at the end and left there doesn't survive it: the
+        // engine drops that one. The request to play kept here goes too,
+        // so a reload, a hand-off or a speed change made while the
+        // rewind waits doesn't start playback. A Play pressed with the
+        // seek plays on from it.
+        let keepsPlay = playBelongs(to: request)
+        if engine.state == .ended || engine.holdsPlayPressedAtEnd, !keepsPlay {
+            shouldPlayWhenReady = false
+        }
         guard let timeline = activeSpec?.timeline else {
             return .requiresReplan(sourceSeconds: max(0, sourceSeconds))
         }
@@ -567,16 +577,6 @@ final class VividPlaybackController {
             // its next genuine end must be able to publish again.
             load.endSent = false
             let loadAtSeek = load.number
-            // A rewind from the end lands paused and waits for Play, and a
-            // Play pressed at the end and left there doesn't survive it: the
-            // engine drops that one. The request to play kept here goes too,
-            // so a reload, a hand-off or a speed change made while the
-            // rewind waits doesn't start playback. A Play pressed with the
-            // seek plays on from it.
-            let keepsPlay = playBelongs(to: request)
-            if engine.state == .ended || engine.holdsPlayPressedAtEnd, !keepsPlay {
-                shouldPlayWhenReady = false
-            }
             await engine.seek(to: playerSeconds, keepingPlayPressedAtEnd: keepsPlay)
             guard load.number == loadAtSeek else {
                 return .requiresReplan(sourceSeconds: max(0, sourceSeconds))

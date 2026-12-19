@@ -271,7 +271,8 @@ extension PlayerViewModel {
         // restart that new item at this one's position.
         let seekFreshLoadGeneration = freshLoadGeneration
         let seekLoadEpoch = vividPlaybackController.activeLoadEpoch
-        let seekRequest = vividPlaybackController.seekRequest()
+        // Keep Watching asks the replacement to play without playing the old engine.
+        let seekRequest = vividPlaybackController.seekRequest(playsFromTarget: source == "nextUpBack")
         seekReplanTask?.cancel()
         seekReplanTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
@@ -325,6 +326,8 @@ extension PlayerViewModel {
             beginFreshLoad(
                 request: request.resumingInPlace(),
                 progressPosition: seekOriginTime,
+                preservePlayIntent: vividPlaybackController.engine.state == .ended
+                    || vividPlaybackController.engine.holdsPlayPressedAtEnd,
                 resumePositionOverride: sourceSeconds,
                 allowNearEndResume: true
             )
