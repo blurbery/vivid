@@ -114,7 +114,9 @@ App Store Connect is configured for iOS and tvOS TestFlight, but Apple signing a
 
 - From `iosApp/`, use `xcodegen generate --spec project-ios.yml` for iOS or `xcodegen generate --spec project.yml` for tvOS.
   Both write `Vivid.xcodeproj`; regenerate after switching platforms or changing target/source layout.
-- For a simulator run, use `cd iosApp && xcodebuild build -project Vivid.xcodeproj -scheme Vivid -destination 'platform=iOS Simulator,name=iPhone Duo'` or select the intended existing simulator.
+- To build for the simulator, use `cd iosApp && xcodebuild build -project Vivid.xcodeproj -scheme Vivid -destination 'platform=iOS Simulator,name=iPhone Duo'` or select the intended existing simulator.
+  This command only builds the app.
+  For an authorised simulator run, open the generated project in Xcode, select the Vivid scheme and the same simulator, then choose Product > Run to install over the existing app and launch it.
   Keep Xcode’s local simulator signing enabled.
   Use `CODE_SIGNING_ALLOWED=NO` only for compile checks, never for a build you install.
   Without the simulated CloudKit entitlements, Vivid can trap in `CKContainer(identifier:)` at launch.

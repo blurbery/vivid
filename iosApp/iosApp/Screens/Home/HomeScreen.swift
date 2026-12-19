@@ -333,6 +333,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             statusPill
         }
+        .modifier(PageRefreshTask(state: $refreshState, onRequest: performRefresh))
         .animation(.easeInOut(duration: 0.18), value: refreshState != .idle)
         .animation(.easeInOut(duration: 0.18), value: ConnectionMonitor.shared.isOffline)
         .toolbar(.hidden, for: .navigationBar)
@@ -400,7 +401,7 @@ struct HomeView: View {
                 .padding(.bottom, 96)
             }
             .reportsPageChromeScroll(to: chromeScroll)
-            .modifier(PagePullToRefresh(state: $refreshState, onRequest: performRefresh))
+            .modifier(PagePullToRefresh(state: $refreshState))
             .modifier(MobileTopScrollEdgeModifier())
             .coordinateSpace(.named(Self.scrollSpace))
             .ignoresSafeArea(.container, edges: .top)

@@ -244,6 +244,7 @@ Releasing at or beyond that threshold starts one refresh with a medium impact.
 Pulling back below it before release hides the pill without refreshing.
 VoiceOver’s Refresh action starts the same refresh directly.
 While the page remains active, the pill stays visible until the request finishes and at least 1.5 seconds have passed since it started.
+Home keeps the pill visible even if the refresh removes the last row and replaces the scroll view with an empty page.
 Changing Calendar pages, Trending filters or profiles dismisses the previous refresh indicator.
 Calendar refreshes the selected page and hides its full-page loading dots while the pill is visible.
 Neither page attaches the native refresh control, whose active inset can clip Home’s poster at the status bar.

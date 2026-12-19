@@ -9,7 +9,6 @@ enum PageRefreshState {
 /// cancels it. VoiceOver can start the same request without dragging.
 struct PagePullToRefresh: ViewModifier {
     @Binding var state: PageRefreshState
-    let onRequest: @MainActor () async -> Void
     @State private var phase: ScrollPhase = .idle
 
     func body(content: Content) -> some View {
@@ -32,6 +31,20 @@ struct PagePullToRefresh: ViewModifier {
                 guard state == .idle else { return }
                 state = .refreshing
             }
+            .onDisappear {
+                if state == .armed { state = .idle }
+            }
+    }
+}
+
+/// Keep the request and the minimum display time alive when Home replaces
+/// its scroll view with an empty or error state.
+struct PageRefreshTask: ViewModifier {
+    @Binding var state: PageRefreshState
+    let onRequest: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content
             .task(id: state) { [state] in
                 guard state == .refreshing, !Task.isCancelled else { return }
                 let start = ContinuousClock.now

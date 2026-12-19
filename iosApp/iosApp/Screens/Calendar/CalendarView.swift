@@ -151,12 +151,7 @@ struct CalendarView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 32)
             }
-            .modifier(PagePullToRefresh(state: $refreshState) {
-                switch page {
-                case .upcoming: await store.loadUpcoming(force: true)
-                case .trending: await store.loadTrending(force: true)
-                }
-            })
+            .modifier(PagePullToRefresh(state: $refreshState))
             .reportsPageChromeScroll()
             .onDuo {
                 $0.duoBottomPageTabs(isActive: usesDuoSideTabBar) {
@@ -180,6 +175,12 @@ struct CalendarView: View {
                 if shown { router.tabSheetDidPresent() }
             }
         }
+        .modifier(PageRefreshTask(state: $refreshState) {
+            switch page {
+            case .upcoming: await store.loadUpcoming(force: true)
+            case .trending: await store.loadTrending(force: true)
+            }
+        })
         .overlay(alignment: .top) {
             if refreshState != .idle {
                 RefreshStatusPill(state: refreshState)
