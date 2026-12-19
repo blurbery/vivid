@@ -584,15 +584,21 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     // MARK: Links
 
-    // The link is held for sign-in by the iPhone and iPad root model.
-    #if os(iOS)
     func testReplacingOrRejectingAPlayLinkStopsWaitingForItsPlayer() throws {
         let model = AppRootModel()
+        #if os(iOS)
         model.returnLocked = { false }
         model.selectingAccount = { false }
         model.selectedAccount = { "owner" }
+        #endif
         let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
         model.handleDeepLink(url)
+        XCTAssertEqual(model.pendingDeepLink, url)
+        hold.audioSessionChanged(.interruptionBegan)
+        XCTAssertTrue(hold.isHeld)
+        hold.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertFalse(hold.permitsPlay(.viewer(try XCTUnwrap(model.pendingLinkStart))))
         model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://item/movie")))
         hold.audioSessionChanged(.interruptionBegan)
         XCTAssertFalse(hold.isHeld)
@@ -604,6 +610,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertFalse(hold.isHeld)
     }
 
+    #if os(iOS)
     func testALinkThatWaitedForSignInKeepsTheStampOfItsArrival() async throws {
         let model = AppRootModel()
         model.returnLocked = { false }
