@@ -933,6 +933,14 @@ final class SignedArtworkCacheTests: XCTestCase {
     }
 
     func testLaterNoStoreRemovesTheBodyAnEarlierConfirmationRewrote() throws {
+        try checkNoStoreAfterRewrite(noStoreStartedFirst: false)
+    }
+
+    func testEarlierNoStoreRemovesTheBodyALaterConfirmationRewrote() throws {
+        try checkNoStoreAfterRewrite(noStoreStartedFirst: true)
+    }
+
+    private func checkNoStoreAfterRewrite(noStoreStartedFirst: Bool) throws {
         let cache = makePipeline().cache
         let url = request(Self.signed(1)).storageURL
         let seed = cache.beginSignedDownload(at: url, scope: scope)
@@ -949,7 +957,7 @@ final class SignedArtworkCacheTests: XCTestCase {
         let stale = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
         XCTAssertFalse(stale.isFresh)
         cache.confirmSigned(stale, headers: ["Cache-Control": Self.month], at: url, scope: scope,
-                            unlessRemovedSince: first)
+                            unlessRemovedSince: noStoreStartedFirst ? second : first)
         let rewritten = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
         XCTAssertTrue(rewritten.isFresh)
         XCTAssertEqual(rewritten.copy, stale.copy)
@@ -957,7 +965,7 @@ final class SignedArtworkCacheTests: XCTestCase {
         let revision = try XCTUnwrap(response.value(forHTTPHeaderField: VividArtworkFreshness.revisionHeader))
         XCTAssertNotEqual(revision, stale.copy)
         cache.confirmSigned(stale, headers: ["Cache-Control": "no-store"], at: url, scope: scope,
-                            unlessRemovedSince: second)
+                            unlessRemovedSince: noStoreStartedFirst ? first : second)
         XCTAssertNil(cache.signedEntry(at: url, scope: scope))
     }
 
@@ -1103,6 +1111,15 @@ final class SignedArtworkCacheTests: XCTestCase {
         cache.endSignedDownload(second)
         XCTAssertEqual(storedHeader("ETag", in: pipeline), "\"v4\"")
         XCTAssertEqual(cache.signedEntry(at: poster.storageURL, scope: scope)?.data, newer)
+    }
+
+    func testAgeCanOnlyShortenFreshness() {
+        func lifetime(_ maxAge: String, age: String) -> TimeInterval? {
+            VividArtworkFreshness.lifetime(of: ["Cache-Control": "max-age=" + maxAge, "Age": age], receivedAt: Date())
+        }
+        XCTAssertEqual(lifetime("0", age: "-60"), 0)
+        XCTAssertEqual(lifetime("120", age: "-60"), 120)
+        XCTAssertEqual(lifetime("120", age: "60"), 60)
     }
 
     /// A comma inside a quoted directive value doesn't split it.

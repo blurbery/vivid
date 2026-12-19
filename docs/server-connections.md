@@ -454,9 +454,11 @@ A signed link's entry is kept apart from a link with no signature at the same ad
 In the artwork cache a signed link's entry holds the server's host, that hash, the image and the headers that describe the image and its caching, and nothing else from the link or the response.
 That covers the artwork cache only: Home's saved rows keep their full links, as before.
 Vivid uses a signed link's entry for as long as the server's caching headers allow, or four hours when the response has none, and never longer than 30 days.
+A non-negative `Age` reduces that time by the seconds already spent in a cache.
 After that it asks the server whether the artwork has changed, using the entry's `ETag` or `Last-Modified`, and downloads it again only if it has; a stale entry with neither is downloaded again.
 A response the server marks `no-store` or `Vary: *` is not kept, and one marked `no-cache` is checked with the server every time it is read from disk.
 If the server sends `no-store` or `Vary: *` with the image or a `304 Not Modified` response, any request waiting with a different signature asks the server separately.
+A `304` that forbids reuse removes the copy it checked even if another request has refreshed its lifetime, but leaves a replacement image alone.
 A "not modified" answer that names a different `ETag` from the one Vivid asked about doesn't vouch for the saved image, so Vivid downloads the image instead.
 When the server says the artwork hasn't changed, the entry on disk is written again only if the answer gives it a day or more, promises less than the disk does, changes its caching directives or replaces its `ETag` or `Last-Modified`, so a later launch never trusts more than the server last said and the usual confirmation isn't written each time.
 A removal from the artwork cache also stops a download of that artwork already under way from putting it back, while other artwork still downloading in the same scope is kept as usual.

@@ -320,7 +320,7 @@ enum VividArtworkFreshness {
             let sentAt = headers["Date"].flatMap(date(fromHeader:)) ?? receivedAt
             lifetime = date(fromHeader: expires)?.timeIntervalSince(sentAt) ?? 0
         }
-        if let age = headers["Age"].flatMap({ Int($0) }) { lifetime -= TimeInterval(age) }
+        if let age = headers["Age"].flatMap({ Int($0) }), age >= 0 { lifetime -= TimeInterval(age) }
         return min(max(0, lifetime), longestLifetime)
     }
 
@@ -857,12 +857,17 @@ final class VividImageCache: @unchecked Sendable {
         // removal of this artwork since, or a newer download stored in its
         // place, leaves nothing to confirm; a removal of other artwork in the
         // scope doesn't, so a stricter answer is never lost to an unrelated
-        // eviction. An account switch stops it whatever the entry, and so
-        // does the answer to a download that started later.
-        guard token.everywhere == removalsEverywhere, !isSuperseded(token),
+        // eviction. An account switch stops it whatever the entry.
+        guard token.everywhere == removalsEverywhere,
               !entry.copy.isEmpty, let response = current(at: storageURL, scope: scope)?.response as? HTTPURLResponse,
               response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == entry.copy
         else { return }
+        // A later request wins for metadata, but cannot keep this same
+        // body reusable after the server has forbidden it.
+        if isSuperseded(token) {
+            if VividArtworkFreshness.forbidsReuse(confirmed) { discard(storageURL, scope: scope) }
+            return
+        }
         downloads[token.key]?.answered = token.order
         let now = self.now()
         // An answer that says nothing about caching leaves the entry's own
