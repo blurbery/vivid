@@ -2758,7 +2758,7 @@ The AVFoundation output's device buffer is 2 s, in upstream's own `ao_avfoundati
 
 **Why a timeline always rebuilds.**
 Conditions 5 and 6 read the track's codec, `track->stream->codec`, and the decoder name stored in it.
-For a title mpv plays as a timeline (an EDL, a CUE sheet, a Matroska file with ordered chapters) that codec belongs to the first segment only.
+For a title mpv plays as a timeline (an EDL, a CUE sheet, a Matroska file with ordered chapters) that codec describes the track layout mpv chose, which can come from any segment, not necessarily the one playing.
 `demux/demux_timeline.c` marks its packets as segmented and gives each the codec of its own segment, and the decoder wrapper changes codec and decoder at a segment boundary by itself (`filters/f_decoder_wrapper.c`), on its own thread when `ad-queue-enable` is on, without telling the player.
 The track's codec can then say AAC while an AC-3 passthrough decoder runs.
 That demuxer is the only place in mpv `v0.41.0` that marks a packet as segmented, and every timeline source is opened through it (`demux_open` wraps whatever `timeline_load` returns in `demuxer_desc_timeline`, and that is the demuxer the track holds), so the test covers every case where the decoder can change without the player.
@@ -2775,7 +2775,8 @@ Everything else rebuilds exactly as upstream:
 - any write while the passthrough decoder runs or after a fallback to PCM;
 - the other `UPDATE_AD` options (`ad` and the `ad-lavc-*` options), which Vivid never writes;
 - every write on a track from a timeline, and every queued callback (conditions 1 and 3);
-- every later selection: a track switch, a new title, an output reload and mpv's own passthrough fallback build or reinitialise the decoder from the option's current value, as before, so a list written while a decoded track played applies in full to whatever plays next.
+- every later selection: a track switch, a new title, and an output reload after mpv's own passthrough fallback build or reinitialise the decoder from the option's current value, as before, so a list written while a decoded track played applies in full to whatever plays next.
+  An ordinary output reload on a decoded track reopens the output and keeps the decoder, as upstream does.
 
 The skipped rebuild also sent three `audio-reconfig` events; nothing in the engine waits for them, and the adapter must not wait for one after an `audio-spdif` write on a decoded track.
 The line is a `cplayer` line at verbose level and contains none of the fault substrings of 2.8.
@@ -3277,7 +3278,7 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
   Nothing beyond 3.4.3's list is configured on the player, asset, item or content-information request, and the item keeps AVFoundation's default automatically loaded keys (`duration`) (12.1).
 - A26.
   Crossing 1x replaces the AO only on an AC-3 or E-AC-3 track.
-  On a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and with no rebuild since mpv patch `0019` (1.7, 3.1, 6.9).
+  On a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and since mpv patch `0019` with no rebuild when the write meets the conditions of 6.9 (it still rebuilds, on the same AO, for a timeline or a queued write) (1.7, 3.1, 6.9).
 - A27.
   A rejection ends the feed step before resume detection; only a fallback raised by a read in the same step leaves resume detection running (3.4.7).
 - A28.
@@ -3830,7 +3831,8 @@ Simulator results count only once the app links the pipeline's simulator slices 
 7. Speed 1.5× and back on an AC-3 or E-AC-3 track: switches to PCM and back in about a second, never a frozen picture with silent audio.
    The same on a decoded track (DTS or TrueHD) over the bounded AirPlay path: the AO is kept, so the trace shows no `reset` edge, no `pcm fresh sink after reset` and no `start-fresh`; audio returns in sync, with no lasting silence.
    With a release up to `0.3.0`, mpv's decoder chain rebuilds at each crossing and the trace shows at most one plain `start` edge per crossing.
-   With mpv patch `0019`, nothing rebuilds: the trace shows no `start` edge for the crossing and the verbose log has the `keeping the audio chain` line of 6.9 (check 88 has the picture's side).
+   With mpv patch `0019`, a write that meets the conditions of 6.9 rebuilds nothing: the trace shows no `start` edge for the crossing and the verbose log has the `keeping the audio chain` line of 6.9 (check 88 has the picture's side).
+   A title played as a timeline (an EDL or ordered chapters) still rebuilds, as with `0.3.0`.
 8. Route switch mid-play (AirPlay to built-in or HDMI and back), once with a passthrough track and once with a decoded track: no lasting silence; for bounded PCM the trace shows `restart`, then `reset`, `pcm fresh sink after reset` and `start-fresh`.
 
 **AirPlay from iPhone** (defaults apply: grace 2, no anchoring, no bounded PCM)

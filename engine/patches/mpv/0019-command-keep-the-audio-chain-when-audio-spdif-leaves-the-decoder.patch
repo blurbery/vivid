@@ -54,8 +54,8 @@ UPDATE_AD option that it replaced, and co->coalesce may have been cleared
 by a later write before it runs. The test is therefore made only where
 the write runs at once, never in mp_option_run_callback().
 
-A later track switch, file or output reload builds its decoder from the
-option's current value, as always.
+A later track switch or file, or an output reload after a passthrough
+fallback, builds its decoder from the option's current value, as always.
 
 Applies to mpv v0.41.0.
 
@@ -98,7 +98,7 @@ index 0000000000..0000000000 100644
 +    // A timeline (EDL, CUE sheet, ordered chapters) is the one source of
 +    // segmented packets. With those the decoder wrapper changes codec and
 +    // decoder at a segment boundary by itself, on its own thread if it has
-+    // one, and the stream's codec goes on describing the first segment. Only
++    // one, and the stream's codec need not describe the segment playing. Only
 +    // the player thread writes the codec read below for any other demuxer.
 +    if (!track->demuxer || track->demuxer->desc == &demuxer_desc_timeline)
 +        return false;
