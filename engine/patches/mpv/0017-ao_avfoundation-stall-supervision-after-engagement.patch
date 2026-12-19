@@ -23,28 +23,25 @@ standard than the request. A stall time after the request, the sink falls
 back to PCM only if all of this holds: the watch has itself seen a clock
 moving since the last event, so the player did play on this route; nothing
 has happened since (see the events below); the player does not report
-playing; and every clock that can be read has been read at least every
-250 ms, up to when the player's getters last answered, and has not moved
-by a millisecond for the whole stall time, all of it after the request. Anything else leaves passthrough as it was before
-this patch.
+playing; and at least one clock has a record. Every clock
+with a record must have been compared within 250 ms of the getters'
+last answer and stayed still to within a millisecond for the whole
+stall time after the request. A clock that disappears can therefore
+prevent a fallback.
 
 What the watch reads, and why:
 
-- the item's timebase and its currentTime, read once each for
-  both pacing and comparison with their own earlier readings.
-  A clock has changed when it differs by a millisecond and by a tenth of the host time between,
-  forwards or backwards: a change restarts the park, so a clock that was
-  set back and plays on, one that jumps, and one that swings between two
-  values are never parked. A reading that shows no change is compared only
-  with one taken 100 ms or more before, so evaluations that fall close
-  together and clocks that advance in steps are not taken for standing
-  ones. A possible gap of more than 250 ms, from the previous
-  comparison's start to the new getters' return, ends both runs.
-  A clock is still while every reading is
-  within a millisecond of the one it is compared with; a clock creeping a
-  nanosecond a step is still, one creeping between that and a tenth of
-  real time gets the request and nothing more. An unreadable clock is
-  unknown, not 0;
+- the item's timebase and its currentTime, read once each per
+  supervision snapshot for start-up, pacing and comparison with their
+  own earlier readings. A change of at least a millisecond and at least
+  a tenth of the host interval, forwards or backwards, restarts the
+  park. The watch subtracts and scales in signed 128-bit arithmetic.
+  A possible gap over 250 ms, from the previous comparison's start to
+  the new getters' return, ends both the moving and the still run.
+  Otherwise an unchanged reading less than 100 ms on leaves the earlier
+  reading in place. Even then a difference of a millisecond ends the
+  still run. A slower drift below a millisecond per comparison counts
+  as still. An unreadable clock is unknown, not 0;
 - a park is timed from the first comparison that shows a clock standing
   after one that showed a change, or after an event, so no action is due
   until a clock has been seen standing for a stall time, and a stop from
@@ -68,7 +65,8 @@ What the watch reads, and why:
   the event. Engagement does not end it. A window does not run while the
   hold is set, a system pause is latched or mpv has the output paused,
   even between a seek and engagement of the new item. Its pause
-  accounting survives the reset with the window and its request;
+  accounting survives the reset with the window and its request.
+  A gap of more than a second between updates adds no window time;
 - audio session interruptions and a lost route (old device unavailable),
   observed on iOS and tvOS, latch a system pause: no request at all until
   mpv's own start, unpause or reset, which are events. Each observer stamps
@@ -96,14 +94,14 @@ What the watch reads, and why:
   that a clock that moves at the request is a change, and runs one ordinary
   evaluation on everything read again, so that a player that now waits, or
   a hold, is taken in at once;
-- the new option ao-avfoundation-compressed-hold, which the app sets while
+- the new option ao-avfoundation-compressed-hold, which the app can set while
   a system pause or a route change is in progress. It is its own option
   group, read at every feed step through an m_config_cache that only the
   output's queue touches, and it has no update flag, so setting it reloads
   nothing. While it is set the watch does nothing and start-up
-  supervision takes no seek and no fallback; every timer, the allowance
-  for an item that is not ready among them, starts again at the first
-  evaluation without it;
+  supervision takes no seek and no fallback. The park timer and the
+  start-up deadlines, including the allowance for an item that is not
+  ready, restart at the first evaluation without it;
 - the end of a stream: the sink's end of file, or mpv's queue ending with
   one (the new mp_async_queue_ends_with_eof() in filters/f_async_queue.c,
   read under the queue's lock). Rate 1 is asked for at most once there,
@@ -117,8 +115,9 @@ What the watch reads, and why:
 
 Evaluations more than 1 s apart (a suspended process) start the watch
 again, and an unpause or a start times it from its own rate-1 request. A
-reset clears it with the rest of the item's state, so start-up, the
-recovery seek, its slow-source extensions and anchoring are unchanged.
+reset clears the item's watch but retains the output's event window.
+Start-up, the recovery seek, its slow-source extensions and anchoring
+otherwise work as before.
 With the option never set and no stall, the sink makes the same player
 calls and logs the same lines as before.
 
@@ -135,16 +134,16 @@ keeps the output with gapless audio) and the block is dropped. Only an
 open from the same instance honours an armed block: an spdif open is
 refused once and consumes it, a PCM open clears it, and an open from
 another instance does neither. Eight blocks are kept; when all are in
-use, an expired one gives way before the oldest, so a block still waiting
-for its reload is not pushed out. Before, the block leaked into the next
+use, an expired one gives way first. If none has expired, the oldest
+gives way even if it is still waiting for its reload. Before, the block leaked into the next
 title when playback stopped before the PCM open, and another instance's
 PCM open could clear it early.
 
 Two lines are new: the warning "compressed clock stalled at %.3fs,
 delivered %.3fs, fed %.3fs, time control %d, waiting reason %d; requesting
 rate 1 again" and the error "compressed clock stayed stalled; falling back
-to PCM", which Vivid records under its existing "falling back to PCM"
-fault. Either can appear without its action when the commit step drops the
+to PCM", which Vivid matches by "falling back to PCM" and records
+as pcm_fallback. Either can appear without its action when the commit step drops the
 action after the line was logged.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.

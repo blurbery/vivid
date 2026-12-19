@@ -314,13 +314,19 @@ flowchart LR
   When neither has changed for the stall time, with at least a second of whole bursts delivered to the player past its position and nothing more being delivered, it asks for rate 1 again, once for that park, unless the player reports that it is playing.
   The stall time is 2 s by default, or `compressed-start-grace` when that is longer.
   It is counted from the first comparison that shows a clock standing after a change or after an event, so a stop from before an event never counts towards one after it.
-  A clock has changed when it differs by a millisecond and by a tenth of the time between two readings, forwards or backwards, so a clock that is set back and plays on, one that jumps and one that swings between two values are never taken for parked.
+  A clock has changed when it differs by a millisecond and by a tenth of the time between two readings, forwards or backwards, so a clock that keeps changing before the stall time elapses never parks.
+  A clock that stops after a jump can park again.
   The shipped sink never acts after engagement, so the fallback is held to a much higher standard than the request.
-  One stall time after the request (2 s by default) the sink falls back to PCM only if all of this holds: the request was made in the same park; it has itself seen a clock moving for half a second since the last event; nothing has happened since; the player does not report playing; and every clock that can be read has been read at least every 250 ms and has not moved by a millisecond for that whole time, all of it after the request.
+  One stall time after the request (2 s by default) the sink falls back to PCM only if all of this holds: the request was made in the same park; it has itself seen a clock moving for half a second since the last event; nothing has happened since; the player does not report playing; and at least one clock has a record.
+  Each snapshot reads each clock once.
+  Every clock with a record must stay within a millisecond of its comparison reading for that whole time after the request.
+  The 250 ms limit runs from the previous sample's start to the last getter's answer, so a slow getter or a clock that disappears can prevent fallback.
   Everything is read again straight before each action, and an action that is no longer due is dropped, so the warning or the error line can appear without its action.
-  That step asks the player first and samples the hold, mpv's queue and the notifications that are on their way after it, so no player call lies between those samples and the action; a change that comes after its own sample is taken in by the next evaluation.
+  After the player answers, the sink reads the queue depth and end of file under one lock, checks the hold and evaluates the snapshot.
+  It reads all pending notification counts together last.
+  A pending route change cancels the action but becomes an event only when its own block finds it current.
   Straight after a request the sink runs one more ordinary evaluation, so a player that begins to wait, a hold or a clock that moves at the request is taken in at once.
-  What the watch does not handle is left as the shipped sink leaves it: a clock that swings, one that creeps by 1 ms or more per comparison but too slowly to count as a change, a player that reports playing over a standing clock, clocks that cannot be read and a park after an event get the request at most, and never the fallback.
+  What the watch does not handle is left as the shipped sink leaves it: a clock that keeps changing, one that creeps by 1 ms or more per comparison but too slowly to count as a change, a player that reports playing over a standing clock, clocks that cannot be read and a park after an event get the request at most, and never the fallback.
   A creep below 1 ms per comparison counts as still, so it can end in the fallback like a clock that does not move at all.
   A pause, a seek, a slow source and a suspended app are not stalls.
   Nor is the end of a stream, where there is never a fallback and the watch reads nothing from mpv: a tail that stays parked gets one request, and mpv ends the title by its own timing, as it does with the shipped sink.
@@ -330,8 +336,9 @@ flowchart LR
   Every event also times the park again and forgets its request, so events that keep arriving less than a stall time apart bring no request at all.
   The events are a route change, the hold, a time-jumped notification for the sink's item, mpv's own start, unpause and reset, a player that begins to report waiting to play, and engagement itself.
   The window is the longer of 15 s and the stall time plus 1 s, so it is 16 s with `compressed-start-grace=15`.
-  While the hold is set or a system pause is latched there is no request and the window does not run, and at the end of a stream a park gets one request, however many windows pass.
-  The app can also hold the sink itself: while `ao-avfoundation-compressed-hold` is `yes`, the watch does nothing and start-up supervision takes no recovery seek and no fallback, and every timer starts again at the first evaluation after it goes back to `no`.
+  The window excludes holds through release, system and mpv pauses and gaps over a second between updates.
+  Its remaining time and any request already made survive a seek, even if mpv pauses before the new item engages.
+  The app can also hold the sink itself: while `ao-avfoundation-compressed-hold` is `yes`, the watch does nothing and start-up supervision takes no recovery seek and no fallback, and the park timer and start-up deadlines restart at the first evaluation after it goes back to `no`.
   The hold is an event too, so after it the watch is request-only until a clock has been seen moving.
   The hold does not stop mpv's own unpause or start, which still ask the player for rate 1, so for an interruption the app must pause mpv as well as set the hold.
   It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and today's adapter does not set it yet (engine 2.2, 3.4.16).
