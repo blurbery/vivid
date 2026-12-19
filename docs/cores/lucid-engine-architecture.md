@@ -516,7 +516,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
   </thead>
   <tbody>
     <tr><td><code>VividPlayerCoreTests</code></td><td>both</td><td>Bridge 4, 6.10 to 6.13, 6.17, 6.18, 7, 9 and 10.2 without an mpv context: delivery order and the three coalescing scenarios, requests and completions, pause tracking, disposal, lifecycle writes, the surface and placement.</td></tr>
-    <tr><td><code>VividPlayerLayerLifetimeTests</code></td><td>iOS</td><td>The <code>wid</code> layer's lifetime without an mpv context: it outlives <code>dispose</code>, and a core released without one, until the destroy step has run on the event queue, its last release is on main, and a failed start lets it go at once (engine 2.4).</td></tr>
+    <tr><td><code>VividPlayerLayerLifetimeTests</code></td><td>both</td><td>The <code>wid</code> layer's lifetime without an mpv context: it outlives <code>dispose</code>, and a core released without one, until the destroy step has run on the event queue, its last release is on main, and a failed start lets it go at once (engine 2.4).</td></tr>
     <tr><td><code>VividPlayerConversionTests</code></td><td>both</td><td>Bridge 6.16: node conversion, its budgets and the dimension rule, and C string decoding.</td></tr>
     <tr><td><code>VividPlayerDisplayCriteriaTests</code></td><td>both</td><td>Bridge 8: frame rate and snapping, profile 7, dynamic range, format hints, the holds, and both display writes.</td></tr>
     <tr><td><code>VividPlayerEngineTests</code></td><td>both</td><td>Bridge 4.6, 4.7, 6.6 to 6.15 and 6.17 through a real mpv context in the simulator: event payloads, property types, request replies, background filtering, the preload hook and teardown.</td></tr>
