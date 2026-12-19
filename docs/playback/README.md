@@ -50,6 +50,7 @@ The X closes the player, and so does Menu on the remote.
 The logo of the series (or of the movie, when a movie reaches Next Up) replaces the name, and its dimmed, softened background sits behind the screen.
 Without a logo, or until it has loaded, the name shows as text, and when the catalogue lists no background, or can't be reached, Next Up falls back to the next episode's still, then On Deck artwork, then black (a listed background that then fails to download stays black); see [App design](../app-design.md).
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
+During a call, Siri or an alarm, or after lost headphones, the countdown stops and Next Up stays up until Play Now or Keep Watching; see [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
 Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
 Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
@@ -80,6 +81,7 @@ On a series or season page, the queue actions in More apply to the episode shown
 On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
+A queued title isn't started by Next Up while playback is held after a call or lost headphones; picking it from the queue still starts it.
 Queued audio choices apply only to the file on which you chose them.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
@@ -246,6 +248,7 @@ Cinema Intros plays an Emby or Jellyfin server's trailers and pre-rolls before a
 It is a toggle in Settings > Playback, in the first group, off by default and saved per device and profile like the other playback preferences; Reset Playback Settings on iPhone and iPad turns it off again.
 The toggle only shows while the signed-in server is Emby or Jellyfin: Silo has no intros to play.
 blurbery approved the setting, the badge and the Skip controls on 16 December 2026.
+While playback is held after a call or lost headphones, an intro that ends or fails loads what follows paused, and Skip still plays it.
 
 While it is on, opening the player on a streamed title first asks the server for the item and its intros, with three seconds for both answers.
 Vivid doesn't know what kind of title it is until the item answers, so every such start waits for that one request, episodes and extras included, and anything that isn't a movie about to start from its beginning then loads as usual.
@@ -277,6 +280,7 @@ A timed choice pauses playback when it runs out, stops a Next Up countdown that 
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
 Auto-play next itself is left as the viewer set it.
+A hold on playback after a call or lost headphones doesn't change the timer, and the timer never ends a hold.
 While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
@@ -340,6 +344,32 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   A seek that is still landing counts as buffering, and each corrective seek that doesn't bring the player into step waits twice as long before the next, so a stream that is slow to seek isn't sought over and over.
   Nothing is corrected while buffering, or for 1.5 seconds after a change is applied (corrections resume as soon as buffering ends if it ran longer), or while the viewer is paused on their own device.
   A device that plays while the group is paused, through a path that isn't the viewer's (a retry, say, or a recovery reload resuming by itself), is paused again at the group's position.
+  A device paused by a call, Siri or an alarm, or because its headphones went away, doesn't pause the group, and is held until the viewer presses Play there, in the player or in the Picture in Picture window.
+  A device the viewer had already paused in the player when the call came is held only until the call ends.
+  Headphones that go away while the device is still loading its title hold it until the viewer presses Play, like a device that was playing.
+  Prism sees a hold the moment it begins, not at the next tick, and nothing is sent or applied because of that.
+  While a device is held on the group's title and the group is playing, the group's play and position aren't applied there, and nothing is kept to apply later.
+  The group's Play is checked against the hold again as it is carried out, so a hold that begins while a seek ahead of it is applied still stops it.
+  It still takes the group's speed and follows a group pause.
+  Drift correction leaves a held device alone.
+  The group's new title still loads on a held device, but it opens paused and the hold stays.
+  The group's Play isn't applied to that title even if the call ends before its first picture, until the viewer's own action there or a new state from the group.
+  That is so whether the group asked for the title during the call or just before it began.
+  So does a renewal after a stopped session, and any reload a seek causes on a stream that can't reach the target, such as a Silo stream outside its seek window, whoever made the seek.
+  Keep Watching after the end, Play Now and a pick from the queue are the viewer's own and end the hold at the press, so what follows runs as with no hold.
+  A title a held device moves on to by itself (an intro's film, say) is announced to the group paused, even when the hold began after the title was prepared and before it was announced, and the viewer's Play there then starts the group.
+  A Play refused because the device is held, such as the resume after committing a timeline selection that began while playing, or a Silo remote command, isn't sent to the group; the seek of that selection still is.
+  A pause or a speed change the viewer makes there while it is held is sent at the group's position, so the stale position of the held player doesn't rewind everyone.
+  The viewer's next Play there resumes a paused group from the group's position too and asks the device to seek there.
+  Until the device is seen at the group's position, a pause or speed change from it still goes out at the group's position, so a seek that never landed can't rewind everyone.
+  Applying the group's state there meanwhile, a new state from someone else or the reapply after a reload, only asks for another seek and doesn't count as seeing it there.
+  A held device that a group pause moved to the pause position is seen there while still held, so its Play doesn't seek again.
+  A Play after a hold the group played on through also moves the device to the group's position.
+  A device whose hold ended with the call stays paused until the viewer presses Play or the group next changes its state, as with a viewer paused on their own device.
+  Unlike a viewer paused on their own device, a reload there that reaches its first picture doesn't take the group's Play from before or during the call, and a device that was stopped on an error isn't renewed by it.
+  An action of the viewer's that changes nothing for the group, such as a seek in the old title while the group's title loads, doesn't end that either.
+  When the viewer presses Play, nothing is sent to a group that is already playing, and drift correction keeps the device in step after it joins.
+  See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
 - Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.
   Auto-Skip Intro and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
@@ -444,6 +474,16 @@ Home rows, search, the player and Top Shelf are unchanged.
 
 Lucid Engine owns media transport on both platforms.
 Vivid handles credential renewal through its bounded reload boundary, preserving the current position.
+When iOS or tvOS restarts its media services, which leaves the engine dead, Vivid opens the same source again on a new engine at the player's position, with the viewer's tracks, and keeps it paused until the viewer presses Play.
+That covers Silo plans, Emby, Jellyfin and other URL streams, and downloads.
+A reset leaves Next Up in place at the end of a title, even if an AirPlay receiver disconnects.
+Keep Watching plays the last ten seconds, while a seek alone leaves the player paused.
+A transfer awaiting acceptance holds up the sender’s rebuild, and an earlier acceptance on the receiving device cannot start playback after a reset.
+If Picture in Picture closed the player, the rebuild waits for the full-screen player to return and uses the latest position requested during that wait.
+Vivid checks for audio output changes again after the rebuild if the route changed while it waited or opened the stream.
+If Silo cannot reanchor a progressive remux, Vivid starts a fresh session at the saved position.
+If a committed AirPlay receiver loses its session in a reset and local playback fails to open, Retry resumes at the saved position.
+See [After a media services reset](../cores/player-engine.md#after-a-media-services-reset).
 
 ## Audio selection and startup
 
@@ -517,7 +557,7 @@ The media server still owns the saved watch state and determines when Continue W
 - [VividLoadSpec](../../iosApp/iosApp/Screens/Player/VividLoadSpec.swift): prepared online/offline source inputs.
 - [PlaybackTimelineMapper](../../iosApp/iosApp/Screens/Player/ProtocolV3/PlaybackTimelineMapper.swift): server, source and presentation clocks.
 - [PlayerViewModel](../../iosApp/iosApp/Screens/Player/PlayerViewModel.swift): app-facing playback state.
-  Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+TrackSelection` and `+NextUp`.
+  Its behaviour is grouped by area in the `PlayerViewModel+<Area>.swift` extensions beside it, such as `+SessionLoad`, `+Recovery`, `+MediaServicesReset`, `+TrackSelection` and `+NextUp`.
 - [PlayerView](../../iosApp/iosApp/Screens/Player/PlayerView.swift): the player screen, with its state and layers.
   Its appearance and dismissal, the iPhone and iPad controls, the Apple TV remote and the Apple TV timeline preview are in the `PlayerView+Presentation`, `+Mobile`, `+TVRemote` and `+TVTimelinePreview` extensions beside it.
   The failure panel is in [PlaybackFailurePanel](../../iosApp/iosApp/Screens/Player/PlaybackFailurePanel.swift), the Next Up screen in [PlayerNextUpScreen](../../iosApp/iosApp/Screens/Player/PlayerNextUpScreen.swift) and its `+Mobile` and `+TV` extensions, and the playback notifications in [PlayerPlaybackEvents](../../iosApp/iosApp/Screens/Player/PlayerPlaybackEvents.swift).

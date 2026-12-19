@@ -58,6 +58,9 @@ extension PlayerViewModel {
     // player-scoped command centre instead of SwiftUI's `onPlayPauseCommand`.
     // It reveals the controls, as Select does.
 
+    /// Play from the Lock Screen, Control Centre, the Siri Remote or a
+    /// Bluetooth accessory is the viewer's own, so it ends a hold. The skip
+    /// and position commands only seek, which never starts playback.
     private func handleNowPlayingPlay() {
         vividPlaybackController.play()
         prismNote(.play)

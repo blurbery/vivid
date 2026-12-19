@@ -19,7 +19,10 @@ final class AppRootModel {
     var showsCloudRestore = false
 
     /// One link waits at a time; the latest wins.
-    @ObservationIgnored var pendingDeepLink: URL?
+    @ObservationIgnored var pendingDeepLink: URL? {
+        didSet { pendingLinkStart = nil }
+    }
+    @ObservationIgnored var pendingLinkStart: ViewerStartStamp?
     #if os(iOS)
     @ObservationIgnored var availabilityTap: Task<Void, Never>?
     @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> String? = { await AvailabilityNotifications.shared.resolve($0) }

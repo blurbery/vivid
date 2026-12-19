@@ -16,7 +16,11 @@ struct MovieChoicePage: View {
     @State private var pressed: TVDetailHeroFocus?
     #endif
 
-    private enum Action { case another, save, restart, play, retry, hide, resetHidden }
+    /// `play` carries when Play was pressed: the action runs in a task of
+    /// its own, a moment after the press.
+    private enum Action: Equatable {
+        case another, save, restart, play(ViewerStartStamp), retry, hide, resetHidden
+    }
 
     private struct Criteria: Equatable {
         let source: MovieChoiceSource
@@ -79,7 +83,7 @@ struct MovieChoicePage: View {
             case .save: await model.save()
             case .retry: await model.retry()
             case .restart: await model.restart()
-            case .play: await model.play(router: router)
+            case .play(let pressedAt): await model.play(router: router, viewerStart: pressedAt)
             }
             if !Task.isCancelled { self.action = nil }
         }
@@ -232,7 +236,7 @@ struct MovieChoicePage: View {
 
     private func play() {
         guard !model.isLoading, action == nil else { return }
-        action = .play
+        action = .play(VividPlaybackHold.shared.viewerStamp())
     }
 
     private func another() {

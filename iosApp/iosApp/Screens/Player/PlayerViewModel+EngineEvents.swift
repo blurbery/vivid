@@ -11,6 +11,16 @@ extension PlayerViewModel {
     /// the active one are dropped.
     func handleVividEvent(_ scopedEvent: VividPlaybackController.ScopedEvent) {
         guard !isDisposed, scopedEvent.epoch == activeVividLoadEpoch else { return }
+        // The pending flag clears as soon as a rebuild starts. Until the
+        // replacement takes over, the invalidated engine can still report
+        // time and EOF for this epoch. Leave any already confirmed end alone.
+        if scopedEvent.epoch == vividPlaybackController.invalidatedEngineEpoch,
+           vividPlaybackController.activeLoadPredatesMediaServicesReset {
+            switch scopedEvent.event {
+            case .failure, .transportRestoreFailed, .playerTime, .ended: return
+            default: break
+            }
+        }
         switch scopedEvent.event {
         case .state(let state):
             switch state {
@@ -47,6 +57,7 @@ extension PlayerViewModel {
                 isLoading = true
             case .playing, .paused, .seeking, .ended, .idle, .error:
                 isLoading = false
+                checkOutputRouteAfterReset()
             }
             refreshPlaybackStats(force: true)
         case .playerTime(let playerSeconds):
@@ -168,7 +179,12 @@ extension PlayerViewModel {
             isAirPlayVideoHandedOff = vividPlaybackController.isAirPlayHandOffEngaged
             // Audio settings changed during the hand-off were held back from
             // Lucid. A reload reads them itself; this covers Lucid carrying on.
-            if wasHandedOff, !isAirPlayVideoHandedOff { applyAudioSettingsToPlayer() }
+            if wasHandedOff, !isAirPlayVideoHandedOff {
+                applyAudioSettingsToPlayer()
+                // Lucid has the title back; an engine a media services reset
+                // killed during the hand-off is rebuilt now.
+                rebuildAfterMediaServicesResetIfNeeded()
+            }
             if isAirPlayVideoHandedOff {
                 // A replay started while the receiver stream was being
                 // prepared ends here, so Lucid never takes the title back
@@ -184,6 +200,8 @@ extension PlayerViewModel {
             refreshPlaybackStats(force: true)
         case .airPlayHandOff:
             break
+        case .mediaServicesWereReset:
+            mediaServicesWereReset()
         }
     }
 
@@ -372,7 +390,11 @@ extension PlayerViewModel {
         hasReachedEndOfFile = false
         error = nil
         isLoading = false
-        isPlaying = true
+        // The first picture of a paused group load isn't a viewer Play.
+        // Publishing it as playing would clear Prism's hold on the next tick.
+        isPlaying = !vividPlaybackController.isPaused || !PrismCenter.shared.holdsAutoplay(
+            for: self, contentId: currentWatchDetail?.contentId
+        )
         applySettingsToPlayer()
         Self.logger.info(
             "[CMP-SUB] file loaded engine=VividEngine route=\(self.activeRouteLabel, privacy: .public) tracks=\(self.subtitleTracks.count, privacy: .public)"
@@ -383,7 +405,7 @@ extension PlayerViewModel {
             title: title,
             duration: duration,
             position: currentTime,
-            isPlaying: true,
+            isPlaying: isPlaying,
             playbackRate: prismEffectivePlaybackSpeed
         )
     }

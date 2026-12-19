@@ -10,8 +10,10 @@ extension PlayerViewModel {
     /// Opens `prepared` in the engine and waits for its startup to finish.
     ///
     /// Every load goes through here: fresh loads, replans and same-route
-    /// reloads. It throws `CancellationError` when a newer load replaced this
-    /// one, and the engine's failure otherwise. Once the load is established
+    /// reloads. `startOrigin` is the viewer's own start or, by default,
+    /// anything else, which opens paused while playback is held. It throws
+    /// `CancellationError` when a newer load replaced this one, and the
+    /// engine's failure otherwise. Once the load is established
     /// it mounts the session's subtitle files, publishes the inventory,
     /// restores subtitle picks, and re-applies volume, rate, gravity and
     /// subtitle style to the new engine.
@@ -20,13 +22,27 @@ extension PlayerViewModel {
         streamRequest: StreamRequest,
         expectedStreamLoadGeneration: UInt64,
         resumeSourcePosition: Double? = nil,
-        shouldPlayWhenReady: Bool
+        shouldPlayWhenReady: Bool,
+        startOrigin: PlaybackStartOrigin = .automatic,
+        resetSource: OpenedSource? = nil
     ) async throws {
         try requireCurrentStreamLoad(expectedStreamLoadGeneration)
+        let restoringSameFile = resetSource?.prepared.watchDetail.contentId == prepared.watchDetail.contentId
+            && resetSource?.prepared.selectedVersion.fileId == prepared.selectedVersion.fileId
+        let addedSubtitles = restoringSameFile ? resetSource?.addedSubtitles ?? [] : []
+        if restoringSameFile {
+            // A fetch on the old engine cannot finish on the new one.
+            // Restoration starts it again if the job has completed.
+            siloTranslationHandoffTask?.cancel()
+            siloTranslationHandoffTask = nil
+        }
         lazySubtitleSidecars = [:]
         siloEmbeddedSubtitleRows = [:]
         siloEmbeddedSubtitleStreams = [:]
-        lazySubtitleSidecarRequest = nil
+        // A live Silo translation can finish while the replacement opens.
+        // Let its event use this load's credentials from the start.
+        lazySubtitleSidecarRequest = restoringSameFile && prepared.protocolV3 != nil && lazySubtitleSidecarRequest != nil
+            ? streamRequest : nil
         #if os(iOS) || os(tvOS)
         PlaybackSessionRecorder.shared.setPlayMethod(prepared.session.playMethod)
         // A repeated queue selection is a new viewing, even on the same file.
@@ -36,7 +52,9 @@ extension PlayerViewModel {
         }
         removeOpenSubtitleFiles(openSubtitleFiles.prepare(contentID: prepared.watchDetail.contentId))
         // Files kept for the same item take the offset saved for this version.
-        refreshOpenSubtitleOffsets(contentID: prepared.watchDetail.contentId, fileID: prepared.selectedVersion.fileId)
+        if !restoringSameFile {
+            refreshOpenSubtitleOffsets(contentID: prepared.watchDetail.contentId, fileID: prepared.selectedVersion.fileId)
+        }
         #endif
         loadAudioOrdinal = prepared.session.audioTrackIndex
         if let seed = viewingAudioSeedOrdinal {
@@ -63,15 +81,18 @@ extension PlayerViewModel {
         vividPlaybackController.engine.preferLosslessAudio = settings.preferLosslessAudio
         #endif
         vividPlaybackController.engine.transientRecoveryBudget = transientRecoveryBudget
-        let loadEpoch = vividPlaybackController.beginLoad(spec, shouldPlayWhenReady: shouldPlayWhenReady)
+        let groupPlayHeld = startOrigin.isAutomatic
+            && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)
+        let loadEpoch = vividPlaybackController.beginLoad(
+            spec, shouldPlayWhenReady: shouldPlayWhenReady && !groupPlayHeld, origin: startOrigin)
         vividPlaybackController.engine.refreshSourceHeaders = { @MainActor [weak self] in
             await self?.refreshDirectSourceHeaders(epoch: loadEpoch, generation: expectedStreamLoadGeneration)
         }
         activeVividLoadEpoch = loadEpoch
-        // Kept so a dropped connection can open the same stream again.
-        directStreamReopenSource = prepared.protocolV3 == nil && !streamRequest.url.isFileURL
-            ? DirectStreamReopenSource(epoch: loadEpoch, prepared: prepared, streamRequest: streamRequest)
-            : nil
+        // Kept for every source, so a new engine can open the same one after
+        // a media services reset.
+        openedSource = OpenedSource(epoch: loadEpoch, prepared: prepared, streamRequest: streamRequest,
+                                    restoringSubtitles: restoringSameFile)
         establishedVividLoadEpoch = nil
         lastVividAudioTrackSwitchFailure = nil
         committedProtocolV3LoadEpoch = nil
@@ -81,11 +102,51 @@ extension PlayerViewModel {
         if let gateway = prepared.protocolV3?.directGateway {
             watchDirectStart(gateway: gateway, loadEpoch: loadEpoch)
         }
+        let resetsAtStartup = vividPlaybackController.mediaServicesResets
         do {
             try await vividPlaybackController.finishLoad(loadEpoch)
+            // A rebuild's replacement that began a new latest-playback
+            // record takes the reset's remaining outcomes with it.
+            if resetSource != nil {
+                PlaybackSessionRecorder.shared.continueMediaServicesRebuild(from: mediaServicesResetSessionID)
+            }
         } catch {
             directStartWatchTask?.cancel()
             directStartWatchTask = nil
+            // finishLoad drops a failed engine. If another reset killed it
+            // during startup, this task still owns the source and the exact
+            // start position. Only a newer reset permits another attempt.
+            if mediaServicesRebuildPending,
+               vividPlaybackController.mediaServicesResets != resetsAtStartup,
+               activeVividLoadEpoch == loadEpoch, !isDisposed, !Task.isCancelled,
+               expectedStreamLoadGeneration == streamLoadGeneration {
+                mediaServicesRebuildPending = false
+                resetRebuildInFlight = true
+                if pendingUnexpectedEndEpoch == loadEpoch { pendingUnexpectedEndEpoch = nil }
+                openedSource?.addedSubtitles.append(contentsOf: addedSubtitles)
+                // A seek committed while this engine was starting reached no
+                // engine, and its own answer is dropped with this epoch. The
+                // retry opens at its target, or queues it as a reanchor when
+                // the stream can't reach it.
+                var retryPosition = resumeSourcePosition
+                if let target = seekTargetTime ?? resetRebuildSeek?.target {
+                    if let opensAt = positionForRebuild(
+                        seekTarget: target, timeline: spec.timeline, isProtocolV3: prepared.protocolV3 != nil
+                    ) {
+                        retryPosition = opensAt
+                    }
+                } else {
+                    currentTime = resumeSourcePosition ?? movieTime(for: prepared.session)
+                }
+                PlaybackSessionRecorder.shared.mediaServicesRebuild("started", sessionID: mediaServicesResetSessionID)
+                return try await loadVivid(
+                    prepared: prepared, streamRequest: streamRequest,
+                    expectedStreamLoadGeneration: expectedStreamLoadGeneration,
+                    resumeSourcePosition: retryPosition,
+                    shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
+                    startOrigin: vividPlaybackController.playOrigin ?? .automatic, resetSource: openedSource
+                )
+            }
             let resolved = resolveAbandonedVividLoad(
                 error,
                 epoch: loadEpoch,
@@ -131,7 +192,18 @@ extension PlayerViewModel {
         )
         #if os(iOS) || os(tvOS)
         mountSessionSubtitleFiles(prepared: prepared, streamRequest: streamRequest)
+        // A translation or subtitle_ready can add a stored file after
+        // startup. Resolve it again with the current API origin and headers.
+        // A replacement plan's own inventory takes precedence.
+        if let plan = prepared.protocolV3?.plan {
+            for item in addedSubtitles where offerSiloSidecar(
+                item, request: streamRequest, nativeApiMajor: plan.nativeApiMajor
+            ) {
+                openedSource?.addedSubtitles.append(item)
+            }
+        }
         #endif
+        openedSource?.restoringSubtitles = false
         adoptVividInventory()
         if incomingHandoff == nil {
             #if os(iOS) || os(tvOS)
@@ -139,6 +211,9 @@ extension PlayerViewModel {
             #endif
             restoreLocalExternalSubtitlePick(prepared: prepared)
             restoreSiloTranslationAfterLoad(prepared: prepared)
+            if restoringSameFile, siloTranslationHandoffTask != nil {
+                openedSource?.waitingForResetTranslation = true
+            }
         } else {
             // Only the transferred track belongs to this start. Do not
             // consume staged choices or change the receiver’s saved picks.
@@ -148,17 +223,23 @@ extension PlayerViewModel {
                 refreshSiloTranslationAvailability()
             }
         }
+        // The hold is asked again now the load has opened, as one can begin
+        // meanwhile: a play intent kept from before it must not start the
+        // engine, and a speed applied with that intent would on an AVPlayer
+        // route. A Play the viewer pressed meanwhile ended the hold, so that
+        // one plays.
+        if let origin = vividPlaybackController.playOrigin,
+           !VividPlaybackHold.shared.permitsPlay(origin)
+            || (origin.isAutomatic && PrismCenter.shared.holdsAutoplay(for: self, contentId: prepared.watchDetail.contentId)) {
+            vividPlaybackController.pause()
+        }
         reapplyVividGain()
         // A new engine starts with Settings' style and the plain subtitle
         // delay. Re-apply the current ones, including an OpenSubtitles file's
         // own offset, which no view change would otherwise send after a reload.
         applySubtitleAppearanceToPlayer()
 
-        if vividPlaybackController.shouldPlayWhenReady {
-            vividPlaybackController.play()
-        } else {
-            vividPlaybackController.pause()
-        }
+        vividPlaybackController.applyPlayIntentAfterLoad()
         // The first frame can land while the load is still finishing, before
         // previews were readied, and that milestone only fires once.
         if startedVividLoadEpoch == loadEpoch {
@@ -242,7 +323,9 @@ extension PlayerViewModel {
         if streamRequest.url.isFileURL {
             return try VividLoadSpec(
                 offlineURL: streamRequest.url,
-                startPosition: prepared.session.position,
+                // A rebuild after a media services reset starts where
+                // playback was.
+                startPosition: resumeSourcePosition ?? prepared.session.position,
                 audioOnly: prepared.selectedVersion.codecVideo == nil,
                 audioTrackOrdinal: prepared.session.audioTrackIndex,
                 preferredAudioLanguages: preferredAudio,

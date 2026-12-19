@@ -8,6 +8,10 @@ extension PlayerViewModel {
 
     /// Starts the last load again after an error, as a fresh session. That
     /// also copes with a server session that has been cleaned up meanwhile.
+    ///
+    /// Only the failure panel's Retry button calls this, so it's the
+    /// viewer's own start, stamped here: it plays through a hold on playback
+    /// and ends it, as their Play does.
     func retry() {
         guard let last = lastLoadRequest else { return }
         let retryingQueueStart = failedQueueEntry?.contentId == last.contentId
@@ -36,7 +40,8 @@ extension PlayerViewModel {
             // A failed queue lookup can leave the outgoing item's clock
             // on screen. The queued item has its own resume position.
             resumePositionOverride: retryingQueueStart ? nil : currentTime,
-            allowNearEndResume: !retryingQueueStart
+            allowNearEndResume: !retryingQueueStart,
+            startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp())
         )
     }
 
@@ -47,6 +52,8 @@ extension PlayerViewModel {
             vividPlaybackController.pause()
             prismNote(.pause)
         } else {
+            // The Play button, a gesture, the keyboard and the Siri Remote
+            // all come through here: the viewer's Play, which ends a hold.
             vividPlaybackController.play()
             prismNote(.play)
         }
@@ -411,6 +418,9 @@ extension PlayerViewModel {
         // A new choice works out its own cap; one carried from earlier
         // playback must not apply to it.
         request.carriedBandwidthCap = nil
+        // The viewer's pick or an automatic step down, this reload isn't a
+        // Play: it starts playing as before, and opens paused while playback
+        // is held (the load's default start origin).
         beginFreshLoad(
             request: request,
             progressPosition: target,

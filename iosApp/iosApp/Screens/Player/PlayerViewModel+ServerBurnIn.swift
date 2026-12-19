@@ -148,6 +148,8 @@ extension PlayerViewModel {
             offlineDownloadId: nil,
             serverSubtitlesDisabled: hasDisabledServerSubtitlesForResume
         )
+        // Not a Play: it starts playing as before, and opens paused while
+        // playback is held (the load's default start origin).
         beginFreshLoad(
             request: request,
             progressPosition: target,
@@ -177,9 +179,10 @@ extension PlayerViewModel {
 
     /// A burned-in transcode that fails to open plays again without the
     /// subtitle, rather than ending playback. Returns true when that reload
-    /// takes over. Other failures take the usual path.
+    /// takes over. Other failures take the usual path. The reload is the
+    /// same start tried again, so it keeps the failed load's `startOrigin`.
     func fallBackFromFailedServerBurnIn(_ failure: ServerBurnInFailure, error: Error, request: LoadRequest,
-                                        origin: LoadOrigin) -> Bool {
+                                        origin: LoadOrigin, startOrigin: PlaybackStartOrigin = .automatic) -> Bool {
         guard !isDisposed, request.offlineDownloadId == nil,
               Self.loadFailureBlamesServerBurnIn(error) else { return false }
         failedServerBurnIns.insert(failure)
@@ -198,7 +201,8 @@ extension PlayerViewModel {
             progressPosition: nil,
             resumePositionOverride: position,
             allowNearEndResume: true,
-            origin: origin
+            origin: origin,
+            startOrigin: startOrigin
         )
         // The new load clears notices as it starts.
         showServerBurnInNotice()

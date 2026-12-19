@@ -171,6 +171,7 @@ extension PlayerViewModel {
             if let track, let request = lazySubtitleSidecarRequest, let plan = activePreparedProtocolV3?.plan,
                track.source == "downloaded",
                offerSiloSidecar(track, request: request, nativeApiMajor: plan.nativeApiMajor) {
+                openedSource?.addedSubtitles.append(track)
                 adoptVividInventory()
             }
             adoptSiloTranslationResult()
@@ -232,6 +233,16 @@ extension PlayerViewModel {
         // it to everyone watching the file. A live track with lines stays
         // either way; an empty one has nothing to show.
         try? await Task.sleep(for: Self.siloTranslationResultWait)
+        await siloTranslationResultTimedOut(generation: generation)
+    }
+
+    func siloTranslationResultTimedOut(generation: UInt64) async {
+        // A slow reset can consume the whole wait. Restoration may
+        // already have finished while its stored file is still loading.
+        while openedSource?.restoringSubtitles == true || openedSource?.waitingForResetTranslation == true {
+            guard !Task.isCancelled, siloTranslationGeneration == generation else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         guard !Task.isCancelled, siloTranslationGeneration == generation,
               let session = siloTranslation, session.isFinishing, session.cues.isEmpty else { return }
         let wasShowing = selectedSubtitleId == SiloSubtitleTranslation.liveTrackID
@@ -260,6 +271,9 @@ extension PlayerViewModel {
     /// stays. A viewer who picked another subtitle, or Off, keeps that
     /// choice: the live track just goes.
     func adoptSiloTranslationResult() {
+        // An opening engine has no selection yet. Restoration remounts
+        // the live track and checks the viewer's choice again.
+        guard openedSource?.restoringSubtitles != true else { return }
         guard let session = siloTranslation, session.isFinishing,
               let row = siloTranslationStoredRow(of: session) else { return }
         guard session.showsLiveTrack, selectedSubtitleId == SiloSubtitleTranslation.liveTrackID else {

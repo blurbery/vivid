@@ -168,6 +168,21 @@ targets:
       - path: Tests/PlaybackStartPreparationTests.swift
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
+      # The latest-playback record is shared with iPhone and iPad.
+      - path: Tests/PlaybackSessionAccumulatorTests.swift
+      # Pausing for a call or lost headphones, and the hold it leaves, are
+      # the same on Apple TV. The Picture in Picture, AirPlay and
+      # route-disconnected cases are iPhone and iPad only.
+      - path: Tests/AudioInterruptionTests.swift
+      - path: Tests/PlaybackHoldTests.swift
+      # Rebuilding the player, paused, after the system's media services restart.
+      - path: Tests/MediaServicesResetTests.swift
+      # Next Up, cinema intros, skips and server commands during that hold.
+      - path: Tests/NextUpHoldTests.swift
+      # Loads and a Prism group during a hold. The cases for the iPhone and
+      # iPad router, pages and queue sheet are compiled out on Apple TV.
+      - path: Tests/PlayerLoadHoldTests.swift
+      - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
@@ -232,6 +247,9 @@ targets:
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
+      # A rewind from the end of a title lands paused, on Apple TV as on
+      # iPhone and iPad.
+      - path: Tests/PlaybackEndSeekTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift

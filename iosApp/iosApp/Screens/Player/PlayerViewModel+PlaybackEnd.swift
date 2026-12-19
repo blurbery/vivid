@@ -28,10 +28,11 @@ extension PlayerViewModel {
         guard !hasReachedEndOfFile else { return }
         // An intro's end, wherever its timing puts it, only moves on: it
         // completes nothing, opens no Next Up and isn't the item the Sleep
-        // Timer waits for.
+        // Timer waits for. Nobody asked for what follows, so it loads paused
+        // during a playback hold.
         if isPlayingCinemaIntro, cinemaIntroQueue != nil {
             hasReachedEndOfFile = true
-            skipCinemaIntro()
+            leaveCinemaIntro(startOrigin: .automatic)
             return
         }
         let observedPosition = currentTime
@@ -119,8 +120,20 @@ extension PlayerViewModel {
 
     /// Recovers an early end held while a load or replan owned failures, once
     /// that owner has settled. Dropped when another load has replaced the one
-    /// it belonged to.
+    /// it belonged to. Every load, replan and reopen calls this as it ends,
+    /// so it is also where a media services reset that arrived during one is
+    /// answered (`+MediaServicesReset`).
     func recoverPendingUnexpectedEnd() {
+        defer { checkOutputRouteAfterReset() }
+        // The owner that has just settled may have left its load on an
+        // engine a media services reset killed. That load's new engine comes
+        // first, and an early end held meanwhile was the dead engine's.
+        let previousEpoch = activeVividLoadEpoch
+        if rebuildAfterMediaServicesResetIfNeeded()
+            || (mediaServicesRebuildPending && vividPlaybackController.activeLoadPredatesMediaServicesReset) {
+            if pendingUnexpectedEndEpoch == previousEpoch { pendingUnexpectedEndEpoch = nil }
+            return
+        }
         guard let epoch = pendingUnexpectedEndEpoch else { return }
         guard !isDisposed, epoch == activeVividLoadEpoch else {
             pendingUnexpectedEndEpoch = nil

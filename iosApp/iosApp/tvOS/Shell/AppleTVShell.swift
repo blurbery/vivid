@@ -306,7 +306,8 @@ struct TVMainTabView: View {
                 contentId: contentId,
                 startFromBeginning: startFromBeginning,
                 resumePositionOverride: resumePosition,
-                prefersLastUsedVersion: prefersLastUsedVersion
+                prefersLastUsedVersion: prefersLastUsedVersion,
+                viewerStart: router.viewerStart(forPlayerRoute: route)
             )
         case .playerWithFile(let contentId, let fileId, let audioTrackIndex, let subtitleTrackIndex, let startFromBeginning, let resumePosition):
             PlayerView(
@@ -315,7 +316,8 @@ struct TVMainTabView: View {
                 preferredAudioTrackIndex: audioTrackIndex,
                 preferredSubtitleTrackIndex: subtitleTrackIndex,
                 startFromBeginning: startFromBeginning,
-                resumePositionOverride: resumePosition
+                resumePositionOverride: resumePosition,
+                viewerStart: router.viewerStart(forPlayerRoute: route)
             )
         case .requestDetail(let mediaType, let tmdbId):
             RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
@@ -350,6 +352,7 @@ struct TVMainTabView: View {
             resumePositionOverride: presentation.resumePosition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
+            viewerStart: presentation.viewerStart,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,
             onPlaybackStarted: {
