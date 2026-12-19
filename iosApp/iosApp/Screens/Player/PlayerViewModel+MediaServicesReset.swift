@@ -227,8 +227,11 @@ extension PlayerViewModel {
                     if let failure {
                         // The failed load reported no position worth
                         // keeping, so Retry, the final progress report and
-                        // a hand-off all see where playback was.
-                        if self.seekTargetTime == nil { self.currentTime = position }
+                        // a hand-off all see where playback was, or the
+                        // seek target the rebuild queued.
+                        if self.seekTargetTime == nil {
+                            self.currentTime = self.pendingProtocolV3SeekReanchorPosition ?? position
+                        }
                         self.handlePlaybackError(failure.message, failure: failure)
                     } else {
                         self.drainQueuedProtocolV3Work(
@@ -329,6 +332,8 @@ extension PlayerViewModel {
             if let timeline = vividPlaybackController.activeSpec?.timeline,
                case .local = timeline.seekDisposition(forSourceTime: latest) {
                 position = latest
+                // The latest seek wins over a reanchor an earlier one queued.
+                pendingProtocolV3SeekReanchorPosition = nil
             } else if vividPlaybackController.activeSpec == nil || prepared.protocolV3 == nil {
                 position = latest
             } else {
