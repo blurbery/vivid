@@ -414,6 +414,7 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
 - In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
   Choosing one adds its card, and it leaves the list.
+  While it's being added, its picture dims under small loading dots, compact on Apple TV too so they fit inside the picture.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
